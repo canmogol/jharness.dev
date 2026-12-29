@@ -18,8 +18,8 @@ import { ModelException, ModelProvider, reply, type ChatReply, type ChatRequest,
 export const MAX_DELTA_MS = 1000;
 /** For tests and recordings: what this replay claims, as a profile would. */
 interface Claims { contextWindow: number; summaryTokens: number; price: ModelPrice | null; compactAt: number; compactBelowTier: boolean }
-/** A recording as it is played, by one agent or several. */
-interface Recording { readonly lines: readonly unknown[]; next: number; readonly requests: ChatRequest[]; readonly turn: Mutex; cut: AbortController; readonly claims: Claims }
+/** A recording as it is played, by one agent or several. `requests` is null where nobody asks for them: a long session would keep every prompt. */
+interface Recording { readonly lines: readonly unknown[]; next: number; readonly requests: ChatRequest[] | null; readonly turn: Mutex; cut: AbortController; readonly claims: Claims }
 
 /** A text's lines, each with its end. */
 const withEnds = (s: string): string[] => s.match(/[^\n]*\n|[^\n]+$/g) ?? [];
@@ -46,7 +46,8 @@ export class ReplayProvider extends ModelProvider {
   static load(jsonl: string, bus: EventBus, origin: () => Origin): ReplayProvider {
     const lines = readText(jsonl).split(/\r\n|\r|\n/).filter(l => !isBlank(l)).map(l => parse(l));
     if (lines.some(l => at(l, "reply") === undefined && at(l, "error") === undefined)) throw new RangeError(jsonl + ': each line needs "reply" or "error"');
-    return new ReplayProvider(lines, bus, origin);
+    const all = new ReplayProvider(lines, bus, origin).#of;
+    return new ReplayProvider({ ...all, requests: null }, bus, origin);
   }
   override get contextWindow(): number { return this.#of.claims.contextWindow; }
   override get summaryTokens(): number { return this.#of.claims.summaryTokens; }
@@ -56,7 +57,7 @@ export class ReplayProvider extends ModelProvider {
   /** Changes what it claims, for tests. */
   claim(c: Partial<Claims>): this { Object.assign(this.#of.claims, c); return this; }
   /** The requests seen so far, for tests. */
-  get requests(): readonly ChatRequest[] { return [...this.#of.requests]; }
+  get requests(): readonly ChatRequest[] { return [...this.#of.requests ?? []]; }
   get remaining(): number { return this.#of.lines.length - this.#of.next; }
   /** The same recording, consumed in the same order, with another agent's events under its name (spec 030). */
   override forAgent(origin: () => Origin): ModelProvider { return new ReplayProvider(this.#of, this.bus, origin); }
@@ -68,7 +69,7 @@ export class ReplayProvider extends ModelProvider {
     const o = this.#of, publish = (type: Parameters<EventBus["publish"]>[1], body: Fields): void => { this.bus.publish(this.origin(), type, body); };
     const fail = (e: ModelException): never => { publish("model.error", { provider: "replay", message: e.message }); throw e; };
     o.cut = new AbortController();
-    o.requests.push(request);
+    o.requests?.push(request);
     publish("model.request", { provider: "replay", model: "replay", messages: request.messages.length });
     if (o.next >= o.lines.length) return fail(new ModelException(`replay recording has no more replies (${o.lines.length} used)`));
     const line = o.lines[o.next++];

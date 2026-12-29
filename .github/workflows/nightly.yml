@@ -92,6 +92,7 @@ jobs:
             ${{ runner.temp }}/soak/result.json
             ${{ runner.temp }}/soak/summary.md
             ${{ runner.temp }}/soak/transcript.txt
+            ${{ runner.temp }}/soak/gc.log
           retention-days: 30
           if-no-files-found: ignore
 
@@ -508,6 +509,25 @@ jobs:
           . ./env.sh
           echo "## New input for the parsers" >> "$GITHUB_STEP_SUMMARY"
           bun scripts/fuzz.ts --seconds 300 | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Spec 251: Dependabot doesn't see the Bun that the programs are built with. Warns when a newer one is out, and fails once one has been for 30 days.
+  bun-version:
+    if: inputs.only != 'strength' && inputs.only != 'containers'
+    name: newest Bun
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Bun's releases
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/bun-version.py | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Spec 247: the container's system call filter starts from Docker's default at a pinned commit. This says when Docker's has changed; nothing fails.
   container-base:

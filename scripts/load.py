@@ -21,7 +21,7 @@ get their own replies whatever order their calls arrive in. The session has an M
      bursts with them connected;
   5. Ctrl-D, then the leftover checks of the soak test (child processes, temporary files, exit code).
 
-Every 0.5 s it samples the process (RSS, file descriptors, threads, child processes). The verdict compares each
+Every 0.5 s it samples the process (memory, file descriptors, threads, child processes) and its engines' memory. The verdict compares each
 measurement with BOUNDS and makes the checks in analyze(). DIR gets result.json, samples.jsonl, summary.md (for
 $GITHUB_STEP_SUMMARY) and transcript.txt. `analyze DIR` prints the verdict again from DIR/result.json.
 Exit code: 0 pass, 1 fail, 2 usage error.
@@ -51,33 +51,42 @@ _spec = importlib.util.spec_from_file_location("soak", os.path.join(HERE, "soak.
 soak = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(soak)
 
-# metric: (most allowed, unit, what it is). Set from runs on the Linux VPS (docs/testing/load-test.md has the measurements):
-# about 4x the measured time for the single steps and 3x for the burst times, so a slower runner (macOS) passes and
-# a real slowdown doesn't; caps a little over the product's own; resources with room for the garbage collector.
+# metric: (most allowed, unit, what it is). Set from runs with the Bun programs on GitHub's machines and ours, on Linux and macOS
+# (docs/testing/load-test.md has the measurements): two to five times the slowest for times, about twice the most for memory and
+# counts, so that a slower runner passes and a real slowdown or a leak doesn't; caps a little over the product's own.
 BOUNDS = {
     "startup_s": (5.0, "s", "start to the prompt, with the MCP tools and plugins"),
-    "mcp_turn_s": (3.0, "s", "list every MCP tool and call the last one"),
-    "main_request_kb": (64, "KB", "largest main-agent request before the long reply (the prompt with the tools)"),
+    "mcp_turn_s": (2.5, "s", "list every MCP tool and call the last one"),
+    "main_request_kb": (55, "KB", "largest main-agent request before the long reply (the prompt with the tools)"),
     "grep_s": (5.0, "s", "api.grep over the generated tree (tens of MB of rg output)"),
     "diff_s": (6.0, "s", "a 9.5 MB file rewritten, then api.git diff (about 19 MB of output)"),
-    "write_s": (6.0, "s", "api.writeFile of 9.5 MB, 19 MB refused, readFile refused and read in parts"),
-    "print_s": (3.0, "s", "a JS run printing 10 MB"),
-    "long_reply_s": (4.0, "s", "a streamed model reply of 2 MB"),
+    "write_s": (4.0, "s", "api.writeFile of 9.5 MB, 19 MB refused, readFile refused and read in parts"),
+    "print_s": (2.5, "s", "a JS run printing 10 MB"),
+    "long_reply_s": (1.75, "s", "a streamed model reply of 2 MB"),
     "result_chars": (32000, "chars", "largest step result sent to the model in the outputs phase"),
     "log_line_kb": (1536, "KB", "largest session-log line"),
-    "outputs_rss_mb": (900, "MB", "peak RSS in the outputs phase"),
-    "round_s": (25.0, "s", "median burst round, spawn to the last subagent's delivery, no viewers"),
+    "outputs_memory_mb": (350, "MB", "most memory of the host in the outputs phase"),
+    "round_s": (20.0, "s", "median burst round, spawn to the last subagent's delivery, no viewers"),
     "sub_turn_p95_s": (25.0, "s", "95th percentile subagent run, start to end"),
-    "echo_p95_ms": (750, "ms", "95th percentile echo of a key typed during a burst"),
-    "echo_max_ms": (2500, "ms", "slowest echo of a key typed during a burst"),
-    "model_retries_pct": (6.0, "%", "model calls retried per 100 subagents started (a fresh client's first call, under load)"),
-    "burst_rss_mb": (3500, "MB", "peak RSS in the bursts"),
-    "burst_threads": (450, "", "peak threads in the bursts"),
-    "viewer_round_ratio": (1.5, "x", "median round with 8 viewers over the median without"),
-    "viewer_lag_s": (3.0, "s", "most a reading viewer lagged behind an event's timestamp"),
-    "threads_left": (24, "", "threads at the end over the idle count after the first round"),
-    "fds_left": (24, "", "file descriptors at the end over the idle count after the first round"),
+    "echo_p95_ms": (600, "ms", "95th percentile echo of a key typed during a burst"),
+    "echo_max_ms": (1200, "ms", "slowest echo of a key typed during a burst"),
+    "model_retries_pct": (3.0, "%", "model calls retried per 100 subagents started (a fresh client's first call, under load)"),
+    "burst_memory_mb": (350, "MB", "most memory of the host in the bursts"),
+    "burst_engines_mb": (200, "MB", "most memory of all engines in the bursts"),
+    "burst_threads": (40, "", "peak threads in the bursts"),
+    "viewer_round_ratio": (1.75, "x", "median round with 8 viewers over the median without"),
+    "viewer_lag_s": (1.5, "s", "most a reading viewer lagged behind an event's timestamp"),
+    "threads_left": (8, "", "threads at the end over the idle count after the first round"),
+    "fds_left": (16, "", "file descriptors at the end over the idle count after the first round"),
 }
+# On macOS the host's memory is the most that was ever in use (soak.COUNTED), and an engine's whole program counts as its own.
+MACOS = {"outputs_memory_mb": 620, "burst_memory_mb": 680, "burst_engines_mb": 290}
+
+
+def bounds_for(platform):
+    return {k: (MACOS.get(k, v[0]), *v[1:]) for k, v in BOUNDS.items()} if str(platform).startswith("darwin") else BOUNDS
+
+
 MAX_VIEWERS = 8
 # Event types every reading viewer must have each of, as the session log has them.
 CHECKED = ("turn.started", "turn.completed", "subagent.started", "subagent.completed")
@@ -130,7 +139,7 @@ def measurements(result):
 
 def analyze(result, bounds=None):
     """The verdict: one row per bounded measurement (a missing one fails), the checks, pass only if all pass."""
-    bounds = bounds or BOUNDS
+    bounds = bounds or bounds_for(result.get("platform"))
     m = measurements(result)
     rows = []
     for name, (most, unit, what) in bounds.items():
@@ -802,7 +811,7 @@ class Run:
         self.log.poll()
         m["log_line_kb"] = round(self.log.max_line / 1024, 1)
         notes["log_line_type"] = self.log.max_line_type
-        m["outputs_rss_mb"] = round((self.peak({"outputs"}, "rss_kb") or 0) / 1024, 1)
+        m["outputs_memory_mb"] = round((self.peak({"outputs"}, "memory_kb") or 0) / 1024, 1)
         self.result["outputs_ok"] = bool(ok) and all(m.get(k) is not None for k in ("grep_s", "diff_s", "write_s", "print_s", "long_reply_s"))
         self.result["outputs_notes"] = notes
 
@@ -919,6 +928,7 @@ class Run:
         if self.pid == 0:
             os.environ["TERM"] = "xterm-256color"
             os.environ["TMPDIR"] = jtmp
+            os.environ.update(soak.COUNTED)
             os.execv(binary, argv)
         import fcntl
         import termios
@@ -958,7 +968,8 @@ class Run:
                 self.result["stuck"] = f"{type(e).__name__}: {e}"
         bursts = {"burst", "viewers"}
         if self.samples:
-            self.result["measured"]["burst_rss_mb"] = round((self.peak(bursts, "rss_kb") or 0) / 1024, 1) or None
+            self.result["measured"]["burst_memory_mb"] = round((self.peak(bursts, "memory_kb") or 0) / 1024, 1) or None
+            self.result["measured"]["burst_engines_mb"] = round((self.peak(bursts, "engines_kb") or 0) / 1024, 1) or None
             self.result["measured"]["burst_threads"] = self.peak(bursts, "threads")
             self.result["peak_children"] = self.peak(bursts, "children")
         self.stop.set()
