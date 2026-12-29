@@ -348,11 +348,12 @@ describe("MainTest", () => {
     }));
   });
   test("offlineWithACloudModelSaysOfflineModeRefusedIt", async () => {
+    // An address of no network (RFC 5737): a name would be looked up, and one lost answer of a name server takes the whole time limit.
     const c = new Cli();
     for (const scheme of ["https", "http"]) {
-      c.settings(model(scheme + "://api.example.com/v1"));
+      c.settings(model(scheme + "://203.0.113.5/v1"));
       expect(await c.run("--offline", "-p", "hi")).toBe(1);
-      expect(c.err).toContain("jharness: m at api.example.com isn't allowed in offline mode, which reaches only models on this machine or a private IP address, and hosts an allow rule names. " +
+      expect(c.err).toContain("jharness: m at 203.0.113.5 isn't allowed in offline mode, which reaches only models on this machine or a private IP address, and hosts an allow rule names. " +
         "Run again with --model NAME, or without offline mode.");
       expect(c.err).not.toMatch(/Check the server|trying again/);
     }
