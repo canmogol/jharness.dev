@@ -1,6 +1,6 @@
 # Spec 250 — Test strength
 
-Status: Draft · Phase: Bun · Created: 2026-12-29
+Status: Done · Phase: Bun · Created: 2026-12-29
 
 ## Summary
 

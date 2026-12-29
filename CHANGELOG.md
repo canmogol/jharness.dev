@@ -1,6 +1,14 @@
 # Changelog
 
-<!-- last-commit: a77ddc62cd79e020f8c88666dda7b0087ebec63d -->
+<!-- last-commit: ad16e0c34f1f38ca5cf8b7977297e47e0d0499d9 -->
+
+## 2026-12-29 · 250 Test strength
+
+- For work on JHarness, nothing changes in the program: every night small faults are planted in its code, one at a time, on GitHub's machines, and the share that the tests notice of each file may not fall. In `src/security` each of the 655 faults is noticed by a test or has a reason why it changes nothing; before, 134 went unnoticed. In the network rules and the proxy it is the same for 893 faults, of which 157 went unnoticed. No fault in the program that matters came out of it.
+- Still weak: the tests notice 62 % of the faults in the engine's main file. That comes next.
+- `scripts/mutants.ts` plants faults on your machine too, but only behind a wall, and never in code that may start or end a process.
+- Also every night: a floor for how much code the tests reach, new input for four parsers, and the tests that need real language servers, Maven or a browser. A test that is skipped without a listed reason fails CI.
+- Tests that judged by the clock have more room or count processor time, so a busy machine no longer fails them.
 
 ## 2026-12-29 · 248 Letting go of old results
 

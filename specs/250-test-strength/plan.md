@@ -1,6 +1,6 @@
 # Plan 250 — Test strength
 
-Spec: `spec.md` · Status: Draft · Created: 2026-12-29
+Spec: `spec.md` · Status: Done · Created: 2026-12-29
 
 ## Constitution check
 
