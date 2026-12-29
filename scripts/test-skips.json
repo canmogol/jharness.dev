@@ -15,7 +15,8 @@
       "linux",
       "macos"
     ],
-    "reason": "Needs the real language servers, which CI doesn't install for a pull request",
+    "reason": "Needs the real language servers: the nightly job `real-tools` has them",
+    "nightly": true,
     "tests": [
       "test/lsp/realservers.test.ts"
     ]
@@ -25,7 +26,8 @@
       "linux",
       "macos"
     ],
-    "reason": "Needs a JDK that only its owner can change, and Maven's install plugin in ~/.m2, which the runners don't have",
+    "reason": "Needs a JDK that only its owner can change, and Maven's install plugin in ~/.m2: the nightly job `real-tools` has them",
+    "nightly": true,
     "tests": [
       "test/process/background.test.ts: ProxyNetworkTest",
       "test/process/buildtools.test.ts: BuildToolsTest > mavenInstallWithParameters"
@@ -36,7 +38,8 @@
       "linux",
       "macos"
     ],
-    "reason": "Needs Playwright with its Chromium",
+    "reason": "Needs Playwright with its Chromium: the nightly job `real-tools` has them",
+    "nightly": true,
     "tests": [
       "test/web/realbrowser.test.ts"
     ]

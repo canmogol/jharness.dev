@@ -10,6 +10,8 @@ test/ by the time each took, and takes a file it has no time for as well, so a n
   test-files.py skips REPORTS TARGET [LIST]
                                       fails on a test that was skipped on this target (linux-amd64) and isn't in the list
                                       (scripts/test-skips.json), and on an entry there whose test ran here or isn't there any more
+  test-files.py nightly REPORTS [LIST]
+                                      fails unless every test ran that the list says the nightly run has ("nightly": true)
   test-files.py contained INSIDE OUTSIDE FOLDER...
                                       fails unless every test under these folders that ran OUTSIDE also ran INSIDE, a
                                       container: one that is skipped or missing only there would leave a hole nobody sees
@@ -91,11 +93,11 @@ def covers(entry, test):
 
 
 def skip_list(path):
-    """[(systems, reason, tests)], after a look at whether the list keeps to its own rules."""
+    """[(systems, tests, nightly)], after a look at whether the list keeps to its own rules."""
     with open(path, encoding="utf-8") as f:
-        entries = [(e.get("systems") or [], (e.get("reason") or "").strip(), e.get("tests") or []) for e in json.load(f)]
+        entries = [(e.get("systems") or [], (e.get("reason") or "").strip(), e.get("tests") or [], e.get("nightly") is True) for e in json.load(f)]
     wrong, where = [], {}
-    for systems, reason, tests in entries:
+    for systems, reason, tests, _ in entries:
         if not reason:
             wrong.append(f"no reason is given for {', '.join(tests)}")
         if not systems or not set(systems) <= set(SYSTEMS) or not tests:
@@ -108,11 +110,11 @@ def skip_list(path):
             wrong.append(f"{t} is a security test, and may not be skipped on both Linux and macOS")
     if wrong:
         raise SystemExit("\n".join(f"::error::{path}: {w}" for w in wrong))
-    return entries
+    return [(systems, tests, nightly) for systems, _, tests, nightly in entries]
 
 
 def skips(folder, target, path=SKIPS):
-    here = [t for systems, _, tests in skip_list(path) if any(target == s or target.startswith(s + "-") for s in systems) for t in tests]
+    here = [t for systems, tests, _ in skip_list(path) if any(target == s or target.startswith(s + "-") for s in systems) for t in tests]
     left, went, bad = set(), set(), []
     for root in last_attempts(folder):
         for case in root.iter("testcase"):
@@ -130,6 +132,23 @@ def skips(folder, target, path=SKIPS):
         print("::error::" + b)
     if not bad:
         print(f"test-files: all {len(left)} tests skipped on {target} have their reason in {os.path.basename(path)}")
+    return 1 if bad else 0
+
+
+def nightly(folder, path=SKIPS):
+    wanted = [t for _, tests, at_night in skip_list(path) if at_night for t in tests]
+    if not wanted:
+        raise SystemExit(f"test-files: {path} has no test for the nightly run")
+    cases, bad = [(named(c), c.find("skipped") is None) for root in reports(folder) for c in root.iter("testcase")], []
+    for e in wanted:
+        mine = [(t, ok) for t, ok in cases if covers(e, t)]
+        if not mine:
+            bad.append(f"{e} isn't in the reports")
+        bad += [f"{t} was skipped, and the nightly run is there for it" for t, ok in mine if not ok]
+    for b in sorted(set(bad)):
+        print("::error::" + b)
+    if not bad:
+        print(f"test-files: all of the {len(wanted)} entries for the nightly run ran")
     return 1 if bad else 0
 
 
@@ -166,6 +185,8 @@ def main(argv):
         return contained(*argv[1:])
     if len(argv) in (3, 4) and argv[0] == "skips":
         return skips(*argv[1:])
+    if len(argv) in (2, 3) and argv[0] == "nightly":
+        return nightly(*argv[1:])
     if len(argv) in (2, 3) and argv[0] == "ran":
         return ran(*argv[1:])
     if len(argv) == 2 and argv[0] in ("skipped", "times"):

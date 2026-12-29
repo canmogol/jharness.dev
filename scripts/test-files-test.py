@@ -121,6 +121,17 @@ class Cases(unittest.TestCase):
             self.assertEqual(1, code, out)
             self.assertIn(says, out)
 
+    def test_the_nightly_run_has_what_the_list_says(self):
+        path = os.path.join(self.root, "skips.json")
+        for test, code in (("XTest > one", 0), ("XTest > two", 1), ("XTest", 1), ("XTest > gone", 1)):
+            write(path, json.dumps([{"systems": ["linux"], "reason": "r", "nightly": True, "tests": ["test/a.test.ts: " + test]},
+                                    {"systems": ["macos"], "reason": "not at night", "tests": ["test/a.test.ts: other"]}]))
+            got, out = self.run_it("nightly", self.reports, path)
+            self.assertEqual(code, got, test + out)
+            self.assertIn({"XTest > one": "all of the 1 entries", "XTest > gone": "isn't in the reports"}.get(test, "XTest > two was skipped"), out)
+        write(path, "[]")
+        self.assertNotEqual(0, self.run_it("nightly", self.reports, path)[0])
+
     def test_a_security_test_runs_on_linux_or_macos(self):
         test, two = "test/security/suite.test.ts: SecuritySuiteTest > ESC-01", (["linux"], "r", ["test/a.test.ts: XTest > two"])
         for entries in ([(["linux", "macos"], "r", [test])], [(["linux-amd64"], "r", [test]), (["macos"], "r", ["test/security/suite.test.ts: SecuritySuiteTest"])]):

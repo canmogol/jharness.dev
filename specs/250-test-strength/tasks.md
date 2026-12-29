@@ -1,7 +1,7 @@
 # Tasks 250 — Test strength
 
 - [x] T001 The list of skips and its gate, with planted reports (AC-01, AC-02)
-- [ ] T002 The nightly job with real tools; take out the comparison with the old helper (AC-03)
+- [x] T002 The nightly job with real tools (AC-03). The comparison with the old helper stays: it needs only the ids stored beside it and the weights, and the job `programs` runs it on every target
 - [x] T003 Limits by the clock (AC-09)
 - [x] T004 `scripts/mutants.ts`: places, copies, the choice of tests, the report; its own test, and the refusal outside CI first (AC-04, AC-11)
 - [ ] T005 Survivors in `src/security` (AC-06)

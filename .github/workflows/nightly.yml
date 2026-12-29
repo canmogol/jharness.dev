@@ -265,6 +265,55 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
+  # Spec 250: the tests that no other job runs, as they need real language servers, a JVM with Maven, or a real browser. scripts/real-tools.sh has each by its
+  # version and checksum, and scripts/test-skips.json says which tests these are: one that is skipped here fails the job.
+  real-tools:
+    if: inputs.only != 'containers'
+    name: real tools
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # With the build tools, as Go is among them.
+      - uses: ./.github/actions/host-setup
+        with:
+          build-tools: "true"
+
+      # The browser test watches a session in tmux.
+      - name: Real tools
+        run: |
+          sudo apt-get install -y -q tmux
+          scripts/real-tools.sh "$HOME/real-tools"
+
+      - name: Programs
+        run: ./build.sh
+
+      - name: Tests with real tools
+        run: |
+          . ./env.sh
+          . "$HOME/real-tools/env.sh"
+          mkdir -p "$RUNNER_TEMP/reports"
+          bun test ./test/lsp/realservers.test.ts ./test/process/background.test.ts ./test/process/buildtools.test.ts ./test/web/realbrowser.test.ts \
+            --reporter=junit --reporter-outfile="$RUNNER_TEMP/reports/TEST-real-tools.xml"
+
+      - name: None of them was skipped
+        if: success() || failure()
+        run: python3 -I scripts/test-files.py nightly "$RUNNER_TEMP/reports" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: real-tools-reports
+          path: ${{ runner.temp }}/reports/
+          retention-days: 14
+          if-no-files-found: ignore
+
   # Spec 247: the container's system call filter starts from Docker's default at a pinned commit. This says when Docker's has changed; nothing fails.
   container-base:
     name: container profile's base
