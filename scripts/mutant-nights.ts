@@ -106,6 +106,7 @@ const open = (f: Fault): boolean => f.result === "survived" && f.reason === null
 function whole(parts: readonly FileResult[]): FileResult {
   const all = <T>(of: (r: FileResult) => readonly T[]): T[] => parts.flatMap(of), first = parts[0]!;
   return { ...first, faults: all(r => r.faults).sort((a, b) => a.start - b.start || a.end - b.end), leftOut: [...new Set(all(r => r.leftOut))].sort(),
+    alone: Object.fromEntries([...new Set(all(r => Object.keys(r.alone)))].sort().map(t => [t, parts.reduce((a, r) => a + (r.alone[t] ?? 0), 0)])),
     notRun: [...new Set(all(r => r.notRun))].sort(), seconds: parts.reduce((a, r) => a + r.seconds, 0) };
 }
 /** Three places, rounded down: a share is held against what is written here. Faults that weren't tried count as noticed: it can't get better than that. */
@@ -118,7 +119,7 @@ const code = (s: string): string => { const one = oneLine(s), cut = one.length >
 /** The night as Markdown, and what is wrong: a share that fell, a job without a result, a test that fails without a fault. */
 export function result(date: string, parts: readonly Part[], stored: Shares, untested: readonly string[] = []): { text: string; wrong: string[] } {
   const wrong: string[] = [], late: string[] = [], rows: string[] = [], survivors: string[] = [], paste: string[] = [];
-  const changed: string[] = [], untried: string[] = [], broken = new Set<string>(), by = new Map<string, FileResult[]>();
+  const changed: string[] = [], alone: string[] = [], untried: string[] = [], broken = new Set<string>(), by = new Map<string, FileResult[]>();
   for (let job = 1; job <= JOBS; job++) {
     const mine = parts.filter(p => p.job === job);
     if (mine.length !== 1 || mine[0]!.date !== date) wrong.push(`job ${job} has no result of ${date}`);
@@ -138,6 +139,7 @@ export function result(date: string, parts: readonly Part[], stored: Shares, unt
       n(f => f.result === "noticed"), n(f => f.result === "timed out"), n(f => f.reason !== null), n(open)];
     rows.push(`| \`${file}\` | ${counts.join(" | ")} | ${done ? is : "—"} | ${before?.share ?? "—"} | ${Math.round(r.seconds)} |`);
     if (r.notRun.length > 0) untried.push(`- \`${file}\`: ${r.notRun.map(t => t.replace(/^test\/|\.test\.ts$/g, "")).join(", ")}`);
+    if (Object.keys(r.alone).length > 0) alone.push(`- \`${file}\`: ${Object.entries(r.alone).map(([t, k]) => `${k} by ${t}`).join(", ")}`);
     if (others) changed.push(`- \`${file}\`: ${r.tests.length} tests now`);
     if (!done) late.push(file);
     if (before !== undefined && is < before.share) {
@@ -161,6 +163,7 @@ export function result(date: string, parts: readonly Part[], stored: Shares, unt
       late.map(f => `- \`${f}\``)),
     ...part("Other tests than when the share was stored",
       "A new test, or new times in `scripts/test-times-Linux.json`, change the choice. A share may differ for that alone.", changed),
+    ...part("Noticed only by a test of the second round", "A long one that fails by chance would make a share look better than it is.", alone),
     ...part("To store", "New, better than before, or with more room. Into `scripts/mutant-shares.json`:",
       paste.length === 0 ? [] : ["```json", paste.join(",\n"), "```"]),
     ...part("Tests that load a file and were never tried",
@@ -184,13 +187,15 @@ if (import.meta.main) {
     const until = Date.now() + PLANTING_MS;
     const done: FileResult[] = [];
     let error: string | undefined;
-    try { await mutants(ROOT, [...mine.keys()], { jobs: WORKERS, until, pieces: mine, trusting: true, say: l => console.log(l), done: r => done.push(r) }); }
+    // After each file, so that a job that GitHub stops leaves what it has.
+    const save = (): void => { writeFileSync(more[1]!, JSON.stringify({ date: day, job: Number(more[0]), files: done, error } satisfies Part, null, 1) + "\n"); };
+    try { await mutants(ROOT, [...mine.keys()], { jobs: WORKERS, until, pieces: mine, trusting: true, say: l => console.log(l), done: r => { done.push(r); save(); } }); }
     catch (e) {
       error = (e as Error).message;
       console.error("::error::" + error);
       process.exitCode = 1;
     }
-    writeFileSync(more[1]!, JSON.stringify({ date: day, job: Number(more[0]), files: done, error } satisfies Part, null, 1) + "\n");
+    save();
   } else if (what === "result" && more.length === 1) {
     const folder = more[0]!, parts = [...new Bun.Glob("**/*.json").scanSync(folder)].map(f => JSON.parse(readFileSync(join(folder, f), "utf8")) as Part);
     const { text, wrong } = result(day, parts, sharesOf(ROOT), untested);

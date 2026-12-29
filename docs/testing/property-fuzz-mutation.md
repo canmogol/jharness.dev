@@ -71,6 +71,8 @@ bun scripts/mutant-nights.ts plan                    # which files have which ni
 **Which tests are tried.** In a first round the nearest to the file, then the fastest, as many as fit into 60 seconds together (`WITHIN_MS`, by
 `scripts/test-times-Linux.json`). What survives them has a second round with the file's own tests, however long they take: those that import it, are named for it, or are a
 suite of its folder (`test/security/suite.test.ts`). Any other test that loads the file is never tried, so a survivor may be noticed by one of those. The night's result lists them by file.
+A long test can fail by chance, which would look as if it had noticed the fault. So the first time one of the second round notices something in a file, it runs once more without the
+fault; when it fails then too, it counts for nothing and the night is red. The result also says how many faults only such a test noticed.
 
 **Survivors.** Write a test that notices it. When nobody could notice it, say why in `scripts/mutant-reasons.json`: that fault isn't tried at night any more. An entry is for exactly one
 place, named by its file, the classes and functions around it (`in`) and its line's text, with the code between « and ». Where a function has several alike, `nth` says which of how many

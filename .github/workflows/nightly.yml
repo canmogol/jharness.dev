@@ -275,7 +275,7 @@ jobs:
   # Spec 250: the tests that no other job runs, as they need real language servers, a JVM with Maven, or a real browser. scripts/real-tools.sh has each by its
   # version and checksum, and scripts/test-skips.json says which tests these are: one that is skipped here fails the job.
   real-tools:
-    if: inputs.only != 'containers' && inputs.only != 'strength'
+    if: inputs.only != 'containers'
     name: real tools
     runs-on: ubuntu-24.04
     timeout-minutes: 45

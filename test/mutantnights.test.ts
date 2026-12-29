@@ -59,7 +59,7 @@ const fault = (start: number, is: Fault["result"], more: Partial<Fault> = {}): F
   ({ line: start, column: 3, start, end: start + 1, code: "a < b", fault: "((a) <= (b))", within: "", in: "",
     result: is, by: null, tried: 1, reason: null, ...more });
 const file = (name: string, places: number, faults: Fault[], more: Partial<FileResult> = {}): FileResult =>
-  ({ file: name, places, faults, leftOut: [], tests: TESTS, notRun: [], seconds: 10, ...more });
+  ({ file: name, places, faults, leftOut: [], tests: TESTS, notRun: [], alone: {}, seconds: 10, ...more });
 /** Four jobs; A is cut in two, with 3 of its 4 faults noticed. */
 const TWO = { 1: [file(A, 4, [fault(1, "noticed"), fault(3, "survived")])], 2: [file(A, 4, [fault(2, "timed out"), fault(4, "noticed")])] };
 const four = (more: Partial<Record<number, FileResult[]>> = {}): Part[] =>
@@ -111,6 +111,11 @@ test("which tests were tried is said, those that never are, and when it were oth
     `${A}: the tests notice 0.75 of its faults, and 0.8 before, when other tests were tried`]);
   const long = four({ 3: [file(B, 1, [fault(1, "noticed")], { notRun: ["test/cli/long.test.ts", "test/net/slow.test.ts"] })] });
   expect(asked({}, long).text).toContain(`- \`${B}\`: cli/long, net/slow`);
+});
+test("what only a long test of the second round noticed is said, added up over the jobs", () => {
+  const long = "test/cli/long.test.ts", part = (line: number, n: number): FileResult[] => [file(B, 2, [fault(line, "noticed")], { alone: { [long]: n } })];
+  expect(asked({}, four({ 3: part(1, 1), 4: part(2, 2) })).text).toContain(`- \`${B}\`: 3 by ${long}`);
+  expect(asked({}).text).not.toContain("second round");
 });
 test("a job that stopped is wrong, and what it had done before counts", () => {
   const { wrong, text } = asked({}, four().map(p => p.job === 2 ? { ...p, error: "the tests can't be started here" } : p));

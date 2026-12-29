@@ -324,6 +324,8 @@ export interface FileResult {
   /** The test files that a fault here was tried with, those of the second round among them, and those that load the file too and were never tried. */
   readonly tests: string[];
   readonly notRun: string[];
+  /** The file's own tests that had their turn in the second round, with how many faults each noticed that no other did. */
+  readonly alone: Readonly<Record<string, number>>;
   /** What its runs took together, one after the other. */
   readonly seconds: number;
 }
@@ -401,8 +403,8 @@ export async function mutants(root: string, files: readonly string[], o: Options
       const tested = [...near, ...own].sort(), leftOut: string[] = [], text = readFileSync(join(top, file), "utf8"), faults = new Map<Place, Fault>();
       let ms = 0;
       /** Tries these places with these tests. Of one whose time is over before all had their turn, nothing is said. */
-      const round = async (left: readonly Place[], names: readonly string[]): Promise<void> => {
-        const ready: Ready[] = [];
+      const round = async (left: readonly Place[], names: readonly string[], alone = false): Promise<void> => {
+        const ready: Ready[] = [], asked = new Set<Ready>(), unsteady = new Set<Ready>();
         await shared(copies, names, async (copy, test) => {
           if (Date.now() > until) return;
           const first = !plain.has(test), run = plain.get(test) ?? copy.plain(test, 10_000 + 5 * Math.max(5000, known.get(test) ?? UNKNOWN_MS));
@@ -422,11 +424,23 @@ export async function mutants(root: string, files: readonly string[], o: Options
             if (Date.now() > until) { faults.delete(p); return; }
             const r = turns[i];
             if (r === undefined) break;
+            if (unsteady.has(r)) continue;
             // The first test that fails says enough, unless some fail without a fault.
-            const run = await copy.run(r.test, 5000 + Math.min(4 * r.run.ms, 60_000 + 2 * r.run.ms), { change, bail: r.run.ok });
+            const limit = 5000 + Math.min(4 * r.run.ms, 60_000 + 2 * r.run.ms), run = await copy.run(r.test, limit, { change, bail: r.run.ok });
             tried++;
             ms += run.ms;
             if (same(run, r.run)) continue;
+            // Long tests may fail by chance, and here nothing but this one says that the fault is noticed: so it is asked once more without a fault.
+            if (alone && !asked.has(r)) {
+              asked.add(r);
+              const again = await copy.run(r.test, limit, { bail: r.run.ok });
+              ms += again.ms;
+              if (!same(again, r.run)) {
+                unsteady.add(r);
+                leftOut.push(`${r.test}, now and then,`);
+                continue;
+              }
+            }
             r.found++;
             [result, by] = [run.timedOut ? "timed out" : "noticed", r.test];
             break;
@@ -437,9 +451,10 @@ export async function mutants(root: string, files: readonly string[], o: Options
       const mine = all.filter((p, i) => (piece === undefined || piece.mine.includes(i % piece.of)) && (o.only?.(p) ?? true));
       await round(mine, near);
       const left = mine.filter(p => faults.get(p)?.result === "survived" && !(o.trusting === true && excused.has(p)));
-      if (own.length > 0 && left.length > 0) await round(left, own);
+      if (own.length > 0 && left.length > 0) await round(left, own, true);
+      const alone = Object.fromEntries(own.map(t => [t, left.filter(p => faults.get(p)?.by === t).length]).filter(([, k]) => k !== 0)) as Record<string, number>;
       const r: FileResult = { file, places: all.length, faults: mine.flatMap(p => faults.get(p) ?? []), leftOut: leftOut.sort(), tests: tested,
-        notRun: [...far.keys()].filter(t => !tested.includes(t)).sort(), seconds: Math.round(ms / 100) / 10 };
+        notRun: [...far.keys()].filter(t => !tested.includes(t)).sort(), alone, seconds: Math.round(ms / 100) / 10 };
       o.done?.(r);
       out.push(r);
       say(told1(r));

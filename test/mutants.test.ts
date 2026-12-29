@@ -1,5 +1,5 @@
 // scripts/mutants.ts: it plants nothing where a fault could end the user's processes, what it plants elsewhere stays behind its wall, and it finds a hole in the tests.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,8 @@ import { modules } from "../scripts/modules.ts";
 import { cleanUp, dir, file, link, temp } from "./support/help.ts";
 
 afterEach(cleanUp);
+// Some of these start the linter forty times.
+setDefaultTimeout(60_000);
 const ROOT = join(import.meta.dir, ".."), LINUX = process.platform === "linux";
 const mine: Machine = { platform: "linux", env: {}, bwrap: "/usr/bin/bwrap" }, ci: Machine = { ...mine, env: { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" } };
 /** A repository with these files. */
@@ -124,7 +126,7 @@ describe.if(LINUX)("planted faults", () => {
     for (const old of [reason(at.replace("10", "11"), "gone"), reason(at, " ")])
       await expect(plant(repo({ ...hole, ...old }))).rejects.toThrow("not exactly one such place: src/a.ts");
     expect(left(await plant(repo({ "src/a.ts": SMALL, "test/other.test.ts": `${head}test("x", () => { expect(1).toBe(1); });\n` })))).toEqual(["((n) <= (10))"]);
-  }, 60_000);
+  });
   test("a night plants a piece of a file, stops when its time is over, and leaves out what has a reason", async () => {
     const within = "export const small = (n: number): boolean => «n < 10» && n > 1;", reason = "nobody asks for 10";
     const root = repo({ "src/a.ts": within.replace(/[«»]/g, "") + "\n",
@@ -137,7 +139,7 @@ describe.if(LINUX)("planted faults", () => {
     expect(pieces.map(p => p.places)).toEqual([3, 3]);
     expect(pieces.map(p => p.faults.map(f => f.fault))).toEqual([[all.faults[0]!.fault, all.faults[2]!.fault], [all.faults[1]!.fault]]);
     expect(await night({ until: 0 })).toMatchObject({ places: 3, faults: [], seconds: 0 });
-  }, 60_000);
+  });
   test("one that survives the near tests has a second round with the file's own, however long they take, and the others are named", async () => {
     const own = `${head}import { small } from "../src/a.ts";\ntest("at the edge", () => { expect(small(10)).toBe(false); });\n`;
     const root = repo({ "src/a.ts": SMALL, "test/own.test.ts": own, "src/b.ts": 'export * from "./a.ts";\n', "test/far.test.ts": own.replace("a.ts", "b.ts"),
@@ -145,8 +147,18 @@ describe.if(LINUX)("planted faults", () => {
       "scripts/test-times-Linux.json": JSON.stringify({ files: { "test/own.test.ts": 900_000, "test/far.test.ts": 900_000, "test/near.test.ts": 10 } }) });
     const [r] = await plant(root);
     expect(r!.faults.map(f => [f.result, f.by])).toEqual([["noticed", "test/own.test.ts"]]);
-    expect([r!.tests, r!.notRun]).toEqual([["test/near.test.ts", "test/own.test.ts"], ["test/far.test.ts"]]);
-  }, 60_000);
+    expect([r!.tests, r!.notRun, r!.alone]).toEqual([["test/near.test.ts", "test/own.test.ts"], ["test/far.test.ts"], { "test/own.test.ts": 1 }]);
+  });
+  test("a long test that fails now and then without a fault says nothing, and is named", async () => {
+    // It passes only while its lines are counted, which is the run without a fault that all others are held against.
+    const chance = `${head}import { readFileSync } from "node:fs";\nimport { small } from "../src/a.ts";\n`
+      + `test("by chance", () => { small(10); expect(readFileSync("/proc/self/cmdline", "utf8")).toContain("--coverage"); });\n`;
+    const root = repo({ "src/a.ts": SMALL, "test/own.test.ts": chance, "test/near.test.ts": LOADS,
+      "scripts/test-times-Linux.json": JSON.stringify({ files: { "test/own.test.ts": 900_000, "test/near.test.ts": 10 } }) });
+    const [r] = await plant(root);
+    expect(r!.faults.map(f => [f.result, f.by])).toEqual([["survived", null]]);
+    expect([r!.leftOut, r!.alone]).toEqual([["test/own.test.ts, now and then,"], {}]);
+  });
   test("a run that never starts is no noticed fault: it is tried again, and then nothing is said at all", async () => {
     const root = repo({ "src/a.ts": SMALL, "test/a.test.ts": LOADS }), before = process.env["PATH"], real = Bun.which("systemd-run")!;
     const at = async (fails: string): Promise<FileResult[]> => {
@@ -160,25 +172,25 @@ describe.if(LINUX)("planted faults", () => {
     expect((await at("2|3"))[0]!.faults.map(f => f.result)).toEqual(["survived"]);
     await expect(at("[2-9]")).rejects.toThrow("the tests can't be started here: no bus");
     await expect(at("*")).rejects.toThrow("the tests can't be started here: no bus");
-  }, 60_000);
+  });
   test("one that keeps the test file from loading is noticed", async () => {
     const root = repo({ "src/a.ts": 'const on = true;\nif (!on) throw new Error("no");\n', "test/a.test.ts": LOADS });
     expect((await plant(root))[0]!.faults.filter(f => f.fault === "false").map(f => f.result)).toEqual(["noticed"]);
-  }, 60_000);
+  });
   test("a run sees nothing of the environment it was started from", async () => {
     const name = "MADE_UP_KEY", root = repo({ "src/a.ts": SMALL, "test/a.test.ts": `${head}import { readdirSync, readFileSync } from "node:fs";\nimport "../src/a.ts";
 test("environ", () => { for (const p of readdirSync("/proc").filter(p => /^[0-9]+$/.test(p)))
   expect(readFileSync("/proc/" + p + "/environ", "utf8")).not.toContain("${name}"); });\n` });
     process.env[name] = "x";
     try { expect((await plant(root))[0]!.leftOut).toEqual([]); } finally { delete process.env[name]; }
-  }, 60_000);
+  });
   test("one that never ends counts as noticed, and a test that fails without a fault is left out by name", async () => {
     const root = repo({ "src/a.ts": "export const up = (n: number): number => { let i = 0; while (!(i >= n)) i++; return i; };\nexport const off = (): boolean => false;\n",
       "test/a.test.ts": `${head}import { off, up } from "../src/a.ts";\ntest("up", () => { expect(up(0)).toBe(0); });\ntest("broken", () => { expect(off()).toBe(true); });\n` });
     const [r] = await plant(root);
     expect(r!.leftOut).toEqual(["test/a.test.ts: broken"]);
     expect(r!.faults.map(f => [f.fault, f.result])).toEqual([["(!!(i >= n))", "timed out"], ["((i) > (n))", "noticed"], ["true", "survived"]]);
-  }, 60_000);
+  });
   test("what one writes doesn't get out", async () => {
     const marker = `.mutants-${crypto.randomUUID()}`, outside = join(userInfo().homedir, marker);
     // The fault turns the write on, and the test notices only a write that really went through: in the home that is there, which is empty.
@@ -191,7 +203,7 @@ export function write(): string { const home = userInfo().homedir, f = home + "/
       expect(existsSync(outside)).toBeFalse();
       expect(readFileSync(join(root, "src/a.ts"), "utf8")).toContain("if (false)");
     } finally { rmSync(outside, { force: true }); }
-  }, 60_000);
+  });
   test("the wall leaves no way to the machine", async () => {
     using server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("reached") });
     const root = repo({ "src/a.ts": SMALL }), copy = join(root, "work/copy"), run = process.env["XDG_RUNTIME_DIR"] ?? "/run/user/0";
