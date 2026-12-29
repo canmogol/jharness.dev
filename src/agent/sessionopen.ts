@@ -54,7 +54,7 @@ import { FunctionStore } from "./functionstore.ts";
 import { pluginAgent, toolsGate } from "./gates.ts";
 import { HookRunner } from "./hookrunner.ts";
 import { memoryNotice } from "./memorynotice.ts";
-import { MountStore } from "./mountstore.ts";
+import { MountStore, tooWide } from "./mountstore.ts";
 import { Opening } from "./opening.ts";
 import { PlanState } from "./planstate.ts";
 import { plugins } from "./pluginrunner.ts";
@@ -236,7 +236,12 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   opening.keep(() => builds.close());
   builds.useProcessLimits(settings.processes.max, settings.processes.outputChars);
   // Spec 212 (D-248): the session's home too, so that its .jharness is out of reach as the user's is.
-  const files = new FilePolicy(ws, { mounts: settings.files.mounts, deny, projectDeny, onSpent, home });
+  const mounts = [...new Set(settings.files.mounts)].filter(m => {
+    const wide = tooWide(m, home);
+    if (wide !== null) notice(`files.mounts in the settings has a folder that isn't mounted: ${wide}`);
+    return wide === null;
+  });
+  const files = new FilePolicy(ws, { mounts, deny, projectDeny, onSpent, home });
   builds.useDenyList(files.denyList);
   const search = makeSearch(ws, runner, settings.timeouts, files.denyList, () => files.mounts, { places: () => files.hiddenPlaces(),
     hidden: p => files.hidden(p) });

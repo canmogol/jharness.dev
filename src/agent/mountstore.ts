@@ -10,6 +10,7 @@ import { readText } from "../events/readtext.ts";
 import * as RealPath from "../events/realpath.ts";
 import { inSlices } from "../events/slices.ts";
 import type { FilePolicy } from "../security/filepolicy.ts";
+import { userHome } from "../process/hostpaths.ts";
 import { forChange, look, put, text, type Places } from "./extensionfiles.ts";
 
 /** Where a mount lives: the project's settings, the user's, or only this session. */
@@ -24,6 +25,24 @@ export const WHERE: Readonly<Record<Scope, string>> = {
 const FILE = "settings.json", MAX_BYTES = ProjectFolder.MAX_FILE_BYTES;
 /** The most mounts of one settings file that `list` looks at: each is asked of the disk. */
 const MAX_LISTED = 1000;
+
+/**
+ * Why a folder is never mounted, by /mount, by api.requestMount or by files.mounts in the settings (D-115): it is the whole file system, or a home or a folder
+ * that holds one; null when it is neither. Both the session's home and the user's own count, by each path that macOS shows them at, and wherever the disk says
+ * that the folder is the same.
+ * @param real the folder's real path
+ */
+export function tooWide(real: string, home: string): string | null {
+  if (real === "/") return "/ is the whole file system; mount the folders the agent needs instead";
+  const key = F.fileKey(real);
+  for (const h of [home, userHome()]) {
+    const at = RealPath.orAbsolute(h);
+    let holds = RealPath.bothNames(at).some(n => P.startsWith(n, real));
+    for (let up: string | null = at; up !== null && !holds; up = P.parent(up)) holds = key !== null && F.isDirectory(up) && F.fileKey(up) === key;
+    if (holds) return real + " holds your home folder; mount a project folder inside it instead";
+  }
+  return null;
+}
 
 export class MountStore {
   readonly #home: string;
@@ -70,11 +89,10 @@ export class MountStore {
     if (!P.isAbsolute(raw)) throw new Error(path + " must be an absolute path");
     if (RealPath.reserved(raw)) throw new Error(path + " starts with a name macOS keeps for itself; give the folder's plain path");
     if (!F.isDirectory(raw)) throw new Error(path + " is not a folder");
-    let real: string, home: string, workspace: string;
-    try { [real, home, workspace] = [RealPath.of(raw), RealPath.of(this.#home), RealPath.of(this.#workspace)]; }
+    let real: string, home: string, workspace: string, wide: string | null;
+    try { [real, home, workspace] = [RealPath.of(raw), RealPath.of(this.#home), RealPath.of(this.#workspace)]; wide = tooWide(real, this.#home); }
     catch (e) { throw new Error(`can't read ${path}: ${(e as Error).message}`); }
-    if (real === "/") throw new Error("the whole file system can't be mounted");
-    if (RealPath.bothNames(home).some(h => P.startsWith(h, real))) throw new Error(real + " holds your home folder; mount a project folder inside it instead");
+    if (wide !== null) throw new Error(wide);
     if (P.startsWith(real, workspace)) throw new Error(real + " is in the workspace, which the agent can already read");
     if (P.startsWith(real, P.resolve(home, ".jharness"))) throw new Error(real + " is JHarness's own folder");
     // Spec 212 (D-248): nor one in or holding any JHarness folder (the user's too, ignoring case, through links).
