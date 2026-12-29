@@ -21,6 +21,17 @@ const make = (s: StandIn, limits: Partial<Limits> = {}, o: Options = {}): Engine
 /** One run of a stand-in that is ready, has read the job and then does this. */
 const run = (script: string, limits: Partial<Limits> = {}, host = NO, o: Options = {}): Promise<Result> => make(standIn(`ready(); const j = job(); ${script}`), limits, o).run("the code", host);
 
+// The first one here: once an engine couldn't be started that way, this program doesn't try it again.
+test("systemd is asked only for an engine that is to have a limit from it", async () => {
+  const asked = join(temp(), "asked"), scopeProgram = join(temp(), "systemd-run");
+  writeFileSync(scopeProgram, `#!/bin/sh\necho asked >> ${asked}\nexit 1\n`, { mode: 0o755 });
+  expect((await make(standIn('ready(); job(); done("1");'), {}, { scopeProgram }).run("", NO)).status).toBe("ok");
+  const e = new Engine(PROFILES.main, { program: ENGINE, cgroup: "none", spare: false, scopeProgram });
+  open.push(e);
+  expect((await e.run("1 + 1", NO)).value).toBe("2");
+  expect(readdirSync(join(asked, "..")), "it was never started").toEqual([]);
+});
+
 describe("what the engine's process sends", () => {
   test("a result, output and a call's answer arrive as they are", async () => {
     expect(await run('send("O", "one "); send("E", "two"); done(j.code);')).toMatchObject({ status: "ok", value: "the code", output: "one two", error: "", line: 0, limit: "" });
@@ -107,10 +118,10 @@ describe("how a run ends", () => {
     expect(r.ms).toBeLessThanOrEqual(performance.now() - t0);
   });
   test("its CPU time is all that the process used since the run began, the system's part too", async () => {
-    // By what it used and not by the clock: on a busy machine that takes longer, and no more.
-    const r = await run(`const from = process.cpuUsage(), used = () => process.cpuUsage(from);
+    // By what it used and not by the clock: on a busy machine that takes longer, and no more. What it used before is a good deal, and isn't the run's.
+    const r = await make(standIn(`while (process.cpuUsage().user < 300_000); ready(); job(); const from = process.cpuUsage(), used = () => process.cpuUsage(from);
       while (used().system < 250_000) for (let i = 0; i < 1000; i++) statSync("/");
-      const u = used(); done(String((u.user + u.system) / 1000)); next();`);
+      const u = used(); done(String((u.user + u.system) / 1000)); next();`)).run("", NO);
     expect(r.status).toBe("ok");
     expect(Math.abs(r.cpuMs - Number(r.value)), `${r.cpuMs} ms counted, ${r.value} ms used`).toBeLessThan(80);
   }, 20_000);
@@ -195,15 +206,6 @@ describe("starting and ending the process", () => {
     await until("its end", () => (MAC ? [first!, second!] : s.pids()).every(gone), 5000);
     expect(s.pids()).toHaveLength(4);
   }, 20_000);
-  test("systemd is asked only for an engine that is to have a limit from it", async () => {
-    const asked = join(temp(), "asked"), scopeProgram = join(temp(), "systemd-run");
-    writeFileSync(scopeProgram, `#!/bin/sh\necho asked >> ${asked}\nexit 1\n`, { mode: 0o755 });
-    expect((await make(standIn('ready(); job(); done("1");'), {}, { scopeProgram }).run("", NO)).status).toBe("ok");
-    const e = new Engine(PROFILES.main, { program: ENGINE, cgroup: "none", spare: false, scopeProgram });
-    open.push(e);
-    expect((await e.run("1 + 1", NO)).value).toBe("2");
-    expect(readdirSync(join(asked, "..")), "it was never started").toEqual([]);
-  });
   test("it gets nothing of this program's environment", async () => {
     const names = JSON.parse((await run("done(JSON.stringify(Object.keys(process.env)));", {}, NO, { env: { MINE: "1" } })).value!) as string[];
     expect(names).toContain("MINE");

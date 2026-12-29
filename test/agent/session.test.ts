@@ -37,7 +37,8 @@ import { ProjectRules } from "../../src/security/projectrules.ts";
 import { Workspace } from "../../src/security/workspace.ts";
 import { mkfifo, text } from "../support/files.ts";
 import { cleanUp, dir, exists, file, link, MAC, mode, SecondPath } from "../support/help.ts";
-import { gate, longest, put, refusal, runs, setup, type Setup } from "./help.ts";
+import { longestWait } from "../support/holds.ts";
+import { gate, put, refusal, runs, setup, type Setup } from "./help.ts";
 
 afterEach(cleanUp);
 
@@ -382,8 +383,8 @@ describe("HomeWorkspaceTest", () => {
   test("a settings file of many mounts leaves the prompt live", async () => {
     const s = setup(), other = dir(s.tmp, "other"), m = store(s);
     put(s.workspace, "settings.json", JSON.stringify({ files: { mounts: Array.from({ length: 100_000 }, () => "/usr/lib") } }));
-    const held = await longest(async () => { await m.list(); await m.add(other, "project", "user"); });
-    expect(held).toBeLessThan(150);
+    const { longest } = await longestWait(async () => { await m.list(); await m.add(other, "project", "user"); });
+    expect(longest).toBeLessThan(150);
     expect(text(join(s.workspace, ".jharness/settings.json"))).toContain(other);
     expect((await m.remove(other, "user"))).toContain("removed from .jharness/settings.json");
   });
@@ -686,9 +687,9 @@ describe("HookFromRuleTest", () => {
     expect(await FromRule.parse(reply("x\n".repeat(33_000), CASES))).toEqual({ problem: "the hook is larger than 64 KB" });
     expect(await FromRule.parse(reply("é\n".repeat(22_000), CASES)), "by its bytes").toEqual({ problem: "the hook is larger than 64 KB" });
     let r: unknown;
-    const big = reply("x\n".repeat(3_000_000), CASES), held = await longest(async () => { r = await FromRule.parse(big); });
+    const big = reply("x\n".repeat(3_000_000), CASES), { longest } = await longestWait(async () => { r = await FromRule.parse(big); });
     expect(r).toEqual({ problem: "the hook is larger than 64 KB" });
-    expect(held).toBeLessThan(200);
+    expect(longest).toBeLessThan(200);
   });
   test("thePromptNamesTheRuleTheFormatAndThatNothingIsWritten", async () => {
     const p = FromRule.prompt(RULE, "AGENTS.md");

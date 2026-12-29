@@ -2,7 +2,7 @@
   "src/engine/agentengine.ts": {"share": 0.666, "seconds": 1190, "tests": "3b500193"},
   "src/engine/engine.ts": {"share": 0.623, "seconds": 21964, "tests": "923023d7"},
   "src/engine/mac.ts": {"share": 0, "seconds": 125, "tests": "ed1def7c"},
-  "src/engine/seccomp.ts": {"share": 0.8, "seconds": 582, "tests": "ed1def7c"},
+  "src/engine/seccomp.ts": {"share": 0.75, "seconds": 582, "tests": "ed1def7c"},
   "src/engine/wire.ts": {"share": 0.682, "seconds": 1761, "tests": "2e221de5"},
   "src/net/address.ts": {"share": 1, "seconds": 114, "tests": "927c2af0"},
   "src/net/bitbucketcloud.ts": {"share": 0.68, "seconds": 380, "tests": "5de91b3a"},

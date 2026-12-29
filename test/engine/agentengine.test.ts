@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { forModel, type AgentEngine } from "../../src/engine/agentengine.ts";
 import { Clock, Engine, noScope, PROFILES, type Host, type Options } from "../../src/engine/engine.ts";
 import { MB, texts } from "../../src/engine/wire.ts";
+import { MARK } from "../../src/events/kin.ts";
 import { limitNow } from "../../src/events/memorylimit.ts";
 import { ENGINE, engine, files } from "../support/engine.ts";
 
@@ -179,8 +180,8 @@ describe("what a block starts with", () => {
   });
 });
 
-/** Processes whose command line names this test's engine. */
-const running = (): string[] => Bun.spawnSync(["pgrep", "-f", ENGINE.split("/").slice(-4).join("/").replace("../", "")], { env: {} }).stdout.toString().trim().split("\n").filter(Boolean);
+/** The engines that this program started, and not those of a test that runs beside it: on Linux by the mark that each gets, on macOS, which has none, by their path. */
+const running = (): string[] => Bun.spawnSync(["pgrep", "-f", process.platform === "linux" ? MARK : ENGINE.split("/").slice(-4).join("/").replace("../", "")], { env: {} }).stdout.toString().trim().split("\n").filter(Boolean);
 /** Runs a script that owns the whole worker. */
 const owned = async (code: string, limits = {}, o: Options = {}, host: Host = files): Promise<Awaited<ReturnType<Engine["run"]>>> => {
   const e = new Engine({ ...PROFILES.main, ...limits }, { program: ENGINE, cgroup: "none", owned: true, ...o });
