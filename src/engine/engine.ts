@@ -435,6 +435,8 @@ export class Engine {
     if (this.#o.spare) this.#next = this.#worker();
   }
 
+  /** Why the system lets no engine start, where that is found out only after this one was made. */
+  set without(why: string | null) { this.#o.without = why; }
   /** A new process, or null when it can't be started; the run that needs it says why. */
   #worker(): Worker | null {
     try { return new Worker(this.#fitting(), this.#o); }

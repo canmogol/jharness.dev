@@ -85,6 +85,8 @@ export class AgentEngine {
   }
   /** Esc: ends the running block, if any, which then returns `cancelled`. */
   cancel(): void { this.#engine.cancel(); }
+  /** Why no engine can start here, where that is known only now. */
+  set without(why: string | null) { this.#engine.without = why; }
   /** Between two turns no process waits for the next block. */
   rest(): void { this.#engine.rest(); }
   wake(): void { this.#engine.wake(); }

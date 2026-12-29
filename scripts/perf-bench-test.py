@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Checks scripts/perf-bench.py (spec 158) on stand-in binaries and small result files. Run by the lint job:
+"""Checks scripts/perf-bench.py (specs 158 and 252) on stand-in binaries and small result files. Run by the lint job:
 `python3 -I scripts/perf-bench-test.py`."""
+import importlib.util
 import json
 import os
 import stat
@@ -10,6 +11,10 @@ import tempfile
 import unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "perf-bench.py")
+
+spec = importlib.util.spec_from_file_location("perf_bench", SCRIPT)
+B = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(B)
 
 FAKE_JHARNESS = """\
 import sys
@@ -59,8 +64,13 @@ def read(path):
         return json.load(f)
 
 
+def measured(**values):
+    """Results whose best run, median and first run are all the same."""
+    return {k: {"best": v, "median": v, "first": v} for k, v in values.items()}
+
+
 def results(tmp, **medians):
-    return write(tmp, "results.json", {"metrics": {k: {"median": v, "first": v} for k, v in medians.items()}})
+    return write(tmp, "results.json", {"metrics": measured(**medians)})
 
 
 class MeasureTest(unittest.TestCase):
@@ -71,6 +81,7 @@ class MeasureTest(unittest.TestCase):
             self.assertEqual(0, code, text)
             m = read(out)["metrics"]
             self.assertEqual(6.0, m["isolate_create_ms"]["median"])
+            self.assertEqual(4.0, m["isolate_create_ms"]["best"])
             self.assertEqual(12.0, m["isolate_first_ms"]["median"])
             self.assertEqual(2.0, m["isolate_run_ms"]["median"])
             self.assertEqual(30.0, m["isolate_run_ms"]["first"])
@@ -86,6 +97,24 @@ class MeasureTest(unittest.TestCase):
             self.assertTrue(0 < m["startup_ms"]["median"] < 5000, m)
             # A Python process: some megabytes, not kilobytes or gigabytes (the unit differs by OS).
             self.assertTrue(2 < m["turn_rss_mb"]["median"] < 500, m)
+
+    def test_the_yardstick_is_built_once_and_runs_before_and_after_the_rest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = os.path.join(tmp, "log")
+            bun = fake(tmp, "bun", f"""import os, sys
+assert sys.argv[1:4] == ["build", "--compile", "--outfile"] and "sort()" in open(sys.argv[5]).read()
+open({log!r}, "a").write("built\\n")
+with open(sys.argv[4], "w") as f:
+    f.write("#!/bin/sh\\necho ran >> {log}\\n")
+os.chmod(sys.argv[4], 0o755)
+""")
+            def rest():
+                with open(log, "a", encoding="utf-8") as f:
+                    f.write("rest\n")
+            m = B.measure_machine(bun, 5, rest)["yardstick_ms"]
+            self.assertEqual(6, len(m["samples"]))
+            with open(log, encoding="utf-8") as f:
+                self.assertEqual(["built", *["ran"] * 4, "rest", *["ran"] * 2], f.read().split())
 
     def test_a_failing_binary_fails_the_measurement(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -114,17 +143,35 @@ class CompareTest(unittest.TestCase):
         self.assertIn("| Engine start, up to the answer of an empty block | ms | 5.9 |", out)
         self.assertIn("### Benchmarks, linux-amd64", out)
 
-    def test_over_the_factor_but_under_the_floor_passes(self):
-        # 3× the baseline, but only 20 ms above it: noise on a 10 ms number.
-        code, out = self.compare({"isolate_run_ms": 10.0}, isolate_run_ms=30.0)
-        self.assertEqual(0, code, out)
-        self.assertIn("| 35.0 |", out)
-
-    def test_over_the_factor_and_the_floor_fails(self):
-        code, out = self.compare({"turn_ms": 400.0, "startup_ms": 10.0}, turn_ms=700.0, startup_ms=11.0)
+    def test_over_the_factor_fails(self):
+        code, out = self.compare({"turn_ms": 400.0, "startup_ms": 10.0}, turn_ms=601.0, startup_ms=15.0)
         self.assertEqual(1, code, out)
-        self.assertIn("**fail**: 1.75× the baseline", out)
+        self.assertIn("**fail**: 1.50× the baseline", out)
         self.assertEqual(1, out.count("**fail**"), out)
+
+    def test_every_limited_metric_fails_over_its_limit(self):
+        for name, (_, _, _, limited) in B.METRICS.items():
+            code, out = self.compare({name: 100.0}, **{name: 151.0})
+            self.assertEqual(1 if limited else 0, code, out)
+            self.assertIn("**fail**: 1.51×" if limited else "shown only", out)
+
+    def test_the_best_run_counts(self):
+        text, failed, _ = B.compare({"turn_ms": {"best": 140, "median": 300, "first": 900}}, {"metrics": {"turn_ms": 100}}, "x.json")
+        self.assertEqual(set(), failed, text)
+
+    def test_a_slower_machine_gets_longer_limits_for_times_only(self):
+        base = {"yardstick_ms": 20.0, "turn_ms": 100.0, "turn_rss_mb": 70.0}
+        code, out = self.compare(base, yardstick_ms=30.0, turn_ms=224.0, turn_rss_mb=70.0)
+        self.assertEqual(0, code, out)
+        self.assertIn("1.50 times slower", out)
+        self.assertIn("| 225.0 |", out)
+        self.assertEqual(1, self.compare(base, yardstick_ms=30.0, turn_ms=226.0)[0])
+        self.assertEqual(1, self.compare(base, yardstick_ms=30.0, turn_rss_mb=106.0)[0])
+
+    def test_a_faster_machine_gets_no_shorter_ones(self):
+        code, out = self.compare({"yardstick_ms": 20.0, "turn_ms": 100.0}, yardstick_ms=10.0, turn_ms=149.0)
+        self.assertEqual(0, code, out)
+        self.assertNotIn("slower", out)
 
     def test_the_hard_limits_fail_without_a_baseline(self):
         code, out = self.compare({}, startup_ms=2100.0)
@@ -162,8 +209,67 @@ class CompareTest(unittest.TestCase):
         self.assertIn("unknown metric bogus_ms", out)
 
 
+BASE = {"metrics": {"turn_ms": 100.0, "startup_ms": 20.0}}
+
+
+class CheckTest(unittest.TestCase):
+    def check(self, *runs, base=None):
+        left = [measured(**r) for r in runs]
+        text, failed, seen = B.check(lambda: left.pop(0), BASE if base is None else base, "x.json")
+        return failed, text, len(seen)
+
+    def test_what_passes_is_measured_once(self):
+        self.assertEqual((False, 1), self.check({"turn_ms": 120, "startup_ms": 20})[::2])
+
+    def test_what_fails_twice_fails(self):
+        failed, text, n = self.check({"turn_ms": 160, "startup_ms": 31}, {"turn_ms": 170, "startup_ms": 20})
+        self.assertEqual((True, 2), (failed, n), text)
+        self.assertIn("**Failed twice**: turn_ms.", text)
+
+    def test_what_fails_once_or_each_time_something_else_passes(self):
+        self.assertEqual((False, 2), self.check({"turn_ms": 160, "startup_ms": 20}, {"turn_ms": 110, "startup_ms": 20})[::2])
+        failed, text, _ = self.check({"turn_ms": 160, "startup_ms": 20}, {"turn_ms": 110, "startup_ms": 40})
+        self.assertFalse(failed, text)
+        self.assertIn("Nothing failed twice.", text)
+
+    def test_a_missing_baseline_fails(self):
+        for base in ({}, {"metrics": {"turn_ms": 100.0}}):
+            failed, text, n = self.check({"turn_ms": 100, "startup_ms": 20}, base=base)
+            self.assertEqual((True, 1), (failed, n))
+            self.assertIn("**No baseline** for startup_ms", text)
+
+    def test_the_command_measures_all_and_a_slower_program_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bun = fake(tmp, "bun", """import os, sys
+with open(sys.argv[4], "w") as f:
+    f.write("#!/bin/sh\\n")
+os.chmod(sys.argv[4], 0o755)
+""")
+            smoke, out, base = fake(tmp, "smoke", FAKE_SMOKE), os.path.join(tmp, "out.json"), os.path.join(tmp, "linux-amd64.json")
+            args = ("--bun", bun, "--baseline", base, "--out", out)
+            program = fake(tmp, "jharness", FAKE_JHARNESS)
+            self.assertEqual(1, run("check", program, smoke, *args)[0], "without a baseline")
+            self.assertEqual(0, run("check", program, smoke, *args, "--report-only")[0])
+            self.assertEqual(0, run("update", "--baseline", base, out)[0])
+            self.assertEqual(set(B.METRICS), set(read(base)["metrics"]))
+            code, text = run("check", program, smoke, *args)
+            self.assertEqual(0, code, text)
+            slow = fake(tmp, "slow", "import time\ntime.sleep(0.1)\n" + FAKE_JHARNESS)
+            code, text = run("check", slow, smoke, *args)
+            self.assertEqual(1, code, text)
+            self.assertIn("**Failed twice**: startup_ms, turn_ms.", text)
+            self.assertEqual(set(B.METRICS), set(read(out)["again"]))
+
+
 class UpdateTest(unittest.TestCase):
-    def test_update_writes_medians_and_keeps_the_other_metrics(self):
+    def test_the_middle_of_several_runs_is_the_baseline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            b = os.path.join(tmp, "linux-amd64.json")
+            files = [write(tmp, f"{i}.json", {"metrics": {"turn_ms": {"best": v, "median": 999, "first": 999}}}) for i, v in enumerate((150, 110, 120))]
+            self.assertEqual(0, run("update", "--baseline", b, *files)[0])
+            self.assertEqual({"turn_ms": 120}, read(b)["metrics"])
+
+    def test_update_writes_the_best_runs_and_keeps_the_other_metrics(self):
         with tempfile.TemporaryDirectory() as tmp:
             b = write(tmp, "linux-aarch64.json", {"target": "linux-aarch64", "metrics": {"startup_ms": 5.0, "turn_ms": 400.0}})
             code, out = run("update", "--baseline", b, "--source", "CI run 1", results(tmp, turn_ms=512.345, isolate_run_ms=3.0))
@@ -192,6 +298,7 @@ class BaselinesTest(unittest.TestCase):
             with open(os.path.join(folder, name), encoding="utf-8") as f:
                 data = json.load(f)
             self.assertEqual(name[:-5], data["target"])
+            self.assertEqual({"yardstick_ms", *(k for k, m in B.METRICS.items() if m[3])}, set(data["metrics"]) - {"isolate_first_ms"}, name)
             with tempfile.TemporaryDirectory() as tmp:
                 code, out = run("compare", "--baseline", os.path.join(folder, name),
                                 results(tmp, **{k: v for k, v in data["metrics"].items()}))
