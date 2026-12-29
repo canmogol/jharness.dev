@@ -94,6 +94,7 @@ const WAYS: readonly (readonly [string, string, string])[] = [
   ["no-restricted-syntax", "", "run('NODE_TLS_REJECT_UNAUTHORIZED=0');"], ["no-restricted-syntax", "", "run(`NODE_TLS_REJECT_UNAUTHORIZED=${0}`);"],
   ["no-restricted-properties", "Bun.file", "Bun.file('s3://bucket/key');"],
   ["no-restricted-syntax", "", 'import { go } from "../../assets/helper.ts";'], ["no-restricted-syntax", "", 'export * from "../../examples/helper.ts";'],
+  ["no-restricted-syntax", "", 'export { go as g3 } from "../../assets/helper.ts";'],
   ["no-restricted-syntax", "", 'await import("../../assets/helper.ts");'], ["no-restricted-syntax", "", 'import { go as g2 } from "../../assets/helper.ts" with { type: "ts" };'],
   ["bun/no-restricted-text", "", "run('sh');"], ["bun/no-restricted-text", "", '["/bin/bash", "-c"];'], ["bun/no-restricted-text", "", "run(`/usr/bin/zsh`);"],
 ];
