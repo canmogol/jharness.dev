@@ -5,9 +5,6 @@ import { fullName, type Forge, type ForgeRepo } from "../net/forge.ts";
 /** The repository as a question names it: with its host unless the host is built in. */
 export const shownRepo = (forge: Forge, repo: ForgeRepo): string => forge.hosts.includes(repo.host) ? fullName(repo) : `${repo.host}/${fullName(repo)}`;
 
-/** Spec 114: the host whose git.credentials token opens pull requests, and the API it is sent to. */
-export const GITHUB = "github.com";
-
 /** The secret name to suggest for a host: GITHUB_TOKEN for github.com, GITLAB_TOKEN for gitlab.com. */
 export const suggestedSecret = (host: string): string => host.split(/[.:]/, 1)[0]!.toUpperCase().replace(/[^A-Z0-9]/g, "_") + "_TOKEN";
 /**
@@ -26,9 +23,4 @@ const UNMAPPED = /^opening a (pull request|merge request) on [^ \t\n\v\f\r]+ nee
 export function unmapped(message: string | null): { readonly noun: string; readonly product: string; readonly target: string } | null {
   const m = UNMAPPED.exec(message ?? "");
   return m && { noun: m[1]!, product: m[2]!, target: m[3]! };
-}
-/** Spec 134: the target a GitHub pull request's "no token" message names, or null for any other message. */
-export function unmappedGithubTarget(message: string | null): string | null {
-  const u = unmapped(message);
-  return u?.product === "GitHub" ? u.target : null;
 }

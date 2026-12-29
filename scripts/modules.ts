@@ -16,7 +16,7 @@ export interface Module {
 }
 
 /** A node of the tree, as far as it is looked at here. */
-interface Tree {
+export interface Tree {
   readonly type: string;
   readonly parent: Tree;
   readonly start: number;
@@ -25,11 +25,11 @@ interface Tree {
   readonly [field: string]: unknown;
 }
 interface Variable { readonly name: string; readonly references: readonly { readonly identifier: Tree }[]; readonly defs: readonly { readonly node: Tree }[] }
-interface Context {
+export interface Context {
   readonly sourceCode: { getDeclaredVariables(n: Tree): readonly Variable[] };
   report(o: { node: Tree; message: string }): void;
 }
-const node = (v: unknown): Tree | null => (v as Tree | null | undefined) ?? null, nodes = (v: unknown): readonly Tree[] => (v as readonly Tree[] | undefined) ?? [];
+export const node = (v: unknown): Tree | null => (v as Tree | null | undefined) ?? null, nodes = (v: unknown): readonly Tree[] => (v as readonly Tree[] | undefined) ?? [];
 /** A name in an import or an export, which may be written as text. */
 const nameOf = (v: unknown): string => { const n = v as { name?: string; value?: unknown }; return n.name ?? `${n.value as string}`; };
 
@@ -89,19 +89,21 @@ function create(c: Context): Record<string, (n: Tree) => void> {
 }
 export default { meta: { name: "modules" }, rules: { list: { create } } };
 
-/** The files with code in these folders, by their paths from `root`. Neither its settings nor a comment has a say. */
-export function modules(root: string, folders: readonly string[]): Map<string, Module> {
-  const own = mkdtempSync(join(tmpdir(), "modules-")), config = join(own, "bunfig.toml");
+/** What a plugin's rule `list` says of each file, by its path from `root`. Neither the settings there nor a comment has a say. */
+export function told(plugin: { readonly name: string; readonly path: string }, root: string, files: readonly string[]): Map<string, unknown> {
+  const own = mkdtempSync(join(tmpdir(), "modules-")), config = join(own, "bunfig.toml"), rule = plugin.name + "/list";
   try {
-    writeFileSync(config, `[lint]\nplugins = [${JSON.stringify(import.meta.path)}]\n[lint.rules]\n"modules/list" = "error"\n`);
-    const p = Bun.spawnSync([process.execPath, `--config=${config}`, "lint", "--no-inline-config", "--no-ignore", "--all", "-f", "json", ...folders],
+    writeFileSync(config, `[lint]\nplugins = [${JSON.stringify(plugin.path)}]\n[lint.rules]\n"${rule}" = "error"\n`);
+    const p = Bun.spawnSync([process.execPath, `--config=${config}`, "lint", "--no-inline-config", "--no-ignore", "--all", "-f", "json", ...files],
       { cwd: root, stdout: "pipe", stderr: "pipe", env: { PATH: process.env["PATH"] } });
     if (p.exitCode !== 1) throw new Error(`bun lint ended with ${p.exitCode}: ${p.stderr.toString()}`);
-    const files = JSON.parse(p.stdout.toString()) as { filePath: string; messages: { ruleId: string | null; message: string }[] }[];
-    return new Map(files.map(({ filePath, messages }) => {
-      const list = messages.find(m => m.ruleId === "modules/list");
+    const all = JSON.parse(p.stdout.toString()) as { filePath: string; messages: { ruleId: string | null; message: string }[] }[];
+    return new Map(all.map(({ filePath, messages }) => {
+      const list = messages.find(m => m.ruleId === rule);
       if (list === undefined) throw new Error(`${filePath} can't be read: ${messages[0]?.message}`);
-      return [relative(root, filePath), JSON.parse(list.message) as Module];
+      return [relative(root, filePath), JSON.parse(list.message)];
     }));
   } finally { rmSync(own, { recursive: true, force: true }); }
 }
+/** The files with code in these folders. */
+export const modules = (root: string, folders: readonly string[]): Map<string, Module> => told({ name: "modules", path: import.meta.path }, root, folders) as Map<string, Module>;

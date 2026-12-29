@@ -15,8 +15,6 @@ import { bytes, code } from "./safefs.ts";
 import { createPrivateDirs, pathFor as sessionLogFor, writeAll } from "./sessionlog.ts";
 import { inSlices } from "./slices.ts";
 
-export { MIN_SECRET, REDACTED, redact, secretHeader } from "./redact.ts";
-
 /** The most bytes of one request body or response stream logged. */
 export const MAX_BODY = 8 * 1024 * 1024;
 /** The most bytes of one body log. */

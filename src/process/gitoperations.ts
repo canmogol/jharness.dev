@@ -30,7 +30,7 @@ import { samePlace } from "./otherspellings.ts";
 import type { Grants, ProxyRoute } from "./policy.ts";
 import { endAfter, proxyRefused, type ProcessResult, type ProcessRunner } from "./runner.ts";
 
-export { checkCount, kind, network, operations, pullRead } from "./gitrequest.ts";
+export { checkCount, kind, network, pullRead } from "./gitrequest.ts";
 
 export interface GitOptions {
   /** How long a call may take without a timeoutMs of its own, and the most that may ask for (D-028), in ms. */

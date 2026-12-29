@@ -5,12 +5,11 @@ import { utf8, write } from "../events/json.ts";
 import * as P from "../events/paths.ts";
 import { inSlices } from "../events/slices.ts";
 import { asText } from "../net/jsonfields.ts";
-import { detail, together } from "./agentstore.ts";
+import { together } from "./agentstore.ts";
 import { refuse, type Definitions } from "./denieddefinitions.ts";
 import { defaultScope, folder, forChange, isFile, look, notOther, put, removeIfThere, request, scopeOf, writable, type Scope } from "./extensionfiles.ts";
 import * as Skills from "./skilllibrary.ts";
 
-export { detail };
 /** A checked save. */
 export interface Change {
   readonly name: string;

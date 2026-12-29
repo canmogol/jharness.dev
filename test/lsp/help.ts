@@ -9,11 +9,10 @@ import type { Project } from "../../src/lsp/codeedits.ts";
 import { LanguageServers } from "../../src/lsp/languageservers.ts";
 import { ChildSandbox } from "../../src/process/childsandbox.ts";
 import { ProcessRunner } from "../../src/process/runner.ts";
-import { dir, file, goesAfterTheTest } from "../support/help.ts";
+import { dir, file } from "../support/help.ts";
 import { box, main, policyOf, processesWith, sandbox, type Box } from "../support/sandbox.ts";
 import { TestProxy } from "../support/testproxy.ts";
 
-export { main };
 export const settings = (servers: Fields): LanguageServerSettings => languageServers(from(servers), "test");
 
 /** What the host's search gives a rename, by walking a small workspace; hidden folders and node_modules are left out. */
@@ -78,4 +77,3 @@ export class Kit {
 }
 /** Every text the server got, as [uri, text]. */
 export const received = (log: string): [string, string][] => readFileSync(log, "utf8").split("\n").filter(l => l !== "").map(l => parse(l) as [string, string]);
-export { dir, goesAfterTheTest };

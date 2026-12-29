@@ -3,7 +3,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as Secrets from "../../src/config/secrets.ts";
-import { BodyLog, REDACTED } from "../../src/events/bodylog.ts";
+import { BodyLog } from "../../src/events/bodylog.ts";
+import { REDACTED } from "../../src/events/redact.ts";
 import { toLine } from "../../src/events/bus.ts";
 import { parse, type Fields } from "../../src/events/json.ts";
 import { forgetReported, reported } from "../../src/llm/contextprobe.ts";

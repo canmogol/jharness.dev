@@ -35,7 +35,7 @@ Spec: `spec.md` · Status: Building · Created: 2026-12-29
 | `.constructor` | Comparing it and asking its `name` is harmless; any other use is refused |
 | `process.kill` | A permission too: six files have it |
 | Shell names, TLS checks, `homedir()`, starts by the C library | The linter takes these over as well |
-| Unused | An export that its own file uses isn't dead, so it passes, though it needn't be exported (some 270) |
+| Unused | An export that its own file uses isn't dead, so it passes, though it needn't be exported (some 220) |
 | Rules off for tests and `compare/` | Beside the untyped values: `unbound-method` and `no-implied-eval`, as they replace methods and run pieces of the page |
 
 ## What can go wrong

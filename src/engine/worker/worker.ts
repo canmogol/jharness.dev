@@ -50,8 +50,8 @@ interface Box { context: vm.Context; realm: Realm; options: (filename: string) =
 /** What goes to the console counts apart for each of these. */
 type To = "output" | "errors";
 
-/** What the realm calls out to: the host over the descriptors, or for a measurement a function in this same process. */
-let wall = {
+/** What the realm calls out to: the host, over the descriptors. */
+const wall = {
   call: (text: string): string => {
     if (Buffer.byteLength(text) > MAX_FRAME) return '{"error":"the arguments of this api call are too large"}';
     send(Kind.Call, text);
@@ -173,12 +173,6 @@ function owned(code: string): Done {
   } catch (e) {
     return { ok: false, value: null, error: String(e), line: 0 };
   }
-}
-
-/** For measurements only: the same context and wrapper inside the host's own process, with no wall at all. */
-export function runHere(job: Job, call: (text: string) => string): Done {
-  wall = { call, out: () => {}, stage: () => {} };
-  return run(job);
 }
 
 export async function worker(options: string): Promise<never> {
