@@ -336,7 +336,7 @@ JHarness goes on in TypeScript on Bun (D-310). Rows above that are still open an
 - [x] Test strength: coverage floors, nightly fuzzing, mutation tests for the security code, and a gate for tests that are skipped where they should run (D-225, spec 250)
 - [x] Nightly and weekly runs: soak, load, Linux against macOS, live evals; bounds measured with the Bun programs, engines included (spec 251)
 - [x] An alert when a new Bun version is out (spec 251); Dependabot watches the actions and development packages
-- [ ] Speed: benchmarks with limits, and a small turn that doesn't take twice as long as in 0.0.6
+- [x] Speed: benchmarks with limits, and a small turn that doesn't take twice as long as in 0.0.6 (spec 252)
 - [x] The local reviewer without a Java program: a mode of `jharness` runs Laya with the same scores, three times as fast and in a quarter of the memory; 54 MB less in each install, and nothing to download for whoever doesn't use it (D-311, spec 244)
 - [x] The system prompt in blocks that the prompt cache keeps apart: a session's first subagent and a session soon after another read what they share from Anthropic's cache instead of paying for it again (D-312, spec 245)
 - [x] Letting go of old results: file texts and command output that the agent has used are replaced by a short note that says how to get them again, rarely and in large steps, as each time loses the cache from there on (D-314, spec 248)

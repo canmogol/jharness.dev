@@ -77,8 +77,8 @@ check and license allowlist have nothing to check here. What is fetched is check
 | 0.0.6's source, for the comparisons | Its commit, in `scripts/setup.sh` |
 
 To move to another Bun: the version in `scripts/setup.sh`, its checksums in `scripts/bun.sha256`, `@types/bun` in `package.json`,
-the version in `THIRD-PARTY-NOTICES.md`, and its licenses; then every test on every system, as limits and the lock of the engine rest on how Bun
-behaves. Nobody is told of a new Bun yet (planned).
+the version in `THIRD-PARTY-NOTICES.md`, its licenses, and new baselines for the benchmarks ([benchmarks.md](benchmarks.md)); then every test on every system, as limits and the lock of the engine rest on how Bun
+behaves. The nightly run says when a new one is out (spec 251).
 
 The licenses of what is in Bun: `python3 -I scripts/bun-licenses.py write work/licenses` fetches the license files of each work that Bun's
 LICENSE.md and lock files name, and the notices of its source files, into `third-party-licenses/bun/` (a minute, half a GB in `work/`).

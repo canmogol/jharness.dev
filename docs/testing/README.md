@@ -54,7 +54,7 @@ linux-amd64, linux-aarch64 and macos-aarch64 on every pull request and push to `
 | Canary leak test | A hidden file's name or text in anything that comes out of a session; a new `api` method, git operation or kind of process without a probe | `test/security/leaksuite.test.ts`, real sessions | `tests (…)`, every target | `bun test ./test/security/leaksuite.test.ts` | 220; D-250 | [canary-leak-test.md](canary-leak-test.md) |
 | Threat model check | A threat whose named test is gone, a row with no test or gap, a suite case no threat names | `ThreatModelTest` | `tests (…)`, every target | `bun test ./test/threatmodel.test.ts` | 161; D-197 | [threat-model.md](threat-model.md) |
 | Smoke | A command, a headless turn with agent code, the log, usage, tools, models or the viewer broken in the built program | `scripts/smoke.sh`, recorded model replies | `programs`, every target; on the installed files in `release.yml`'s `install`; before the key is used in `live-eval.yml`'s `eval` | `scripts/smoke.sh bin/here` | 240 | — |
-| Benchmarks | Measured only, nothing fails: start-up, an engine's start and a run in it, a replayed turn's time and memory. Baselines and limits come with the speed spec | `scripts/perf-bench.py`, its cases `scripts/perf-bench-test.py` | `programs`, every target, in the job summary; cases in `lint` | `python3 -I scripts/perf-bench.py measure-cli BIN --out work/perf.json && python3 -I scripts/perf-bench.py compare --report-only --baseline work/baseline.json work/perf.json` | 158; D-194 (reference numbers: D-030) | [benchmarks.md](benchmarks.md) |
+| Benchmarks | Start-up, an engine's start and a run in it, a replayed turn's time and memory; each fails at 1.5 times its baseline | `scripts/perf-bench.py`, its cases `scripts/perf-bench-test.py` | `programs`, every target, in the job summary; cases in `lint` | `python3 -I scripts/perf-bench.py check BIN test/support/bench.ts --bun BUN --baseline work/base.json --out work/perf.json --report-only` | 158, 252; D-194 (reference numbers: D-030) | [benchmarks.md](benchmarks.md) |
 | TUI in a pseudo-terminal | The terminal UI's approval prompt, step, reply, `/help` and Ctrl-D broken in the binary; a closed window or SIGTERM that leaves the temp folder or the terminal's modes | `scripts/tui-pty-check.py` | `programs`, every target | `python3 -I scripts/tui-pty-check.py BIN` | 005, 228 | [manual-checks.md](manual-checks.md) |
 | Terminals that forget | The prompt in the status line, or the status line gone, in a terminal that drops the scroll region or takes the bottom rows away, as xterm.js does at a resize; and any difference on a terminal that doesn't | `test/cli/region.test.ts`, `Vt` in `test/support/vt.ts` | `tests (…)`, every target | `bun test ./test/cli/region.test.ts` | 246 | — |
 | P3 gate | The shipped custom agent and hook stop working | `scripts/p3-gate.sh` | `programs`, every target | `scripts/p3-gate.sh BIN` | roadmap P3 | [p3-gate.md](p3-gate.md) |
@@ -106,7 +106,7 @@ here or a row names one that is gone.
 | `ci-macos.yml` | `watchdog` | macOS runner watchdog | pull requests | cancels a run no macOS runner takes in 5 minutes (`scripts/macos-watchdog.sh`) |
 | `ci-macos-rerun.yml` | `rerun` | rerun a macOS run that got no runner | after `ci-macos` | `scripts/macos-rerun.sh`, twice at most |
 | `build.yml` | `tests` | tests (1) to tests (4) | each target | everything under `test/`, shared out by time: unit, architecture, docs, property, security suite, canary leak, threat model, chaos, contract, model-based, deterministic simulation, golden and release tests; the skipped tests by name; Ubuntu npm 9 and pnpm 12 on Linux; on a later attempt, the tests that failed before and pass now |
-| `build.yml` | `programs` | programs | each target | on the built programs: benchmarks (measured only), smoke, evals replay, limits and escapes, project attack, P3 gate, TUI pseudo-terminal check, chaos check, recorded sessions twice, the local reviewer and 8 of its stored cases, release scripts; the candidate archive |
+| `build.yml` | `programs` | programs | each target | on the built programs: benchmarks, smoke, evals replay, limits and escapes, project attack, P3 gate, TUI pseudo-terminal check, chaos check, recorded sessions twice, the local reviewer and 8 of its stored cases, release scripts; the candidate archive |
 | `build.yml` | `result` | the target's name | each target | passes only when every part passed, every test file ran and every skipped test has its reason |
 | `image.yml` | `image` | image | each Linux target, nightly and for releases | the image from the archive (`scripts/image.sh`), `scripts/image-check.sh`, its bill of materials, known vulnerabilities; keeps it as an artifact |
 | `image.yml` | `pod` | pod | after `image` | k3s and `scripts/pod-check.py` with that image |
@@ -199,7 +199,7 @@ as the tables above say. "Planned" names the row under "JHarness on Bun" in the 
 | Security suites, canary leak test, threat model | Here | `test/security/`, `test/threatmodel.test.ts`. They run the sources with the built engine; Java also ran the two suites inside a native program. `test/engine/escape.py` attacks the built engine itself, which is new |
 | Native smoke | Replaced | `scripts/smoke.sh`, `test/engine/hostile.py` and `test/engine/escape.py` on the built programs |
 | Native end-to-end runs | Replaced | The workflow's long list of single commands is gone. The recorded sessions of `scripts/differential.py`, the replayed evals, the P3 gate and `scripts/smoke.sh` run the built program instead |
-| Benchmarks, with baselines and limits | Partly | Measured, but nothing fails. Baselines and limits are planned: "Speed" |
+| Benchmarks, with baselines and limits | Here | `scripts/perf-bench.py check` in the `programs` job (spec 252) |
 | TUI in a pseudo-terminal, P3 gate | Here | The same scripts |
 | Chaos tests | Here | The same test classes, and `scripts/chaos-check.py` |
 | Model-based tests, TLA+ model | Here | `test/cli/sessionflow.test.ts`; the model in `tla/` is unchanged |
@@ -248,8 +248,6 @@ test writes its doc into `docs/testing/` and its rows into the tables above.
 | Roadmap row | Test work |
 | --- | --- |
 | Test strength | Built with spec 250. Open: planted faults in the other folders of `src`, and in what runs only in a built program |
-| Speed | Baselines and limits for the benchmarks |
-| An alert when a new Bun version is out | A Bun with a known fault is noticed |
 | The file rules agree everywhere | A test that all places agree on what is hidden |
 | One check for every word of git's that may name a hidden file | The word tables of spec 235's tests |
 
