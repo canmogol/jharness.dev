@@ -71,7 +71,7 @@ bun scripts/mutant-nights.ts plan                    # which files have which ni
 **Which tests are tried.** In a first round the nearest to the file, then the fastest, as many as fit into 60 seconds together (`WITHIN_MS`, by
 `scripts/test-times-Linux.json`). Their order goes by how many faults each notices in a second, so a slow test waits when a faster one notices as much. What survives them has a second round with the file's own tests, however long they take: those that import it, are named for it, or are a
 suite of its folder (`test/security/suite.test.ts`). Any other test that loads the file is never tried, so a survivor may be noticed by one of those. The night's result lists them by file.
-The result also says how many faults only a test of the second round noticed.
+The result also says how many faults only a test of the second round noticed. A test that can't run beside another run of itself is never tried either: `NOT_BESIDE` in the script names it with the reason.
 
 **Controls.** A test that fails by chance looks as if it had noticed the fault. So some runs change nothing: the same test, in the same copy, with the code of the same place put in
 parentheses, beside the same other runs. In each job a test has one after the first fault that it notices in a file, then after every fifth, or every second when it takes under 3 seconds. From

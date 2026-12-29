@@ -77,7 +77,7 @@ describe("jharness without its engine", () => {
       expect(err.split("\n")[0]).toEndWith(INSTALL);
     }
     if (process.getuid!() !== 0) chmodSync(join(at, "closed"), 0o700); // so that it can be removed
-  });
+  }, 60_000); // It copies the engine three times, 160 MB each.
 });
 
 test("another program under the engine's name gives a step that says what to do", () => {

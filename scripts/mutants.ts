@@ -162,6 +162,9 @@ export function testsOf(files: ReadonlyMap<string, Module>): Map<string, Map<str
 
 /** What a test file is taken for that CI hasn't measured yet. */
 export const UNKNOWN_MS = 3000;
+/** Tests that can't run beside another run of themselves, and why. They would fail without a fault, so none is tried with them. */
+export const NOT_BESIDE: ReadonlyMap<string, string> = new Map([
+  ["test/process/memoryend.test.ts", "it counts what every JHarness on the machine holds, that of the run beside it too"]]);
 /**
  * Those of a file's tests that a fault in it is tried with: the nearest first, then the fastest, as many as fit into this time. One that doesn't fit leaves its
  * room to the next.
@@ -171,7 +174,7 @@ export function chosen(far: ReadonlyMap<string, number>, known: ReadonlyMap<stri
   let left = withinMs;
   return [...far.keys()].sort((a, b) => far.get(a)! - far.get(b)! || time(a) - time(b)).filter(t => {
     const ms = time(t);
-    if (ms > left) return false;
+    if (ms > left || NOT_BESIDE.has(t)) return false;
     left -= ms;
     return true;
   });
@@ -184,7 +187,7 @@ export function chosen(far: ReadonlyMap<string, number>, known: ReadonlyMap<stri
 export function second(file: string, far: ReadonlyMap<string, number>, near: readonly string[]): string[] {
   const name = basename(file).replace(/\.\w+$/, ""), suites = `test/${file.split("/")[1]!}/`;
   const own = (t: string): boolean => far.get(t) === 1 || basename(t).startsWith(name + ".") || t.startsWith(suites) && t.endsWith("suite.test.ts");
-  return [...far.keys()].filter(t => own(t) && !near.includes(t)).sort();
+  return [...far.keys()].filter(t => own(t) && !near.includes(t) && !NOT_BESIDE.has(t)).sort();
 }
 
 // ---- One run

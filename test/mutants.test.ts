@@ -3,7 +3,7 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
-import { chosen, controlled, CONTROLS, listed, mutants, places, second, stale, testsOf, UNKNOWN_MS, wall, where, worth } from "../scripts/mutants.ts";
+import { NOT_BESIDE, chosen, controlled, CONTROLS, listed, mutants, places, second, stale, testsOf, UNKNOWN_MS, wall, where, worth } from "../scripts/mutants.ts";
 import type { FileResult, Machine } from "../scripts/mutants.ts";
 import { modules } from "../scripts/modules.ts";
 import { cleanUp, dir, file, link, temp } from "./support/help.ts";
@@ -101,6 +101,14 @@ test("a file's own tests aren't left out for their time: those that import it, a
   const own = ["test/cli/b.test.ts", "test/host/rules.model.test.ts", "test/security/leaksuite.test.ts"];
   const far = new Map([["test/security/a.test.ts", 1], [own[0]!, 1], [own[1]!, 3], [own[2]!, 4], ["test/net/suite.test.ts", 4], ["test/cli/far.test.ts", 2]]);
   expect(second("src/security/rules.ts", far, ["test/security/a.test.ts"])).toEqual(own);
+});
+test("a test that can't run beside itself is in neither round, however near", () => {
+  for (const [t, why] of NOT_BESIDE) {
+    expect(existsSync(join(ROOT, t)), t).toBe(true);
+    expect(why.length).toBeGreaterThan(20);
+    const far = new Map([[t, 1], ["test/process/a.test.ts", 2]]);
+    expect([chosen(far, new Map(), 60_000), second("src/process/runner.ts", far, [])]).toEqual([["test/process/a.test.ts"], []]);
+  }
 });
 test("a reason is for one place only, by what is around it, and by which of several alike", () => {
   const line = "    if (a) return false;\n", one = `  #one(a: number): boolean {\n${line}    return true;\n  }\n`;

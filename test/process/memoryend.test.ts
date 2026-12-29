@@ -22,13 +22,15 @@ describe.if(LINUX)("a program that is ended for want of memory", () => {
     r = runner(await sandbox(policyOf(b)), events);
   });
   afterEach(() => { memoryLimitForTests(undefined); cleanUp(); });
-  const HOLDS = "/usr/bin/python3 -I -c \"x = b'x' * (30 << 20); print('holding', flush=True); import time; time.sleep(60)\"";
+  /** Names this run's own programs, and none of another run beside it. */
+  const MARK = "run = '" + crypto.randomUUID() + "'";
+  const HOLDS = "/usr/bin/python3 -I -c \"" + MARK + "; x = b'x' * (30 << 20); print('holding', flush=True); import time; time.sleep(60)\"";
   const of = (type: string): Event["body"][] => events.filter(e => e.type === type).map(e => e.body);
   const holding = async (): Promise<void> => {
-    await until("the program", async () => (await processesWith("x = b'x' * (30 << 20)")).length > 0);
+    await until("the program", async () => (await processesWith(MARK)).length > 0);
     await Bun.sleep(200);
   };
-  const gone = async (): Promise<void> => { expect(await processesWith("x = b'x' * (30 << 20)")).toEqual([]); };
+  const gone = async (): Promise<void> => { expect(await processesWith(MARK)).toEqual([]); };
 
   test("the largest goes at once, with all it started; the result says why, and the others go on", async () => {
     const small = r.run(script(b.ws, "sleep 1.5; echo small"), [], b.ws, 20_000), t0 = performance.now();
@@ -88,7 +90,8 @@ describe.if(LINUX)("a program that is ended for want of memory", () => {
     // A server that fails by itself is told which folder it may lack; this one lacked memory.
     expect(of("process.unlisted")).toEqual([]);
     const failing = await r.start(script(b.ws, `echo "no ${b.outside}" >&2; exit 3`, "server"), [], b.ws);
-    await until("its end", () => !failing.alive);
+    // With its errors read to the end: `close` alone waits for them only a moment.
+    expect(await failing.awaitExit(5000)).toBe(3);
     await failing.close();
     expect(of("process.unlisted")).toHaveLength(1);
   }, 30_000);
@@ -169,7 +172,7 @@ describe.if(LINUX)("a program that is ended for want of memory", () => {
     const p = r.run(script(b.ws, `${HOLDS}`, "npm"), [], b.ws, 20_000);
     await holding();
     m.killed(1);
-    for (const pid of await processesWith("x = b'x' * (30 << 20)")) try { process.kill(pid, "SIGKILL"); } catch { /* one of those around it took it along */ }
+    for (const pid of await processesWith(MARK)) try { process.kill(pid, "SIGKILL"); } catch { /* one of those around it took it along */ }
     const x = await p;
     expect(x).toMatchObject({ exitCode: 137 });
     expect(x.output).toContain("and all of it was used up, so the system ended npm.");
