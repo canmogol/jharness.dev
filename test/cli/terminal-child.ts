@@ -3,10 +3,12 @@
 //   bun terminal-child.ts FILE closing   it closes its terminal with status rows on the screen
 //   bun terminal-child.ts FILE stopping  it writes on while it stops, and a question opens then
 //   bun terminal-child.ts FILE asking    it asks a question while it stops
+//   bun terminal-child.ts FILE entering  a line comes in just before it takes the terminal, and it notes the keys
 import { appendFileSync, existsSync, writeSync } from "node:fs";
 import { Display } from "../../src/cli/display.ts";
 import { open } from "../../src/cli/terminal.ts";
 import { Tui } from "../../src/cli/tui.ts";
+import { readable } from "../../src/events/libc.ts";
 
 const [, , file = "", how] = process.argv, note = (line: string): void => appendFileSync(file, line + "\n");
 const t = await open();
@@ -49,6 +51,18 @@ if (how === "stalled") {
   void t.stop();
   await Bun.sleep(3);
   t.write("last words");
+  await t.close();
+} else if (how === "entering") {
+  const stdin = process.stdin, real = stdin.setRawMode.bind(stdin), keys: number[] = [];
+  stdin.setRawMode = on => {
+    if (on) { writeSync(1, "<now>"); while (!readable(0)) Bun.sleepSync(1); }
+    return real(on);
+  };
+  const giveBack = t.raw();
+  for (let k; (k = await t.input.read(1000)) >= 0;) keys.push(k);
+  note("keys: " + JSON.stringify(String.fromCodePoint(...keys)));
+  stdin.setRawMode = real;
+  giveBack();
   await t.close();
 } else {
   try {
