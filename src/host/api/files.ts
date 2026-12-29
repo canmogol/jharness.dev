@@ -501,8 +501,11 @@ function* held(c: Call, folder: string, rel: string): Generator<void, Held> {
     yield;
     const [p, a] = next, r = workspace.relative(p);
     /** What the system says of a file in it would name that one, which may be hidden. */
-    const closed = (e: unknown): unknown => code(e) === "EACCES" || e instanceof Plain.NotPlain && code(e.cause) === "EACCES"
-      ? new ApiError(`${rel} wasn't deleted, as ${files.hidden(r) ? "a folder in it" : "the folder " + r} can't be read`) : e;
+    const closed = (e: unknown): unknown => {
+      const why = code(e) || e instanceof Plain.NotPlain && code(e.cause);
+      return why !== "EACCES" && why !== "ENOENT" ? e
+        : new ApiError(`${rel} wasn't deleted, as ${files.hidden(r) ? "a folder in it" : "the folder " + r} ${why === "EACCES" ? "can't be read" : "changed while it was looked at"}`);
+    };
     // Spec 213 (D-249): what a build folder (node_modules, target) holds doesn't keep it.
     if (files.keepsFolder(r) || P.names(r).includes(".git")) throw new ApiError(`${rel} holds ${shown(r)}, which is off limits; the folder can't be deleted`);
     if (a === null) throw notText(files.hidden(r) ? shown(r) : P.fileName(p)!);

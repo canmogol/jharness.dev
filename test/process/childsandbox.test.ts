@@ -1206,6 +1206,7 @@ describe("the checks at the start", () => {
 
   for (const shared of LINUX ? [false, true] : [false])
     test(`run side by side, in the same sandbox${shared ? ", and again in one that shares the container's /proc" : ""}`, async () => {
+      using _ = { [Symbol.dispose]: () => newProcForTests(null) };
       if (shared) newProcForTests(false);
       const ran: (readonly string[])[] = [], both = Promise.withResolvers<void>();
       const s = await ChildSandbox.detect(policyOf(b), undefined, async (...a) => {
@@ -1215,7 +1216,6 @@ describe("the checks at the start", () => {
         await both.promise;
         return probe(...a);
       });
-      newProcForTests(null);
       expect([s.available, s.reason]).toEqual([true, null]);
       // Where a new /proc is refused, as in CI's containers: whether that alone is why, and both checks once more with the container's own.
       expect(ran.map(a => command(a)[0])).toEqual(["/usr/bin/true", "/usr/bin/touch", ...s.proc === "new" ? [] : ["/usr/bin/true", "/usr/bin/true", "/usr/bin/touch"]]);

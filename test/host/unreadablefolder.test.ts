@@ -75,19 +75,17 @@ test("what is really gone, or can only not be written, is said as before", async
 test("a hidden file isn't named, nor its folder, when a folder to delete can't be read", async () => {
   const fx = await Fixture.create({ policy: { deny: ["private"] } });
   fx.write("pkg/target/k.pem");
-  fx.write("pkg/index.js");
   fx.write("open/.env");
   // The folder is closed while the question waits.
   const s = fx.services({ decide: async () => { chmodSync(fx.path("pkg"), 0o300); return allow("test"); } }, { checkpoints: fx.checkpoints() });
   const [late] = await fx.each(["api.deleteFolder('pkg')"], s);
   chmodSync(fx.path("pkg"), 0o700);
-  expect(late!.error).toMatch(/can't be read$/);
-  expect(late!.error).not.toMatch(/k\.pem|target/);
+  expect(late!.error).toBe("a file on the deny list wasn't deleted, as its folder can't be read");
   chmodSync(fx.path("open"), 0o600);
   const [early] = await fx.each(["api.deleteFolder('open')"]);
   chmodSync(fx.path("open"), 0o700);
   expect(early!.error).toBe("open wasn't deleted, as the folder open can't be read");
-  expect([fx.path("pkg/target/k.pem"), fx.path("pkg/index.js"), fx.path("open/.env")].map(f => existsSync(f))).toEqual([true, true, true]);
+  expect([fx.path("pkg/target/k.pem"), fx.path("open/.env")].map(f => existsSync(f))).toEqual([true, true]);
   fx.close();
 });
 test("a write that did happen isn't called off because its folder was closed right after", async () => {

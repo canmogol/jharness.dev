@@ -22,7 +22,7 @@ Three places where the rules on files disagree or say something wrong, and a tes
 | ID | Story | From |
 | --- | --- | --- |
 | — | When my settings ask for something that JHarness refuses, I learn what and why, and can still work | D-115 |
-| — | A link in a project can't stop my builds | D-041 |
+| — | A link in a project that leads upwards or to the system's programs doesn't stop my builds | D-041 |
 | — | When a folder can't be read, my agent hears so, and doesn't look for a file that "changed" | D-242 |
 
 ## Design
@@ -30,7 +30,7 @@ Three places where the rules on files disagree or say something wrong, and a tes
 | Piece | What it does |
 | --- | --- |
 | Mounts in the settings | One rule for `/mount`, `api.requestMount` and the settings: never `/`, nor a home or a folder that holds one. The home is the session's and the user's own; it counts by its real path, through links, and by both paths macOS shows a folder at. The other mounts of the list are mounted. What else `/mount` refuses (`~/.jharness`, credential folders, folders in the workspace) is no error in the settings, as before: what is hidden there stays hidden. The settings file isn't changed; `/unmount` takes the entry out |
-| Links | A link that leads to the workspace or to a folder above it hides nothing from processes, wherever it stands. Nor does one to the system's programs and what they load (`/bin`, `/sbin`, `/lib`, the same in `/usr`, `/nix/store`; on macOS `/System` and `/dev` too), to anything in there or to a folder that holds them: without them nothing starts. Any other link hides what it leads to, as before, `/usr/local`, `/etc` and `/opt` included |
+| Links | A link that leads to the workspace or to a folder above it hides nothing from processes, wherever it stands. Nor does one to a folder of the system's programs or of what they load (`/bin`, `/sbin`, `/lib`, the same in `/usr`, Debian's `/usr/lib/x86_64-linux-gnu`, `/nix/store`; on macOS `/System/Library` and `/dev` too), or to a folder that holds one: without them nothing starts. Any other link hides what it leads to, as before: a file or folder inside these folders, where NixOS keeps projects' own files and macOS the user's, and `/usr/local`, `/etc` and `/opt` |
 | Unreadable folders | A read, a write, an edit, a move and a delete say `A wasn't read, as the folder B can't be read` (written, moved, deleted). A file that is really gone or really was swapped is said as before |
 | Hidden files | A refusal for a hidden file still names neither it nor its folder |
 | Events | No new type: the notice is a `session.log_notice`, which the terminal, the browser and `-p` show |
@@ -52,6 +52,7 @@ Three places where the rules on files disagree or say something wrong, and a tes
 | Limit | Why |
 | --- | --- |
 | A folder in which the home is mounted a second time (a bind mount) is mounted | Finding that takes a look at every mount of the machine; the home's credential files and `~/.jharness` stay hidden there |
+| A denied link to a single library, or to one package in `/nix/store` that every program loads, still stops builds | It can't be told from a file that somebody means to hide, and hiding goes first |
 | `listFiles`, `grep` and git say of a closed folder what `rg` and git say of it | They look at many files, and say that they couldn't look into all |
 
 ## Out of scope
