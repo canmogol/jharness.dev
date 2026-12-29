@@ -1,16 +1,19 @@
-# Property tests, fuzzing, mutation testing and coverage
+# Property tests, fuzzing, planted faults and coverage
 
-Spec 103, D-136; property tests on seeded input since spec 157 (D-193). The index of every test type is [README.md](README.md).
+Spec 103, D-136; property tests on seeded input since spec 157 (D-193); planted faults, coverage and guided input since spec 250 (D-225). The index of every
+test type is [README.md](README.md).
 
-| Kind | State | Where |
+| Kind | Asks | When |
 | --- | --- | --- |
-| Property tests | Here, on every run | `*PropertiesTest` |
-| Damaged input for four parsers | Here, on every run, from a seed | `*FuzzTest` |
-| Fuzzing guided by coverage | Planned ("Test strength" in the [roadmap](../../product/roadmap.md)). The Java version fuzzed the same four parsers with Jazzer, five minutes each a night | — |
-| Mutation testing | Planned, the same row. The Java version ran PIT every night on its security, net and process modules, with a threshold for each | — |
-| Coverage | Planned, the same row. The Java version reported it, and held a floor for its sandbox, process, net and security modules | — |
+| Property tests | Does a rule hold for any input? `*PropertiesTest` | On every run |
+| Damaged input for four parsers | Does a parser break on input made from a seed? `*FuzzTest` | On every run |
+| [New input, led by what it reaches](#new-input-led-by-what-it-reaches) | Does one break on input that nobody has tried? `scripts/fuzz.ts` | Nightly, five minutes a parser |
+| [Planted faults](#planted-faults) | Would the tests notice a fault? `scripts/mutants.ts` | Nightly, by hand |
+| [Coverage](#coverage) | Is any code reached by no test? `scripts/coverage.ts` | Nightly |
 
-So nothing here says yet how much of the code the tests reach, or whether they would notice a fault in it.
+To run only the last three by hand: the workflow `nightly` with `strength`.
+
+## Property tests and damaged input
 
 | Test | File | What must hold |
 | --- | --- | --- |
@@ -29,6 +32,92 @@ bun test ./test -t 'PropertiesTest|FuzzTest'                    # six seconds
 JHARNESS_SEED=99 bun test ./test -t 'PropertiesTest|FuzzTest'   # other input for those that read it
 ```
 
+- The parsers of the `*FuzzTest`s, their rules and what their input is made of are in `test/support/parsers.ts`, which the nightly search uses too.
 - Input comes from `Gen` (`test/support/gen.ts`), or from `forAll` (`test/support/help.ts`), which tries every edge case first and names the try, the seed and the input of a failure.
 - A seed is fixed, so each run asks the same. A failure is a bug: fix it, don't try again. The input becomes an edge case or a test of its own.
 - Keep test dependencies that print instructions into build output out of the build (D-193).
+
+## New input, led by what it reaches
+
+`scripts/fuzz.ts` changes the inputs of `test/support/parsers.ts` and gives them to the parser. After every 16 inputs for each file that it watches, it asks Bun which
+lines were never reached. When there are fewer than before, it keeps the inputs of that batch that were read, or refused with words not seen before, and
+changes these further.
+
+```sh
+bun scripts/fuzz.ts --seconds 60                     # all four, side by side
+bun scripts/fuzz.ts --seconds 60 --seed 7 rules      # one, from another seed; the night's seed is the date
+```
+
+- An input that breaks a parser, or takes it over 2 seconds, is shortened and printed as a JavaScript text. Paste it into a test of that parser, see it fail, then fix
+  the parser. When a parser never comes back, the inputs under way are printed.
+- What it costs, measured on 2026-12-29 with Bun 1.5.0: Bun's answer takes 0.2 ms a file, and an input 0.02 ms (network rules) to 0.3 ms (tool definitions). Asking takes
+  8 to 33 % of the time.
+- What it brings: `test/fuzz.test.ts` has a parser with a fault behind six conditions. The guided search finds it within 100,000 inputs, from each of eight seeds, and the same changes without
+  guidance not within 200,000. For our four parsers the difference is small: in 40 seconds both reach the same lines but for some, as their words and first inputs
+  already lead nearly everywhere. The gain there is the new input each night: 23 million in the first five minutes, which broke none.
+- Bun counts lines, and only in `bun test --coverage`. So a condition in the middle of a line leads nowhere.
+
+## Planted faults
+
+`scripts/mutants.ts` lists the places in a file where a small fault can be made (a comparison, `&&`, `||`, `??`, `!`, `true`, `false`, `+`, `-`, the condition of an `if`), plants
+one at a time in a copy of the repository and runs the tests that load the file, the nearest first, until one fails. A fault that no test notices has *survived*: a
+hole in the tests, or a change that changes nothing.
+
+```sh
+bun scripts/mutants.ts src/net/address.ts            # behind the wall; --at 23 for one line
+bun scripts/mutant-nights.ts plan                    # which files have which night
+```
+
+For a survivor, write a test that notices it. When nobody could notice it, say why in `scripts/mutant-reasons.json`; a place is named there by its line's text, with the code
+between « and ». `test/mutantnights.test.ts` fails when an entry's place is gone.
+
+| Where | What may be planted there |
+| --- | --- |
+| A developer's machine, Linux | Files that can't start or end a process, behind a wall of bubblewrap's: everything read-only, also the copy; an empty home and `/tmp`; no network and no process of the machine. Tests that need our own sandbox can't run in there and are left out by name |
+| A developer's Mac, or Linux without bubblewrap | Nothing |
+| GitHub's own runners (`GITHUB_ACTIONS`, and `RUNNER_ENVIRONMENT` is `github-hosted`) | Every file. Each run is a user of its own |
+
+No option changes this. One wrong sign in `src/process` can end every process of the user who runs the tests (`kill(-1)`), and with it the session.
+
+**Users on CI** (`scripts/fault-users.ts`). Root plants the faults, and each of the four runs side by side belongs to another user, with a home and a systemd session of its own, so
+that our sandbox works in it as for any user. What a fault ends is its own run. Before anything is planted, each user asks with signal 0, which does nothing, every process on the
+machine: when it reaches one that isn't its own, or can become root, the job stops. After each run the script ends what is left of it, empties the home and
+starts the session again when a fault ended it.
+
+**Nights** (`scripts/mutant-nights.ts`, jobs `planted faults (1)` to `(4)`).
+
+- `src/security` and `src/engine` have their turn every night. The files of `src/net` and `src/process` share the seven nights of a round, by date: **every file once a week**.
+- Four jobs share a night's faults, four at a time each, for at most 45 minutes. A large file is cut among them, so its share is whole when the night is over. What a night takes is worked
+  out from the number of places and the times of the tests until it is measured: 2,200 to 3,400 faults, and 16 to 28 minutes a job.
+- A file whose faults weren't all tried is named, and has no share that night. Store the seconds that are printed, and it gets more room. When a night gets too long,
+  `test/mutantnights.test.ts` fails: raise `NIGHTS`.
+- Six files run only in a built program (the engine's own, and the guard), which no planted fault reaches. The result names them each night.
+
+**Shares** (`scripts/mutant-shares.json`, job `planted faults`). The share of a file is that of its faults that the tests noticed, without those that have a reason. It is held for
+each file, not for each folder, as another part of a folder has its turn each night.
+
+- A share below the stored one fails the job. The summary names every survivor by file and line.
+- A file without a stored share fails nothing: the summary prints a line to paste, as it does for a better share. Nothing is stored by itself.
+- A test that fails without a fault fails the job too, as it says nothing about one.
+
+## Coverage
+
+`scripts/coverage.ts` adds up what the four parts of the tests reached (jobs `coverage (1)` to `(4)`), and the job `coverage` fails below a floor, when a part is missing, or when a file of
+the four folders is in no report.
+
+| Folder | Measured on 2026-12-29 | Floor |
+| --- | --- | --- |
+| `src/security` | 98.8 % of 768 lines | 98 % |
+| `src/net` | 93.3 % of 3,554 | 92 % |
+| `src/process` | 97.2 % of 6,581 | 96 % |
+| `src/engine` | 94.2 % of 586 | 93 % |
+
+```sh
+bun test ./test --shard=1/4 --timings=scripts/test-times-Linux.json --coverage --coverage-reporter=lcov --coverage-dir=work/coverage/1    # and 2 to 4
+bun scripts/coverage.ts work/coverage 4
+```
+
+- Bun counts lines, not branches, and ours are long: a line counts when any of it ran. A floor says only that code isn't left out altogether; whether a test looks at
+  what it did is what planted faults ask.
+- The files that run only in a built program aren't counted. The script has their list.
+- No test is left out of the counted run. All passed in it.

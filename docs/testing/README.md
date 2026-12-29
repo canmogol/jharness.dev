@@ -26,7 +26,10 @@ linux-amd64, linux-aarch64 and macos-aarch64 on every pull request and push to `
 | The page's fields | The browser page reading a field that the event at hand doesn't have in `contracts/events`, or handling a type that isn't there | `test/web/pagefields.test.ts`, `test/support/pagereads.ts` | `lint`; `tests (…)`, every target | `. ./env.sh && bun test ./test/web/pagefields.test.ts` | 249, 168; D-204 | [static-analysis.md](static-analysis.md#code-checks-spec-249) |
 | Docs match the code | A guide that names a missing file or setting, an `api.md` out of date | `DocsTest`, `ApiReferenceTest` | `tests (…)`, every target | `bun test ./test/cli/docs.test.ts ./test/host/apidocs.test.ts` | 065 | — |
 | Property tests | A rule that fails for some input: paths, file policy, ranges, escaping, units, tool arguments | `*PropertiesTest`, `test/support/gen.ts` | `tests (…)`, every target | `bun test ./test -t PropertiesTest`; another seed for some: `JHARNESS_SEED=N` | 103, 157; D-136, D-193 | [property-fuzz-mutation.md](property-fuzz-mutation.md) |
-| Damaged input | A parser of settings, network rules, tool definitions or replies that throws something other than its own error. Seeded changes, not guided by coverage | `*FuzzTest` | `tests (…)`, every target | `bun test ./test -t FuzzTest` | 103; D-136 | [property-fuzz-mutation.md](property-fuzz-mutation.md) |
+| Damaged input | A parser of settings, network rules, tool definitions or replies that throws something other than its own error. Seeded changes | `*FuzzTest`, `test/support/parsers.ts` | `tests (…)`, every target | `bun test ./test -t FuzzTest` | 103; D-136 | [property-fuzz-mutation.md](property-fuzz-mutation.md) |
+| New input for the parsers | The same four parsers breaking on input that nobody has tried, or taking over 2 seconds for it. Led by the lines that the input reaches | `scripts/fuzz.ts`, `test/support/parsers.ts`; `test/fuzz.test.ts` has a fault behind six conditions | nightly `fuzz`, 5 minutes a parser; the test in `tests (…)`, every target | `. ./env.sh && bun scripts/fuzz.ts --seconds 60` | 250; D-225 | [property-fuzz-mutation.md](property-fuzz-mutation.md#new-input-led-by-what-it-reaches) |
+| Planted faults | Tests that wouldn't notice a fault in `src/security`, `src/engine`, `src/net` or `src/process`: a file's share of noticed faults that fell, each survivor by file and line; a test that fails without a fault | `scripts/mutants.ts`, `scripts/mutant-nights.ts`, `scripts/fault-users.ts`; `scripts/mutant-shares.json`, `scripts/mutant-reasons.json`; `test/mutants.test.ts`, `test/mutantnights.test.ts` | nightly `faults` and `faults-result`, each file every night or once a week; the tests in `tests (…)` | `. ./env.sh && bun scripts/mutants.ts src/net/address.ts`, on Linux; never for code that ends processes | 250; D-225 | [property-fuzz-mutation.md](property-fuzz-mutation.md#planted-faults) |
+| Coverage | Code that no test reaches: fewer lines than the floors of four folders, or a file in no report | `scripts/coverage.ts`; `test/coverage.test.ts` | nightly `coverage` and `coverage-result`; the test in `tests (…)` | `bun scripts/coverage.ts FOLDER PARTS`, after a run with `--coverage` | 250; D-225 | [property-fuzz-mutation.md](property-fuzz-mutation.md#coverage) |
 | Orders and races | A prompt, Esc, reload, switch or end of session that comes at a bad moment; two agents that change one file; a second process that swaps files for links while JHarness reads, writes or starts a run | `test/agent/orders.test.ts`, `test/host/together.test.ts`, `test/host/races.test.ts`, `test/process/hiderace.test.ts`, `test/process/readsbindrace.test.ts` | `tests (…)`, every target | `bun test ./test/agent/orders.test.ts`, more with `ORDERS=500`; `bun test ./test/host/races.test.ts`, longer with `JHARNESS_RACE_MS=5000` | 240, 250 | — |
 | Flaky test report | A test that failed and then passed in one run, when a job was run again (tests are never retried); a workflow, script, `package.json`, `bunfig.toml` or test that has Bun run a test again | `scripts/flaky-report.py`, its cases `scripts/flaky-report-test.py` | `tests (…)` on a job's later attempt, every target, in the job summary; `no-retries` and the cases in `lint` | `python3 -I scripts/flaky-report-test.py && python3 -I scripts/flaky-report.py no-retries .`; `python3 -I scripts/flaky-report.py report --earlier DIR --now .` | 202 | [#flaky-tests](#flaky-tests) |
 | Every test file ran, and every skip has its reason | A test file that no part of the tests took; a test that a target skips and `scripts/test-skips.json` doesn't name with a reason; an entry there whose test ran, or is gone; a security test skipped on both Linux and macOS | `scripts/test-files.py`, its cases `scripts/test-files-test.py` | the job named after the target; cases in `lint` | `python3 -I scripts/test-files-test.py`; `python3 -I scripts/test-files.py ran REPORTS`; `python3 -I scripts/test-files.py skips REPORTS linux-amd64`; `python3 -I scripts/test-files.py nightly REPORTS`; new times for the parts: `python3 -I scripts/test-files.py times REPORTS > scripts/test-times-Linux.json`, and `scripts/test-times-macOS.json` from a macOS run | 240 | — |
@@ -111,6 +114,11 @@ here or a row names one that is gone.
 | `nightly.yml` | `load` | load (…) | nightly | load test on linux-amd64 and macos-aarch64 |
 | `nightly.yml` | `reviewer` | reviewer (…) | nightly | all stored reviewer cases on linux-amd64, linux-aarch64 and macos-aarch64 |
 | `nightly.yml` | `real-tools` | real tools | nightly | the tests that need real language servers, a JDK with Maven or a real browser, with `scripts/real-tools.sh`; fails when one is skipped |
+| `nightly.yml` | `faults` | planted faults (1) to planted faults (4) | nightly | tonight's faults, each run by a user of its own; stops when such a user could end anything else |
+| `nightly.yml` | `faults-result` | planted faults | nightly, after `faults` | the four results together: fails on a share that fell, names every survivor, prints shares to store |
+| `nightly.yml` | `coverage` | coverage (1) to coverage (4) | nightly | all tests with their lines counted |
+| `nightly.yml` | `coverage-result` | coverage | nightly, after `coverage` | the four parts added up, against the floors |
+| `nightly.yml` | `fuzz` | new input for the parsers | nightly | `scripts/fuzz.ts`, five minutes for each of the four parsers |
 | `nightly.yml` | `container-base` | container profile's base | nightly | says when Docker's default seccomp profile has changed since the commit that `containers/jharness.seccomp.json` starts from (`scripts/seccomp-profile.py upstream`); never fails |
 | `nightly.yml` | `image` | image (linux-amd64), image (linux-aarch64) | nightly | `image.yml` on programs of its own |
 | `nightly.yml` | `node` | node (debian-12), node (debian-13), node (ubuntu-22.04) | nightly | `scripts/node-vm.sh`: the profiles and their script on that system's own kernel and AppArmor |
@@ -166,9 +174,9 @@ as the tables above say. "Planned" names the row under "JHarness on Bun" in the 
 | Docs match the code | Here | `test/cli/docs.test.ts`, `test/host/apidocs.test.ts`. `sync-guide.py` is dropped: the README no longer repeats the agent's guide |
 | Property tests | Here | The same five, on seeded input |
 | Fuzz tests, their seeds | Partly | The same four parsers get damaged input on every run, from a fixed seed. Jazzer's saved input files weren't taken along |
-| Fuzzing, nightly | Planned | "Test strength". Until then nothing searches for new input |
-| Mutation testing (PIT), nightly | Planned | "Test strength". Until then nothing measures whether the security tests would notice a fault |
-| Coverage, with floors for four modules | Planned | "Test strength". Until then nothing reports coverage |
+| Fuzzing, nightly | Here | `scripts/fuzz.ts`, five minutes a parser as before, led by lines instead of branches |
+| Mutation testing (PIT), nightly | Here, in another way | `scripts/mutants.ts` with the linter's syntax tree. A share is held for each file, not one threshold for each module |
+| Coverage, with floors for four modules | Here | `scripts/coverage.ts`, for the same four. Lines only: Bun counts no branches |
 | Flaky test report, no retries | Here | `scripts/flaky-report.py`, on Bun's reports |
 | Sandbox skips | Here, in another way | A test that needs the OS sandbox fails without one. `scripts/test-files.py` names every skipped test, and the job named after the target fails when a test file didn't run, or when a skip has no reason in `scripts/test-skips.json` |
 | Compiler warnings, Error Prone | Here | `bun check` with strict settings, and `bun lint` with the rules that need types (spec 249) |
@@ -222,8 +230,8 @@ built engine and program (`test/engine/`).
 | Real-user monitoring (RUM) | Needs telemetry (D-033) |
 | On-call and alerting | No service to page for; CI and the nightly are the alarms, and the nightly must stay green (D-191) |
 | Formal proofs (Lean, Coq, Z3) | Not planned: the cost is far above what the code's risk needs. The session flow has a TLA+ model that TLC checks within bounds (spec 181, [model-based-tests.md](model-based-tests.md)) |
-| A coverage gate on every folder | Rewards tests that run code without checking it (D-136). Floors are planned for the security code only, as Java had them (D-225) |
-| Mutation testing on every pull request | Too slow: it was a nightly run (D-136), and is planned as one |
+| A coverage gate on every folder | Rewards tests that run code without checking it (D-136). Four folders have a floor at night, as Java had them (D-225) |
+| Mutation testing on every pull request | Too slow: a file has its turn at night (D-136, spec 250) |
 | Browser and tmux checks in CI | Browsers add minutes to every run, and tmux sizes need a real terminal; they run on request (D-086) |
 | The comparison with 0.0.6 in CI | It needs a JDK and the Java version's libraries, and says less with each change that is meant. It is for the change that shouldn't alter behaviour |
 | SonarQube Cloud | Dropped after a trial with the Java version: about 3 % of its findings were real, and its gate failed most pull requests on noise (D-192) |
@@ -237,7 +245,7 @@ test writes its doc into `docs/testing/` and its rows into the tables above.
 | Roadmap row | Test work |
 | --- | --- |
 | A formatter for TypeScript | Whether to have one: `bun fmt` would make the code 42 % longer |
-| Test strength | Coverage floors, nightly fuzzing, mutation tests for the security code. It isn't known yet how well the tools work with Bun |
+| Test strength | Built with spec 250. Open: planted faults in the other folders of `src`, and in what runs only in a built program |
 | Speed | Baselines and limits for the benchmarks |
 | An alert when a new Bun version is out | A Bun with a known fault is noticed |
 | The file rules agree everywhere | A test that all places agree on what is hidden |
