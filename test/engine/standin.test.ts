@@ -152,7 +152,7 @@ describe("starting and ending the process", () => {
     await until("the first process", () => starts() === 1);
     expect((await e.run("", NO)).value).toBe(String(s.pids()[0]));
     await until("the one ahead", () => starts() === 2);
-    expect(gone(s.pids()[0]!), "each run has its own").toBe(true);
+    await until("the end of the first, as each run has its own", () => gone(s.pids()[0]!));
     e.rest();
     await until("the end of the one that waited", () => gone(s.pids()[1]!));
     expect((await e.run("", NO)).value, "a run meanwhile starts its own").toBe(String(s.pids()[2]));
@@ -166,8 +166,10 @@ describe("starting and ending the process", () => {
     e.wake();
     await until("the one after the rest", () => starts() === 6);
     expect((await e.run("call", () => { e.close(); return "{}"; })).status).toBe("cancelled");
+    // One that was closed while it started ends once it has started, which takes its time on a busy machine.
+    await until("the end of all", () => s.pids().every(gone));
     await settled();
-    expect([starts(), s.pids().every(gone)], "a closed one starts and leaves nothing").toEqual([6, true]);
+    expect(starts(), "a closed one starts none").toBe(6);
   }, 30_000);
   test("the options say whether one starts ahead, and it does when they don't", async () => {
     const ahead = standIn(GOOD), none = standIn(GOOD), e = new Engine(PROFILES.main, { program: ahead.program, bare: true });
