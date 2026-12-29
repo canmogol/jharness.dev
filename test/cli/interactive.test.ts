@@ -20,6 +20,7 @@ import { EventFeed } from "../../src/web/eventfeed.ts";
 import { js, open } from "../agent/opened.ts";
 import { cleanUp, dir, file, MAC } from "../support/help.ts";
 import { letGo, looks, runsUntilLetGo } from "../support/agentwaits.ts";
+import { longestWait } from "../support/holds.ts";
 import { until } from "../support/until.ts";
 import { Vt } from "../support/vt.ts";
 import { Cli } from "./help.ts";
@@ -204,23 +205,14 @@ describe("ViewTest", () => {
     let more = "";
     for (let i = 0; i < n; i++) more += line(i);
     appendFileSync(o.session.logPath, more);
-    let longest = 0, last = performance.now(), told = 0;
-    const lines: string[] = [], tick = setInterval(() => {
-      const now = performance.now();
-      longest = Math.max(longest, now - last);
-      last = now;
-    }, 1);
-    last = performance.now();
-    await follow(o.session, l => {
+    let told = 0;
+    const lines: string[] = [], { longest } = await longestWait(() => follow(o.session, l => {
       lines.push(l);
       // As costly as what the viewer does with a line.
       for (let i = 0; i < 2; i++) JSON.parse(l);
       // Some come while the log is handed over, and some while those that waited are handed over.
       if (lines.length === 1000 || told < 20 && l.includes("session.log_notice")) o.session.publish("session.log_notice", { notice: String(told++) });
-    });
-    clearInterval(tick);
-    // The last gap too, which no tick saw.
-    longest = Math.max(longest, performance.now() - last);
+    }));
     o.session.publish("session.log_notice", { notice: "after" });
     const all = lines.map(l => JSON.parse(l) as Fields), notices = all.filter(e => e["type"] === "session.log_notice").map(e => e["notice"]);
     expect(notices, "in order, each once, the last one too").toEqual([...Array.from({ length: told }, (_, i) => String(i)), "after"]);
@@ -231,7 +223,7 @@ describe("ViewTest", () => {
     return longest;
   };
   test("a hundred thousand events are handed over in turns, those that come meanwhile behind them", async () => {
-    // A hold of ours is there every time; one of the machine's isn't.
+    // Processor time: 10 in turns, and 100 when all are given at once. A hold of ours is there every time; one of the machine's isn't.
     let least = Infinity;
     for (let i = 0; i < 3 && least >= 60; i++) least = Math.min(least, await handedOver());
     expect(least).toBeLessThan(60);

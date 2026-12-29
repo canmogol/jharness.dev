@@ -13,6 +13,7 @@ import { DefinitionError, describe as described, REFUSED, type Source } from "..
 import * as T from "../../src/process/tooldefinitions.ts";
 import { atOnce } from "../../src/events/slices.ts";
 import { cleanUp, dir, file, link, temp } from "../support/help.ts";
+import { spent } from "../support/holds.ts";
 import { failure } from "../support/sandbox.ts";
 import { defined, definitions, ended, found, tools, type Tools } from "../support/tools.ts";
 
@@ -146,9 +147,9 @@ describe("BuildOperationsTest", () => {
     program("gradlew");
     const at = root + "/gradle/wrapper/gradle-wrapper.properties", sum = `distributionSha256Sum=${"ab".repeat(32)}\n`;
     file(at, "a\\\n".repeat(20_000) + "\n" + sum);
-    const t0 = performance.now();
     expect(pathOf("gradle")).toBe(root + "/gradlew");
-    expect(performance.now() - t0).toBeLessThan(50);
+    // Processor time: 3 here for its 20,000 lines; work that grows with the square of them takes over 100.
+    expect(spent(() => pathOf("gradle"))).toBeLessThan(50);
     file(at, "#" + "x".repeat(64 << 10) + "\n" + sum);
     expect(() => pathOf("gradle")).toThrow("doesn't pin distributionSha256Sum");
   });

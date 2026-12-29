@@ -84,8 +84,8 @@ describe("RealServersTest", () => {
       });
     }, SLOW);
 
-    // The real server renames a function in the file that declares it and in the one that imports it.
-    test.skipIf(none || name === "go")("aRenameReachesEveryFile", async () => {
+    // The real server renames a function in the file that declares it and in the one that imports it. For Go goSeesTheModuleCache asks that.
+    if (name !== "go") test.skipIf(none)("aRenameReachesEveryFile", async () => {
       const tmp = temp(), ws = dir(tmp, "ws"), [[a], [b]] = TWO_FILES[name] as unknown as [[string], [string]];
       project(ws, name, TWO_FILES[name]);
       await session(tmp, dir(tmp, "home"), ws, { [name]: { wait: "60s", start: "2m", request: "2m" } }, async (l, step) => {

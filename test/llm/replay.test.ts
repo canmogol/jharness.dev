@@ -31,11 +31,12 @@ describe("ReplayProviderTest", () => {
     expect(p.requests).toHaveLength(3);
   });
   test("deltaMsPacesTheStreamedLines", async () => {
-    const p = recording("paced.jsonl", '{"reply":"a\\nb\\nc","deltaMs":60}\n{"reply":"x\\ny","deltaMs":999999}\n'), at: number[] = [], start = performance.now();
+    const p = recording("paced.jsonl", '{"reply":"a\\nb\\nc","deltaMs":300}\n{"reply":"x\\ny","deltaMs":999999}\n'), at: number[] = [], start = performance.now();
     expect((await p.stream(REQ, () => at.push(performance.now() - start))).text).toBe("a\nb\nc");
     expect(at).toHaveLength(3);
-    expect(at[0]!).toBeLessThan(50);
-    expect(Math.min(at[1]! - at[0]!, at[2]! - at[1]!)).toBeGreaterThanOrEqual(55);
+    // The first line doesn't wait: at once here, and the pause is long enough for a busy machine to show it.
+    expect(at[0]!).toBeLessThan(250);
+    expect(Math.min(at[1]! - at[0]!, at[2]! - at[1]!)).toBeGreaterThanOrEqual(295);
     // A cancel ends the wait, which is a second at the most, with the word that a real provider has for it.
     setTimeout(() => p.cancel(), 100);
     const t0 = performance.now();

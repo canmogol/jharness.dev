@@ -1,0 +1,308 @@
+[
+  {
+    "systems": [
+      "linux",
+      "macos"
+    ],
+    "reason": "A real model: it costs money, or needs a server of its own. scripts/live-eval.py asks real ones before a release",
+    "tests": [
+      "test/agent/scenarios.test.ts: LiveLoopTest",
+      "test/llm/live.test.ts"
+    ]
+  },
+  {
+    "systems": [
+      "linux",
+      "macos"
+    ],
+    "reason": "Needs the real language servers: the nightly job `real-tools` has them",
+    "nightly": true,
+    "tests": [
+      "test/lsp/realservers.test.ts"
+    ]
+  },
+  {
+    "systems": [
+      "linux",
+      "macos"
+    ],
+    "reason": "Needs a JDK that only its owner can change, and Maven's install plugin in ~/.m2: the nightly job `real-tools` has them",
+    "nightly": true,
+    "tests": [
+      "test/process/background.test.ts: ProxyNetworkTest",
+      "test/process/buildtools.test.ts: BuildToolsTest > mavenInstallWithParameters"
+    ]
+  },
+  {
+    "systems": [
+      "linux",
+      "macos"
+    ],
+    "reason": "Needs Playwright with its Chromium: the nightly job `real-tools` has them",
+    "nightly": true,
+    "tests": [
+      "test/web/realbrowser.test.ts"
+    ]
+  },
+  {
+    "systems": [
+      "linux",
+      "macos"
+    ],
+    "reason": "Needs the local reviewer's weights (449 MB): the job `programs` runs it with them on every target",
+    "tests": [
+      "test/reviewer/tokenizer.test.ts: the stored texts have the ids that the Java helper gave them"
+    ]
+  },
+  {
+    "systems": [
+      "linux"
+    ],
+    "reason": "macOS has a second path to each file: /System/Volumes/Data, and names below /.vol, /.nofollow and /.resolve",
+    "tests": [
+      "test/agent/extensions.test.ts: MountsTest > aPathThatStartsWithAReservedNameIsNoMount",
+      "test/cli/headless.test.ts: MainTest > aFolderByAReservedNameEndsWithAPlainMessage",
+      "test/config/settings.test.ts: ProcessSettingsTest > aReadableFolderByAReservedNameIsRefused",
+      "test/events/realpath.test.ts: RealPathTest > onMacOsTheDataVolumesFoldersHaveTheirShortPath",
+      "test/host/hidden.test.ts: SecondPathApiTest > aMountOfTheHomeByEitherPathShowsNothingHidden",
+      "test/host/hidden.test.ts: SecondPathApiTest > everyCallTreatsBothPathsOfMacOsAsOne",
+      "test/host/hidden.test.ts: SecondPathApiTest > noCallTakesAPathThatStartsWithAReservedName",
+      "test/lsp/workspaceedits.test.ts: WorkspaceEditsTest > aFileByAReservedNameIsRefused",
+      "test/process/executables.test.ts: ExecutablesTest > aPathEntryThatStartsWithAReservedNameFindsNothing",
+      "test/process/outside.test.ts: SecondPathSandboxTest",
+      "test/process/tooldefinition.test.ts: ToolDefinitionTest > aPlaceBehindAReservedNameIsntTold",
+      "test/security/filepolicy.test.ts: SecondPathPolicyTest > aPathThatStartsWithAReservedNameIsRefused",
+      "test/security/filepolicy.test.ts: SecondPathPolicyTest > anOpenFilesNumberIsNoPath",
+      "test/security/suite.test.ts: SecuritySuiteTest: sandbox escape > ESC-11 on macOS, agent JS names the home's hidden files by other paths to the same folders"
+    ]
+  },
+  {
+    "systems": [
+      "linux"
+    ],
+    "reason": "macOS's disk takes names in another case, or in another Unicode form, for the same file",
+    "tests": [
+      "test/process/childsandbox.test.ts: ChildSandboxTest > aLinkReachedInAnotherCaseIsFound",
+      "test/process/gitoutput.test.ts: HiddenGitOutputTest > anotherSpellingOfAHiddenFileStaysOutOnMacOs",
+      "test/process/gitwork.test.ts: GitWorkFilesTest > anotherSpellingIsHiddenOnMacOs",
+      "test/process/outside.test.ts: VolumeProjectFolderTest"
+    ]
+  },
+  {
+    "systems": [
+      "linux"
+    ],
+    "reason": "macOS's own means: Seatbelt, clones of folders, the keychain, AudioQueue, and the block with a process's arguments and environment",
+    "tests": [
+      "test/cli/dictation.test.ts: the recorders > AudioQueue records or says why it can't",
+      "test/cli/headless.test.ts: MainProcessBlockTest > aRunningSessionShowsNeitherItsEnvironmentNorItsArguments",
+      "test/config/processblock.test.ts: ProcessBlockTest > nothingOfTheEnvironmentOrArgumentsIsLeft",
+      "test/process/hiderace.test.ts: HideRaceTest > aChildCantCloneAFolderThatHoldsAHiddenFile",
+      "test/process/outside.test.ts: OutsideProcessesTest > tools",
+      "test/process/seatbelt.test.ts: MachServicesTest > aChildLooksUpOnlyTheListedServices",
+      "test/security/suite.test.ts: SecuritySuiteTest: sandbox escape > ESC-08 on macOS, a trusted repo's npm test script reads the keychain"
+    ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
+    "reason": "ALSA is Linux's; macOS records with AudioQueue, which has a test of its own",
+    "tests": [
+      "test/cli/dictation.test.ts: the microphone's process > the built program is its own recorder",
+      "test/cli/dictation.test.ts: the microphone's process > an ALSA device that never opens is given up, and ends when JHarness is killed",
+      "test/cli/dictation.test.ts: the recorders > ALSA's default device is read as it is, up to five minutes",
+      "test/cli/dictation.test.ts: the recorders > no microphone is an error with ALSA's reason, and nothing of its own on the screen"
+    ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
+    "reason": "A container's memory limit, which JHarness reads from Linux's control groups; there are no such containers on macOS",
+    "tests": [
+      "test/agent/memoryend.test.ts",
+      "test/engine/containermemory.test.ts: a run",
+      "test/events/memorywatch.test.ts: what processes hold",
+      "test/lsp/languageservers.test.ts: LanguageServersTest > a server that is ended for want of memory says so, and starts once more",
+      "test/mcp/servers.test.ts: servers in the sandbox > one that is ended for want of memory says so, in the call under way and in later ones",
+      "test/process/memoryend.test.ts"
+    ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
+    "reason": "Linux's /proc and process namespaces, which show or hide other processes. On macOS OutsideProcessesTest > tools and MainProcessBlockTest ask the same of its own means",
+    "tests": [
+      "test/agent/sandboxevent.test.ts: sandbox.os says that children share the container's /proc, and what holds JHarness",
+      "test/agent/sandboxevent.test.ts: where agent code runs and programs can't, the start says so once, and each call says why",
+      "test/agent/sandboxevent.test.ts: with another process namespace's /proc nothing can run, and that is the reason",
+      "test/cli/interactive.test.ts: the built program on a terminal > Ctrl-Z stops nothing under an init, where nobody could go on with it",
+      "test/cli/interactive.test.ts: the built program on a terminal > nor in a run with -p",
+      "test/cli/ownarguments.test.ts",
+      "test/config/review.test.ts: files that aren't what they say > a file that is longer than its size says is read only up to the limit",
+      "test/events/safefs.test.ts: Folder > without /proc nothing is said to be missing",
+      "test/process/gitending.test.ts: the end of a git > counts one that has ended and that nobody has asked about yet as gone",
+      "test/process/outside.test.ts: OutsideProcessesTest > proc",
+      "test/process/sharedproc.test.ts: a failed program",
+      "test/process/sharedproc.test.ts: a program that is quick",
+      "test/process/sharedproc.test.ts: a receipt",
+      "test/process/sharedproc.test.ts: a shared /proc",
+      "test/process/sharedproc.test.ts: the prompt",
+      "test/process/sharedproc.test.ts: which /proc",
+      "test/process/sharedproc.test.ts: which machine",
+      "test/security/suite.test.ts: SecuritySuiteTest: sandbox escape > ESC-10 a trusted repo's npm test script asks the system for the environment and arguments JHarness was started with"
+    ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
+    "reason": "The engine's own lock on Linux: Landlock, seccomp and a control group. On macOS Seatbelt holds the engine, and the tests that run on both ask what it can't do",
+    "tests": [
+      "test/engine/lock.test.ts"
+    ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
+    "reason": "How bubblewrap builds a child's own root on Linux, with its /tmp, its sockets and what is laid over a hidden file. Seatbelt refuses by path and builds nothing",
+    "tests": [
+      "test/process/childsandbox.test.ts: ChildSandboxTest > aChildHasItsOwnTmpOnLinux",
+      "test/process/childsandbox.test.ts: ChildSandboxTest > pathsGivenThroughALinkUnderTmpStillWork",
+      "test/process/childsandbox.test.ts: ChildSandboxTest > aChildsRootHoldsOnlyTheAllowlist",
+      "test/process/childsandbox.test.ts: ChildSandboxTest > aRunThatCanWriteTheTempFolderCantFillTheStandIn",
+      "test/process/childsandbox.test.ts: ChildSandboxTest > aRunWithoutHiddenFilesCantFillTheStandInEither",
+      "test/process/childsandbox.test.ts: ChildSandboxTest > aFailedRunsHintNamesNoPathAndItsEventNoPrivateOne",
+      "test/process/childsandbox.test.ts: ChildSandboxTest > aProjectsValuesGetNoBindBackUnderTmpOrARuntimeFolder",
+      "test/process/childsandbox.test.ts: ChildSandboxTest > an emptied system socket folder shows a run nothing",
+      "test/process/childsandbox.test.ts: ChildSandboxTest > aFailedRunNamesTheFoldersItsRootLacks",
+      "test/process/hostsockets.test.ts",
+      "test/process/outside.test.ts: getting out",
+      "test/process/readsbindrace.test.ts: ReadsBindRaceTest > aPathSwappedBeforeItsOpenRefusesTheRun",
+      "test/process/readsbindrace.test.ts: ReadsBindRaceTest > aReadableFolderIsBoundByPathWhereDescriptorsArentSupported",
+      "test/process/readsbindrace.test.ts: ReadsBindRaceTest > an old version that has the option binds by descriptor",
+      "test/process/readsbindrace.test.ts: ReadsBindRaceTest > one that doesn't say what it offers binds by path, and that is said",
+      "test/process/readsdescriptors.test.ts",
+      "test/process/rootallowlist.test.ts"
+    ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
+    "reason": "What is said when bubblewrap is old or can't start; macOS has none",
+    "tests": [
+      "test/cli/headless.test.ts: MainTest > anOldBubblewrapIsSaidOnStderr",
+      "test/cli/headless.test.ts: MainTest > a bubblewrap that agent code can't start with is said, with what to do",
+      "test/process/childsandbox.test.ts: why no agent code can run is known when bubblewrap itself can't start, and only then",
+      "test/process/confined.test.ts: the advice for a computer comes outside a container, and there word for word as before",
+      "test/process/confined.test.ts: another namespace's /proc is named as the cause, whatever bubblewrap stumbles over there"
+    ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
+    "reason": "The bridge from a child without a network to the proxy is Linux's; on macOS Seatbelt lets a child reach the proxy's port itself",
+    "tests": [
+      "test/process/bridge.test.ts: ProxyBridgeTest > from its source it reads no bunfig.toml of the folder it runs in",
+      "test/process/bridge.test.ts: ProxyBridgeTest > the tool's exit code is the bridge's",
+      "test/process/bridge.test.ts: the bridge starts nothing in another folder, nor another program",
+      "test/process/network.test.ts: the port's own > a built program is its own bridge"
+    ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
+    "reason": "bubblewrap ends all of a run's processes with their namespace, and with JHarness. macOS has nothing like that: a process that leaves the run's group outlives it there (spec 163)",
+    "tests": [
+      "test/process/chaos.test.ts: ProcessChaosTest > aBackgroundGrandchildDoesNotOutliveARunThatEnded",
+      "test/process/chaos.test.ts: ProcessChaosTest > aGrandchildHoldingTheOutputDoesNotHoldTheRun",
+      "test/process/chaos.test.ts: ProcessChaosTest > aKillWhileBubblewrapIsStillStartingStopsTheSandboxedProgram",
+      "test/process/chaos.test.ts: the port's own > a run ends when the host itself is killed",
+      "test/process/guard.test.ts: a jharness that is killed > while bubblewrap lets its first process wait leaves nothing"
+    ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
+    "reason": "Reads /proc/self/fd to see which descriptors are left open; macOS has no such list with what they lead to",
+    "tests": [
+      "test/process/chaos.test.ts: the port's own > a live process closed with output nobody read keeps nothing open",
+      "test/process/chaos.test.ts: the port's own > nothing is left behind",
+      "test/process/child.test.ts: DescriptorSpawnTest > onlyTheGivenDescriptorsReachTheChild"
+    ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
+    "reason": "macOS's disk refuses a file name that isn't UTF-8",
+    "tests": [
+      "test/events/safefs.test.ts: deletingTree > a file whose name isn't text goes too, and no other in its place",
+      "test/events/safefs.test.ts: a folder's names in parts > a name that isn't UTF-8 is given as names gives it",
+      "test/host/filecalls.test.ts: a folder with a name that isn't valid Unicode is refused with that reason, and a hidden name isn't told",
+      "test/process/childsandbox.test.ts: the port's own > a deny-listed link whose name or target isn't UTF-8 hides its target, or refuses the run",
+      "test/process/childsandbox.test.ts: the port's own > a deny-listed name that isn't UTF-8 is hidden with its folder, or refuses the run"
+    ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
+    "reason": "macOS's disk takes two names that differ in case only for one file",
+    "tests": [
+      "test/host/lettercase.test.ts: two files whose names differ in letter case only"
+    ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
+    "reason": "`place` is Linux's only: it holds a path for bubblewrap with a descriptor that can't be read (O_PATH)",
+    "tests": [
+      "test/events/safefs.test.ts: place opens a path without following a link, and a last one itself"
+    ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
+    "reason": "macOS has no calls that hold a folder while a program starts in it, so a swap at that moment stays possible there",
+    "tests": [
+      "test/host/agreed.test.ts: api.tool > a process that swaps the folder all the time never gets a run into another one"
+    ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
+    "reason": "The script and `date` are Debian's",
+    "tests": [
+      "test/containers.test.ts: Debian's lists are those of the moment that the image names"
+    ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
+    "reason": "macOS 26 refuses the worker's connection to ::ffff:127.0.0.1. Goes from the list when the runners have macOS 27",
+    "tests": [
+      "test/process/buildtools.test.ts: BuildToolsTest > gradleWorkerProcessesRunInTheSandbox"
+    ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
+    "reason": "Faults are planted behind a wall of bubblewrap's, and macOS has none. That the script refuses there is asked on both",
+    "tests": [
+      "test/mutants.test.ts: planted faults"
+    ]
+  }
+]

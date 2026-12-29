@@ -7,6 +7,7 @@ import { MIN_SECRET, redact, REDACTED, redactStream } from "../../src/events/red
 import { pathFor } from "../../src/events/sessionlog.ts";
 import { atOnce } from "../../src/events/slices.ts";
 import { chmod, dir, file, link, mode, temp } from "../support/help.ts";
+import { longestWait } from "../support/holds.ts";
 
 const ANTHROPIC_KEY = "sk-ant-api03-Zq9w8e7r6t5y4u3i2o1p-AAAA", OPENAI_KEY = "sk-proj-Hh7Gg6Ff5Ee4Dd3Cc2Bb1Aa0";
 /** A key with characters JSON and URLs escape. */
@@ -296,15 +297,7 @@ describe("BodyLogTest", () => {
   /** The longest time in ms that `work` keeps the one thread, the best of three as other programs run too. */
   async function longestHold(work: () => Promise<unknown>): Promise<number> {
     let best = Infinity;
-    for (let i = 0; i < 3; i++) {
-      let last = performance.now(), worst = 0, over = false;
-      const watch = (): void => { const n = performance.now(); worst = Math.max(worst, n - last); last = n; if (!over) setImmediate(watch); };
-      setImmediate(watch);
-      await work();
-      over = true;
-      watch();
-      best = Math.min(best, worst);
-    }
+    for (let i = 0; i < 3; i++) best = Math.min(best, (await longestWait(work)).longest);
     return best;
   }
   const CODE = 'const x = "a\\n\\"b\\"";\n    if (a < b) { return 1; } // é\n';
@@ -326,7 +319,7 @@ describe("BodyLogTest", () => {
       });
       await log.close();
       for (const l of lines(f)) expect(l.kind).toBeOneOf(["request", "response"]);
-      // About 20 here: a slice of 10 ms and the longest step, turning 5 MB of bytes into text.
+      // Processor time, about 20 here: a slice of 10 and the longest step, turning 5 MB of bytes into text. In one go most of these take 60 to 700.
       expect(Math.round(Math.max(asked, answered)), `request ${asked} ms, response ${answered} ms`).toBeLessThan(40);
     }, 60_000);
   test("lines stand in the order they were asked for, a large one too", async () => {

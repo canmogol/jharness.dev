@@ -11,9 +11,10 @@ import { cut, diff, MAX_EVENT_BYTES, plugins } from "../../src/agent/pluginrunne
 import { yesNoOnly } from "../../src/security/operation.ts";
 import { sh as git } from "../support/git.ts";
 import { cleanUp, dir, file } from "../support/help.ts";
+import { spent } from "../support/holds.ts";
 import { SimClock } from "../support/simclock.ts";
 import { until } from "../support/until.ts";
-import { longest, put } from "./help.ts";
+import { put } from "./help.ts";
 import { held } from "./subs.ts";
 import { Asking, js, open, type Opened, type Setup } from "./opened.ts";
 
@@ -103,10 +104,10 @@ describe("PluginRunnerTest", () => {
     expect(JSON.parse(cut(many)), "the envelope alone").toEqual({ id: "i", agent: "main", type: "x", truncated: true });
     expect(JSON.parse(cut({ type: "x", all: Array(15).fill("é".repeat(600)) })).all[0]).toBe("é".repeat(500) + "…");
     expect(Buffer.byteLength(cut({ type: "x", s: "é".repeat(16_000) }))).toBeLessThan(MAX_EVENT_BYTES);
-    // The best of a few, as others work on this machine too.
-    const big = { type: "x", all: ["x".repeat(5 << 20), { deep: "é".repeat(5 << 20) }] }, held: number[] = [];
-    for (let i = 0; i < 5; i++) held.push(await longest(async () => { cut(big); }));
-    expect(Math.min(...held)).toBeLessThan(20);
+    // Processor time, the best of a few: none to speak of here, and 40 when all 60 MB are written as JSON before they are cut.
+    const big = { type: "x", all: ["x".repeat(20 << 20), { deep: "é".repeat(20 << 20) }] }, held: number[] = [];
+    for (let i = 0; i < 5; i++) held.push(spent(() => cut(big)));
+    expect(Math.min(...held)).toBeLessThan(10);
   });
 
   test("initRunsFirstAndActionsRunOnAction", async () => {

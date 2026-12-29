@@ -8,6 +8,7 @@ import { allow, allowAll, Caller } from "../../src/security/permissions.ts";
 import { text } from "../support/files.ts";
 import { Asked, Fixture } from "../support/fixture.ts";
 import { cleanUp } from "../support/help.ts";
+import { longestWait } from "../support/holds.ts";
 
 let fx: Fixture;
 beforeEach(async () => { fx = await Fixture.create(); });
@@ -67,19 +68,17 @@ describe("agents side by side", () => {
 });
 
 describe("the one thread", () => {
-  /** The longest time that nothing else could run while `work` went on, the best of a few tries, as the machine has other work too. */
+  /**
+   * The longest time that nothing else could run while `work` went on, the best of a few tries. The limits of 60 below are three slices of 10 and a step of the
+   * work: 10 to 30 here, 80 when paths of megabytes are taken apart, 120 and more when 5 MB are gone through at once.
+   */
   async function longest(work: () => Promise<{ error?: string }>, before: () => void = () => {}): Promise<number> {
     let best = Infinity;
     for (let i = 0; i < 4; i++) {
       before();
-      let last = performance.now(), most = 0;
-      const timer = setInterval(() => { const now = performance.now(); most = Math.max(most, now - last); last = now; }, 1);
-      await Bun.sleep(5);
-      const r = await work();
-      await Bun.sleep(5);
-      clearInterval(timer);
-      expect(r.error).toBeUndefined();
-      best = Math.min(best, most);
+      let error: string | undefined;
+      best = Math.min(best, (await longestWait(async () => { error = (await work()).error; })).longest);
+      expect(error).toBeUndefined();
     }
     return best;
   }
@@ -96,8 +95,8 @@ describe("the one thread", () => {
       " ".repeat(5 << 20)];
     const takes = async (what: string, work: () => Promise<{ error?: string }>, says: string, asked: boolean, ms = 60): Promise<void> => {
       no.ops.length = 0;
-      const longestWait = await longest(work);
-      expect(longestWait, `${what}: ${longestWait.toFixed(0)} ms`).toBeLessThan(ms);
+      const held = await longest(work);
+      expect(held, `${what}: ${held.toFixed(0)} ms`).toBeLessThan(ms);
       expect(said.slice(0, 300), what).toContain(says);
       expect(no.ops.length > 0, what).toBe(asked);
     };

@@ -3,17 +3,20 @@ import { expect, test } from "bun:test";
 import { atOnce, inSlices } from "../../src/events/slices.ts";
 import { longestWait } from "../support/holds.ts";
 
+/** Processor time: a slice is 10, and without a share in it the two pieces of work below hold the thread for all their 1,000 and 300. */
+const HELD = 150;
 const busy = (ms: number): void => { for (const end = performance.now() + ms; performance.now() < end;); };
-/** Work of `steps` steps of a millisecond; `each` sees every step. */
-function* work(steps: number, each: () => void = () => {}): Generator<void, number> {
-  for (let i = 0; i < steps; i++) { busy(1); each(); yield; }
+/** Work of `steps` steps of `ms` milliseconds; `each` sees every step. */
+function* work(steps: number, each: () => void = () => {}, ms = 1): Generator<void, number> {
+  for (let i = 0; i < steps; i++) { busy(ms); each(); yield; }
   return steps;
 }
 
 test("short work is done before the call returns, and long work goes on later", async () => {
   await Bun.sleep(1);
   let steps = 0;
-  const short = inSlices(work(2, () => { steps++; }));
+  // Of no time at all, so that nothing but a very long stall ends the slice between the two.
+  const short = inSlices(work(2, () => { steps++; }, 0));
   expect(steps).toBe(2);
   expect(await short).toBe(2);
   steps = 0;
@@ -24,12 +27,12 @@ test("short work is done before the call returns, and long work goes on later", 
 test("much work at once shares one slice", async () => {
   const { longest, turns } = await longestWait(() => Promise.all(Array.from({ length: 100 }, () => inSlices(work(10)))));
   expect(turns).toBeGreaterThan(20);
-  expect(longest).toBeLessThan(60);
+  expect(longest).toBeLessThan(HELD);
 });
 test("short pieces one after another share it too", async () => {
   const { longest, turns } = await longestWait(async () => { for (let i = 0; i < 300; i++) await inSlices(work(1)); });
   expect(turns).toBeGreaterThan(5);
-  expect(longest).toBeLessThan(60);
+  expect(longest).toBeLessThan(HELD);
 });
 test("short work isn't kept waiting by long work that began before", async () => {
   let ended = false;

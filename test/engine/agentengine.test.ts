@@ -89,15 +89,17 @@ describe("AgentIsolateTest", () => {
 
 describe("WatchdogTest", () => {
   test("pausedTimeIsNotCounted", async () => {
-    const c = new Clock();
+    const start = performance.now(), c = new Clock();
     c.pause();
     c.pause();
+    const paused = performance.now();
     await Bun.sleep(150);
+    const slept = performance.now() - paused;
     c.resume();
     expect(c.isPaused).toBe(true);
     c.resume();
     expect(c.isPaused).toBe(false);
-    expect(c.wall).toBeLessThan(100);
+    expect(c.wall, "all the time but what lies between the pause and the resume").toBeLessThanOrEqual(performance.now() - start - slept);
   });
 });
 

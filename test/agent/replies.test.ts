@@ -3,9 +3,11 @@ import { describe, expect, test } from "bun:test";
 import { command, done, pending, singular, type ExtensionChange } from "../../src/agent/extensionchange.ts";
 import { find, unrun } from "../../src/agent/jsblocks.ts";
 import * as Trouble from "../../src/agent/modeltrouble.ts";
+import { spent } from "../support/holds.ts";
 import { TurnCounter } from "../../src/agent/turncounter.ts";
 import { shipped } from "../../src/host/apidocs.ts";
 import { Gen } from "../support/gen.ts";
+import { PARSERS } from "../support/parsers.ts";
 
 const first = async (reply: string | null): Promise<string | null> => (await find(reply))?.code ?? null;
 describe("JsBlocksTest", () => {
@@ -218,17 +220,15 @@ describe("JsBlocksTest", () => {
   }, 60_000);
 });
 /** Asks about each edge case, then about made texts. */
-async function asked(edges: string[], make: (g: Gen) => string, check: (s: string) => Promise<void>): Promise<void> {
+async function asked(edges: string[], make: (g: Gen) => string, check: (s: string) => Promise<unknown>): Promise<void> {
   const g = new Gen(1212);
   for (const s of [...edges, ...Array.from({ length: 3000 }, () => make(g))]) await check(s);
 }
 describe("JsBlocksFuzzTest", () => {
-  test("findingCodeNeverThrowsAndReturnsPartOfTheReply", async () => asked(["", "```js", "```js\n"], g => Array.from({ length: g.below(12) }, () =>
-    g.of(["```", "~~~", "````", "js", "json", "\n", "\r\n", " ", "\t", "x", "api.y(", "\u2028", "\u0085", "`", "    "])).join(""), async s => {
-    const f = await find(s);
-    if (f) expect(s).toContain(f.code);
-    await unrun(s);
-  }));
+  test("findingCodeNeverThrowsAndReturnsPartOfTheReply", () => {
+    const { seeds, words, holds } = PARSERS.replies;
+    return asked([...seeds], g => Array.from({ length: g.below(12) }, () => g.of(words)).join(""), holds);
+  });
 });
 
 describe("ModelTroubleTest", () => {
@@ -255,9 +255,10 @@ describe("ModelTroubleTest", () => {
     ] as const) expect(Trouble.what(reason, message)).toBe(says);
   });
   test("of a page that a server sent only the start is gone through", () => {
-    const start = performance.now();
-    expect(Trouble.said("x returned HTTP 404: " + "no page ".repeat(1_000_000))).toBe("no page ".repeat(10) + "…");
-    expect(performance.now() - start).toBeLessThan(50);
+    const page = "x returned HTTP 404: " + "no page ".repeat(1_000_000);
+    expect(Trouble.said(page)).toBe("no page ".repeat(10) + "…");
+    // Processor time: 1 here, and over 100 when all 8 MB are gone through.
+    expect(spent(() => Trouble.said(page))).toBeLessThan(50);
   });
   test("whoNamesTheProfileAndTheServer", () => {
     expect(Trouble.who("qwen3.5-9b-mlx", "localhost:1234")).toBe("qwen3.5-9b-mlx at localhost:1234");

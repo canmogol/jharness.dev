@@ -77,8 +77,12 @@ test("nothing builds, fetches or packs a third program", () => {
   const held = ran(["tar", "-tzf", join(at, "out/jharness-linux-amd64.tar.gz")]).out.split("\n").filter(f => /^[^/]+\/jharness[^/]*$/.test(f));
   expect(held.sort()).toEqual(["jharness-linux-amd64/jharness", "jharness-linux-amd64/jharness-engine"]);
   // Only the installer knows its name still, to place an old archive's and to take ours away, and what tests that.
-  const files = ran(["git", "grep", "-l", "model-helper", "--", "scripts", "src", "build.sh", ".github", "website"]).out.split("\n").filter(Boolean);
-  expect(files.filter(f => existsSync(join(ROOT, f)))).toEqual([".github/workflows/release.yml", "scripts/build-jharness.sh", "scripts/install-check.sh", "scripts/install.sh"]);
+  // Read from the disk and not asked of git, as the copies that faults are planted in have no repository.
+  const all = ["scripts", "src", ".github", "website"].flatMap(d => (readdirSync(join(ROOT, d), { recursive: true }) as string[]).map(f => join(d, f)));
+  const files = ["build.sh", ...all].filter(f => statSync(join(ROOT, f)).isFile()).sort();
+  expect(files.length).toBeGreaterThan(400);
+  expect(files.filter(f => text(f).includes("model-helper"))).toEqual([
+    ".github/workflows/release.yml", "scripts/build-jharness.sh", "scripts/install-check.sh", "scripts/install.sh"]);
 });
 test("the local reviewer's module is built by a compiler with a checksum", () => {
   const at = temp(), other = join(at, "bin"), script = file(join(at, "scripts/kernel-check.sh"), text("scripts/kernel-check.sh"));

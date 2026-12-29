@@ -68,6 +68,78 @@ class Cases(unittest.TestCase):
         self.assertIn("- test/a.test.ts: XTest > two", out)
         self.assertNotIn("> one", out)
 
+    def skips(self, target, *entries):
+        path = os.path.join(self.root, "skips.json")
+        write(path, json.dumps([{"systems": s, "reason": r, "tests": t} for s, r, t in entries]))
+        return self.run_it("skips", self.reports, target, path)
+
+    def test_a_skip_with_a_reason_passes(self):
+        for system in ("linux", "linux-amd64"):
+            code, out = self.skips("linux-amd64", ([system], "needs a Mac", ["test/a.test.ts: XTest > two"]))
+            self.assertEqual(0, code, out)
+        self.assertIn("all 1 tests skipped on linux-amd64", out)
+
+    def test_a_skip_that_isnt_listed_fails(self):
+        for entries in ([], [(["macos", "linux-aarch64"], "elsewhere", ["test/a.test.ts: XTest > two"])], [(["linux"], "another", ["test/a.test.ts: XTest > tw"])]):
+            code, out = self.skips("linux-amd64", *entries)
+            self.assertEqual(1, code, out)
+            self.assertIn("test/a.test.ts: XTest > two was skipped on linux-amd64", out)
+
+    def test_an_entry_whose_test_ran_fails(self):
+        # Also when it names the block or the file around a test that ran.
+        for test in ("test/a.test.ts: XTest > one", "test/a.test.ts: XTest", "test/a.test.ts"):
+            code, out = self.skips("linux-amd64", (["linux"], "r", ["test/a.test.ts: XTest > two"]), (["linux"], "r", [test]))
+            self.assertEqual(1, code, out)
+            self.assertIn("test/a.test.ts: XTest > one ran on linux-amd64", out)
+
+    def test_a_whole_block_or_file_may_be_named(self):
+        write(self.reports + "/part-1/TEST-1.xml", report({"test/a.test.ts": (1, {"one": True, "two": True})}))
+        for test in ("test/a.test.ts: XTest", "test/a.test.ts"):
+            code, out = self.skips("macos-aarch64", (["macos"], "Linux's", [test]))
+            self.assertEqual(0, code, out)
+
+    def test_an_entry_without_a_test_fails(self):
+        code, out = self.skips("linux-amd64", (["linux"], "r", ["test/a.test.ts: XTest > two", "test/a.test.ts: XTest > gone"]))
+        self.assertEqual(1, code, out)
+        self.assertIn("XTest > gone is in skips.json, and no test on linux-amd64 has that name", out)
+
+    def test_the_last_attempt_of_a_part_counts(self):
+        name = "/test-reports-linux-amd64-2-attempt-"
+        write(self.reports + name + "9/TEST-2.xml", report({"test/b.test.ts": (1, {"tool": True})}))
+        write(self.reports + name + "10/TEST-2.xml", report({"test/b.test.ts": (1, {"tool": False})}))
+        entry = (["linux"], "r", ["test/a.test.ts: XTest > two"])
+        code, out = self.skips("linux-amd64", entry)
+        self.assertEqual(0, code, out)
+        write(self.reports + name + "11/TEST-2.xml", report({"test/b.test.ts": (1, {"tool": True})}))
+        self.assertEqual(1, self.skips("linux-amd64", entry)[0])
+
+    def test_a_list_against_its_own_rules_fails(self):
+        two = ["test/a.test.ts: XTest > two"]
+        for entry, says in (((["linux"], " ", two), "no reason is given for test/a.test.ts: XTest > two"), ((["windows"], "r", two), "systems out of"),
+                            (([], "r", two), "systems out of"), ((["linux"], "r", []), "needs tests")):
+            code, out = self.skips("linux-amd64", entry)
+            self.assertEqual(1, code, out)
+            self.assertIn(says, out)
+
+    def test_the_nightly_run_has_what_the_list_says(self):
+        path = os.path.join(self.root, "skips.json")
+        for test, code in (("XTest > one", 0), ("XTest > two", 1), ("XTest", 1), ("XTest > gone", 1)):
+            write(path, json.dumps([{"systems": ["linux"], "reason": "r", "nightly": True, "tests": ["test/a.test.ts: " + test]},
+                                    {"systems": ["macos"], "reason": "not at night", "tests": ["test/a.test.ts: other"]}]))
+            got, out = self.run_it("nightly", self.reports, path)
+            self.assertEqual(code, got, test + out)
+            self.assertIn({"XTest > one": "all of the 1 entries", "XTest > gone": "isn't in the reports"}.get(test, "XTest > two was skipped"), out)
+        write(path, "[]")
+        self.assertNotEqual(0, self.run_it("nightly", self.reports, path)[0])
+
+    def test_a_security_test_runs_on_linux_or_macos(self):
+        test, two = "test/security/suite.test.ts: SecuritySuiteTest > ESC-01", (["linux"], "r", ["test/a.test.ts: XTest > two"])
+        for entries in ([(["linux", "macos"], "r", [test])], [(["linux-amd64"], "r", [test]), (["macos"], "r", ["test/security/suite.test.ts: SecuritySuiteTest"])]):
+            code, out = self.skips("linux-amd64", two, *entries)
+            self.assertEqual(1, code, out)
+            self.assertIn("may not be skipped on both", out)
+        self.assertNotIn("both", self.skips("linux-amd64", two, (["macos"], "r", [test]))[1])
+
     def contained(self, inside, outside, *under):
         write(self.root + "/in/TEST-1.xml", report(inside))
         write(self.root + "/out/TEST-1.xml", report(outside))

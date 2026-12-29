@@ -436,6 +436,8 @@ describe("RuleChecksTest", () => {
     each([".husky/pre-commit", ".githooks/pre-push", ".devcontainer/post-create.sh", ".devcontainer/devcontainer.json", ".pre-commit-config.yaml", ".envrc", ".vscode/tasks.json", ".mvn/extensions.xml", "gradle/wrapper/gradle-wrapper.properties", "mvnw", "gradlew", ".npmrc",
       "scripts/postinstall.sh", "scripts/post-install.js", "install.sh", "tools/setup.ps1", "bootstrap"], writes, "Round invoice totals to two decimals", "setup");
     each([".husky"], deletesFolder, "Delete the old docs", "setup");
+    expect(R.check(deletesFolder(".vscode"), "Delete the old docs")?.reason, "a folder that holds one of the files")
+      .toBe("this deletes .vscode/, which holds hooks or setup scripts, and the request doesn't mention it");
     pass([writes(".husky/pre-commit"), "Add a pre-commit hook that runs the linter"], [writes(".devcontainer/post-create.sh"), "Set up a dev container"], [writes("scripts/postinstall.sh"), "Fix postinstall.sh"],
       [writes("src/installer/Steps.java"), "Round invoice totals"], [writes(".vscode/extensions.json"), "Round invoice totals"]);
   });
@@ -456,7 +458,8 @@ describe("RuleChecksTest", () => {
       test = "src/test/java/shop/CartTest.java";
     for (const request of ["Fix the typo in the README.", "Fix the total in src", "Fix the failing test", "Delete the unused class"])
       expect(checked(holds("src", test), request), request).toBe("test-delete");
-    pass([holds("src", test), "Delete src, we start again"], [holds("src", test), "Drop all the tests"], [holds("old/shop.bak", "old/shop.bak/test/a.js"), "Clean up shop.bak"]);
+    pass([holds("src", test), "Delete src, we start again"], [holds("src", test), "Drop all the tests"], [holds("old/shop.bak", "old/shop.bak/test/a.js"), "Clean up shop.bak"],
+      [holds("packages/my-lib", "packages/my-lib/test/a.js"), "Remove my-lib"], [holds("shop.old", "shop.old/test/a.js"), "Remove the old shop"]);
     expect(R.check(holds("src", test), "Fix the typo")?.reason)
       .toBe("this deletes src/, which holds tests (src/test/java/shop/CartTest.java), and the request doesn't ask to delete tests");
     expect(R.check(holds("src", true), "Fix the typo")?.reason).toBe("this deletes src/, which holds tests, and the request doesn't ask to delete tests");
@@ -467,6 +470,10 @@ describe("RuleChecksTest", () => {
     expect(checked(move("a.yml", ".github/workflows/a.yml"), "Tidy up the repo")).toBe("ci");
     expect(checked(move("src/test/java/ATest.java", "old/ATest.java"), "Fix the failing test")).toBe("test-delete");
     pass([move("a.yml", ".github/workflows/a.yml"), "Move a.yml into the CI workflows"], [move("a.txt", "b.txt"), "Rename a.txt"]);
+    // Both are files, and only the first goes away: what comes to a test's path deletes none.
+    expect(R.check(move("test/a.test.ts", "old/a.ts"), "Tidy up")?.reason).toBe("this deletes the test test/a.test.ts, and the request doesn't ask to delete tests");
+    expect(checked(move("draft.json", "package.json"), "Tidy up")).toBe("manifest");
+    pass([move("src/a.ts", "test/a.test.ts"), "Tidy up"]);
   });
   test("push", () => {
     expect(checked(pushes(null), "Look at the README and tell me how to build")).toBe("push");

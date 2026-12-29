@@ -1,0 +1,507 @@
+[
+  {
+    "file": "src/net/address.ts",
+    "in": "digit",
+    "within": "const digit = (c: string, radix: number): number => { const d = \"0123456789abcdef\".indexOf(c.toLowerCase()); return c !== \"\" && «d < radix» ? d : -1; };",
+    "fault": "((d) <= (radix))",
+    "reason": "The radix is always 16, and the text it looks in has 16 digits, so d is never more than 15"
+  },
+  {
+    "file": "src/net/address.ts",
+    "in": "parse",
+    "within": "const s = «text.length > 2» && text.startsWith(\"[\") && text.endsWith(\"]\") ? text.slice(1, -1) : text, at = s.indexOf(\"%\");",
+    "fault": "((text.length) >= (2))",
+    "reason": "Of two characters only \"[]\" would be taken apart, and neither it nor what is left spells an address"
+  },
+  {
+    "file": "src/net/address.ts",
+    "in": "parse",
+    "within": "const six = v6(«at < 0» ? s : s.slice(0, at)), bytes = six && unmapped(six);",
+    "fault": "((at) <= (0))",
+    "reason": "A text that starts with % has no address before it, and is refused with it and without"
+  },
+  {
+    "file": "src/net/address.ts",
+    "in": "parse",
+    "within": "if (!bytes || «at < 0») return bytes && { bytes };",
+    "fault": "((at) <= (0))",
+    "reason": "A text that starts with % has no address before it, so the same null was given already"
+  },
+  {
+    "file": "src/net/address.ts",
+    "in": "range",
+    "within": "const slash = text.indexOf(\"/\"), a = literal(«slash < 0» ? text : text.slice(0, slash)), bits = text.slice(slash + 1);",
+    "fault": "((slash) <= (0))",
+    "reason": "An address never starts with a slash, so such a range is refused either way"
+  },
+  {
+    "file": "src/net/address.ts",
+    "in": "range",
+    "within": "if («slash < 0») return rangeOf(a, a.bytes.length * 8);",
+    "fault": "((slash) <= (0))",
+    "reason": "An address never starts with a slash, so such a range was refused already"
+  },
+  {
+    "file": "src/net/address.ts",
+    "in": "contains",
+    "within": "&& base.every((b, i) => { const left = bits - 8 * i, mask = «left >= 8» ? 0xff : left <= 0 ? 0",
+    "fault": "((left) > (8))",
+    "reason": "With 8 bits left the shift by 0 gives the same mask"
+  },
+  {
+    "file": "src/net/address.ts",
+    "in": "contains",
+    "within": "&& base.every((b, i) => { const left = bits - 8 * i, mask = left >= 8 ? 0xff : «left <= 0» ? 0",
+    "fault": "((left) < (0))",
+    "reason": "With no bit left the shift by 8 gives the same mask, 0"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "in": "Conn.constructor",
+    "within": "if («(this.#size += b.length) >= HELD») s.pause();",
+    "fault": "(((this.#size += b.length) >= HELD), true)",
+    "reason": "The stream is stopped after each piece and goes on with the next read: slower, nothing else"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "in": "Conn.constructor",
+    "within": "if («(this.#size += b.length) >= HELD») s.pause();",
+    "fault": "((this.#size += b.length) > (HELD))",
+    "reason": "One piece more is held, when a piece ends exactly at the limit"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "in": "Conn.read",
+    "within": "if («performance.now() - this.#turn» > TURN_MS) {",
+    "fault": "((performance.now()) + (this.#turn))",
+    "reason": "A turn is given at each read, or a moment earlier or later: slower at most"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "in": "Conn.read",
+    "within": "if («performance.now() - this.#turn > TURN_MS») {",
+    "fault": "((performance.now() - this.#turn > TURN_MS), true)",
+    "reason": "A turn is given at each read, or a moment earlier or later: slower at most"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "in": "Conn.read",
+    "within": "if («performance.now() - this.#turn > TURN_MS») {",
+    "fault": "((performance.now() - this.#turn) >= (TURN_MS))",
+    "reason": "A turn is given at each read, or a moment earlier or later: slower at most"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "in": "Conn.read",
+    "within": "const b = this.#held.shift()!, out = «b.length <= max» ? b : b.subarray(0, max);",
+    "fault": "((b.length) < (max))",
+    "reason": "A piece cut at its own length is the same piece"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "in": "Conn.end",
+    "within": "end(): void { if («!this.#s.destroyed && !this.#s.writableEnded») this.#s.end(); }",
+    "fault": "((!this.#s.destroyed && !this.#s.writableEnded), true)",
+    "reason": "To end a stream that was ended or destroyed does nothing"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "in": "Conn.end",
+    "within": "end(): void { if («!this.#s.destroyed && !this.#s.writableEnded») this.#s.end(); }",
+    "fault": "((!this.#s.destroyed) || (!this.#s.writableEnded))",
+    "reason": "To end a stream that was ended or destroyed does nothing"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "in": "trimOws",
+    "within": "while («from < to» && (v[from] === \" \" || v[from] === \"\\t\")) from++;",
+    "fault": "((from) <= (to))",
+    "reason": "Past the last character there is no blank, so the loop ends there too"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "in": "trimOws",
+    "within": "while («to > from» && (v[to - 1] === \" \" || v[to - 1] === \"\\t\")) to--;",
+    "fault": "((to) >= (from))",
+    "reason": "Only blanks are left then, and the text between is empty either way"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "in": "readHead",
+    "within": "if («size + b.length > MAX_HEAD») throw new ConnError(`head over ${MAX_HEAD} bytes`);",
+    "fault": "((size + b.length) >= (MAX_HEAD))",
+    "reason": "A head that fills the room without its end can't end in it any more, so it is refused one read earlier"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "in": "parseHead",
+    "within": "if («l === \"\"») continue;",
+    "fault": "((l === \"\"), false)",
+    "reason": "A head ends at its first empty line, so none is inside"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "in": "Conn.read",
+    "within": "if («left <= 0») throw new ConnError(\"Read timed out\", \"timeout\");",
+    "fault": "((left) < (0))",
+    "reason": "With no time left at all it waits for a timer of 0 ms, and then says the same"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "in": "Conn.read",
+    "within": "if («this.#size < HELD» && !this.#s.destroyed) this.#s.resume();",
+    "fault": "((this.#size) <= (HELD))",
+    "reason": "The stream goes on one read earlier, when what is held is exactly the limit"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "EgressProxy.close",
+    "within": "if («this.#closed») return;",
+    "fault": "((this.#closed), false)",
+    "reason": "A second close finds no server, no connection and no count left to deal with"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "EgressProxy.#accept",
+    "within": "const client = new Conn(s.setNoDelay(«true»));",
+    "fault": "false",
+    "reason": "Small pieces may wait a moment for more, as TCP does by itself: slower, and nothing else"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "EgressProxy.#accept",
+    "within": "if («this.#closed») return client.destroy();",
+    "fault": "((this.#closed), false)",
+    "reason": "Only a connection that the system had handed over when the proxy closed comes here, a moment that no test can hit on purpose. Let in, it still reaches no server: #withUpstream destroys the connection out at once when the proxy is closed"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "EgressProxy.#handle",
+    "within": "if («head === null») return;",
+    "fault": "((head === null), false)",
+    "reason": "Without a head the next step throws, which ends the connection just as quietly"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "EgressProxy.#connect",
+    "within": "if (this.#closed || client.destroyed) return «false»;",
+    "fault": "true",
+    "reason": "The connection is cut already, so there is nothing left to read from it"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "EgressProxy.#plain",
+    "within": "if (this.#closed || client.destroyed) return «false»;",
+    "fault": "true",
+    "reason": "The connection is cut already, so there is nothing left to read from it"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "EgressProxy.#plain",
+    "within": "if («!ended») return;",
+    "fault": "((!ended), false)",
+    "reason": "The client is gone then, so the server's connection ends within a second anyway, and what is written to the client fails unseen"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "EgressProxy.#plain",
+    "within": "if (answering) return «false»;",
+    "fault": "true",
+    "reason": "The answer began, so the request's body was read to its end and nothing is left to read"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "EgressProxy.#plain",
+    "within": "answering = «true»;",
+    "fault": "false",
+    "nth": "2 of 2",
+    "reason": "The answer that says what failed is written at once and this side ended, so nothing can be written after it"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "EgressProxy.#plain",
+    "within": "if (e instanceof ClientSide) return this.#closed || client.destroyed ? «false» : bad(e.message);",
+    "fault": "true",
+    "reason": "The connection is cut already, so there is nothing left to read from it"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "EgressProxy.#plain",
+    "within": "return «false»;",
+    "fault": "true",
+    "reason": "The request's body was read to its end before the answer, so nothing is left to read"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "EgressProxy.#withUpstream",
+    "within": "const s = dial({ host: A.text(ip), port, allowHalfOpen: true, noDelay: «true» });",
+    "fault": "false",
+    "reason": "Small pieces may wait a moment for more, as TCP does by itself: slower, and nothing else"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "EgressProxy.#withUpstream",
+    "within": "void client.closed.then(() => { if («!over») cancel = SYSTEM.after(GONE_MS, () => up!.destroy()); });",
+    "fault": "((!over), true)",
+    "reason": "The timer ends a connection that was ended already"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "EgressProxy.#withUpstream",
+    "within": "over = «true»;",
+    "fault": "false",
+    "reason": "The timer ends a connection that was ended already"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "EgressProxy.#withUpstream",
+    "within": "if («up») { up.destroy(); this.#upstreams.delete(up); }",
+    "fault": "((up), true)",
+    "reason": "Whoever is given the way to open a connection opens one first of all, so there always is one"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "EgressProxy.#pending",
+    "within": "const all = [...this.#refusals].filter(([, n]) => n.left > 0).sort(([a], [b]) => «a < b» ? -1 : 1);",
+    "fault": "((a) <= (b))",
+    "reason": "Each key is there once, so two are never equal"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "lineFor",
+    "within": "if («!r || rules.length > 1» || defaultAction !== null || r.port !== port) return null;",
+    "fault": "((!r) && (rules.length > 1))",
+    "reason": "The host that the line names is compared below, and none of the texts that this refuses passes that"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "lineFor",
+    "within": "if («!r || rules.length > 1 || defaultAction !== null» || r.port !== port) return null;",
+    "fault": "((!r || rules.length > 1) && (defaultAction !== null))",
+    "reason": "The host that the line names is compared below, and none of the texts that this refuses passes that"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "lineFor",
+    "within": "if («!r || rules.length > 1 || defaultAction !== null || r.port !== port») return null;",
+    "fault": "((!r || rules.length > 1 || defaultAction !== null || r.port !== port), false)",
+    "reason": "The host that the line names is compared below, and none of the texts that this refuses passes that"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "lineFor",
+    "within": "if («!r || rules.length > 1 || defaultAction !== null || r.port !== port») return null;",
+    "fault": "((!r || rules.length > 1 || defaultAction !== null) && (r.port !== port))",
+    "reason": "The host that the line names is compared below, and none of the texts that this refuses passes that"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "summaryHost",
+    "within": "return «at < 0» || r.endsWith(NOT_ABSOLUTE) ? null : r.slice(at + 1).replace(/^.*?:\\/\\//, \"\").slice(0, SUMMARY_HOST_LENGTH) || null;",
+    "fault": "((at) <= (0))",
+    "reason": "What it looks in has no blank at its start"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "Body.drain",
+    "within": "if («b === null») return;",
+    "fault": "((b === null), false)",
+    "reason": "The end then throws, which ends the reading just as quietly"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "in": "drained",
+    "within": "} catch { return «false»; }",
+    "fault": "true",
+    "reason": "The client is gone then, so the server's connection ends within a second anyway, and what is written to the client fails unseen"
+  },
+  {
+    "file": "src/net/networkrules.ts",
+    "in": "indexOf",
+    "within": "if («known») return known;",
+    "fault": "((known), false)",
+    "reason": "The index that was kept is built again, and is the same one: slower, nothing else"
+  },
+  {
+    "file": "src/net/networkrules.ts",
+    "in": "firstMatch",
+    "within": "export function firstMatch(rules: readonly Rule[], action: Action, host: string, port: number, { bytes }: A.Address, explicit = «false»): Rule | undefined {",
+    "fault": "true",
+    "reason": "Every caller says whether it wants exact names only, so the default is never used"
+  },
+  {
+    "file": "src/net/networkrules.ts",
+    "in": "firstMatch",
+    "within": "if («rules.length === 0») return undefined;",
+    "fault": "((rules.length === 0), false)",
+    "reason": "A short cut: an empty list has no rule to find either"
+  },
+  {
+    "file": "src/net/networkrules.ts",
+    "in": "parse",
+    "within": "catch (e) { if («e instanceof RangeError») fail(`${where}: ${e.message}`); throw e; }",
+    "fault": "((e instanceof RangeError), true)",
+    "reason": "rule() throws nothing but a RangeError"
+  },
+  {
+    "file": "src/net/networkrules.ts",
+    "in": "rule",
+    "within": "if («close < 0») no(\"missing ] in \" + text);",
+    "fault": "((close) <= (0))",
+    "reason": "The text starts with \"[\" here, so \"]\" is never its first character"
+  },
+  {
+    "file": "src/net/rulechecks.ts",
+    "in": "check",
+    "within": "if («d === null») return null;",
+    "fault": "((d === null), false)",
+    "reason": "A short cut: each field of a missing detail reads as missing, and then no check matches"
+  },
+  {
+    "file": "src/net/rulechecks.ts",
+    "in": "isTest",
+    "within": "while («parts.length > 1» && parts.at(-1) === \"\") parts.pop();",
+    "fault": "((parts.length) >= (1))",
+    "reason": "An empty path gives no part instead of an empty one, and neither is a test's"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "alternatives",
+    "within": "if («done.length > room.choices») return null;",
+    "fault": "((done.length) >= (room.choices))",
+    "reason": "A comma means at least one choice more, so as many as there is room for before it are too many at the group's end, where the same null is given"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.byItself",
+    "within": "}) || «steps.left < 0»;",
+    "fault": "((steps.left) <= (0))",
+    "reason": "It differs only when an answer took exactly the last step that is allowed; then the link counts as denied, as with one step more"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#once",
+    "within": "if («took < DEAR») return answer;",
+    "fault": "((took) <= (DEAR))",
+    "reason": "An answer of exactly that many steps is worked out again, and is the same"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#once",
+    "within": "if («(this.#keptChars += key.length) > MAX_KEPT_CHARS») { this.#kept.clear(); this.#keptChars = key.length; }",
+    "fault": "((this.#keptChars += key.length) >= (MAX_KEPT_CHARS))",
+    "reason": "The kept answers go one character earlier; they are worked out again, and are the same"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#unless",
+    "within": "if (steps === null || «steps.left >= 0») return answer;",
+    "fault": "((steps.left) > (0))",
+    "reason": "It differs only when the matching took exactly the last step that is allowed; then the path counts as one that took one more, which shows less"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.deniedInWorkspace",
+    "within": "if («relative === \"\" || relative === \".\"») return false;",
+    "fault": "((relative === \"\" || relative === \".\"), false)",
+    "reason": "A short cut: these two are denied by no list, and their one part is odd, so the same false follows"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.deniedInWorkspace",
+    "within": "if («relative === \"\" || relative === \".\"») return false;",
+    "fault": "((relative === \"\") && (relative === \".\"))",
+    "reason": "A short cut: these two are denied by no list, and their one part is odd, so the same false follows"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.deniedInWorkspace",
+    "within": "if (!plain && (this.#reading === \"denied\" || !this.#folderAboveDenied(parts, «parts.length - 1», steps))) return false;",
+    "fault": "((parts.length) + (1))",
+    "reason": "Asked only when the path itself isn't denied, so with its own name the answer is that of the folders above it"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.inBuildFolder",
+    "within": "if («relative === \"\" || relative === \".\"») return false;",
+    "fault": "((relative === \"\" || relative === \".\"), false)",
+    "reason": "A short cut: the one part of these two is odd, so the same false follows"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.inBuildFolder",
+    "within": "if («relative === \"\" || relative === \".\"») return false;",
+    "fault": "((relative === \"\") && (relative === \".\"))",
+    "reason": "A short cut: the one part of these two is odd, so the same false follows"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#folderAboveDenied",
+    "within": "if («last === \"\"») return false;",
+    "fault": "((last === \"\"), false)",
+    "reason": "It is empty only for a path of one name, which no build folder is above, so its own answer counts whatever is said here"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#folderAboveDenied",
+    "within": "if (last === \"\") return «false»;",
+    "fault": "true",
+    "reason": "It is empty only for a path of one name, which no build folder is above, so its own answer counts whatever is said here"
+  },
+  {
+    "file": "src/security/filepolicy.ts",
+    "in": "FilePolicy.#mountFor",
+    "within": "if («!P.isAbsolute(n)») return undefined;",
+    "fault": "((!P.isAbsolute(n)), false)",
+    "reason": "A mount's root is absolute, so no relative path lies in one"
+  },
+  {
+    "file": "src/security/filepolicy.ts",
+    "in": "FilePolicy.#askDisk",
+    "within": "if (this.#asked && «now <= this.#asked.until») return this.#asked;",
+    "fault": "((now) < (this.#asked.until))",
+    "reason": "The disk is asked again at the end of the second or a moment later"
+  },
+  {
+    "file": "src/security/filepolicy.ts",
+    "in": "FilePolicy.hidden",
+    "within": "if («P.isAbsolute(p) && RealPath.shorter(p) !== p») result = p = RealPath.shorter(p);",
+    "fault": "((P.isAbsolute(p)) || (RealPath.shorter(p) !== p))",
+    "reason": "An absolute path that has no shorter form only loses double slashes, which every step after this leaves out too"
+  },
+  {
+    "file": "src/security/filepolicy.ts",
+    "in": "FilePolicy.#deniedOnDisk",
+    "within": "if («existing === root») return false;",
+    "fault": "((existing === root), false)",
+    "reason": "Nothing of the path is there then, so its real form is the path that was asked about already. Only one spelled with . or .. (./x for the glob /x) is hidden too, before there is such a file"
+  },
+  {
+    "file": "src/security/filepolicy.ts",
+    "in": "FilePolicy.#givenRelative",
+    "within": "if («s === root») return \".\";",
+    "fault": "((s === root), false)",
+    "reason": "The root itself is on no deny list and in no build folder, by its name and without one"
+  },
+  {
+    "file": "src/security/permissions.ts",
+    "in": "stricter",
+    "within": "export const stricter = (a: Mode, b: Mode | undefined): Mode => b !== undefined && «MODES.indexOf(b) < MODES.indexOf(a)» ? b : a;",
+    "fault": "((MODES.indexOf(b)) <= (MODES.indexOf(a)))",
+    "reason": "It differs only for two modes that are the same"
+  },
+  {
+    "file": "src/security/projectrules.ts",
+    "in": "rulesIn",
+    "within": "const kind = object(n) ? n[\"kind\"] as Kind : null, field = «kind !== null && Object.hasOwn(FIELD, kind)» ? FIELD[kind] : undefined;",
+    "fault": "((kind !== null) || (Object.hasOwn(FIELD, kind)))",
+    "reason": "A kind that isn't one of the table gives no name of a field there but for what every object has, and no entry has a text under such a name"
+  },
+  {
+    "file": "src/security/truststore.ts",
+    "in": "TrustStore.confirmedTools",
+    "within": "return new Map(object(tools) ? Object.entries(tools).map(([k, v]) => [k, String(v)] as const).sort(([a], [b]) => «a < b» ? -1 : 1) : []);",
+    "fault": "((a) <= (b))",
+    "reason": "No two tools have the same name here, as they were an object's names"
+  }
+]

@@ -10,21 +10,12 @@ import { DefinitionError, describe as described, fieldsOf, parse, type Source } 
 import * as T from "../../src/process/tooldefinitions.ts";
 import { fair, longestWait } from "../support/holds.ts";
 import { cleanUp, dir, file, Gen, link, MAC, SecondPath, temp } from "../support/help.ts";
+import { GO, PARSERS, READ } from "../support/parsers.ts";
 import { defined, definitions, found, tools } from "../support/tools.ts";
 
 afterEach(cleanUp);
 setDefaultTimeout(60_000);
 
-const GO = {
-  description: "Go", executable: "go", proxy: "env", env: { GOFLAGS: "-mod=readonly", GOTOOLCHAIN: "local" },
-  operations: { build: { args: ["build", "{race}", "{packages}"] }, test: { args: ["test", "{race}", "{count}", "{level}", "{run}", "{packages}"] },
-    vet: { args: ["vet", "{packages}"] } },
-  fields: {
-    packages: { type: "string", pattern: "\\./[A-Za-z0-9_./-]*", default: "./..." }, race: { type: "flag", args: ["-race"] },
-      count: { type: "integer", min: 1, max: 10, args: ["-count={}"] },
-    level: { type: "enum", values: { short: ["-short"], full: [] } }, run: { type: "string", pattern: "[A-Za-z0-9_|^$]{1,100}", args: ["-run", "{}"] },
-  },
-};
 const GO_TOOL = JSON.stringify(GO);
 const error = (d: object, source: Source = "user"): string => {
   try { defined(d, "go", source); }
@@ -479,16 +470,13 @@ describe("ToolDefinitionTest", () => {
 // Spec 103, AC-02: any text gives a definition or a DefinitionError, never another exception.
 describe("ToolDefinitionFuzzTest", () => {
   test("definitionParseOnlyRefusesWithADefinitionException", () => {
-    const g = new Gen(Number(process.env["JHARNESS_SEED"] ?? 103)), all = T.DEFAULTS.map(T.defaultText).concat(GO_TOOL);
-    const words = ["{", "}", "[", "]", "\"", ":", ",", "1", "-1", "1.5", "true", "null", "\"args\"", "\"fields\"", "\"pattern\"", "\"~/\"", "\"{a}\"", "\\",
-      "\\ud800", "(", "*", "\0", "é", "\"__proto__\"", "\"type\"", "1e999", "99999999999999999999"];
+    const g = new Gen(Number(process.env["JHARNESS_SEED"] ?? 103)), { seeds, words, holds } = PARSERS.tools;
     let loaded = 0;
     for (let i = 0; i < 6000; i++) {
-      let s = g.of(all);
+      let s = g.of(seeds);
       for (let n = g.below(4); n > 0; n--) { const at = g.below(s.length); s = s.slice(0, at) + (g.below(3) === 0 ? "" : g.of(words))
         + s.slice(at + g.below(6)); }
-      for (const source of ["user", "project"] as const) try { write(described(parse("fuzzed", s, source, "fuzzed.json", "h"))); loaded++; }
-        catch (e) { if (!(e instanceof DefinitionError)) throw new Error(`${e}: ${s}`, { cause: e }); }
+      try { if (holds(s) === READ) loaded++; } catch (e) { throw new Error(s, { cause: e }); }
     }
     expect(loaded).toBeGreaterThan(1000);
   });

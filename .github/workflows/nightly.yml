@@ -1,5 +1,6 @@
 # The slow checks, once a night and by hand: a long session watched for leaks, a session under load, and the same recorded
-# sessions on Linux and macOS (spec 103, D-136), and all of the local reviewer's stored cases. Fuzzing and mutation tests come back with specs of their own.
+# sessions on Linux and macOS (spec 103, D-136), all of the local reviewer's stored cases, and how strong the tests are (spec 250): faults planted in the code,
+# the lines that the tests come by, and new input for the parsers.
 name: nightly
 
 on:
@@ -8,11 +9,12 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Everything, or only the container image and pods, which need no macOS runner"
+        description: "Everything, only the container image and pods, or only how strong the tests are. The last two need no macOS runner"
         type: choice
         options:
           - all
           - containers
+          - strength
         default: all
       soak-minutes:
         description: "Soak test: minutes of turns (the nightly sends 5; 30 to 60 for a long run)"
@@ -23,6 +25,11 @@ on:
         type: number
         default: 3
 
+      faults-date:
+        description: "Planted faults: the date whose files have their turn (2026-12-31); empty is today"
+        type: string
+        default: ""
+
 permissions:
   contents: read
 
@@ -32,7 +39,7 @@ jobs:
   # in the second half of the run, a child process or temporary file left at exit, or a turn that failed. Five minutes
   # a night; a manual run takes soak-minutes. A scheduled run waits for a macOS runner (no watchdog: that's for PRs).
   soak:
-    if: inputs.only != 'containers'
+    if: inputs.only != 'containers' && inputs.only != 'strength'
     name: soak (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
@@ -117,7 +124,7 @@ jobs:
   differential-os:
     name: differential (linux-amd64 vs macos-aarch64)
     needs: soak
-    if: ${{ !cancelled() && inputs.only != 'containers' }}
+    if: ${{ !cancelled() && inputs.only != 'containers' && inputs.only != 'strength' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -160,7 +167,7 @@ jobs:
   # reply), 8 viewers on the event stream and a ninth refused, an MCP server with 500 tools and 5 plugins. It fails on a
   # measurement over its bound or a failed check. Three rounds each way a night; a manual run takes load-rounds.
   load:
-    if: inputs.only != 'containers'
+    if: inputs.only != 'containers' && inputs.only != 'strength'
     name: load (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
@@ -216,7 +223,7 @@ jobs:
   # thresholds were measured on 146 of them (D-109), to 1e-6. Two to six minutes, depending on the runner, and the weights (449 MB) come from the cache that
   # CI fills, or through the program's own proxy.
   reviewer:
-    if: inputs.only != 'containers'
+    if: inputs.only != 'containers' && inputs.only != 'strength'
     name: reviewer (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -265,8 +272,246 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
+  # Spec 250: the tests that no other job runs, as they need real language servers, a JVM with Maven, or a real browser. scripts/real-tools.sh has each by its
+  # version and checksum, and scripts/test-skips.json says which tests these are: one that is skipped here fails the job.
+  real-tools:
+    if: inputs.only != 'containers'
+    name: real tools
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # With the build tools, as Go is among them.
+      - uses: ./.github/actions/host-setup
+        with:
+          build-tools: "true"
+
+      # The browser test watches a session in tmux.
+      - name: Real tools
+        run: |
+          sudo apt-get install -y -q tmux
+          scripts/real-tools.sh "$HOME/real-tools"
+
+      - name: Programs
+        run: ./build.sh
+
+      - name: Tests with real tools
+        run: |
+          . ./env.sh
+          . "$HOME/real-tools/env.sh"
+          mkdir -p "$RUNNER_TEMP/reports"
+          bun test ./test/lsp/realservers.test.ts ./test/process/background.test.ts ./test/process/buildtools.test.ts ./test/web/realbrowser.test.ts \
+            --reporter=junit --reporter-outfile="$RUNNER_TEMP/reports/TEST-real-tools.xml"
+
+      - name: None of them was skipped
+        if: success() || failure()
+        run: python3 -I scripts/test-files.py nightly "$RUNNER_TEMP/reports" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: real-tools-reports
+          path: ${{ runner.temp }}/reports/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # Spec 250: would the tests notice a fault? scripts/mutant-nights.ts gives each file of four folders its night, and each of these jobs its part of tonight's
+  # faults. A fault may end every process that it can reach, so each run is another user's (scripts/fault-users.ts): the script makes these users, asks with
+  # signal 0, which does nothing, what they reach, and plants nothing when that is more than their own processes. It is root, so that no fault reaches it.
+  faults:
+    if: inputs.only != 'containers'
+    name: planted faults (${{ matrix.job }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [1, 2, 3, 4]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/host-setup
+
+      # Some tests start the built program.
+      - name: Programs
+        run: ./build.sh
+
+      # The day the run was started, so that all jobs have the same night, also after midnight and when one runs again the next day.
+      - name: Tonight
+        env:
+          ASKED: ${{ inputs.faults-date }}
+          GH_TOKEN: ${{ github.token }}
+        run: echo "NIGHT=${ASKED:-$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)}" >> "$GITHUB_ENV"
+
+      # In a copy that is root's: the users can read it, and JHarness starts no program that belongs to another user.
+      - name: Planted faults
+        env:
+          JOB: ${{ matrix.job }}
+        run: |
+          sudo cp -a . /home/jharness
+          sudo chown -R root:root /home/jharness
+          sudo chmod -R go+rX,go-w /home/jharness
+          cd /home/jharness
+          . ./env.sh
+          sudo env "PATH=$PATH" "GITHUB_ACTIONS=$GITHUB_ACTIONS" "RUNNER_ENVIRONMENT=$RUNNER_ENVIRONMENT" \
+            bun scripts/mutant-nights.ts run "$NIGHT" "$JOB" "$RUNNER_TEMP/faults-$JOB.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: faults-${{ matrix.job }}
+          path: ${{ runner.temp }}/faults-${{ matrix.job }}.json
+          retention-days: 30
+          if-no-files-found: ignore
+
+  # Spec 250: what the four jobs found together, held against the shares in scripts/mutant-shares.json.
+  faults-result:
+    name: planted faults
+    needs: faults
+    if: ${{ !cancelled() && inputs.only != 'containers' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Bun
+        run: scripts/setup.sh --no-original
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: faults-*
+          path: ${{ runner.temp }}/faults
+
+      - name: Shares and survivors
+        env:
+          ASKED: ${{ inputs.faults-date }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . ./env.sh
+          mkdir -p "$RUNNER_TEMP/faults"
+          night=${ASKED:-$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)}
+          bun scripts/mutant-nights.ts result "$night" "$RUNNER_TEMP/faults" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Spec 250: all tests with their lines counted, in the parts that a pull request has. They run up to twice as long so.
+  coverage:
+    if: inputs.only != 'containers'
+    name: coverage (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/host-setup
+        with:
+          build-tools: "true"
+
+      - name: Programs
+        run: ./build.sh
+
+      - name: Tests, counted
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          . ./env.sh
+          bun test ./test --shard="$PART/4" --timings="scripts/test-times-$RUNNER_OS.json" \
+            --coverage --coverage-reporter=lcov --coverage-dir="$RUNNER_TEMP/coverage"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage-${{ matrix.part }}
+          path: ${{ runner.temp }}/coverage/lcov.info
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # Spec 250: the four parts added up, with a floor for each of four folders (scripts/coverage.ts).
+  coverage-result:
+    name: coverage
+    needs: coverage
+    if: ${{ !cancelled() && inputs.only != 'containers' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Bun
+        run: scripts/setup.sh --no-original
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: coverage-*
+          path: ${{ runner.temp }}/coverage
+
+      - name: Floors
+        run: |
+          . ./env.sh
+          mkdir -p "$RUNNER_TEMP/coverage"
+          bun scripts/coverage.ts "$RUNNER_TEMP/coverage" 4 | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Spec 250: five minutes of new input for each of the four parsers that read what others wrote, side by side, led by what the input reaches.
+  fuzz:
+    if: inputs.only != 'containers'
+    name: new input for the parsers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Bun
+        run: scripts/setup.sh --no-original
+
+      - name: Settings, network rules, tool definitions and replies
+        run: |
+          . ./env.sh
+          echo "## New input for the parsers" >> "$GITHUB_STEP_SUMMARY"
+          bun scripts/fuzz.ts --seconds 300 | tee -a "$GITHUB_STEP_SUMMARY"
+
   # Spec 247: the container's system call filter starts from Docker's default at a pinned commit. This says when Docker's has changed; nothing fails.
   container-base:
+    if: inputs.only != 'strength'
     name: container profile's base
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -287,6 +532,7 @@ jobs:
   # Spec 247: the container image of today's source, tested in a container and in pods, and scanned as a release's is: so a hole that Debian has mended shows
   # before a release does.
   image:
+    if: inputs.only != 'strength'
     name: image (${{ matrix.target }})
     strategy:
       fail-fast: false
@@ -303,6 +549,7 @@ jobs:
 
   # Spec 247: containers/install-node.sh and the two profiles on the other systems that the guide names, each with its own kernel and AppArmor.
   node:
+    if: inputs.only != 'strength'
     name: node (${{ matrix.system }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -330,6 +577,7 @@ jobs:
 
   # Spec 247: the image that users have. What it says is answered with a new patch release, so nothing fails here.
   published-image:
+    if: inputs.only != 'strength'
     name: published image
     runs-on: ubuntu-24.04
     timeout-minutes: 10

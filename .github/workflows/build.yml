@@ -287,3 +287,9 @@ jobs:
 
       - name: Every test file ran
         run: python3 -I scripts/test-files.py ran "$RUNNER_TEMP/reports"
+
+      # Spec 250: a test that is skipped for a new reason, such as a tool that a runner lost, is seen here and not in a summary that nobody reads.
+      - name: Every skip has its reason
+        env:
+          TARGET: ${{ inputs.target }}
+        run: python3 -I scripts/test-files.py skips "$RUNNER_TEMP/reports" "$TARGET"

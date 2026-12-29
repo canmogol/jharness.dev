@@ -5,7 +5,7 @@ import { dirname, join, normalize } from "node:path";
 import { modules, type Module } from "./modules.ts";
 
 /** What `bun lint` takes of its plugins. */
-const ELSEWHERE: readonly string[] = ["scripts/modules.ts default", "test/support/pagereads.ts default"];
+const ELSEWHERE: readonly string[] = ["scripts/modules.ts default", "scripts/mutants.ts default", "test/support/pagereads.ts default"];
 /** Exports of src that only the tests use, by "FILE NAME", under the reason why each stays. */
 const FOR_TESTS: Readonly<Record<string, readonly string[]>> = {
   "puts a stand-in in the place of something of this system's, or takes it away": [

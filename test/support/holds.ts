@@ -1,14 +1,22 @@
+/** The part of a time by the clock that this program worked in, all in milliseconds: on a busy machine it waits for a processor itself, for 300 ms at times. */
+const worked = (gap: number, from: NodeJS.CpuUsage, to: NodeJS.CpuUsage): number => Math.min(gap, (to.user - from.user + to.system - from.system) / 1000);
+/** The processor time in milliseconds of work that never pauses. It says nothing of a call that waits, for a disk or a lock. */
+export function spent(work: () => unknown): number {
+  const start = performance.now(), used = process.cpuUsage();
+  work();
+  return worked(performance.now() - start, used, process.cpuUsage());
+}
 /**
  * How long anything else on the thread had to wait at most while `work` ran, in milliseconds, the gap after the last turn too; and how
- * many turns the others got. A wait counts for the processor time in it, as on a busy machine this program itself waits for a processor,
- * for 300 ms at times. One of over a second counts whole: that long only a call that blocks the thread takes, which uses none.
+ * many turns the others got. A wait counts for the processor time in it. One of over a second counts whole: that long only a call that
+ * blocks the thread takes, which uses none.
  */
 export async function longestWait(work: () => Promise<unknown>): Promise<{ longest: number; turns: number; took: number }> {
   const start = performance.now();
   let last = start, longest = 0, turns = 0, over = false, used = process.cpuUsage();
   const look = (): void => {
-    const now = performance.now(), all = process.cpuUsage(), gap = now - last, busy = (all.user - used.user + all.system - used.system) / 1000;
-    longest = Math.max(longest, gap > 1000 ? gap : Math.min(gap, busy));
+    const now = performance.now(), all = process.cpuUsage(), gap = now - last;
+    longest = Math.max(longest, gap > 1000 ? gap : worked(gap, used, all));
     last = now;
     used = all;
   };
@@ -20,7 +28,7 @@ export async function longestWait(work: () => Promise<unknown>): Promise<{ longe
 }
 /**
  * How long work that `took` so long may have held the thread: a share of it, as a slow or busy machine takes longer for every step,
- * and never more than a quarter of a second.
+ * and never more than a quarter of a second. At least 100, ten slices of processor time: with less, a pause of the garbage collector would count.
  * Work that never pauses holds it for all its time, so it fails this, however fast the machine; how many pauses it makes says little.
  */
 export const fair = (took: number): number => Math.min(250, Math.max(100, took / 3));
