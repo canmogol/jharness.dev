@@ -9,5 +9,5 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-29
 - [x] T005 The page's fields against the contract (AC-07)
 - [x] T006 CI, one local command, testing docs, roadmap (AC-01, AC-09)
 - [x] T007 The whole suite on Linux and macOS, and the benchmarks (AC-08)
-- [ ] T008 Independent review, its findings answered in `spec.md`
-- [ ] T009 CI on all systems
+- [x] T008 Independent review, its findings answered in the pull request (#429)
+- [x] T009 CI on all systems

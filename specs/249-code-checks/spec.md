@@ -1,6 +1,6 @@
 # Spec 249 — Code checks for TypeScript
 
-Status: Building · Phase: Bun · Created: 2026-12-29
+Status: Done · Phase: Bun · Created: 2026-12-29
 
 ## Summary
 
