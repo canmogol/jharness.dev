@@ -68,8 +68,16 @@ bun scripts/mutants.ts src/net/address.ts            # behind the wall; --at 23 
 bun scripts/mutant-nights.ts plan                    # which files have which night
 ```
 
-For a survivor, write a test that notices it. When nobody could notice it, say why in `scripts/mutant-reasons.json`; a place is named there by its line's text, with the code
-between « and ». `test/mutantnights.test.ts` fails when an entry's place is gone.
+**Which tests are tried.** In a first round the nearest to the file, then the fastest, as many as fit into 60 seconds together (`WITHIN_MS`, by
+`scripts/test-times-Linux.json`). What survives them has a second round with the file's own tests, however long they take: those that import it, are named for it, or are a
+suite of its folder (`test/security/suite.test.ts`). Any other test that loads the file is never tried, so a survivor may be noticed by one of those. The night's result lists them by file.
+
+**Survivors.** Write a test that notices it. When nobody could notice it, say why in `scripts/mutant-reasons.json`: that fault isn't tried at night any more. An entry is for exactly one
+place, named by its file, the classes and functions around it (`in`) and its line's text, with the code between « and ». Where a function has several alike, `nth` says which of how many
+(`2 of 2`). `test/mutantnights.test.ts` fails when an entry names no place, or more than one.
+
+**Runs that say nothing.** A run counts as noticed when tests failed, when it ended early, or when a fault kept the test file from loading. When Bun never started, as the user's
+systemd gave no scope, it is tried twice more, on CI in a new session, and then the job stops as broken. What it had done before is kept.
 
 | Where | What may be planted there |
 | --- | --- |
@@ -81,15 +89,16 @@ No option changes this. One wrong sign in `src/process` can end every process of
 
 **Users on CI** (`scripts/fault-users.ts`). Root plants the faults, and each of the four runs side by side belongs to another user, with a home and a systemd session of its own, so
 that our sandbox works in it as for any user. What a fault ends is its own run. Before anything is planted, each user asks with signal 0, which does nothing, every process on the
-machine: when it reaches one that isn't its own, or can become root, the job stops. After each run the script ends what is left of it, empties the home and
-starts the session again when a fault ended it.
+machine: when it reaches one that isn't its own, or can become root, the job stops. After each run the script ends what is left of it and empties the home. It gives the user a new
+session when a fault ended the old one, ended a part of it, stopped it or asked it to go.
 
 **Nights** (`scripts/mutant-nights.ts`, jobs `planted faults (1)` to `(4)`).
 
-- `src/security` and `src/engine` have their turn every night. The files of `src/net` and `src/process` share the seven nights of a round, by date: **every file once a week**.
+- `src/security` and `src/engine` have their turn every night. The files of `src/net` and `src/process` share the fourteen nights of a round, by date: **every file once in two weeks**.
 - Four jobs share a night's faults, four at a time each, for at most 45 minutes. A large file is cut among them, so its share is whole when the night is over. What a night takes is worked
-  out from the number of places and the times of the tests until it is measured: 2,200 to 3,400 faults, and 16 to 28 minutes a job.
-- A file whose faults weren't all tried is named, and has no share that night. Store the seconds that are printed, and it gets more room. When a night gets too long,
+  out from the number of places and the times of the tests until it is measured: 1,300 to 2,800 faults, and 17 to 38 minutes a job. `src/process/runner.ts` takes the most, as 19 of its own tests
+  have their turn in the second round.
+- A file whose faults weren't all tried is named, and has no share that night. It fails all the same when it couldn't reach its stored share even if all others were noticed. Store the seconds that are printed, and it gets more room. When a night gets too long,
   `test/mutantnights.test.ts` fails: raise `NIGHTS`.
 - Six files run only in a built program (the engine's own, and the guard), which no planted fault reaches. The result names them each night.
 
@@ -98,6 +107,7 @@ each file, not for each folder, as another part of a folder has its turn each ni
 
 - A share below the stored one fails the job. The summary names every survivor by file and line.
 - A file without a stored share fails nothing: the summary prints a line to paste, as it does for a better share. Nothing is stored by itself.
+- With each share stands a sum over the names of the tests that were tried (`tests`). A new test or new times change that choice; the summary then says so, and prints the entry anew when the share didn't fall.
 - A test that fails without a fault fails the job too, as it says nothing about one.
 
 ## Coverage

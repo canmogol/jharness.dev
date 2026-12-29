@@ -8,9 +8,12 @@ export interface User { readonly name: string; readonly id: number; readonly hom
 
 const CAPPED = join(import.meta.dir, "capped.sh");
 const session = (u: User): string => `user@${u.id}.service`;
+/** Runs a command with nothing of our environment but the way to programs: what a user starts could read the rest. */
+const asked = (command: string[], o: { readonly timeout?: number } = {}): Bun.SyncSubprocess<"pipe", "pipe"> =>
+  Bun.spawnSync(command, { cwd: "/", env: { PATH: process.env["PATH"] }, stdout: "pipe", stderr: "pipe", ...o });
 /** Runs one of the system's own programs, and throws when it fails. */
 function system(...command: string[]): string {
-  const p = Bun.spawnSync(command);
+  const p = asked(command);
   if (p.exitCode !== 0) throw new Error(`${command.join(" ")}: ${p.stderr.toString().trim() || p.exitCode}`);
   return p.stdout.toString().trim();
 }
@@ -34,13 +37,32 @@ function processes(u: User): { readonly pid: number; readonly session: boolean }
 }
 
 /** Whether a run gets its memory limit, which it does from the user's session. */
-const answers = (u: User): boolean => Bun.spawnSync([...as(u), CAPPED, "64M", "true"], { cwd: "/", timeout: 5000 }).exitCode === 0;
-async function started(u: User): Promise<void> {
+const answers = (u: User): boolean => asked([...as(u), CAPPED, "64M", "true"], { timeout: 5000 }).exitCode === 0;
+/** The processes of each user's session, as they were when it was last found whole. */
+const began = new Map<number, readonly number[]>();
+const ofSession = (u: User): number[] => processes(u).filter(p => p.session).map(p => p.pid);
+/** Gives the user a new session, whatever is left of the old one. */
+export async function renew(u: User): Promise<void> {
+  // One that a fault has stopped would never go by itself.
+  for (const { pid } of processes(u)) end(pid);
+  // After some starts in ten seconds systemd refuses more, unless it is told to forget them. Of a session that isn't there it knows nothing to forget.
+  asked(["systemctl", "reset-failed", session(u)]);
   system("systemctl", "restart", session(u));
   for (let i = 0; !answers(u); i++) {
     if (i === 100) throw new Error(`${u.name} gets no systemd session`);
     await Bun.sleep(100);
   }
+  began.set(u.id, ofSession(u));
+}
+/** Whether all of the session is there and it isn't on its way out: a fault may end a part of it, or ask it to go, which takes it a while. */
+function whole(u: User): boolean {
+  const now = ofSession(u), says = asked([...as(u), "systemctl", "--user", "is-system-running"], { timeout: 5000 }).stdout.toString().trim();
+  if (!began.get(u.id)?.every(pid => now.includes(pid)) || !/^(initializing|starting|running|degraded)$/.test(says)) return false;
+  began.set(u.id, now);
+  return true;
+}
+function end(pid: number): void {
+  try { process.kill(pid, "SIGKILL"); } catch (e) { if ((e as { code?: string }).code !== "ESRCH") throw e; }
 }
 
 /** Ends what a run left behind, takes away its files, and gives the user a new session when a fault ended that. So each run finds what the first one did. */
@@ -49,14 +71,14 @@ export async function tidy(u: User): Promise<void> {
     const left = processes(u).filter(p => !p.session);
     if (left.length === 0) break;
     if (i === 500) throw new Error(`${u.name}: ${left.length} processes don't end`);
-    for (const { pid } of left) try { process.kill(pid, "SIGKILL"); } catch { /* It has ended meanwhile. */ }
+    for (const { pid } of left) end(pid);
     await Bun.sleep(10);
   }
   for (const d of [u.home, "/tmp", "/var/tmp", "/dev/shm"]) for (const f of readdirSync(d)) {
     const path = join(d, f), owner = lstatSync(path, { throwIfNoEntry: false })?.uid;
     if (d === u.home || owner === u.id) rmSync(path, { recursive: true, force: true });
   }
-  if (!processes(u).some(p => p.session)) await started(u);
+  if (!whole(u)) await renew(u);
 }
 
 /** `n` users, made when they aren't there, each with an empty home and a session. Only root can. */
@@ -65,10 +87,10 @@ export async function users(n: number): Promise<User[]> {
   const all: User[] = [];
   for (let i = 1; i <= n; i++) {
     const name = `faults${i}`;
-    if (Bun.spawnSync(["id", name]).exitCode !== 0) system("useradd", "--create-home", "--shell", "/bin/bash", name);
+    if (asked(["id", name]).exitCode !== 0) system("useradd", "--create-home", "--shell", "/bin/bash", name);
     const [, , id, , , home] = system("getent", "passwd", name).split(":"), u = { name, id: Number(id), home: home! };
     system("loginctl", "enable-linger", name);
-    await started(u);
+    await renew(u);
     await tidy(u);
     all.push(u);
   }
@@ -87,7 +109,7 @@ console.log(JSON.stringify({ out, root: Bun.which("sudo") !== null && Bun.spawnS
 /** Fails unless a signal from each user reaches its own processes and no other: not this one, which plants the faults, not root's, not another user's. */
 export function bounded(all: readonly User[]): void {
   for (const u of all) {
-    const p = Bun.spawnSync([...as(u), CAPPED, "512M", process.execPath, "-e", ASK], { cwd: "/" });
+    const p = asked([...as(u), CAPPED, "512M", process.execPath, "-e", ASK]);
     if (p.exitCode !== 0) throw new Error(`${u.name} can't be asked: ${p.stderr.toString()}`);
     const { out, root } = JSON.parse(p.stdout.toString()) as { out: [pid: number, user: number, reached: boolean][]; root: boolean };
     const wrong = out.filter(([, user, reached]) => reached !== (user === u.id)).map(([pid]) => pid), manager = processes(u).find(x => x.session)?.pid;

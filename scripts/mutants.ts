@@ -9,8 +9,8 @@ import {
   chmodSync, chownSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { availableParallelism, userInfo } from "node:os";
-import { dirname, join, normalize, relative } from "node:path";
-import { as, bounded, tidy, users, type User } from "./fault-users.ts";
+import { basename, dirname, join, normalize, relative } from "node:path";
+import { as, bounded, renew, tidy, users, type User } from "./fault-users.ts";
 import { modules, node, nodes, told, type Context, type Module, type Tree } from "./modules.ts";
 
 // ---- Where a fault may be planted
@@ -43,38 +43,76 @@ export interface Place {
   readonly end: number;
   readonly code: string;
   readonly fault: string;
-  /** Its first line with the code between « and », as reasons name it. */
+  /** Its first line with the code between « and », and the classes and functions around it, as reasons name it: "EgressProxy.#plain". */
   readonly within: string;
+  readonly in: string;
 }
 /** What the plugin says of a file: its places, and whether it names a way to start or end a process. */
 interface Told { readonly places: readonly Omit<Place, "code" | "within">[]; readonly ends: boolean }
 
 const TURNED: Readonly<Record<string, string>> = { "<": "<=", "<=": "<", ">": ">=", ">=": ">", "===": "!==", "!==": "===", "==": "!=", "!=": "==", "+": "-", "-": "+",
   "&&": "||", "||": "&&", "??": "&&" };
-const ENDS = /^(kill|killpg|spawn|spawnSync|dlopen)$/, LIBRARIES = /^(node:)?(child_process|cluster)$|^bun:ffi$/;
-/** A name written as such or as a text. */
-const named = (n: Tree | null): string => n === null ? "" : `${(n["name"] ?? n["value"] ?? "") as string}`;
+const ENDS = /^(kill|killpg|spawn|spawnSync|dlopen|\$|getBuiltinModule|binding|_linkedBinding)$/, LIBRARIES = /^(node:)?(child_process|cluster)$|^bun:ffi$/;
+/** The two that hold ways to start or end a process under names of their own. */
+const HOLDERS = /^(process|Bun)$/, HOLDING = /^((node:)?process|bun)$/;
+/** A name written as such or as a text; null when it is worked out. */
+function spelled(n: Tree | null): string | null {
+  if (n === null) return "";
+  if (n.type === "TemplateLiteral") return nodes(n["expressions"]).length > 0 ? null : (nodes(n["quasis"])[0]!["value"] as { cooked: string }).cooked;
+  return n.type === "Literal" || n.type === "Identifier" || n.type === "PrivateIdentifier" ? `${(n["name"] ?? n["value"]) as string}` : null;
+}
+/** What it is called whose name this is part of the way to: the function or class that a node is, or the member or variable that holds one. */
+function called(n: Tree): string {
+  const key = node(n["key"]) ?? node(n["id"]), value = node(n["value"]) ?? node(n["init"]);
+  const holds = /^(MethodDefinition|ClassDeclaration|ClassExpression|FunctionDeclaration|FunctionExpression)$/.test(n.type)
+    || /^(PropertyDefinition|Property|VariableDeclarator)$/.test(n.type) && /Function/.test(value?.type ?? "");
+  return !holds || key === null ? "" : (key.type === "PrivateIdentifier" ? "#" : "") + (spelled(key) ?? "");
+}
+function around(n: Tree): string {
+  const out: string[] = [];
+  for (let p: Tree | null = n.parent; p !== null; p = node(p.parent)) { const name = called(p); if (name !== "") out.unshift(name); }
+  return out.join(".");
+}
 
 function create(c: Context & { readonly sourceCode: { readonly text: string } }): Record<string, (n: Tree) => void> {
   const { text } = c.sourceCode, places: Omit<Place, "code" | "within">[] = [];
   let ends = false;
   const of = (n: Tree): string => text.slice(n.start, n.end);
-  const add = (n: Tree, fault: string): void => { places.push({ line: n.loc.start.line, column: n.start - text.lastIndexOf("\n", n.start - 1), start: n.start, end: n.end, fault }); };
+  const add = (n: Tree, fault: string): void => {
+    places.push({ line: n.loc.start.line, column: n.start - text.lastIndexOf("\n", n.start - 1), start: n.start, end: n.end, in: around(n), fault });
+  };
   const operator = (n: Tree): void => {
     const o = TURNED[n["operator"] as string];
     // In parentheses, as `??` may not stand beside `&&` without.
     if (o !== undefined) add(n, `((${of(node(n["left"])!)}) ${o} (${of(node(n["right"])!)}))`);
   };
-  const from = (n: Tree): void => { if (LIBRARIES.test(named(node(n["source"])))) ends = true; };
+  /** A module that holds a way, all of whose names are taken, or one whose name is worked out. */
+  const all = (n: Tree): void => { const from = spelled(node(n["source"])); if (from === null || HOLDING.test(from)) ends = true; };
+  const some = (n: Tree): void => { if (ENDS.test(spelled(node(n["imported"]) ?? node(n["local"])) ?? "")) ends = true; };
+  /** A text that names such a module, whoever is given it: `import`, `require` or `getBuiltinModule`. */
+  const text1 = (n: Tree): void => { if (LIBRARIES.test(spelled(n) ?? "")) ends = true; };
   return {
     BinaryExpression: operator, LogicalExpression: operator,
     UnaryExpression(n) { if (n["operator"] === "!") add(n, `(!!(${of(node(n["argument"])!)}))`); },
-    Literal(n) { if (typeof n["value"] === "boolean" && n.parent.type !== "TSLiteralType") add(n, String(!n["value"])); },
+    Literal(n) { text1(n); if (typeof n["value"] === "boolean" && n.parent.type !== "TSLiteralType") add(n, String(!n["value"])); },
     // The condition is still worked out, for what else it does, and its answer isn't looked at.
     IfStatement(n) { const t = node(n["test"])!; for (const answer of ["true", "false"]) add(t, `((${of(t)}), ${answer})`); },
-    MemberExpression(n) { if (ENDS.test(named(node(n["property"])))) ends = true; },
-    ObjectPattern(n) { if (nodes(n["properties"]).some(p => ENDS.test(named(node(p["key"]))))) ends = true; },
-    ImportDeclaration: from, ImportExpression: from, ExportNamedDeclaration: from, ExportAllDeclaration: from,
+    TemplateLiteral: text1,
+    MemberExpression(n) {
+      const property = node(n["property"])!, name = spelled(property) ?? "", of1 = node(n["object"])!["name"] as string | undefined ?? "";
+      const worked = n["computed"] === true && property.type !== "Literal";
+      if (ENDS.test(name) || HOLDERS.test(name) && of1 === "globalThis" || worked && HOLDERS.test(of1)) ends = true;
+    },
+    ObjectPattern(n) { if (nodes(n["properties"]).some(p => p.type === "Property" && ENDS.test(spelled(node(p["key"])) ?? "$"))) ends = true; },
+    // Under another name nobody sees what is asked of it.
+    Identifier(n) {
+      const p = n.parent, owner = p.type === "MemberExpression" && (p["object"] === n || p["property"] === n && p["computed"] !== true);
+      const key = p.type.startsWith("TS")
+        || /^(Property|PropertyDefinition|MethodDefinition)$/.test(p.type) && p["key"] === n && p["shorthand"] !== true && p["computed"] !== true;
+      if (HOLDERS.test(n["name"] as string) && !owner && !key) ends = true;
+    },
+    ImportDeclaration(n) { if (HOLDING.test(spelled(node(n["source"])) ?? "") && nodes(n["specifiers"]).some(s => s.type !== "ImportSpecifier")) ends = true; },
+    ImportSpecifier: some, ExportSpecifier: some, ImportExpression: all, ExportAllDeclaration: all,
     "Program:exit"(n) { c.report({ node: n, message: JSON.stringify({ places, ends } satisfies Told) }); },
   };
 }
@@ -139,9 +177,21 @@ export function chosen(far: ReadonlyMap<string, number>, known: ReadonlyMap<stri
   });
 }
 
+/**
+ * The file's own tests that aren't in `near`: those that import it, that are named for it, and the suites of its folder, which attack it from outside. They
+ * have their turn with what survived the others, however long they take.
+ */
+export function second(file: string, far: ReadonlyMap<string, number>, near: readonly string[]): string[] {
+  const name = basename(file).replace(/\.\w+$/, ""), suites = `test/${file.split("/")[1]!}/`;
+  const own = (t: string): boolean => far.get(t) === 1 || basename(t).startsWith(name + ".") || t.startsWith(suites) && t.endsWith("suite.test.ts");
+  return [...far.keys()].filter(t => own(t) && !near.includes(t)).sort();
+}
+
 // ---- One run
 
 interface Run {
+  /** Whether Bun's test program came to say its name. When it didn't, the run says nothing: not even that the tests failed. */
+  readonly started: boolean;
   readonly timedOut: boolean;
   readonly ok: boolean;
   readonly passed: number;
@@ -151,6 +201,11 @@ interface Run {
   readonly lines: ReadonlyMap<string, ReadonlyMap<number, boolean>> | null;
 }
 interface How { readonly change?: { readonly file: string; readonly text: string }; readonly bail?: boolean; readonly count?: boolean }
+/** What `systemd-run --user` needs, and no more: whoever starts this may have keys in the environment, and a run can read that of the processes above it. */
+const launcher = (): Record<string, string | undefined> =>
+  Object.fromEntries(["PATH", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"].filter(k => process.env[k] !== undefined).map(k => [k, process.env[k]]));
+/** How often a run is tried that never starts. */
+const TRIES = 3;
 const MEMORY = "3G", CAPPED = join(import.meta.dir, "capped.sh");
 /** What a copy shares with the repository, as no fault changes it. */
 const SHARED = ["node_modules", "tools", "bin", "third_party"];
@@ -192,8 +247,19 @@ class Copy {
     const run = await this.run(test, limitMs);
     return same(counted, run) ? { ...run, lines: counted.lines } : run;
   }
-  /** Runs a test file, with `text` in the place of one file's when it is given; `bail` ends it with the first test that fails. */
-  async run(test: string, limitMs: number, { change, bail = false, count = false }: How = {}): Promise<Run> {
+  /**
+   * Runs a test file, with `text` in the place of one file's when it is given; `bail` ends it with the first test that fails. A run that never started is tried
+   * again, on CI in a new session. When it stays so the machine is broken, and nothing more is said of any fault.
+   */
+  async run(test: string, limitMs: number, how: How = {}): Promise<Run> {
+    for (let i = 1; ; i++) {
+      const { run, said } = await this.#once(test, limitMs, how);
+      if (run.started) return run;
+      if (i === TRIES) throw new Error(`the tests can't be started here: ${said.trim().slice(-500) || "they say nothing"}`);
+      if (this.user !== null) await renew(this.user); else await Bun.sleep(200);
+    }
+  }
+  async #once(test: string, limitMs: number, { change, bail = false, count = false }: How): Promise<{ run: Run; said: string }> {
     const target = change && join(this.path, change.file), before = target === undefined ? "" : readFileSync(target, "utf8");
     if (target !== undefined) writeFileSync(target, change!.text);
     try {
@@ -207,13 +273,15 @@ class Copy {
       const own = [process.execPath, "test", "./" + test, ...bail ? ["--bail"] : [], ...counting], start = performance.now();
       const walled = this.user === null ? wall(HERE.bwrap!, this.root, this.path, counts) : [];
       const p = Bun.spawn([...this.user === null ? [] : as(this.user), CAPPED, MEMORY, ...walled, ...own],
-        { cwd: this.path, env: process.env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: Math.ceil(limitMs), killSignal: "SIGKILL" });
+        { cwd: this.path, env: launcher(), stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: Math.ceil(limitMs), killSignal: "SIGKILL" });
       const texts = Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]), code = await p.exited, ms = performance.now() - start;
       // Before the end of its output is waited for: what the run left behind may hold that open.
       if (this.user !== null) { await tidy(this.user); this.#newWork(); }
       const said = (await texts).join("");
-      return { lines: counts === null ? null : linesOf(join(counts, "lcov.info")), ms, timedOut: code !== 0 && ms >= limitMs, ok: code === 0, passed: Number(/^ (\d+) pass$/m.exec(said)?.[1] ?? 0),
-        failed: new Set([...said.matchAll(/^\(fail\) (.*?)(?: \[[\d.]+m?s\])?$/gm)].map(x => x[1]!)) };
+      const run: Run = { started: /^bun test v\d/m.test(said), ok: code === 0, timedOut: code !== 0 && ms >= limitMs, ms,
+        passed: Number(/^ (\d+) pass$/m.exec(said)?.[1] ?? 0), failed: new Set([...said.matchAll(/^\(fail\) (.*?)(?: \[[\d.]+m?s\])?$/gm)].map(x => x[1]!)),
+        lines: counts === null ? null : linesOf(join(counts, "lcov.info")) };
+      return { run, said };
     } finally { if (target !== undefined) writeFileSync(target, before); }
   }
 }
@@ -253,7 +321,8 @@ export interface FileResult {
   readonly faults: Fault[];
   /** Tests that fail here without a fault, as those that need our own sandbox do behind the wall, by "FILE" or "FILE: NAME". */
   readonly leftOut: string[];
-  /** Test files whose turn never came, as `within` was over. */
+  /** The test files that a fault here was tried with, those of the second round among them, and those that load the file too and were never tried. */
+  readonly tests: string[];
   readonly notRun: string[];
   /** What its runs took together, one after the other. */
   readonly seconds: number;
@@ -272,85 +341,110 @@ export interface Options {
   readonly trusting?: boolean;
   /** Behind the wall on CI too. */
   readonly walled?: boolean;
+  /** Gets each file's result when it is there, so that it isn't lost when a later one fails. */
+  readonly done?: (r: FileResult) => void;
   readonly say?: (line: string) => void;
 }
 export const WITHIN_MS = 60_000;
 
-/** Why faults that no test can notice change nothing (scripts/mutant-reasons.json). A place is named by its line's text, as lines move. */
-interface Reason { readonly file: string; readonly within: string; readonly fault: string; readonly reason: string }
+/**
+ * Why faults that no test can notice change nothing (scripts/mutant-reasons.json). A place is named by its line's text and what is around it, as lines move,
+ * and where a function has several alike, by which of how many: "2 of 2". So one more or one less makes the entry an error, and not another place's.
+ */
+interface Reason { readonly file: string; readonly in: string; readonly within: string; readonly fault: string; readonly nth?: string; readonly reason: string }
 export const oneLine = (s: string): string => s.replace(/\s+/g, " ");
 export function reasonsOf(root: string): Reason[] {
   const f = join(root, "scripts/mutant-reasons.json");
   return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) as Reason[] : [];
 }
-/** Entries that name no place of these files any more, or give no reason. */
-export function stale(reasons: readonly Reason[], found: ReadonlyMap<string, { readonly places: readonly Place[] }>): string[] {
-  return reasons.filter(r => found.has(r.file) && (r.reason.trim() === "" || !found.get(r.file)!.places.some(p => isOf(r, r.file, p)))).map(r => `${r.file}: ${r.within} → ${r.fault}`);
+/** The one place that an entry names, or null when it names none, or more than one. */
+function placeOf(r: Reason, all: readonly Place[]): Place | null {
+  const alike = all.filter(p => r.in === p.in && r.within === p.within && r.fault === oneLine(p.fault));
+  return (alike.length === 1 ? r.nth === undefined ? alike[0] : null : alike.find((_, i) => r.nth === `${i + 1} of ${alike.length}`)) ?? null;
 }
-const isOf = (r: Reason, file: string, p: Place): boolean => r.file === file && r.within === p.within && r.fault === oneLine(p.fault);
+/** Entries that don't name exactly one place of these files, or give no reason. */
+export function stale(reasons: readonly Reason[], found: ReadonlyMap<string, { readonly places: readonly Place[] }>): string[] {
+  return reasons.filter(r => found.has(r.file) && (r.reason.trim() === "" || placeOf(r, found.get(r.file)!.places) === null))
+    .map(r => `${r.file}: ${r.in}: ${r.within} → ${r.fault}`);
+}
 
 /** Work that `n` do side by side, each with what is its own. */
 async function shared<T, W>(workers: readonly W[], work: readonly T[], one: (w: W, t: T) => Promise<void>): Promise<void> {
-  const left = [...work];
-  await Promise.all(workers.map(async w => { for (let t = left.shift(); t !== undefined; t = left.shift()) await one(w, t); }));
+  const left = [...work], wrong: unknown[] = [];
+  await Promise.all(workers.map(async w => {
+    for (let t = left.shift(); t !== undefined; t = left.shift()) try { await one(w, t); } catch (e) { wrong.push(e); left.length = 0; }
+  }));
+  // Once all have stopped, so that none is still at work in what is cleared away now.
+  if (wrong.length > 0) throw wrong[0];
 }
 export async function mutants(root: string, files: readonly string[], o: Options = {}): Promise<FileResult[]> {
   const top = realpathSync(root), { say = (): void => {}, withinMs = WITHIN_MS, until = Infinity } = o;
   const found = places(top, files, o.walled === true ? { ...HERE, env: {} } : HERE);
   const tests = testsOf(modules(top, ["src", "test"])), base = join(top, "work"), out: FileResult[] = [];
   const reasons = reasonsOf(top), old = stale(reasons, found);
-  if (old.length > 0) throw new Error(`scripts/mutant-reasons.json: no reason, or no such place any more: ${old.join("; ")}`);
+  if (old.length > 0) throw new Error(`scripts/mutant-reasons.json: no reason, or not exactly one such place: ${old.join("; ")}`);
   mkdirSync(base, { recursive: true });
   // On CI each run is another user's, and before anything is planted these are asked what they can reach.
   const n = o.jobs ?? 4, ci = [...found.values()].some(f => f.where === "ci") ? await users(n) : null;
   if (ci !== null) bounded(ci);
-  const own = mkdtempSync(join(base, "mutants-"));
-  if (ci !== null) chmodSync(own, 0o755);
-  const copies = Array.from({ length: n }, (_, i) => new Copy(top, join(own, String(i)), ci?.[i] ?? null));
+  const folder = mkdtempSync(join(base, "mutants-"));
+  if (ci !== null) chmodSync(folder, 0o755);
+  const copies = Array.from({ length: n }, (_, i) => new Copy(top, join(folder, String(i)), ci?.[i] ?? null));
   const known = timesOf(top);
   /** What each test file does without a fault. */
   const plain = new Map<string, Promise<Run>>();
   try {
     for (const [file, { places: all }] of found) {
       const piece = o.pieces?.get(file);
-      const far = tests.get(file) ?? new Map<string, number>(), near = chosen(far, known, withinMs), notRun = [...far.keys()].filter(t => !near.includes(t));
-      const leftOut: string[] = [], ready: Ready[] = [];
+      const far = tests.get(file) ?? new Map<string, number>(), near = chosen(far, known, withinMs), own = second(file, far, near);
+      const excused = new Map(reasons.filter(r => r.file === file).map(r => [placeOf(r, all)!, r.reason]));
+      const tested = [...near, ...own].sort(), leftOut: string[] = [], text = readFileSync(join(top, file), "utf8"), faults = new Map<Place, Fault>();
       let ms = 0;
-      await shared(copies, near, async (copy, test) => {
-        if (Date.now() > until) return;
-        const first = !plain.has(test), run = plain.get(test) ?? copy.plain(test, 10_000 + 5 * Math.max(5000, known.get(test) ?? UNKNOWN_MS));
-        plain.set(test, run);
-        const r = await run;
-        if (first) ms += r.ms;
-        if (r.ok || r.passed > 0 && r.failed.size > 0) ready.push({ test, run: r, found: 0 });
-        leftOut.push(...r.ok ? [] : r.passed === 0 || r.failed.size === 0 ? [test] : [...r.failed].map(n => `${test}: ${n}`));
-      });
-      const text = readFileSync(join(top, file), "utf8"), faults: Fault[] = [];
-      await shared(copies, all.filter((p, i) => (piece === undefined || piece.mine.includes(i % piece.of)) && (o.only?.(p) ?? true)), async (copy, p) => {
-        if (Date.now() > until) return;
-        const change = { file, text: text.slice(0, p.start) + p.fault + text.slice(p.end) };
-        let result: Fault["result"] = "survived", by: string | null = null, tried = 0;
-        const reason = reasons.find(r => isOf(r, file, p))?.reason ?? null;
-        // First the test that noticed the most so far, then the nearest to the file, then the fastest.
-        const next = (a: Ready, b: Ready): number => b.found - a.found || far.get(a.test)! - far.get(b.test)! || a.run.ms - b.run.ms;
-        for (const r of o.trusting === true && reason !== null ? [] : ready.filter(t => reaches(t.run, file, p)).sort(next)) {
-          // The first test that fails says enough, unless some fail without a fault.
-          const run = await copy.run(r.test, 5000 + 4 * r.run.ms, { change, bail: r.run.ok });
-          tried++;
-          ms += run.ms;
-          if (same(run, r.run)) continue;
-          r.found++;
-          [result, by] = [run.timedOut ? "timed out" : "noticed", r.test];
-          break;
-        }
-        faults.push({ ...p, result, by, tried, reason: result === "survived" ? reason : null });
-      });
-      faults.sort((a, b) => a.start - b.start || a.end - b.end);
-      const r = { file, places: all.length, faults, leftOut: leftOut.sort(), notRun, seconds: Math.round(ms / 100) / 10 };
+      /** Tries these places with these tests. Of one whose time is over before all had their turn, nothing is said. */
+      const round = async (left: readonly Place[], names: readonly string[]): Promise<void> => {
+        const ready: Ready[] = [];
+        await shared(copies, names, async (copy, test) => {
+          if (Date.now() > until) return;
+          const first = !plain.has(test), run = plain.get(test) ?? copy.plain(test, 10_000 + 5 * Math.max(5000, known.get(test) ?? UNKNOWN_MS));
+          plain.set(test, run);
+          const r = await run;
+          if (first) ms += r.ms;
+          if (r.ok || r.passed > 0 && r.failed.size > 0) ready.push({ test, run: r, found: 0 });
+          leftOut.push(...r.ok ? [] : r.passed === 0 || r.failed.size === 0 ? [test] : [...r.failed].map(f => `${test}: ${f}`));
+        });
+        await shared(copies, left, async (copy, p) => {
+          const change = { file, text: text.slice(0, p.start) + p.fault + text.slice(p.end) }, reason = excused.get(p) ?? null;
+          let result: Fault["result"] = "survived", by: string | null = null, tried = faults.get(p)?.tried ?? 0;
+          // First the test that noticed the most so far, then the nearest to the file, then the fastest.
+          const next = (a: Ready, b: Ready): number => b.found - a.found || far.get(a.test)! - far.get(b.test)! || a.run.ms - b.run.ms;
+          const turns = o.trusting === true && reason !== null ? [] : ready.filter(t => reaches(t.run, file, p)).sort(next);
+          for (let i = 0; i <= turns.length; i++) {
+            if (Date.now() > until) { faults.delete(p); return; }
+            const r = turns[i];
+            if (r === undefined) break;
+            // The first test that fails says enough, unless some fail without a fault.
+            const run = await copy.run(r.test, 5000 + Math.min(4 * r.run.ms, 60_000 + 2 * r.run.ms), { change, bail: r.run.ok });
+            tried++;
+            ms += run.ms;
+            if (same(run, r.run)) continue;
+            r.found++;
+            [result, by] = [run.timedOut ? "timed out" : "noticed", r.test];
+            break;
+          }
+          faults.set(p, { ...p, result, by, tried, reason: result === "survived" ? reason : null });
+        });
+      };
+      const mine = all.filter((p, i) => (piece === undefined || piece.mine.includes(i % piece.of)) && (o.only?.(p) ?? true));
+      await round(mine, near);
+      const left = mine.filter(p => faults.get(p)?.result === "survived" && !(o.trusting === true && excused.has(p)));
+      if (own.length > 0 && left.length > 0) await round(left, own);
+      const r: FileResult = { file, places: all.length, faults: mine.flatMap(p => faults.get(p) ?? []), leftOut: leftOut.sort(), tests: tested,
+        notRun: [...far.keys()].filter(t => !tested.includes(t)).sort(), seconds: Math.round(ms / 100) / 10 };
+      o.done?.(r);
       out.push(r);
       say(told1(r));
     }
-  } finally { rmSync(own, { recursive: true, force: true }); }
+  } finally { rmSync(folder, { recursive: true, force: true }); }
   return out;
 }
 /** Whether a run did no worse than the one without a fault: tests that failed then too may fail. */
@@ -364,7 +458,7 @@ const short = (s: string): string => { const one = oneLine(s); return one.length
 function told1({ file, faults, leftOut, notRun }: FileResult): string {
   const n = (is: (f: Fault) => boolean): number => faults.filter(is).length, open = (f: Fault): boolean => f.result === "survived" && f.reason === null;
   return [`${file}: ${faults.length} faults, ${n(open)} survived, ${n(f => f.reason !== null)} more change nothing, ${n(f => f.result === "timed out")} timed out${leftOut.length ? `; left out, as they fail without a fault too: ${leftOut.length}` : ""}${
-    notRun.length ? `; not run, for want of time: ${notRun.length} test files` : ""}`,
+    notRun.length ? `; never tried, as they take too long and aren't its own: ${notRun.length} test files` : ""}`,
   ...faults.filter(open).map(f => `  ${file}:${f.line}:${f.column} ${short(f.code)} → ${short(f.fault)}${f.tried === 0 ? " (no test comes by)" : ""}`)].join("\n");
 }
 

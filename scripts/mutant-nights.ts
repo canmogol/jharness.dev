@@ -7,11 +7,11 @@
 //   bun scripts/mutant-nights.ts result DATE FOLDER       the four results against scripts/mutant-shares.json, as Markdown. It fails when a share fell
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, normalize } from "node:path";
-import { chosen, listed, mutants, oneLine, testsOf, timesOf, UNKNOWN_MS, WITHIN_MS, type Fault, type FileResult, type Piece } from "./mutants.ts";
+import { chosen, listed, mutants, oneLine, second, testsOf, timesOf, UNKNOWN_MS, WITHIN_MS, type Fault, type FileResult, type Piece } from "./mutants.ts";
 import { modules } from "./modules.ts";
 
-/** The files of the first two folders have their turn every night, and those of the others once in a round of a week. */
-export const EVERY_NIGHT = ["src/security/", "src/engine/"], IN_TURN = ["src/net/", "src/process/"], NIGHTS = 7, JOBS = 4;
+/** The files of the first two folders have their turn every night, and those of the others once in a round. */
+export const EVERY_NIGHT = ["src/security/", "src/engine/"], IN_TURN = ["src/net/", "src/process/"], NIGHTS = 14, JOBS = 4;
 /** How many faults a job tries side by side: GitHub's machines have four processors. */
 export const WORKERS = 4;
 const ROOT = join(import.meta.dir, "..");
@@ -20,8 +20,12 @@ export const PLANTING_MS = 45 * 60_000;
 
 // ---- What is stored of each file
 
-/** The share of a file's faults that the tests noticed, without those that change nothing, and the seconds that all runs took together. */
-export interface Stored { readonly share: number; readonly seconds: number }
+/**
+ * The share of a file's faults that the tests noticed, without those that change nothing, the seconds that all runs took together, and which tests were tried,
+ * as a sum over their names: new times or a new test change the choice, and a share says something of its own choice only.
+ */
+export interface Stored { readonly share: number; readonly seconds: number; readonly tests: string }
+export const sumOf = (tests: readonly string[]): string => new Bun.CryptoHasher("sha256").update(tests.join("\n")).digest("hex").slice(0, 8);
 export type Shares = Readonly<Record<string, Stored>>;
 export function sharesOf(root: string): Shares {
   const f = join(root, "scripts/mutant-shares.json");
@@ -37,10 +41,13 @@ export function costs(root: string, stored: Shares): { readonly costs: Map<strin
   for (const f of files) {
     const n = places.get(f)!.places.length, far = tests.get(f);
     if (n === 0 || far === undefined) continue;
-    const s = chosen(far, known, WITHIN_MS).map(t => (known.get(t) ?? UNKNOWN_MS) / 1000), all = s.reduce((a, b) => a + b, 0);
+    const near = chosen(far, known, WITHIN_MS), own = second(f, far, near);
+    const seconds = (names: readonly string[]): number[] => names.map(t => (known.get(t) ?? UNKNOWN_MS) / 1000);
+    const s = seconds(near), sum = (a: number, b: number): number => a + b, all = s.reduce(sum, 0), later = seconds(own).reduce(sum, 0);
     // Each test once without a fault; then for each fault half of a near test, and for one in ten, which survives, those that come by.
-    // Half more, as four run at once.
-    out.set(f, stored[f]?.seconds ?? Math.round(1.5 * (all + n * (0.3 + 0.5 * Math.max(0, ...s.slice(0, 2)) + 0.04 * all))));
+    // The second round is for one in ten too, or for half of them when it has all of the file's own tests. Half more, as four run at once.
+    const survive = near.some(t => far.get(t) === 1) ? 0.04 : 0.35;
+    out.set(f, stored[f]?.seconds ?? Math.round(1.5 * (all + n * (0.3 + 0.5 * Math.max(0, ...s.slice(0, 2)) + 0.04 * all + survive * later) + later)));
   }
   return { costs: out, untested: files.filter(f => !tests.has(f) && places.get(f)!.places.length > 0) };
 }
@@ -92,7 +99,8 @@ export function jobs(files: readonly string[], cost: ReadonlyMap<string, number>
 
 // ---- What a night found
 
-export interface Part { readonly date: string; readonly job: number; readonly files: readonly FileResult[] }
+/** `error` says why a job stopped; its files are those that were done before. */
+export interface Part { readonly date: string; readonly job: number; readonly files: readonly FileResult[]; readonly error?: string }
 const open = (f: Fault): boolean => f.result === "survived" && f.reason === null;
 /** One file's result out of those that each job has of it. */
 function whole(parts: readonly FileResult[]): FileResult {
@@ -100,9 +108,9 @@ function whole(parts: readonly FileResult[]): FileResult {
   return { ...first, faults: all(r => r.faults).sort((a, b) => a.start - b.start || a.end - b.end), leftOut: [...new Set(all(r => r.leftOut))].sort(),
     notRun: [...new Set(all(r => r.notRun))].sort(), seconds: parts.reduce((a, r) => a + r.seconds, 0) };
 }
-/** Three places, rounded down: a share is held against what is written here. */
+/** Three places, rounded down: a share is held against what is written here. Faults that weren't tried count as noticed: it can't get better than that. */
 function shareOf(r: FileResult): number {
-  const n = r.faults.filter(f => f.reason === null).length;
+  const n = r.places - r.faults.filter(f => f.reason !== null).length;
   return n === 0 ? 1 : Math.floor((n - r.faults.filter(open).length) / n * 1000) / 1000;
 }
 const code = (s: string): string => { const one = oneLine(s), cut = one.length > 100 ? one.slice(0, 98) + "…" : one; return "`` " + cut + " ``"; };
@@ -110,38 +118,54 @@ const code = (s: string): string => { const one = oneLine(s), cut = one.length >
 /** The night as Markdown, and what is wrong: a share that fell, a job without a result, a test that fails without a fault. */
 export function result(date: string, parts: readonly Part[], stored: Shares, untested: readonly string[] = []): { text: string; wrong: string[] } {
   const wrong: string[] = [], late: string[] = [], rows: string[] = [], survivors: string[] = [], paste: string[] = [];
-  const broken = new Set<string>(), by = new Map<string, FileResult[]>();
+  const changed: string[] = [], untried: string[] = [], broken = new Set<string>(), by = new Map<string, FileResult[]>();
   for (let job = 1; job <= JOBS; job++) {
     const mine = parts.filter(p => p.job === job);
     if (mine.length !== 1 || mine[0]!.date !== date) wrong.push(`job ${job} has no result of ${date}`);
-    else for (const r of mine[0]!.files) by.set(r.file, [...by.get(r.file) ?? [], r]);
+    else {
+      for (const r of mine[0]!.files) by.set(r.file, [...by.get(r.file) ?? [], r]);
+      if (mine[0]!.error !== undefined) wrong.push(`job ${job} stopped: ${mine[0]!.error}`);
+    }
   }
   for (const [file, of] of [...by].sort(([a], [b]) => a < b ? -1 : 1)) {
     const r = whole(of), n = (which: (f: Fault) => boolean): number => r.faults.filter(which).length;
     const before = stored[file], tried = r.faults.length, done = tried === r.places, is = shareOf(r);
+    const tests = sumOf(r.tests), others = before !== undefined && before.tests !== tests;
     for (const t of r.leftOut) broken.add(t);
     for (const f of r.faults.filter(open))
       survivors.push(`- \`${file}:${f.line}:${f.column}\` ${code(f.code)} → ${code(f.fault)}${f.tried === 0 ? " (no test comes by)" : ""}`);
-    const counts = [r.places, tried, n(f => f.result === "noticed"), n(f => f.result === "timed out"), n(f => f.reason !== null), n(open)];
+    const counts = [r.places, tried, r.tests.length, r.notRun.length,
+      n(f => f.result === "noticed"), n(f => f.result === "timed out"), n(f => f.reason !== null), n(open)];
     rows.push(`| \`${file}\` | ${counts.join(" | ")} | ${done ? is : "—"} | ${before?.share ?? "—"} | ${Math.round(r.seconds)} |`);
+    if (r.notRun.length > 0) untried.push(`- \`${file}\`: ${r.notRun.map(t => t.replace(/^test\/|\.test\.ts$/g, "")).join(", ")}`);
+    if (others) changed.push(`- \`${file}\`: ${r.tests.length} tests now`);
     if (!done) late.push(file);
-    else if (before !== undefined && is < before.share) wrong.push(`${file}: the tests notice ${is} of its faults, and ${before.share} before`);
+    if (before !== undefined && is < before.share) {
+      const how = done ? `the tests notice ${is} of its faults` : `with ${tried} of ${r.places} faults tried, the tests notice ${is} at most`;
+      wrong.push(`${file}: ${how}, and ${before.share} before${others ? ", when other tests were tried" : ""}`);
+    }
     // Of a file that isn't finished, what all of its faults would have taken.
-    if (done ? before === undefined || is > before.share : tried > 0)
-      paste.push(`  "${file}": { "share": ${done ? is : before?.share ?? 0}, "seconds": ${Math.round(r.seconds * r.places / Math.max(1, tried))} }`);
+    const seconds = Math.round(r.seconds * r.places / Math.max(1, tried));
+    if (done ? before === undefined || is > before.share || others && is === before.share : tried > 0)
+      paste.push(`  ${JSON.stringify(file)}: { "share": ${done ? is : before?.share ?? 0}, "seconds": ${seconds}, "tests": "${tests}" }`);
   }
   wrong.push(...[...broken].sort().map(t => `${t} fails without a fault, so it says nothing about one`));
   const part = (title: string, before: string, lines: readonly string[]): string[] =>
     lines.length === 0 ? [] : [`### ${title}`, "", ...before === "" ? [] : [before, ""], ...lines, ""];
   return { wrong, text: [`## Planted faults, night ${nightOf(date)} of ${NIGHTS} (${date})`, "",
     ...part("Wrong", "", wrong.map(w => "- " + w)),
-    "| File | Places | Tried | Noticed | Timed out | Change nothing | Survived | Share | Stored | Seconds |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |", ...rows, "",
+    "| File | Places | Tried | Tests | Never tried | Noticed | Timed out | Change nothing | Survived | Share | Stored | Seconds |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |", ...rows, "",
     ...part(`Survivors: ${survivors.length}`, "", survivors),
     ...part("Not finished", "The time was over, so their share isn't known. Store their seconds, and the next round gives them more room.",
       late.map(f => `- \`${f}\``)),
+    ...part("Other tests than when the share was stored",
+      "A new test, or new times in `scripts/test-times-Linux.json`, change the choice. A share may differ for that alone.", changed),
     ...part("To store", "New, better than before, or with more room. Into `scripts/mutant-shares.json`:",
       paste.length === 0 ? [] : ["```json", paste.join(",\n"), "```"]),
+    ...part("Tests that load a file and were never tried",
+      `Those that don't fit into ${WITHIN_MS / 1000} seconds with the nearer ones, and aren't the file's own.`,
+      untried.length === 0 ? [] : ["<details><summary>By file</summary>", "", ...untried, "", "</details>"]),
     ...part("No test loads these", "They run in a program of their own, where nothing can be planted this way.", untested.map(f => `- \`${f}\``))].join("\n") };
 }
 
@@ -158,8 +182,15 @@ if (import.meta.main) {
   } else if (what === "run" && more.length === 2) {
     const files = round[nightOf(day) - 1]!, mine = jobs(files, cost)[Number(more[0]) - 1]!;
     const until = Date.now() + PLANTING_MS;
-    const all = await mutants(ROOT, [...mine.keys()], { jobs: WORKERS, until, pieces: mine, trusting: true, say: l => console.log(l) });
-    writeFileSync(more[1]!, JSON.stringify({ date: day, job: Number(more[0]), files: all } satisfies Part, null, 1) + "\n");
+    const done: FileResult[] = [];
+    let error: string | undefined;
+    try { await mutants(ROOT, [...mine.keys()], { jobs: WORKERS, until, pieces: mine, trusting: true, say: l => console.log(l), done: r => done.push(r) }); }
+    catch (e) {
+      error = (e as Error).message;
+      console.error("::error::" + error);
+      process.exitCode = 1;
+    }
+    writeFileSync(more[1]!, JSON.stringify({ date: day, job: Number(more[0]), files: done, error } satisfies Part, null, 1) + "\n");
   } else if (what === "result" && more.length === 1) {
     const folder = more[0]!, parts = [...new Bun.Glob("**/*.json").scanSync(folder)].map(f => JSON.parse(readFileSync(join(folder, f), "utf8")) as Part);
     const { text, wrong } = result(day, parts, sharesOf(ROOT), untested);

@@ -2,7 +2,7 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { costs, EVERY_NIGHT, IN_TURN, jobs, JOBS, NIGHTS, nightOf, nights, PLANTING_MS, result, sharesOf, WORKERS } from "../scripts/mutant-nights.ts";
+import { costs, EVERY_NIGHT, IN_TURN, jobs, JOBS, NIGHTS, nightOf, nights, PLANTING_MS, result, sharesOf, sumOf, WORKERS } from "../scripts/mutant-nights.ts";
 import type { Part, Shares } from "../scripts/mutant-nights.ts";
 import { listed, reasonsOf, stale, type Fault, type FileResult } from "../scripts/mutants.ts";
 
@@ -44,7 +44,7 @@ test("nights are as even as the order of the files allows, and what was measured
   expect(nights(new Map([["a", 1], ["b", 1], ["c", 1], ["d", 9], ["e", 1], ["f", 1]]), 3)).toEqual([["a", "b", "c"], ["d"], ["e", "f"]]);
   expect(nights(new Map([["src/security/x.ts", 3], ["a", 1], ["b", 1]]), 2)).toEqual([["src/security/x.ts", "a"], ["src/security/x.ts", "b"]]);
   expect(nights(new Map([["a", 5]]), 3)).toEqual([["a"], [], []]);
-  const { costs: cost } = costs(ROOT, { "src/net/address.ts": { share: 1, seconds: 12345 } });
+  const { costs: cost } = costs(ROOT, { "src/net/address.ts": { share: 1, seconds: 12345, tests } });
   expect(cost.get("src/net/address.ts")).toBe(12345);
 });
 test("what is stored names files and places that are there", () => {
@@ -53,11 +53,13 @@ test("what is stored names files and places that are there", () => {
   expect(stale(reasons, listed(ROOT, [...new Set(reasons.map(r => r.file))]))).toEqual([]);
 });
 
+const TESTS = ["test/net/a.test.ts"], tests = sumOf(TESTS);
 const DATE = "2026-12-29", A = "src/net/a.ts", B = "src/net/b.ts";
 const fault = (start: number, is: Fault["result"], more: Partial<Fault> = {}): Fault =>
-  ({ line: start, column: 3, start, end: start + 1, code: "a < b", fault: "((a) <= (b))", within: "", result: is, by: null, tried: 1, reason: null, ...more });
+  ({ line: start, column: 3, start, end: start + 1, code: "a < b", fault: "((a) <= (b))", within: "", in: "",
+    result: is, by: null, tried: 1, reason: null, ...more });
 const file = (name: string, places: number, faults: Fault[], more: Partial<FileResult> = {}): FileResult =>
-  ({ file: name, places, faults, leftOut: [], notRun: [], seconds: 10, ...more });
+  ({ file: name, places, faults, leftOut: [], tests: TESTS, notRun: [], seconds: 10, ...more });
 /** Four jobs; A is cut in two, with 3 of its 4 faults noticed. */
 const TWO = { 1: [file(A, 4, [fault(1, "noticed"), fault(3, "survived")])], 2: [file(A, 4, [fault(2, "timed out"), fault(4, "noticed")])] };
 const four = (more: Partial<Record<number, FileResult[]>> = {}): Part[] =>
@@ -65,30 +67,55 @@ const four = (more: Partial<Record<number, FileResult[]>> = {}): Part[] =>
 const asked = (stored: Shares, parts = four()): ReturnType<typeof result> => result(DATE, parts, stored);
 
 test("a share below the stored one is wrong, and each survivor is named by file and line", () => {
-  const fell = asked({ [A]: { share: 0.8, seconds: 5 } });
+  const fell = asked({ [A]: { share: 0.8, seconds: 5, tests } });
   expect(fell.wrong).toEqual([`${A}: the tests notice 0.75 of its faults, and 0.8 before`]);
   expect(fell.text).toContain(`- \`${A}:3:3\` \`\` a < b \`\` → \`\` ((a) <= (b)) \`\``);
-  expect(fell.text).toContain(`| \`${A}\` | 4 | 4 | 2 | 1 | 0 | 1 | 0.75 | 0.8 | 20 |`);
+  expect(fell.text).toContain(`| \`${A}\` | 4 | 4 | 1 | 0 | 2 | 1 | 0 | 1 | 0.75 | 0.8 | 20 |`);
   expect(fell.text).not.toContain("To store");
-  expect(asked({ [A]: { share: 0.75, seconds: 5 } }).wrong).toEqual([]);
+  expect(asked({ [A]: { share: 0.75, seconds: 5, tests } }).wrong).toEqual([]);
 });
 test("without a stored share nothing is wrong, and there is one to paste; so there is for a better one", () => {
-  for (const stored of [{} as Shares, { [A]: { share: 0.5, seconds: 5 } }]) {
+  for (const stored of [{} as Shares, { [A]: { share: 0.5, seconds: 5, tests } }]) {
     const { wrong, text } = asked(stored);
     expect(wrong).toEqual([]);
-    expect(JSON.parse(`{${/```json\n([^]*?)\n```/.exec(text)![1]!}}`)).toEqual({ [A]: { share: 0.75, seconds: 20 } });
+    expect(JSON.parse(`{${/```json\n([^]*?)\n```/.exec(text)![1]!}}`)).toEqual({ [A]: { share: 0.75, seconds: 20, tests } });
   }
 });
 test("a fault that changes nothing doesn't count, for its reason", () => {
   const b = file(B, 2, [fault(1, "noticed"), fault(2, "survived", { reason: "it is so anyway" })]);
-  const { text } = asked({ [B]: { share: 1, seconds: 1 } }, four({ 3: [b] }));
-  expect(text).toContain(`| \`${B}\` | 2 | 2 | 1 | 0 | 1 | 0 | 1 | 1 | 10 |`);
+  const { text } = asked({ [B]: { share: 1, seconds: 1, tests } }, four({ 3: [b] }));
+  expect(text).toContain(`| \`${B}\` | 2 | 2 | 1 | 0 | 1 | 0 | 1 | 0 | 1 | 1 | 10 |`);
 });
 test("a file whose time was over has no share, and gets more room", () => {
-  const late = asked({ [B]: { share: 0.9, seconds: 10 } }, four({ 3: [file(B, 10, [fault(1, "noticed"), fault(2, "survived")])] }));
+  const late = asked({ [B]: { share: 0.9, seconds: 10, tests } }, four({ 3: [file(B, 10, [fault(1, "noticed"), fault(2, "survived")])] }));
   expect(late.wrong).toEqual([]);
   expect(late.text).toContain("### Not finished");
-  expect(late.text).toContain(`${JSON.stringify(B)}: { "share": 0.9, "seconds": 50 }`);
+  expect(late.text).toContain(`${JSON.stringify(B)}: { "share": 0.9, "seconds": 50, "tests": "${tests}" }`);
+});
+test("a file that can't reach its share any more is wrong, though its time was over", () => {
+  const excused = fault(4, "survived", { reason: "it is so anyway" });
+  const parts = four({ 3: [file(B, 10, [fault(1, "noticed"), fault(2, "survived"), fault(3, "survived"), excused])] });
+  expect(asked({ [B]: { share: 0.7, seconds: 10, tests } }, parts).wrong).toEqual([]);
+  const { wrong, text } = asked({ [B]: { share: 0.8, seconds: 10, tests } }, parts);
+  expect(wrong).toEqual([`${B}: with 4 of 10 faults tried, the tests notice 0.777 at most, and 0.8 before`]);
+  expect(text).toContain("### Not finished");
+});
+test("which tests were tried is said, those that never are, and when it were others than for the stored share", () => {
+  expect(asked({ [A]: { share: 0.75, seconds: 20, tests } }).text).not.toContain("Other tests than");
+  const { wrong, text } = asked({ [A]: { share: 0.75, seconds: 20, tests: "0" } });
+  expect(wrong).toEqual([]);
+  expect(text).toContain(`### Other tests than when the share was stored`);
+  expect(text).toContain(`- \`${A}\`: 1 tests now`);
+  expect(text).toContain(`"tests": "${tests}" }`);
+  expect(asked({ [A]: { share: 0.8, seconds: 20, tests: "0" } }).wrong).toEqual([
+    `${A}: the tests notice 0.75 of its faults, and 0.8 before, when other tests were tried`]);
+  const long = four({ 3: [file(B, 1, [fault(1, "noticed")], { notRun: ["test/cli/long.test.ts", "test/net/slow.test.ts"] })] });
+  expect(asked({}, long).text).toContain(`- \`${B}\`: cli/long, net/slow`);
+});
+test("a job that stopped is wrong, and what it had done before counts", () => {
+  const { wrong, text } = asked({}, four().map(p => p.job === 2 ? { ...p, error: "the tests can't be started here" } : p));
+  expect(wrong).toEqual(["job 2 stopped: the tests can't be started here"]);
+  expect(text).toContain(`| \`${A}\` | 4 | 4 |`);
 });
 test("a job without a result, one of another night, and a test that fails without a fault are wrong", () => {
   expect(asked({}, four().slice(1)).wrong).toEqual([`job 1 has no result of ${DATE}`]);

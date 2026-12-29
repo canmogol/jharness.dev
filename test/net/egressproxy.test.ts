@@ -396,7 +396,7 @@ describe("EgressProxyTest", () => {
   }, 10_000);
   test("an always is saved only when its line reads back as what was asked (new here)", async () => {
     for (const [host, saved] of [
-      ["my_bucket.example.com", null], ["example.com.", null], ["good.com#.evil.test", null], ["*.com", null], ["a b.test", null], ["x.test:443\nallow y.test", null], ["fe80::1%1", null],
+      ["my_bucket.example.com", null], ["example.com.", null], ["good.com#.evil.test", null], ["*.com", null], ["a b.test", null], [" c.test", null], ["x.test:443\nallow y.test", null], ["fe80::1%1", null],
       ["1.2.3.4", "1.2.3.4:443"], ["2606:4700::1111", "[2606:4700::1111]:443"], ["Xn--e1.Test", "xn--e1.test:443"],
     ] as const) {
       const s = await start("", { prompter: always("always") });

@@ -33,7 +33,10 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-29
 | Shares by folder or by file? | By file: with turns, each night has other files of a folder. A large file is cut among the four jobs of one night, so that its share is whole |
 | A test that fails without a fault, on CI | It is named, and fails the result; the other tests go on. Stopping at once would have hidden all others, and cost the night |
 | The time | The first night has only estimates. No fault begins after 45 minutes, what wasn't tried is named, and the measured seconds are stored with the share for the next round |
-| How many nights? | Seven, so that each file has its day of the week |
+| Which tests? | Those that fit into 60 seconds together, the nearest first; then for survivors the file's own, however long. All long tests for each survivor would take several nights for `src/process/runner.ts` alone |
+| How many nights? | Fourteen, so that each file has its day in two weeks. Seven were enough before survivors had their second round. With it the fullest job would have 48 of its 45 minutes; with fourteen nights it has 38, and most have about 30, as the estimate may be too low |
+| When does a run say nothing? | When Bun's own first line, `bun test v…`, isn't in what it said: it prints that before it loads a test, so a fault can't keep it back |
+| How is a place named in the list of reasons? | By what is around it and its line's text, and which of how many alike. Line numbers would move with each change |
 
 ## Measured before (Bun 1.5.0, `22324db1`)
 
@@ -51,8 +54,9 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-29
 | --- | --- |
 | Places for a fault, all folders whole | security 655, engine 778 (233 of them only in the built engine), net 3,787, process 6,526 (45 only in the guard) |
 | Eight files of `src/net` behind the wall, four faults at a time, those with a reason left out | 1,084 faults, 6,465 seconds of runs, 33 minutes. From 1 second of runs a fault (`networkrules.ts`) to 18 (`weburl.ts`, where 78 of 139 survived, and a survivor has every test run). `egressproxy.ts`: 363 faults in 12 minutes, where all with eight at a time took 17. The estimate for the eight was 7,764 seconds |
-| Faults a night | 2,200 to 3,400 of about 11,500 |
-| Expected on CI | 17 to 28 minutes for the fullest job of each night, of 45. Only a night there can say it |
+| The same with the second round | `networkrules.ts`: 140 faults, 116 seconds of runs. `httpclient.ts`: 193 faults, 2,443 seconds, of which 1,121 were expected: 39 survived there, twice as many as the estimate takes |
+| Faults a night | 1,300 to 2,800 of about 11,500 |
+| Expected on CI | 17 to 38 minutes for the fullest job of each night, of 45. Only a night there can say it |
 | Lines reached by all tests | security 98.8 %, net 93.3 %, process 97.2 %, engine 94.2 %. All tests pass while lines are counted, in 9 to 11 minutes a part, two parts side by side |
 | `codeCoverageForFile` | 0.2 ms a file, so it is asked after 16 inputs for each file watched |
 

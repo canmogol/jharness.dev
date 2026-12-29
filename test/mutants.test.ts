@@ -1,9 +1,9 @@
 // scripts/mutants.ts: it plants nothing where a fault could end the user's processes, what it plants elsewhere stays behind its wall, and it finds a hole in the tests.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
-import { chosen, mutants, places, testsOf, UNKNOWN_MS, wall, where, type FileResult, type Machine } from "../scripts/mutants.ts";
+import { chosen, listed, mutants, places, second, stale, testsOf, UNKNOWN_MS, wall, where, type FileResult, type Machine } from "../scripts/mutants.ts";
 import { modules } from "../scripts/modules.ts";
 import { cleanUp, dir, file, link, temp } from "./support/help.ts";
 
@@ -36,9 +36,20 @@ describe("a file that may start or end processes", () => {
     dir(root, "src/net");
     for (const f of ["src/net/linked.ts", "src/net/../process/a.ts", "./src/process/a.ts"]) expect(() => places(root, [f], mine), f).toThrow(REFUSED);
     for (const code of ["process.kill(1);", 'process["kill"](1);', "const { kill } = process;", "const { kill: end } = process;", "Bun.spawn([]);", "Bun.spawnSync([]);",
-      'import { dlopen } from "bun:ffi";', 'import * as c from "node:child_process";', 'await import("child_process");', 'export * from "bun:ffi";']) {
+      'import { dlopen } from "bun:ffi";', 'import * as c from "node:child_process";', 'await import("child_process");', 'export * from "bun:ffi";',
+      'import { kill } from "node:process";', 'import { kill as end } from "process";', 'import { spawn } from "bun";', 'import { $ } from "bun";', 'import * as b from "bun";',
+      'import p from "node:process";', 'export { kill } from "node:process";', 'export * from "bun";', "Bun.$`true`;", "process[`kill`](1);",
+      'process["ki" + "ll"](1);', "const { [`kill`]: end } = process;", 'const { ["ki" + "ll"]: end } = process;', "const p = process;",
+      "globalThis.process.pid;", 'globalThis["Bun"].version;', 'require("node:child_process").exec("true");', "require(`child_process`);",
+      'process.getBuiltinModule("node:child_process");',
+      'const { getBuiltinModule } = process;', 'const m = "bun:ffi"; await import(m);', 'await import("bun");']) {
       file(join(root, "src/net/c.ts"), code);
       expect(() => places(root, ["src/net/c.ts"], mine), code).toThrow(REFUSED);
+    }
+    for (const code of ["process.pid;", 'process["pid"];', "Bun.version;", 'import { version } from "bun";', "const { pid } = o;", "o.process;",
+      "const o = { process: 1 };", "interface T { process: number }", "const s = `child ${1} process`;", 'await import("./b.ts");']) {
+      file(join(root, "src/net/c.ts"), code);
+      expect(places(root, ["src/net/c.ts"], mine).get("src/net/c.ts")!.where, code).toBe("wall");
     }
     expect(places(root, ["src/net/b.ts"], mine).get("src/net/b.ts")!.where).toBe("wall");
     for (const f of ["test/a.ts", "src", "../x/src/a.ts", "/src/a.ts"]) expect(() => where(f, false, ci), f).toThrow("no file of src");
@@ -78,8 +89,26 @@ test("a fault is tried with the nearest tests first, then the fastest, and one t
   expect(chosen(new Map([["new", 1]]), known, UNKNOWN_MS - 1), "one that CI hasn't measured isn't taken for a quick one").toEqual([]);
 });
 
+test("a file's own tests aren't left out for their time: those that import it, are named for it, or are a suite of its folder", () => {
+  const own = ["test/cli/b.test.ts", "test/host/rules.model.test.ts", "test/security/leaksuite.test.ts"];
+  const far = new Map([["test/security/a.test.ts", 1], [own[0]!, 1], [own[1]!, 3], [own[2]!, 4], ["test/net/suite.test.ts", 4], ["test/cli/far.test.ts", 2]]);
+  expect(second("src/security/rules.ts", far, ["test/security/a.test.ts"])).toEqual(own);
+});
+test("a reason is for one place only, by what is around it, and by which of several alike", () => {
+  const line = "    if (a) return false;\n", one = `  #one(a: number): boolean {\n${line}    return true;\n  }\n`;
+  const root = repo({ "src/a.ts": `export class C {\n${one}  two = (a: number): boolean => {\n${line}${line}    return this.#one(a);\n  };\n}\n` });
+  const found = listed(root, ["src/a.ts"]), entry = { file: "src/a.ts", within: "if (a) return «false»;", fault: "true", reason: "so it is" };
+  expect(found.get("src/a.ts")!.places.filter(p => p.within === entry.within).map(p => `${p.line} ${p.in}`)).toEqual(["3 C.#one", "7 C.two", "8 C.two"]);
+  const fits = (more: object): boolean => stale([{ ...entry, in: "", ...more }], found).length === 0;
+  expect([{ in: "C.#one" }, { in: "C.two", nth: "1 of 2" }, { in: "C.two", nth: "2 of 2" }].map(fits)).toEqual([true, true, true]);
+  for (const more of [{}, { in: "C" }, { in: "C.two" }, { in: "C.#one", nth: "1 of 1" }, { in: "C.two", nth: "3 of 2" }, { in: "C.two", nth: "1 of 3" },
+    { in: "C.#one", reason: " " }]) expect(fits(more), JSON.stringify(more)).toBeFalse();
+});
+
 describe.if(LINUX)("planted faults", () => {
   const SMALL = "export const small = (n: number): boolean => n < 10;\n", head = 'import { expect, test } from "bun:test";\n';
+  /** A test that loads the file and asks nothing of it. */
+  const LOADS = `${head}import "../src/a.ts";\ntest("x", () => { expect(1).toBe(1); });\n`;
   const plant = (root: string, files = ["src/a.ts"]): Promise<FileResult[]> => mutants(root, files, { jobs: 2, walled: true });
   const left = ([r]: FileResult[]): string[] => r!.faults.filter(f => f.result === "survived").map(f => f.fault);
   test("one that only one test notices survives without that test", async () => {
@@ -87,19 +116,20 @@ describe.if(LINUX)("planted faults", () => {
       edge = `${head}import { small } from "../src/a.ts";\ntest("at the edge", () => { expect(small(10)).toBe(false); });\n`;
     expect(left(await plant(repo({ "src/a.ts": SMALL, "test/inner.test.ts": inner, "test/edge.test.ts": edge })))).toEqual([]);
     const hole = { "src/a.ts": SMALL, "test/inner.test.ts": inner }, reason = (within: string, why: string): Record<string, string> =>
-      ({ "scripts/mutant-reasons.json": JSON.stringify([{ file: "src/a.ts", within, fault: "((n) <= (10))", reason: why }]) });
+      ({ "scripts/mutant-reasons.json": JSON.stringify([{ file: "src/a.ts", in: "small", within, fault: "((n) <= (10))", reason: why }]) });
     const at = "export const small = (n: number): boolean => «n < 10»;";
     expect(left(await plant(repo(hole)))).toEqual(["((n) <= (10))"]);
     const [r] = await plant(repo({ ...hole, ...reason(at, "nobody asks for 10") }));
     expect(r!.faults.map(f => f.reason)).toEqual(["nobody asks for 10"]);
-    for (const old of [reason(at.replace("10", "11"), "gone"), reason(at, " ")]) await expect(plant(repo({ ...hole, ...old }))).rejects.toThrow("no such place any more: src/a.ts");
+    for (const old of [reason(at.replace("10", "11"), "gone"), reason(at, " ")])
+      await expect(plant(repo({ ...hole, ...old }))).rejects.toThrow("not exactly one such place: src/a.ts");
     expect(left(await plant(repo({ "src/a.ts": SMALL, "test/other.test.ts": `${head}test("x", () => { expect(1).toBe(1); });\n` })))).toEqual(["((n) <= (10))"]);
   }, 60_000);
   test("a night plants a piece of a file, stops when its time is over, and leaves out what has a reason", async () => {
     const within = "export const small = (n: number): boolean => «n < 10» && n > 1;", reason = "nobody asks for 10";
     const root = repo({ "src/a.ts": within.replace(/[«»]/g, "") + "\n",
       "test/a.test.ts": `${head}import { small } from "../src/a.ts";\ntest("small", () => { expect(small(5)).toBe(true); });\n`,
-      "scripts/mutant-reasons.json": JSON.stringify([{ file: "src/a.ts", within, fault: "((n) <= (10))", reason }]) });
+      "scripts/mutant-reasons.json": JSON.stringify([{ file: "src/a.ts", in: "small", within, fault: "((n) <= (10))", reason }]) });
     const night = async (o: object): Promise<FileResult> => (await mutants(root, ["src/a.ts"], { jobs: 2, walled: true, ...o }))[0]!;
     const all = await night({ trusting: true });
     expect(all.faults.map(f => [f.result, f.tried, f.reason])).toEqual([["survived", 0, reason], ["survived", 1, null], ["survived", 1, null]]);
@@ -107,6 +137,40 @@ describe.if(LINUX)("planted faults", () => {
     expect(pieces.map(p => p.places)).toEqual([3, 3]);
     expect(pieces.map(p => p.faults.map(f => f.fault))).toEqual([[all.faults[0]!.fault, all.faults[2]!.fault], [all.faults[1]!.fault]]);
     expect(await night({ until: 0 })).toMatchObject({ places: 3, faults: [], seconds: 0 });
+  }, 60_000);
+  test("one that survives the near tests has a second round with the file's own, however long they take, and the others are named", async () => {
+    const own = `${head}import { small } from "../src/a.ts";\ntest("at the edge", () => { expect(small(10)).toBe(false); });\n`;
+    const root = repo({ "src/a.ts": SMALL, "test/own.test.ts": own, "src/b.ts": 'export * from "./a.ts";\n', "test/far.test.ts": own.replace("a.ts", "b.ts"),
+      "test/near.test.ts": LOADS,
+      "scripts/test-times-Linux.json": JSON.stringify({ files: { "test/own.test.ts": 900_000, "test/far.test.ts": 900_000, "test/near.test.ts": 10 } }) });
+    const [r] = await plant(root);
+    expect(r!.faults.map(f => [f.result, f.by])).toEqual([["noticed", "test/own.test.ts"]]);
+    expect([r!.tests, r!.notRun]).toEqual([["test/near.test.ts", "test/own.test.ts"], ["test/far.test.ts"]]);
+  }, 60_000);
+  test("a run that never starts is no noticed fault: it is tried again, and then nothing is said at all", async () => {
+    const root = repo({ "src/a.ts": SMALL, "test/a.test.ts": LOADS }), before = process.env["PATH"], real = Bun.which("systemd-run")!;
+    const at = async (fails: string): Promise<FileResult[]> => {
+      const bin = temp(), count = `echo x >> ${bin}/calls\ncase $(wc -l < ${bin}/calls) in ${fails}) echo "no bus" >&2; exit 1;; esac`;
+      const stand = file(join(bin, "systemd-run"), `#!/bin/bash\n${count}\nexec ${real} "$@"\n`);
+      chmodSync(stand, 0o755);
+      process.env["PATH"] = `${bin}:${before}`;
+      try { return await mutants(root, ["src/a.ts"], { jobs: 1, walled: true }); } finally { process.env["PATH"] = before; }
+    };
+    // The first call is the run without a fault.
+    expect((await at("2|3"))[0]!.faults.map(f => f.result)).toEqual(["survived"]);
+    await expect(at("[2-9]")).rejects.toThrow("the tests can't be started here: no bus");
+    await expect(at("*")).rejects.toThrow("the tests can't be started here: no bus");
+  }, 60_000);
+  test("one that keeps the test file from loading is noticed", async () => {
+    const root = repo({ "src/a.ts": 'const on = true;\nif (!on) throw new Error("no");\n', "test/a.test.ts": LOADS });
+    expect((await plant(root))[0]!.faults.filter(f => f.fault === "false").map(f => f.result)).toEqual(["noticed"]);
+  }, 60_000);
+  test("a run sees nothing of the environment it was started from", async () => {
+    const name = "MADE_UP_KEY", root = repo({ "src/a.ts": SMALL, "test/a.test.ts": `${head}import { readdirSync, readFileSync } from "node:fs";\nimport "../src/a.ts";
+test("environ", () => { for (const p of readdirSync("/proc").filter(p => /^[0-9]+$/.test(p)))
+  expect(readFileSync("/proc/" + p + "/environ", "utf8")).not.toContain("${name}"); });\n` });
+    process.env[name] = "x";
+    try { expect((await plant(root))[0]!.leftOut).toEqual([]); } finally { delete process.env[name]; }
   }, 60_000);
   test("one that never ends counts as noticed, and a test that fails without a fault is left out by name", async () => {
     const root = repo({ "src/a.ts": "export const up = (n: number): number => { let i = 0; while (!(i >= n)) i++; return i; };\nexport const off = (): boolean => false;\n",
