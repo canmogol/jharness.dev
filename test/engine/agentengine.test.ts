@@ -248,6 +248,16 @@ const threads = `const {dlopen, FFIType: T, ptr} = require('bun:ffi'); const c =
       for (let i = 0; i < 100; i++) c.pthread_create(ptr(id), null, c.sleep.ptr, 5); const t = performance.now(); while (performance.now() - t < 2000); return 'kept';`;
     expect((await owned(threads, { heap: 1500 * MB, memory: 1900 * MB })).status).not.toBe("ok");
   });
+  // macOS hardly counts memory that a program gave back and took again: of the 180 MB in the second round it counts about 90.
+  test("memory that a script takes once more after a pause counts too", async () => {
+    const held: string[] = [], code = `const hold = n => { const a = []; for (let i = 0; i < n; i++) a.push(new Array(131072).fill(1.5)); return a.length; };
+      api.stat(String(hold(90)));
+      for (let i = 0; i < 16; i++) { for (let k = 0; k < 40; k++) new Uint8Array(262144); api.stat("pause"); }
+      api.stat(String(hold(180)));`;
+    const { e } = make({ heap: 128 * MB, memory: 160 * MB }), r = await e.run(code, async (_m, [n]) => { held.push(n!); await Bun.sleep(100); return '{"value":"{}"}'; });
+    expect(held[0], "what is allowed is").toBe("90");
+    expect(r).toMatchObject({ status: "limit", limit: expect.stringMatching(/^(sandbox\.MaxHeapMemory|engine\.MaxIsolateMemory)$/) });
+  }, 20_000);
   test("a script that makes a frame too large gets an error it can catch", async () => {
     const r = await make().e.run("try { api.writeFile('a', '\\x01'.repeat(12 * 1048576)) } catch (e) { e.message }", files);
     expect(r.value).toBe("the arguments of this api call are too large");
