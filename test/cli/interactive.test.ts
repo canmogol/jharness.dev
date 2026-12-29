@@ -476,6 +476,20 @@ describe("the built program on a terminal", () => {
     await p.shows("Done.");
     expect(existsSync(join(c.ws, "n.txt"))).toBe(true);
   }, 40_000);
+  test("keys typed before a question that opened during a stop was shown don't answer it", async () => {
+    const said = join(new Cli().tmp, "result.txt");
+    await using p = new Pty([process.execPath, join(import.meta.dir, "terminal-child.ts"), said, "asking"]);
+    await until("the stop", () => p.text.includes("<stopped>"));
+    expect(p.text).not.toContain("Sure?");
+    p.type("y\r");
+    writeFileSync(said + ".go", "");
+    await p.shows("Sure? ");
+    // Keys typed as it opens don't answer it.
+    await Bun.sleep(300);
+    p.type("n\r");
+    expect(await p.code()).toBe(0);
+    expect(readFileSync(said, "utf8")).toEndWith("answer: n\n");
+  }, 30_000);
   test("a stop from outside takes one fg too, below a script", async () => {
     const { argv } = made("Hello again.");
     await using p = new Pty(["/bin/bash", "--norc", "--noprofile", "-i"], SHELL);
