@@ -161,7 +161,8 @@
     ],
     "reason": "The engine's own lock on Linux: Landlock, seccomp and a control group. On macOS Seatbelt holds the engine, and the tests that run on both ask what it can't do",
     "tests": [
-      "test/engine/lock.test.ts"
+      "test/engine/lock.test.ts",
+      "test/engine/standin.test.ts: starting and ending the process > the real one is held by bubblewrap, which is told its CPU time and little else, and its filter's file is closed"
     ]
   },
   {

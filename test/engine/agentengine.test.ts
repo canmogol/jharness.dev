@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { realpathSync } from "node:fs";
 import { forModel, type AgentEngine } from "../../src/engine/agentengine.ts";
 import { Clock, Engine, noScope, PROFILES, type Host, type Options } from "../../src/engine/engine.ts";
 import { MB, texts } from "../../src/engine/wire.ts";
+import { MARK } from "../../src/events/kin.ts";
 import { limitNow } from "../../src/events/memorylimit.ts";
 import { ENGINE, engine, files } from "../support/engine.ts";
 
@@ -179,8 +181,14 @@ describe("what a block starts with", () => {
   });
 });
 
-/** Processes whose command line names this test's engine. */
-const running = (): string[] => Bun.spawnSync(["pgrep", "-f", ENGINE.split("/").slice(-4).join("/").replace("../", "")], { env: {} }).stdout.toString().trim().split("\n").filter(Boolean);
+/**
+ * The engines that are there: on Linux those that this program started, by the mark that bubblewrap gets for each, on macOS all that run this file. Not by
+ * pgrep, which finds the pgrep of a test that runs beside it.
+ */
+const running = (): string[] => {
+  const own = realpathSync(ENGINE), engine = (args: string): boolean => process.platform === "linux" ? args.includes(MARK) : args.startsWith(own);
+  return Bun.spawnSync(["/bin/ps", "-axww", "-o", "pid=,args="], { env: {} }).stdout.toString().split("\n").map(l => /^\s*(\d+) (.*)$/.exec(l)).filter(m => m && engine(m[2]!)).map(m => m![1]!);
+};
 /** Runs a script that owns the whole worker. */
 const owned = async (code: string, limits = {}, o: Options = {}, host: Host = files): Promise<Awaited<ReturnType<Engine["run"]>>> => {
   const e = new Engine({ ...PROFILES.main, ...limits }, { program: ENGINE, cgroup: "none", owned: true, ...o });
@@ -204,6 +212,9 @@ describe("the host's side", () => {
   });
   test("nothing is left of engines closed or cancelled while they start", async () => {
     const before = new Set(running());
+    const there = new Engine(PROFILES.main, { program: ENGINE, cgroup: "none" }), { pids } = await there.idle();
+    expect(running().filter(p => !before.has(p)), "one that is there is found").toContain(String(pids[0]));
+    there.close();
     for (let i = 0; i < 25; i++) {
       const { e } = make(), r = e.run("for (;;);", files);
       await Bun.sleep(i);
@@ -243,10 +254,10 @@ describe("the host's side", () => {
     const shared = `const {dlopen, FFIType: T, toBuffer} = require('bun:ffi'); const c = dlopen('libc.so.6', {mmap: {args: [T.u64, T.u64, T.i32, T.i32, T.i32, T.i64], returns: T.u64}}).symbols;
       const n = 600 * 1048576, b = toBuffer(Number(c.mmap(0, n, 3, 0x21, -1, 0)), 0, n); b.fill(1); const t = performance.now(); while (performance.now() - t < 500); return 'kept';`;
     expect(await owned(shared)).toMatchObject({ status: "limit", limit: "sandbox.MaxHeapMemory" });
-const threads = `const {dlopen, FFIType: T, ptr} = require('bun:ffi'); const c = dlopen('libc.so.6', {sleep: {args: [T.u32], returns: T.u32},
+    const threads = `const {dlopen, FFIType: T, ptr} = require('bun:ffi'); const c = dlopen('libc.so.6', {sleep: {args: [T.u32], returns: T.u32},
       pthread_create: {args: [T.ptr, T.ptr, T.ptr, T.ptr], returns: T.i32}}).symbols; const id = new BigUint64Array(1), n = new Uint32Array([5]);
       for (let i = 0; i < 100; i++) c.pthread_create(ptr(id), null, c.sleep.ptr, 5); const t = performance.now(); while (performance.now() - t < 2000); return 'kept';`;
-    expect((await owned(threads, { heap: 1500 * MB, memory: 1900 * MB })).status).not.toBe("ok");
+    expect(await owned(threads, { heap: 1500 * MB, memory: 1900 * MB })).toMatchObject({ status: "failed", limit: "", error: "the engine's process started more than 64 threads and was stopped" });
   });
   test("a script that makes a frame too large gets an error it can catch", async () => {
     const r = await make().e.run("try { api.writeFile('a', '\\x01'.repeat(12 * 1048576)) } catch (e) { e.message }", files);

@@ -35,13 +35,3 @@ export const runs = (host: Host = () => JSON.stringify({ error: "no api here" })
   finally { e.close(); }
 };
 export const gate = defaultGate;
-/** The longest time in milliseconds that others waited for a turn while `f` ran. */
-export async function longest(f: () => Promise<unknown>): Promise<number> {
-  let last = performance.now(), held = 0, on = true;
-  const tick = (): void => { const now = performance.now(); held = Math.max(held, now - last); last = now; if (on) setImmediate(tick); };
-  setImmediate(tick);
-  try { await f(); }
-  finally { on = false; }
-  tick();
-  return held;
-}
