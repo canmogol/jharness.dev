@@ -219,12 +219,14 @@ export async function open(): Promise<Tty> {
     if (!dumb) outbox.last((mode ? "\x1b[?2027l" : "") + COOKED);
     take(false);
   };
-  let stopping = false, asked: () => Promise<void> = async () => {};
-  const onStop = (): void => {
+  let stopping = false, group = false, asked: () => Promise<void> = async () => {};
+  const begin = (whole: boolean): void => {
     if (stopping || !comesBack()) return;
     stopping = true;
+    group = whole;
     void asked().finally(() => { stopping = false; });
   };
+  const onStop = (): void => { begin(false); };
   // Whatever ends the program, the shell gets its terminal back.
   const atExit = (): void => {
     back();
@@ -243,20 +245,29 @@ export async function open(): Promise<Tty> {
     },
     onResize(f: () => void) { if (live) process.on("SIGWINCH", f); },
     onStop(f: () => Promise<void>) { asked = f; if (live) process.on("SIGTSTP", onStop); },
-    askStop() { if (live && comesBack()) process.kill(0, "SIGTSTP"); },
+    // The others stop only once the terminal is given back: a shell takes it as soon as the program that it started, a script say, stands still.
+    askStop() { if (live) begin(true); },
     onDropped(f: () => void) { outbox.onDropped = f; },
     flushed: (ms: number) => outbox.flushed(ms),
     get drops() { return outbox.drops; },
     async stop() {
+      let continued = false;
+      const onContinue = (): void => { continued = true; };
+      process.on("SIGCONT", onContinue);
       write((mode ? "\x1b[?2027l" : "") + COOKED);
       await outbox.flushed(500);
       const was = raw;
+      // After a signal from outside, a shell may have the terminal back already. Then the system stops the program right here, and once it goes on it was stopped.
       take(false);
-      // The system's own stop, which does nothing where no shell could bring the program back.
-      process.off("SIGTSTP", onStop);
-      process.kill(process.pid, "SIGTSTP");
       await new Promise(r => { setTimeout(r, 20); });
-      process.on("SIGTSTP", onStop);
+      process.off("SIGCONT", onContinue);
+      if (!continued) {
+        // The system's own stop, which does nothing where no shell could bring the program back.
+        process.off("SIGTSTP", onStop);
+        process.kill(group ? 0 : process.pid, "SIGTSTP");
+        await new Promise(r => { setTimeout(r, 20); });
+        process.on("SIGTSTP", onStop);
+      }
       take(was);
       if (mode) write("\x1b[?2027h");
     },
