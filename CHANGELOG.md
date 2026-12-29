@@ -7,7 +7,7 @@
 - Fix: when a program that stays above JHarness started it (a script, `timeout`, Python), one `fg` after Ctrl-Z brings it back. The terminal used to seem dead until Ctrl-Z and `fg` once more.
 - Fix: while JHarness stops, nothing of it reaches the shell's screen, and a question that opens in that moment is asked after `fg`. Keys typed before it was shown don't answer it.
 - The example image for build tools has Node.js 26 now, and `libatomic1`, which that needs. An image of your own with Node.js 26 needs it too: `docs/containers.md`.
-- For JHarness's own tests: three tests of refused model servers no longer ask a name server, whose late answer could take their whole time limit.
+- For JHarness's own tests: three tests of refused model servers no longer ask a name server, whose late answer could take their whole time limit. A test of a subagent's line on its card no longer fails when the machine pauses for a moment.
 
 ## 2026-12-29 · 247 JHarness in containers and Kubernetes pods
 
