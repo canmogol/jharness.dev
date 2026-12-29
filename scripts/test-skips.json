@@ -309,5 +309,14 @@
     "tests": [
       "test/mutants.test.ts: planted faults"
     ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
+    "reason": "A stand-in for node:fs makes the moment between two calls; macOS lists a folder by calls of its own (src/events/libc.ts), and what is said then is the same code",
+    "tests": [
+      "test/host/unreadablefolder.test.ts: a hidden file that goes while its folder is looked at isn't named"
+    ]
   }
 ]

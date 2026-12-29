@@ -88,6 +88,20 @@ test("a hidden file isn't named, nor its folder, when a folder to delete can't b
   expect([fx.path("pkg/target/k.pem"), fx.path("open/.env")].map(f => existsSync(f))).toEqual([true, true]);
   fx.close();
 });
+test.skipIf(MAC)("a hidden file that goes while its folder is looked at isn't named", async () => {
+  const fx = await Fixture.create(), hidden = fx.write("open/.env"), list = fs.readdirSync;
+  const spy = spyOn(fs, "readdirSync").mockImplementation(((...a: Parameters<typeof list>) => {
+    const names = list(...a) as unknown as (string | Buffer)[];
+    if (names.some(n => String(n) === ".env")) fs.rmSync(hidden, { force: true });
+    return names;
+  }) as unknown as typeof list);
+  let said = "";
+  try { said = (await fx.each(["api.deleteFolder('open')"]))[0]!.error ?? ""; }
+  finally { spy.mockRestore(); }
+  expect(existsSync(hidden)).toBeFalse();
+  expect(said).toBe("open wasn't deleted, as the folder open changed while it was looked at");
+  fx.close();
+});
 test("a write that did happen isn't called off because its folder was closed right after", async () => {
   const fx = await Fixture.create(), rename = fs.renameSync, target = fx.write("shut/a.txt", "OLD");
   let closed = false;
