@@ -71,7 +71,7 @@ export class HttpOperations {
       if (READS.includes(method)) throw new RangeError(method + ' requests take no "body"');
       if (utf8(body).length > MAX_BODY_BYTES) throw new RangeError(`"body" is over ${MAX_BODY_BYTES} bytes`);
     }
-    return { method, ...at, headers, body: body as string | null, timeout: this.#timeout(req) };
+    return { method, ...at, headers, body, timeout: this.#timeout(req) };
   }
   /** Checks an api.fetch request: a GET with the page Accept header. */
   checkFetch(req: Fields): Request {

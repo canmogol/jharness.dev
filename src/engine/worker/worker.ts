@@ -62,9 +62,11 @@ let wall = {
 };
 
 function fresh(): Box {
-  const context = vm.createContext(vm.constants.DONT_CONTEXTIFY as unknown as object);
+  const context = vm.createContext(vm.constants.DONT_CONTEXTIFY);
+  // eslint-disable-next-line prefer-const -- a `const` that import() finds unset would throw an error of the worker's own realm
   let realm: Realm | undefined;
   // Without this, import() rejects with an error of the worker's own realm, whose constructor leads to all of Bun.
+  // eslint-disable-next-line @typescript-eslint/only-throw-error -- it is an error of the context's own realm
   const options = (filename: string) => ({ filename, importModuleDynamically: () => { throw realm?.noImport(); } }) as vm.RunningScriptOptions;
   const make = vm.runInContext(realmText, context, options("jharness-realm.js")) as (...a: unknown[]) => Realm;
   const raw = (call: string): string => wall.call(wellFormed(call));
@@ -164,6 +166,7 @@ function failed({ realm }: Box, e: unknown): Done {
 /** Step A4: assume a script got out of its context. The code has require, Bun, process and this process's own `send`. */
 function owned(code: string): Done {
   try {
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- to run it is what this is for
     const f = new Function("require", "send", "Kind", "readSync", "writeSync", code) as (...a: unknown[]) => unknown;
     const v = f(require, send, { Call: Kind.Call, Output: Kind.Output, Errors: Kind.Errors, Done: Kind.Done, Ready: Kind.Ready }, readSync, writeSync);
     return { ok: true, value: typeof v === "string" ? v : JSON.stringify(v) ?? null, error: "", line: 0 };

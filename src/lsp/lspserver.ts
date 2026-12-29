@@ -139,9 +139,9 @@ export class LspServer {
   // ---- Start and end ----
 
   /** Takes the started process and begins the handshake, whose end `ready` or `ended` tells. */
-  async attach(process: Live, secrets: readonly string[] = []): Promise<void> {
+  async attach(live: Live, secrets: readonly string[] = []): Promise<void> {
     const folders = [{ uri: uri(this.root), name: P.fileName(this.root) ?? "root" }];
-    const c = new LspConnection(process.stdout, process.stdin, {
+    const c = new LspConnection(live.stdout, live.stdin, {
       notification: (method, params) => method === "textDocument/publishDiagnostics" ? this.#publish(params) : undefined,
       closed: why => { this.#ended(why).catch(() => {}); }, // whoever hears of it has failed, and the server is stopped all the same
       applyEdit: (conn, id, params, at) => this.#editRequested(conn, { id, params, at }),
@@ -149,10 +149,10 @@ export class LspServer {
     // Spec 202: stopped (the session closing, /lsp off) while its process was starting: nothing may outlive the stop.
     if (this.#stopping) {
       c.close();
-      await process.close();
+      await live.close();
       return;
     }
-    this.live = process;
+    this.live = live;
     this.#conn = c;
     this.#handshake(c, folders).catch((e: Error) => this.#ended("it didn't start: " + e.message)).catch(() => {});
   }
@@ -427,7 +427,7 @@ export class LspServer {
   async #madeBefore(w: Window, { params, at: came }: Asked): Promise<string | null> {
     if (w.changed.size === 0) return null;
     const edit = at(params, "edit"), documents = at(edit, "documentChanges") ?? null, changes = at(edit, "changes");
-    let file: string | null = null;
+    let file = null as string | null;
     const isOne = (uri: Json): boolean => {
       const f = typeof uri === "string" ? path(uri) : null, had = f === null ? undefined : w.changed.get(f);
       if (had === undefined || came > had) return false;

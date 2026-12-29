@@ -65,6 +65,7 @@ export function describe(o: Fields): string {
 }
 
 /** One step of work, which takes its share of the thread's time with the rest. */
+// eslint-disable-next-line require-yield -- nothing to pause in
 function* once<T>(step: () => T): Generator<void, T> { return step(); }
 /** UTF-8 text of some lines, or of a byte range cut to whole characters. */
 export const text = (f: OpenFile, rel: string, o: Fields, signal?: AbortSignal): Promise<string> =>

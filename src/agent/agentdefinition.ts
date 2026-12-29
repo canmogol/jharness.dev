@@ -163,7 +163,7 @@ export function define(f: Omit<Found, "ignored" | "denied">, json: string, promp
     ': "description" must be a string of 1 to 200 characters');
   const model = textual("model"), t = root.get("tools"), steps = root.get("maxSteps"), plan = root.get("plan");
   if (t !== undefined && !Array.isArray(t)) fail(where + ': "tools" must be a list of api methods');
-  for (const x of t as Exact[] | undefined ?? []) if (typeof x !== "string" || !API.includes(x) && !/^tool:[a-z][a-z0-9-]{0,31}$/.test(x))
+  for (const x of t ?? []) if (typeof x !== "string" || !API.includes(x) && !/^tool:[a-z][a-z0-9-]{0,31}$/.test(x))
     fail(`${where}: "tools" entry ${write(x)} is not an api method (${API.toSorted().join(", ")}) or tool:NAME, such as tool:maven`);
   const maxSteps = steps === undefined ? null : steps instanceof Num && steps.integral && Number(steps.text) >= 1 && Number(steps.text) <= 500
     ? Number(steps.text)

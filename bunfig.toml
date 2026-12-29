@@ -1,0 +1,42 @@
+# The rules of `bun lint`: Bun's defaults, those that need types, and what each module may do. A rule that is off has its reason beside it. The programs don't
+# read this file (build.sh).
+[lint]
+typeAware = true
+maxWarnings = 0
+# The browser page and the website are plain JavaScript with checks of their own; the rest is data.
+ignorePatterns = ["assets/**", "evals/**", "examples/**", "website/**"]
+
+[lint.rules]
+# Escapes, bells and NULs are what a terminal program looks for.
+no-control-regex = "off"
+# An error here says the other's words itself. A cause changes what the agent is told (src/host/api/call.ts), so it is given on purpose or not at all.
+preserve-caught-error = "off"
+# A function without `await` is `async` to answer a type that asks for a promise, and so that what it throws is a rejection.
+"@typescript-eslint/require-await" = "off"
+# What was caught, or an abort's reason, is passed on as it came.
+"@typescript-eslint/prefer-promise-reject-errors" = ["warn", { allowThrowingAny = true, allowThrowingUnknown = true }]
+
+# Tests and comparisons take apart JSON and other untyped answers on purpose; a wrong guess fails them.
+[[lint.overrides]]
+files = ["test/**", "compare/**"]
+[lint.overrides.rules]
+"@typescript-eslint/no-explicit-any" = "off"
+"@typescript-eslint/no-unsafe-argument" = "off"
+"@typescript-eslint/no-unsafe-assignment" = "off"
+"@typescript-eslint/no-unsafe-call" = "off"
+"@typescript-eslint/no-unsafe-member-access" = "off"
+"@typescript-eslint/no-unsafe-return" = "off"
+"@typescript-eslint/no-base-to-string" = "off"
+"@typescript-eslint/restrict-plus-operands" = "off"
+"@typescript-eslint/restrict-template-expressions" = "off"
+# They replace a method and call the original with `.call`, and take the helpers of a stand-in out of it.
+"@typescript-eslint/unbound-method" = "off"
+# They run pieces of the page's script.
+"@typescript-eslint/no-implied-eval" = "off"
+
+# Halves of a script, put together with the page's own.
+[[lint.overrides]]
+files = ["test/cli/golden/*.js"]
+[lint.overrides.rules]
+no-undef = "off"
+no-unused-vars = "off"

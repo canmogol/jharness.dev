@@ -168,7 +168,7 @@ export class Dictation implements Seam {
       // Esc was faster, and has said so.
       if (this.#take !== take || this.state !== "recording") return;
       this.#end();
-      this.#fail(e instanceof DictationError ? e : new DictationError("no-device", "recording failed: " + e));
+      this.#fail(e instanceof DictationError ? e : new DictationError("no-device", "recording failed: " + String(e)));
       return;
     }
     if (this.#take !== take || this.state !== "recording") return;
@@ -198,7 +198,7 @@ export class Dictation implements Seam {
     try {
       let pcm: Buffer;
       try { pcm = await recorder.stop(); }
-      catch (e) { throw e instanceof DictationError ? e : new DictationError("device-lost", "recording failed: " + e); }
+      catch (e) { throw e instanceof DictationError ? e : new DictationError("device-lost", "recording failed: " + String(e)); }
       if (this.#take !== take) return;
       length = seconds(pcm.length);
       if (length < 0.3) throw new DictationError("too-short", "nothing recorded");

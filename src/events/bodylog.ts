@@ -108,8 +108,8 @@ export class BodyLog {
 
   /** Writes a line with the fields that `more` makes in its turn; says whether it was written. */
   #line(line: Fields, more: Generator<void, Fields>): Promise<boolean> {
-    const log = this;
-    return this.#lines.run(() => this.#stopped ? false : inSlices(function* () { return yield* log.#write({ ...line, ...yield* more }); }()));
+    const write = (whole: Fields): Generator<void, boolean> => this.#write(whole);
+    return this.#lines.run(() => this.#stopped ? false : inSlices(function* () { return yield* write({ ...line, ...yield* more }); }()));
   }
   *#write(line: Fields): Generator<void, boolean> {
     const parts: Buffer[] = [];

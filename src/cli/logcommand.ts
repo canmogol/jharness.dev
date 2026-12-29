@@ -15,7 +15,7 @@ export const log: Run = async c => {
   const no = (why: string): number => { say(err, "jharness log: " + why); return 2; };
   if (limit < 1) return no("--limit must be at least 1");
   if (source !== undefined && source !== "host" && source !== "guest") return no("--source must be host or guest");
-  if (session !== undefined) { await show(c, SessionLogs.resolve(home, workspace, session), given as Args); return 0; }
+  if (session !== undefined) { await show(c, SessionLogs.resolve(home, workspace, session), given); return 0; }
   if (all !== true && !F.isDirectory(workspace)) return no(workspace + " is not a folder");
   await list(c, limit, all === true);
   return 0;

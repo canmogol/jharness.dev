@@ -92,7 +92,7 @@ export function clearStartBlock(): void {
     strdup: { args: [FFIType.ptr], returns: FFIType.ptr },
     strlen: { args: [FFIType.ptr], returns: FFIType.u64 },
   });
-  const at = (p: number, i: number): Pointer => read.ptr(p as Pointer, i * 8) as Pointer;
+  const at = (p: number, i: number): Pointer => read.ptr(p, i * 8) as Pointer;
   const got = (p: Pointer | bigint | null): Pointer => { if (!p) throw new Error("no memory"); return Number(p) as Pointer; };
   const clear = (s: Pointer): void => { const n = Number(c.strlen(s)); if (n > 0) new Uint8Array(toArrayBuffer(s, 0, n)).fill(0); };
 
@@ -117,7 +117,7 @@ export function clearArguments(): void {
     [start, end] = s.slice(s.lastIndexOf(")") + 2).split(" ").slice(45, 47).map(Number) as [number, number];
   // Anything else than what it shows isn't written to.
   if (!(start > 0 && end - start === before.length)) throw new Error("the system doesn't say where they are");
-  const block = new Uint8Array(toArrayBuffer(start as Pointer, 0, end - start));
+  const block = new Uint8Array(toArrayBuffer(start, 0, end - start));
   if (Buffer.from(block).toString("latin1") !== before) throw new Error("they aren't where the system says");
   block.fill(0, before.indexOf("\0") + 1);
   if (/[^\0]/.test(shown().slice(before.indexOf("\0")))) throw new Error("they are still shown");

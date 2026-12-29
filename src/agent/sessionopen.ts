@@ -2,7 +2,6 @@
 // step fails or the user breaks it off. What a setting names and isn't there (a secret, a git host's kind) stops it before anything runs.
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { ModelProfile } from "../config/modelprofiles.ts";
 import { readablePaths } from "../config/processsettings.ts";
 import { linkNotice } from "../config/projectfolder.ts";
 import { load as loadSecrets, type Lookup } from "../config/secrets.ts";
@@ -175,7 +174,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   publish("session.started", {
     workspace, provider: provider.provider, model: provider.model, trusted, offline: settings.offline, customAgent: agent?.name ?? "default",
       theme: theme.theme.name,
-    ...provider.cacheTtl !== null && { promptCacheTtl: provider.cacheTtl }, ...(first as ModelProfile | null)?.logBodies && { bodyLog: bodies.path },
+    ...provider.cacheTtl !== null && { promptCacheTtl: provider.cacheTtl }, ...first?.logBodies && { bodyLog: bodies.path },
     // Spec 121: so that the browser view can show a user's theme; checked #rrggbb values only.
     ...theme.theme.palette && { themeColors: theme.theme.colorsJson() }, ...agent && { agentSource: agent.source },
     branch: head?.name ?? null, detached: head?.detached ?? false,

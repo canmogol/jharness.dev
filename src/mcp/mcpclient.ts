@@ -127,7 +127,7 @@ class Stdio implements Transport {
   readonly #peer: Peer;
   constructor(from: ReadableStream<Uint8Array>, to: Sink) {
     this.#peer = new Peer(to, "line");
-    this.#read(Input.of(from)).then(() => "the server's output ended", (e: Error) => e.message || "the server's output broke")
+    void this.#read(Input.of(from)).then(() => "the server's output ended", (e: Error) => e.message || "the server's output broke")
       .then(why => { this.#peer.end(why); });
   }
   async #read(from: Input): Promise<void> {

@@ -109,7 +109,7 @@ async function reply(model: Model, r: Fields, from: number): Promise<Fields> {
  * during an answer, so that its end is seen then: nobody waits for that answer any more, and the process ends with it, threads and all.
  */
 export async function converse(model: Model, input: AsyncIterable<Uint8Array>, say: (answer: Fields) => Promise<void>): Promise<number> {
-  const all = lines(input), next = (): Promise<IteratorResult<string | null>> => all.next().catch(() => ({ done: true, value: undefined }));
+  const all = lines(input), next = (): Promise<IteratorResult<string | null, undefined>> => all.next().catch(() => ({ done: true, value: undefined }));
   for (let coming = next(); ;) {
     const { done, value: line } = await coming;
     if (done) return 0;

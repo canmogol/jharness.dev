@@ -204,7 +204,7 @@ export class GitOperations {
   readonly #secretNames: ReadonlyMap<string, string>;
 
   constructor(runner: ProcessRunner, git: Executable, workspace: Workspace, o: GitOptions) {
-    if (git.name !== "git") throw new RangeError("not git: " + git);
+    if (git.name !== "git") throw new RangeError("not git: " + git.toString());
     this.#runner = runner;
     this.#git = git;
     this.#workspace = workspace;

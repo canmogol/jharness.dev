@@ -157,7 +157,7 @@ function stampOf(path: string): string {
 /** The same of a kind's folder, its entries, and `files` in each of them. */
 export function* stamping(scope: Scope, base: string, kind: Kind, linked: boolean, files: readonly string[] = []): Generator<void, string> {
   const at = folder(base, kind);
-  let list: string[] = [], out = stampOf(P.resolve(base, ".jharness")) + "|" + stampOf(at);
+  let list: string[], out = stampOf(P.resolve(base, ".jharness")) + "|" + stampOf(at);
   try {
     using dir = open(scope, base, kind, linked);
     if (dir === null) return out + "|none";

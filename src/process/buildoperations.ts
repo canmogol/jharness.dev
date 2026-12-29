@@ -98,7 +98,7 @@ export function op(d: ToolDefinition, req: Fields): string {
   return typeof o === "string" && d.operations.has(o) ? o : no(`${d.name} op must be one of ${[...d.operations.keys()].sort().join(", ")}`);
 }
 /** A value of a request that wasn't checked yet, as text; an object has none. */
-const shownText = (v: unknown): string => typeof v === "object" ? "" : String(v);
+const shownText = (v: unknown): string => typeof v === "object" ? "" : `${v as string}`;
 /** The arguments a field's value adds. */
 const expand = (f: Field, v: unknown): readonly string[] => f.type === "enum" ? f.values.get(v as string)!
   : f.args.map(x => x.replaceAll("{}", () => f.type === "flag" ? "" : shownText(v)));
@@ -323,7 +323,7 @@ export class BuildOperations {
       if (f.type === "folder") v = this.#folder(name, v as string, dir);
       if (f.check === "npm-script") {
         const scripts = await this.#scripts(dir);
-        if (!scripts.includes(v as string)) no(`${this.#shown(dir, "package.json")} has no script "${v}" (scripts: ${scripts.join(", ")})`);
+        if (!scripts.includes(v as string)) no(`${this.#shown(dir, "package.json")} has no script "${v as string}" (scripts: ${scripts.join(", ")})`);
       }
       if (f.check === "pip-requirements") await inSlices(pipRequirements(workspace, this.#shown(dir, v as string)));
       out.set(name, v);

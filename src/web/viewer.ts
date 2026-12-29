@@ -92,7 +92,7 @@ export function hostName(host: string | null): string {
 async function body(req: globalThis.Request, max: number): Promise<Buffer | null> {
   const parts: Uint8Array[] = [];
   let n = 0;
-  for await (const b of req.body ?? []) {
+  for await (const b of (req.body ?? []) as AsyncIterable<Uint8Array>) {
     n += b.length;
     if (n > max) return null;
     parts.push(b);

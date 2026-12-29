@@ -30,7 +30,7 @@
 
   const show = (v) => {
     if (typeof v === 'object' && v !== null && !isErr(v)) {
-      try { const j = stringify(v); if (typeof j === 'string') return j; } catch {}
+      try { const j = stringify(v); if (typeof j === 'string') return j; } catch { /* no JSON: as text */ }
     }
     return Str(v);
   };

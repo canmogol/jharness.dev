@@ -335,7 +335,7 @@ export class EgressProxy {
         await client.write(Buffer.from(answer.start + "\r\n"
           + answer.headers.filter(([n]) => !/^(connection|keep-alive)$/i.test(n)).map(([n, v]) => `${n}: ${v}\r\n`).join("") + "Connection: close\r\n\r\n",
           "latin1"));
-        for (let b = await up.read(); b !== null; b = await up.read()) await silence.not(() => client.write(b!));
+        for (let b = await up.read(); b !== null; b = await up.read()) await silence.not(() => client.write(b));
       });
     } catch (e) {
       if (answering) return false;

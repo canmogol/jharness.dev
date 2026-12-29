@@ -102,7 +102,7 @@ export function readHeader(fd: number, size: number): Gguf {
     found.push([name, { shape: Array.from({ length: dimensions }, () => r.u64()), type: r.u32(), at: r.u64() }]);
   }
   const alignment = settings.get("general.alignment") ?? ALIGNMENT;
-  if (alignment !== ALIGNMENT) throw new BadWeights(`the weights file is aligned to ${String(alignment)} bytes, not ${ALIGNMENT}`);
+  if (alignment !== ALIGNMENT) throw new BadWeights(`the weights file is aligned to ${alignment as string} bytes, not ${ALIGNMENT}`);
   const start = Math.ceil(r.at / ALIGNMENT) * ALIGNMENT;
   return { settings, tensors: new Map(found.map(([name, t]) => [name, { ...t, at: start + t.at }])) };
 }

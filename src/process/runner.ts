@@ -271,7 +271,7 @@ export class Stdin {
   /** Settles when the pipe has taken it; fails when nobody reads it any more. */
   async write(data: string | Uint8Array): Promise<void> {
     if (this.#ended) throw new Error("stdin is closed");
-    this.#to.write(data);
+    void this.#to.write(data);
     await this.#to.flush();
   }
   end(): Promise<void> { return this.#ended ??= this.#end(); }
@@ -652,7 +652,7 @@ export class ProcessRunner {
 
   /** The clean environment every child starts with: a short PATH, the home, UTF-8, then the run's and the sandbox's. */
   #childEnv(env: Env): Env {
-    return Object.assign(Object.create(null), { PATH: BASE_PATH, HOME: userHome(), LANG: "C.UTF-8", LC_ALL: "C.UTF-8" }, env, this.sandbox.env());
+    return Object.assign(Object.create(null) as Env, { PATH: BASE_PATH, HOME: userHome(), LANG: "C.UTF-8", LC_ALL: "C.UTF-8" }, env, this.sandbox.env());
   }
 
   /** Everything before the start: the checks, the sandbox's argv and descriptors, and process.started. */
@@ -1045,7 +1045,7 @@ export class Live {
   }
 }
 /** What comes out of a pipe, which is closed at its end, when nobody wants the rest, or by `close`: then the stream ends. */
-function owned(fd: number): { stream: ReadableStream<Uint8Array>; close(): Promise<void> } {
+function owned(fd: number): { stream: ReadableStream<Uint8Array>; close: () => Promise<void> } {
   const r = Bun.file(fd).stream().getReader();
   let open = true, to!: ReadableStreamDefaultController<Uint8Array>;
   const close = async (): Promise<void> => {

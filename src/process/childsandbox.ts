@@ -304,7 +304,7 @@ export class ChildSandbox {
       }
       wrapper = bubblewrapArgs(p, cwd, given, route, { proc, named: namedUnder(argv, sockets.folders, g.confined.args), hideWorkspace, sockets, root, fds, byDescriptor, hidden });
     } catch (e) {
-      (receipt as Receipt | null)?.[Symbol.dispose]();
+      receipt?.[Symbol.dispose]();
       throw e;
     }
     if (throughBridge) {
