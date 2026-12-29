@@ -7,6 +7,9 @@ test/ by the time each took, and takes a file it has no time for as well, so a n
   test-files.py ran REPORTS [ROOT]    fails unless the reports under REPORTS, of all parts together, hold every
                                       *.test.ts under ROOT/test and at least one test of each
   test-files.py skipped REPORTS       names every test that was skipped, as Markdown: a check skipped for want of a tool is seen
+  test-files.py skips REPORTS TARGET [LIST]
+                                      fails on a test that was skipped on this target (linux-amd64) and isn't in the list
+                                      (scripts/test-skips.json), and on an entry there whose test ran here or isn't there any more
   test-files.py contained INSIDE OUTSIDE FOLDER...
                                       fails unless every test under these folders that ran OUTSIDE also ran INSIDE, a
                                       container: one that is skipped or missing only there would leave a hole nobody sees
@@ -15,10 +18,13 @@ test/ by the time each took, and takes a file it has no time for as well, so a n
 import glob
 import json
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SKIPS = os.path.join(ROOT, "scripts", "test-skips.json")
+SYSTEMS = ("linux", "linux-amd64", "linux-aarch64", "macos", "macos-aarch64")
 
 
 def reports(folder):
@@ -51,15 +57,80 @@ def ran(folder, root=ROOT):
     return 1 if missing else 0
 
 
+def named(case):
+    return f"{case.get('file')}: {case.get('classname') + ' > ' if case.get('classname') else ''}{case.get('name')}"
+
+
 def skipped(folder):
     lines = []
     for root in reports(folder):
         for case in root.iter("testcase"):
             if case.find("skipped") is not None:
-                lines.append(f"- {case.get('file')}: {case.get('classname') + ' > ' if case.get('classname') else ''}{case.get('name')}")
+                lines.append("- " + named(case))
     print(f"### Skipped tests: {len(lines)}\n")
     print("\n".join(sorted(lines)))
     return 0
+
+
+def last_attempts(folder):
+    """The reports of each part's last attempt: what an earlier one skipped for want of a tool says nothing about this one."""
+    last, attempt = {}, re.compile(r"-attempt-(\d+)(?=/)")
+    for p in sorted(glob.glob(os.path.join(folder, "**", "TEST-*.xml"), recursive=True)):
+        m = attempt.search(p)
+        n, part = (int(m.group(1)), attempt.sub("", p)) if m else (0, p)
+        if n >= last.get(part, (-1, ""))[0]:
+            last[part] = (n, p)
+    if not last:
+        raise SystemExit(f"test-files: no TEST-*.xml under {folder}")
+    return [ET.parse(p).getroot() for _, p in last.values()]
+
+
+def covers(entry, test):
+    """Whether an entry names this test: itself, a describe block around it, or its file."""
+    return test == entry or test.startswith(entry + (" > " if ": " in entry else ": "))
+
+
+def skip_list(path):
+    """[(systems, reason, tests)], after a look at whether the list keeps to its own rules."""
+    with open(path, encoding="utf-8") as f:
+        entries = [(e.get("systems") or [], (e.get("reason") or "").strip(), e.get("tests") or []) for e in json.load(f)]
+    wrong, where = [], {}
+    for systems, reason, tests in entries:
+        if not reason:
+            wrong.append(f"no reason is given for {', '.join(tests)}")
+        if not systems or not set(systems) <= set(SYSTEMS) or not tests:
+            wrong.append(f"an entry needs tests, and systems out of {', '.join(SYSTEMS)}: {reason}")
+        for t in tests:
+            where.setdefault(t, set()).update(s.split("-")[0] for s in systems)
+    for t in where:
+        # An attack that no system tries is a hole that a reason doesn't close.
+        if t.startswith("test/security/") and len(set().union(*(where[o] for o in where if covers(o, t) or covers(t, o)))) > 1:
+            wrong.append(f"{t} is a security test, and may not be skipped on both Linux and macOS")
+    if wrong:
+        raise SystemExit("\n".join(f"::error::{path}: {w}" for w in wrong))
+    return entries
+
+
+def skips(folder, target, path=SKIPS):
+    here = [t for systems, _, tests in skip_list(path) if any(target == s or target.startswith(s + "-") for s in systems) for t in tests]
+    left, went, bad = set(), set(), []
+    for root in last_attempts(folder):
+        for case in root.iter("testcase"):
+            (went if case.find("skipped") is None else left).add(named(case))
+    for t in sorted(left):
+        if not any(covers(e, t) for e in here):
+            bad.append(f"{t} was skipped on {target}, and {os.path.basename(path)} has no reason for that")
+    for e in here:
+        ran_here = sorted(t for t in went if covers(e, t))
+        if ran_here:
+            bad.append(f"{ran_here[0]} ran on {target}, and {os.path.basename(path)} says that it is skipped there")
+        elif not any(covers(e, t) for t in left):
+            bad.append(f"{e} is in {os.path.basename(path)}, and no test on {target} has that name")
+    for b in bad:
+        print("::error::" + b)
+    if not bad:
+        print(f"test-files: all {len(left)} tests skipped on {target} have their reason in {os.path.basename(path)}")
+    return 1 if bad else 0
 
 
 def ran_cases(folder, under):
@@ -93,6 +164,8 @@ def times(folder):
 def main(argv):
     if len(argv) >= 4 and argv[0] == "contained":
         return contained(*argv[1:])
+    if len(argv) in (3, 4) and argv[0] == "skips":
+        return skips(*argv[1:])
     if len(argv) in (2, 3) and argv[0] == "ran":
         return ran(*argv[1:])
     if len(argv) == 2 and argv[0] in ("skipped", "times"):
