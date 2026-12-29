@@ -27,11 +27,16 @@ if (how === "stalled") {
   await Bun.sleep(5);
   const giveBack = t.raw();
   note("raw while it stops: " + process.stdin.isRaw);
+  note("shown while it stops: " + await t.flushed(1));
   await stopped;
   note("raw afterwards: " + process.stdin.isRaw);
   giveBack();
   clearInterval(writes);
   note("wrote " + n);
+  note("shown afterwards: " + await t.flushed(5000));
+  void t.stop();
+  await Bun.sleep(3);
+  t.write("last words");
   await t.close();
 } else {
   try {

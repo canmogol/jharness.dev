@@ -219,8 +219,14 @@ export async function open(): Promise<Tty> {
   stdin.on("error", () => input.end());
   stdin.pause();
   const size = (): [number, number] => fd === null ? [0, 0] : ((fd === 1 ? process.stdout : process.stderr) as NodeJS.WriteStream).getWindowSize();
+  const release = (): void => {
+    const late = held;
+    held = null;
+    if (late) { write(late); outbox.push(); }
+  };
   const back = (): void => {
     if (closed) return;
+    release();
     if (!dumb) outbox.last((mode ? "\x1b[?2027l" : "") + COOKED);
     take(false);
   };
@@ -254,7 +260,12 @@ export async function open(): Promise<Tty> {
     // The others stop only once the terminal is given back: a shell takes it as soon as the program that it started, a script say, stands still.
     askStop() { if (live) begin(true); },
     onDropped(f: () => void) { outbox.onDropped = f; },
-    flushed: (ms: number) => outbox.flushed(ms),
+    async flushed(ms: number) {
+      if (held === null) return outbox.flushed(ms);
+      // What waits here wasn't shown: a question would take the keys that were typed before it as its answer.
+      await new Promise(r => { setTimeout(r, ms); });
+      return false;
+    },
     get drops() { return outbox.drops; },
     async stop() {
       let continued = false;
@@ -274,14 +285,14 @@ export async function open(): Promise<Tty> {
         await new Promise(r => { setTimeout(r, 20); });
         process.on("SIGTSTP", onStop);
       }
-      const late = held;
-      held = null;
       if (closed) return;
       take(readers > 0);
-      write((mode ? "\x1b[?2027h" : "") + late);
+      if (mode) held = "\x1b[?2027h" + (held ?? "");
+      release();
     },
     async close() {
       if (closed) return;
+      release();
       await outbox.flushed(CLOSE_WAIT_MS);
       back();
       await outbox.flushed(LAST_WAIT_MS);
