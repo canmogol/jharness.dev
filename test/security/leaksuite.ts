@@ -16,6 +16,7 @@ import type { World } from "./world.ts";
 /** What reaches no file of the workspace, the mounts or the home, so it has no probe. */
 export const NO_PROBE: Readonly<Record<string, string>> = {
   "api.help": "prints JHarness's own guide, which is part of the program", "api.emit": "records what the agent wrote itself",
+  "api.oldResult": "gives an agent what it was sent before, which was searched then; the test of old results follows a copy to all outputs",
   "api.todos": "keeps what the agent wrote itself", "api.proposePlan": "shows the user what the agent wrote itself",
   "api.models": "lists the profiles of the settings", "api.waitAgent": "was removed; it only says so",
   "git.pr": "asks the host's API, not git; it sends the title and text the agent wrote and branch names", "git.prList": "asks the host's API, not git",

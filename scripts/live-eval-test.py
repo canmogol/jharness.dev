@@ -699,7 +699,7 @@ class TheTasks(unittest.TestCase):
 
     def test_the_set(self):
         ids = evalpy.task_ids()
-        self.assertEqual(24, len(ids))
+        self.assertEqual(25, len(ids))
         tasks = [evalpy.load(i) for i in ids]
         count = {}
         for t in tasks:

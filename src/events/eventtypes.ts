@@ -79,6 +79,7 @@ export const HOST_TYPES = {
   "mcp.called": ["server", "tool", "isError"],
   "context.compacted": ["by", "tokensBefore", "tokensAfter", "messagesBefore", "messagesAfter"],
   "context.compact_failed": ["by", "error"],
+  "context.let_go": ["results", "tokensBefore", "tokensAfter", "reason"],
   "prompt.attached": ["files", "skipped", "chars"],
   "review.verdict": ["api", "kind", "confidence", "outcome", "durationMs", "inputChars"],
   "review.failed": ["api", "kind", "error", "outcome", "durationMs", "inputChars"],

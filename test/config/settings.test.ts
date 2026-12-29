@@ -186,6 +186,12 @@ describe("ContextSettingsTest", () => {
     expect(parse({ agent: { autoCompact: false, compactAt: 0.6 } }).agent).toMatchObject({ autoCompact: false, compactAt: 0.6 });
     allBad("agent", [[{ compactAt: 0.99 }, "from 0.5 to 0.95"], [{ autoCompact: 1 }, "true or false"]]);
   });
+  test("letGoAt is 40,000 tokens, 0 for never, or between 1,000 and 1,000,000", () => {
+    expect(S.defaults().agent.letGoAt).toBe(40_000);
+    for (const n of [0, 1000, 1_000_000]) expect(parse({ agent: { letGoAt: n } }).agent.letGoAt).toBe(n);
+    allBad("agent", [1, 999, -1, 1_000_001, 1000.5, "5000", true, null].map(v => [{ letGoAt: v }, "agent.letGoAt="] as const));
+    allBad("agent", [[{ letGoAt: 5 }, "expected 0, or a whole number from 1000 to 1000000"]]);
+  });
   test("summaryTokensAndASetWindow", () => {
     expect(profile(LOCAL)).toMatchObject({ summaryTokens: 4096, contextWindowSet: false });
     expect(profile({ ...LOCAL, contextWindow: 144_000, summaryTokens: 8000 })).toMatchObject({ summaryTokens: 8000, contextWindowSet: true });

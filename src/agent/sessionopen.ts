@@ -307,10 +307,11 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   s.promptParts = { context: looked.status === "ok" ? looked.value : null, instructions, userMd, tools: await s.toolsText() };
   engine.helpers = agent?.helpers ?? null;
   const loop = s.loop = new AgentLoop({ provider, engine, services: s.services, turns, system: await s.systemPrompt(s.promptParts),
-    maxSteps: agent?.maxSteps ?? settings.agent.maxSteps, resultChars: outputChars, tracksStops: true });
+    maxSteps: agent?.maxSteps ?? settings.agent.maxSteps, resultChars: outputChars, tracksStops: true, clock });
   loop.checkpoints = checkpoints;
   loop.autoCompact = settings.agent.autoCompact;
   loop.compactAt = settings.agent.compactAt;
+  loop.letGoAt = settings.agent.letGoAt;
   loop.around = s.around;
   loop.stopHook = hooks;
   if (folders) {
@@ -329,8 +330,9 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
 
   // ---- The saved state
   if (resume !== null) {
-    const { state: { session, turn, conversation, compactedThrough, firstPrompt, profile, model }, fork } = resume;
-    loop.restore({ conversation, turn, compactedThrough, firstPrompt });
+    const { state: { session, turn, conversation, compactedThrough, firstPrompt, profile, model, oldResults = null, updated }, fork } = resume,
+      savedAt = Date.parse(updated);
+    loop.restore({ conversation, turn, compactedThrough, firstPrompt, oldResults }, Number.isNaN(savedAt) ? null : savedAt);
     publish("session.resumed", { from: session, fork, turns: turn, messages: conversation.length, savedProfile: profile, savedModel: model });
   }
   if (toolUpdates.missing.length > 0 || toolUpdates.differ.length > 0 || toolUpdates.updated.length > 0) {
@@ -340,7 +342,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   const forkedFrom = resume === null ? null : resume.fork ? resume.state.session : resume.state.forkedFrom;
   // Once its log is closed the session may be another program's.
   loop.stateSink = async now => log.closed ? undefined : save({ ...now, session: id, workspace, profile: s.profile, model: loop.provider.model, forkedFrom,
-    updated: instant(Date.now()) },
+    updated: instant(clock.millis()) },
     home, workspace);
   // A fork has a state of its own from the start, so that it can be resumed before its first turn ends.
   if (resume?.fork) await loop.saveState();

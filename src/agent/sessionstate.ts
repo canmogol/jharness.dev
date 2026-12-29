@@ -12,6 +12,7 @@ import { createPrivateDirs, pathFor as logFor } from "../events/sessionlog.ts";
 import { Breath, inSlices } from "../events/slices.ts";
 import type { ChatMessage } from "../llm/modelprovider.ts";
 import { asInt, asText, at, items } from "../net/jsonfields.ts";
+import type { SavedResults } from "./oldresults.ts";
 
 const VERSION = 1;
 /** More than any conversation has; the file isn't read past it. */
@@ -32,6 +33,8 @@ export interface SessionState {
   /** When it was written, ISO-8601. */
   readonly updated: string;
   readonly firstPrompt: string | null;
+  /** The conversation's results and the copies of those let go (spec 248), as the file has them: `OldResults.restore` checks them. None from 0.0.7 and before. */
+  readonly oldResults?: SavedResults | null;
 }
 /** --resume continues the session (same id and log); --fork starts a new one from a copy. */
 export interface Resume { readonly state: SessionState; readonly fork: boolean }
@@ -44,7 +47,7 @@ export function save(s: SessionState, home: string, workspace: string): Promise<
   const { session, profile, model, turn, compactedThrough, forkedFrom, updated, firstPrompt } = s, file = pathFor(home, workspace, session),
     dir = dirname(file);
   const all = { version: VERSION, session, workspace: s.workspace, profile, model, turn, compactedThrough, forkedFrom, updated, firstPrompt,
-    conversation: s.conversation.map(({ role, content }) => ({ role, content })) };
+    conversation: s.conversation.map(({ role, content }) => ({ role, content })), ...s.oldResults && { oldResults: s.oldResults } };
   return saves.run(async () => {
     const text = (await inSlices(writing(all))).map(utf8), tmp = join(dir, `.${session}${randomBytes(8).toString("hex")}.tmp`);
     createPrivateDirs(home, dir);
@@ -72,6 +75,7 @@ export async function parse(text: string): Promise<SessionState> {
     session, workspace: asText(at(o, "workspace")), profile: field("profile"), model: field("model"), turn: asInt(at(o, "turn")), conversation,
       compactedThrough: asInt(at(o, "compactedThrough")),
     forkedFrom: field("forkedFrom"), updated: asText(at(o, "updated")), firstPrompt: field("firstPrompt"),
+    oldResults: (at(o, "oldResults") ?? null) as SavedResults | null,
   };
 }
 

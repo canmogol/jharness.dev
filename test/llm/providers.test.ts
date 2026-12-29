@@ -183,6 +183,36 @@ describe("PromptBlocksRequestTest", () => {
         expect(marks(stub.requests[0]!.body), "Anthropic takes 4").toBe(Math.min(n, 3) + 1);
       }
   });
+  test("marksOnOtherMessagesTakeTheirPlaceFromTheSystemPrompt", async () => {
+    const mark = { type: "ephemeral" }, long = Array(5).fill(TALK).flat();
+    // The project's block first, then the host's, then the tools'.
+    for (const [on, system] of [[[], [0, 1, 2]], [[4], [0, 2]], [[2, 4], [2]], [[14], [0, 1, 2]], [[4, 14], [0, 2]]] as const) for (const n of [1, 2, 3, 4]) {
+      stub.requests.length = 0;
+      stub.enqueue(sse(S.ANTHROPIC_OK));
+      await claude().stream(chat(BLOCKS.slice(0, n), long, 0, true, on), nothing);
+      const at = new Set([...on, 14]), left = [2, 0, 1].filter(i => i < n).slice(0, 4 - at.size);
+      expect(sent().system).toEqual(BLOCKS.slice(0, n).map((b, i) => text(b, left.includes(i) ? mark : undefined)));
+      if (n === 4) expect(left.toSorted()).toEqual([...system]);
+      expect(sent().messages.map((m: any) => m.content)).toEqual(long.map((m, i) => at.has(i) ? [text(m.content, mark)] : m.content));
+    }
+    stub.enqueue(sse(S.OPENAI_OK), sse(S.ANTHROPIC_OK));
+    await openAi().stream(chat(BLOCKS, long, 0, true, [2, 4]), nothing);
+    await claude({ promptCache: false }).stream(chat(BLOCKS, long, 0, true, [2, 4]), nothing);
+    for (const r of stub.requests.slice(-2)) expect(marks(r.body)).toBe(0);
+  });
+  test("aFailureSaysWhetherAnAnswerHadBegun", async () => {
+    const event = (o: object & { type: string }): string => `event: ${o.type}\ndata: ${JSON.stringify(o)}\n\n`, start = event({ type: "message_start", message: { usage: { input_tokens: 5 } } } as never);
+    const thinks = event({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Hm" } } as never), once = { retries: 0 };
+    const streamed = async (...replies: Parameters<StubModel["enqueue"]>): Promise<boolean> => {
+      stub.enqueue(...replies);
+      try { await claude(replies.length > 1 ? { retries: replies.length - 1 } : once).stream(REQ, nothing); } catch (e) { return (e as ModelException).streamed; }
+      throw new Error("it didn't fail");
+    };
+    expect(await streamed(sse(start + thinks))).toBeTrue();
+    expect(await streamed(sse(start))).toBeTrue();
+    expect(await streamed(json(500, "{}"))).toBeFalse();
+    expect(await streamed(sse(start), json(500, "{}")), "an earlier attempt counts").toBeTrue();
+  });
   test("neverMoreThanFourMarksHoweverManyBlocksAndMessages", async () => {
     stub.enqueue(sse(S.ANTHROPIC_OK));
     await claude({ promptCacheTtl: "1h", price: { input: 4, output: 20 } }).stream(chat([...BLOCKS, ...BLOCKS], Array(30).fill(TALK).flat()), nothing);

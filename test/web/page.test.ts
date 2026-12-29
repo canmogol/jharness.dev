@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { nameOf } from "../../src/cli/talking.ts";
+import { letGoLine } from "../../src/agent/oldresults.ts";
 import { LEVELS, levelOf, shows } from "../../src/events/eventlevel.ts";
 
 const asset = (name: string): string => readFileSync(join(import.meta.dir, "../../assets/web", name), "utf8");
@@ -152,6 +153,13 @@ describe("ViewerEventsTest", () => {
       'eventsSel.value = jharnessEventsChoice(stored("jharness.events"), stored("jharness.details"));',
       'store("jharness.events", eventsSel.value); filterAll();', 'add(ev, raw, "all");');
     hasNot(app, "jharnessDetail", 'classList.contains("detail")');
+  });
+  test("old results that went", () => {
+    for (const [results, says] of [[14, "let go of 14 old results: about 82,000 → 31,000 tokens"], [1, "let go of 1 old result: about 82,000 → 31,000 tokens"]] as const) {
+      expect(page["jharnessLetGoLine"]!({ results, tokensBefore: 82000, tokensAfter: 31000 })).toBe(says);
+      expect(letGoLine({ results, tokensBefore: 82000, tokensAfter: 31000 }), "as the terminal says it").toBe(says);
+    }
+    has(app, 'case "context.let_go":\n        step(ev, jharnessLetGoLine(ev));');
   });
   test("checkLines", () => {
     for (const [e, says] of [[{ check: "maven test", outcome: "failed", exitCode: 1, durationMs: 2100, summary: "[ERROR] boom" },

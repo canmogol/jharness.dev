@@ -33,6 +33,10 @@ A text may never come out. A name may in these cases:
 | The arguments of `rg` in its start event | They are the deny list's own globs. The home's hidden places aren't named there, only counted (row "events of searches") |
 | What a child prints of the names it sees (row "names a child sees") | D-213: a hidden file is an empty one to a child on Linux, one it can't open on macOS |
 
+## Old results
+
+What an agent's code printed may be let go and read again with `api.oldResult` (spec 248). `anOldResultStaysWithItsAgent` follows such a copy: only the request that had it first, the agent's own code and the session's private file may hold it; another agent, a hook, a plugin, an event and the log may not.
+
 ## Unusual names
 
 Some planted names have an accent (its glob in another form of the letter), a space, a quote, a backslash or a line break, and globs that match only the whole name: git and `rg` write such names in another way. Three rows look at what no mark shows: "counts of a search" asks for one result where only hidden files match, "limits of a search" nearly fills what is kept of `rg`'s output and lets a search fail beside a large hidden file, and "events of searches" compares the counts and exit codes in `rg`'s events with the matches they show, and the exclusions in its arguments with the places a home hides. The rows "failed git status", "diff" and "show" have a stand-in for git that fails with such names in its words.

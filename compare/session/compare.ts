@@ -21,7 +21,7 @@ fs.mkdirSync(join(out, "java-home"), { recursive: true });
 // ---- Mistakes put into this side on purpose, to show that the comparison finds them
 
 const PLANTS: Record<string, [file: string, from: string, to: string]> = {
-  feedback: ["agent/agentloop.ts", "RESULT_PREFIX = \"Result of your code:", "RESULT_PREFIX = \"Result of the code:"],
+  feedback: ["agent/oldresults.ts", "RESULT_PREFIX = \"Result of your code:", "RESULT_PREFIX = \"Result of the code:"],
   summary: ["agent/agentloop.ts", "SUMMARY_ACK = \"", "SUMMARY_ACK = \" "],
   state: ["agent/sessionstate.ts", "workspace: s.workspace, profile, model, turn,", "workspace: s.workspace, profile, model, turn: turn + 1,"],
   log: ["agent/agentloop.ts", "\"loop.code\", { step, lines: lineCount(code)", "\"loop.code\", { step, lines: lineCount(code) + 1"],

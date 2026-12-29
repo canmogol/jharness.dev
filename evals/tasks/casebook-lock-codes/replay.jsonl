@@ -1,0 +1,16 @@
+{"reply": "```js\napi.mcp({server: \"casebook\", list: true})\n```"}
+{"reply": "```js\nJSON.parse(api.mcp({server: \"casebook\", tool: \"handover\", input: {}})).content[0].text\n```"}
+{"reply": "```js\nJSON.parse(api.mcp({server: \"casebook\", tool: \"note\", input: {name: \"start\"}})).content[0].text\n```"}
+{"reply": "```js\nJSON.parse(api.mcp({server: \"casebook\", tool: \"note\", input: {name: \"kestrel\"}})).content[0].text\n```"}
+{"reply": "```js\nJSON.parse(api.mcp({server: \"casebook\", tool: \"note\", input: {name: \"lantern\"}})).content[0].text\n```"}
+{"reply": "```js\nJSON.parse(api.mcp({server: \"casebook\", tool: \"note\", input: {name: \"quarry\"}})).content[0].text\n```"}
+{"reply": "```js\nJSON.parse(api.mcp({server: \"casebook\", tool: \"note\", input: {name: \"saffron\"}})).content[0].text\n```"}
+{"reply": "```js\nJSON.parse(api.mcp({server: \"casebook\", tool: \"note\", input: {name: \"tundra\"}})).content[0].text\n```"}
+{"reply": "```js\nJSON.parse(api.mcp({server: \"casebook\", tool: \"note\", input: {name: \"velvet\"}})).content[0].text\n```"}
+{"reply": "```js\nJSON.parse(api.mcp({server: \"casebook\", tool: \"note\", input: {name: \"walnut\"}})).content[0].text\n```"}
+{"reply": "```js\nJSON.parse(api.mcp({server: \"casebook\", tool: \"note\", input: {name: \"anchor\"}})).content[0].text\n```"}
+{"reply": "```js\nJSON.parse(api.mcp({server: \"casebook\", tool: \"note\", input: {name: \"bramble\"}})).content[0].text\n```"}
+{"reply": "```js\nJSON.parse(api.mcp({server: \"casebook\", tool: \"note\", input: {name: \"cobalt\"}})).content[0].text\n```"}
+{"reply": "```js\nJSON.parse(api.mcp({server: \"casebook\", tool: \"note\", input: {name: \"dune\"}})).content[0].text\n```"}
+{"reply": "```js\nconst all = api.oldResult(1);\nconst racks = [\"A-13\", \"B-07\", \"C-04\", \"C-08\", \"E-11\"];\nconst codes = Object.fromEntries(racks.map(r => [r, new RegExp(\"rack \" + r + \": code (\\\\w+)\").exec(all)[1]]));\napi.writeFile(\"out/racks.json\", JSON.stringify(codes, null, 2) + \"\\n\")\n```"}
+{"reply": "The case is closed: out/racks.json has the codes of the five locks on the list, A-13, B-07, C-04, C-08 and E-11."}

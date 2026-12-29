@@ -60,6 +60,8 @@ export abstract class HttpProvider extends ModelProvider {
   #endWait: ((goOn: boolean) => void) | null = null;
   #pausing = false;
   #abandoned = false;
+  /** Whether an answer began to come since `stream` was called. */
+  #streamed = false;
   /** Spec 214: the model that the last response said answered it, or null when the provider doesn't say. */
   protected answeredBy: string | null = null;
 
@@ -145,7 +147,7 @@ export abstract class HttpProvider extends ModelProvider {
   #publish(type: Parameters<EventBus["publish"]>[1], body: Fields): void { this.bus.publish(this.origin(), type, body); }
 
   override async stream(req: ChatRequest, onDelta: OnDelta): Promise<ChatReply> {
-    this.#cancelled = this.#abandoned = this.#pausing = false;
+    this.#cancelled = this.#abandoned = this.#pausing = this.#streamed = false;
     const { retries, retryMaxWait, name } = this.profile, attempts = retries + 1;
     let last: Failure | null = null, tried = 0;
     try {
@@ -194,6 +196,7 @@ export abstract class HttpProvider extends ModelProvider {
       }
     } catch (e) {
       // Spec 171: with the last failed request's reason and how many attempts were made, so that the user reads what failed.
+      if (e instanceof ModelException) e.streamed = this.#streamed;
       if (e instanceof ModelException) this.#publish("model.error", {
         provider: this.provider, message: e.message, profile: name, server: this.#server, ...last && { reason: last.reason, attempts: tried },
       });
@@ -278,7 +281,7 @@ export abstract class HttpProvider extends ModelProvider {
       this.#publish(type, { text });
       on(text);
     };
-    try { return await this.parse(ex.capture(watched), each("model.delta", onDelta), each("model.thinking_delta", () => {}), req); }
+    try { return await this.parse(this.#noting(ex.capture(watched)), each("model.delta", onDelta), each("model.thinking_delta", () => {}), req); }
     catch (e) {
       if (this.#cancelled && (e instanceof Cancelled || e instanceof ConnError || e instanceof Stalled)) throw new ModelException("interrupted");
       // Not sent again, as a request that timed out isn't.
@@ -287,6 +290,12 @@ export abstract class HttpProvider extends ModelProvider {
       if (e instanceof ConnError) throw new Failure(`the stream from ${provider} broke: ${javaName(e)}${e.message && " " + e.message}`, "stream: " + javaName(e), !streamed);
       throw e;
     } finally { resp.body.close(); }
+  }
+  async *#noting(body: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
+    for await (const part of body) {
+      this.#streamed = true;
+      yield part;
+    }
   }
   /** The failure that an answer other than 200 is. */
   async #refused(status: number, headers: readonly Header[], body: AsyncIterable<Uint8Array>, all: boolean): Promise<Failure> {

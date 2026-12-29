@@ -12,6 +12,7 @@ import { tierLimit } from "../config/modelprice.ts";
 import { DEFAULTS as AGENT } from "../config/agentsettings.ts";
 import { forModel, type AgentEngine, type RunResult } from "../engine/agentengine.ts";
 import type { EventBus } from "../events/bus.ts";
+import { SYSTEM, type HostClock } from "../events/clock.ts";
 import type { HostType } from "../events/eventtypes.ts";
 import type { Fields } from "../events/json.ts";
 import { Mutex } from "../events/mutex.ts";
@@ -30,9 +31,9 @@ import * as JsBlocks from "./jsblocks.ts";
 import * as Mentions from "./mentions.ts";
 import type { TurnCounter } from "./turncounter.ts";
 import { GitSteps } from "./gitsteps.ts";
+import { cacheAt, estimate, OldResults, RESULT_PREFIX, type SavedResults } from "./oldresults.ts";
 import { fields, TurnStop, type TurnResult } from "./turnstop.ts";
 
-export const RESULT_PREFIX = "Result of your code:\n";
 /** Spec 083: the reminder for code that didn't run because it wasn't in a js block. */
 export const UNRUN_PREFIX = "Your last reply had code that didn't run (";
 const UNRUN_NOTE = "). Only a fenced block marked js runs:\n\n```js\n// your code\n```\n\nIf you meant to run it, send it again in one js block. If you meant " +
@@ -76,6 +77,8 @@ export interface ContextUsage {
   readonly priceTier: number;
   /** Spec 204: whether compaction keeps requests under that tier (`compactBelowTier`). */
   readonly belowTier: boolean;
+  /** Spec 248: when old results of this conversation were last let go, as its event says it; null for never. */
+  readonly letGo: { readonly results: number; readonly tokensBefore: number; readonly tokensAfter: number } | null;
 }
 /** D-077's threshold: compactAt of the window less the reply's size. */
 export const windowThreshold = (c: ContextUsage): number => Math.trunc(c.compactAt * Math.max(c.window - c.reserve, Math.trunc(c.window / 2)));
@@ -86,8 +89,6 @@ export const thresholdReason = (c: ContextUsage): "priceTier" | "window" => unde
 /** The token count that starts an automatic compaction: D-077's, or when it is lower, the first price tier less 5% (spec 204). */
 export const threshold = (c: ContextUsage): number => thresholdReason(c) === "priceTier" ? underTier(c) : windowThreshold(c);
 
-/** About 3.5 characters a token, which overestimates a little for code and English. */
-export const estimate = (text: string): number => Math.trunc((text.length * 2 + 6) / 7);
 const estimates = (messages: readonly ChatMessage[]): number => messages.reduce((n, m) => n + estimate(m.content) + 4, 0);
 /**
  * The tokens a compaction request's prompt may use: the window less the reply's limit, and with a price tier to stay under no more than that, so that the
@@ -160,6 +161,8 @@ export interface Snapshot {
   readonly turn: number;
   readonly compactedThrough: number;
   readonly firstPrompt: string | null;
+  /** Spec 248: which messages are results, and the copies of those let go; null when an older version saved the session. */
+  readonly oldResults: SavedResults | null;
 }
 export interface TurnOptions {
   readonly onDelta?: OnDelta;
@@ -178,6 +181,8 @@ export interface LoopOptions {
   readonly resultChars: number;
   /** Spec 171: a stopped or failed turn says where it stood, and a message that was never answered can be taken back. For the main agent. */
   readonly tracksStops?: boolean;
+  /** Tells how long ago the last reply was (spec 248). */
+  readonly clock?: HostClock;
 }
 /** A turn or a compaction between turns. */
 interface Run { readonly cut: AbortController; interrupted: boolean }
@@ -193,6 +198,8 @@ export class AgentLoop {
   /** Spec 039: whether and when to compact by itself. */
   autoCompact = true;
   compactAt = AGENT.compactAt;
+  /** Spec 248: from how many tokens on old results are let go; 0 for never. */
+  letGoAt = AGENT.letGoAt;
   /** Text put before the next prompt, such as finished background subagents' replies (spec 027). */
   notes: () => string = () => "";
   /** Spec 091: notes the user sends during a turn, added to the next code result; each is sent once. */
@@ -218,6 +225,17 @@ export class AgentLoop {
   readonly #stops: TurnStop | null;
   readonly #one = new Mutex();
   readonly #conversation: ChatMessage[] = [];
+  /** Spec 248: the results in the conversation, and the copies of those let go, which only this loop's own code can read. */
+  readonly #old = new OldResults();
+  readonly #clock: HostClock;
+  /** When this conversation's last reply ended, by the wall clock; null before the first. */
+  #lastReply: number | null = null;
+  #letGone: ContextUsage["letGo"] = null;
+  /**
+   * What was the last message with a note until results went again: the prompt cache has an entry up to there, which the next request is to read. Null once a
+   * request was answered, as the entries after it are found from then on.
+   */
+  #lastCached: ChatMessage | null = null;
   /** Turns still in the conversation, oldest first, with the conversation's size when each started. */
   readonly #liveTurns = new Map<number, number>();
   #system!: readonly string[];
@@ -252,7 +270,8 @@ export class AgentLoop {
   constructor(o: LoopOptions) {
     this.#provider = o.provider;
     this.engine = o.engine;
-    this.services = o.services;
+    this.services = { ...o.services, oldResults: this.#old };
+    this.#clock = o.clock ?? SYSTEM;
     this.turnCounter = o.turns;
     this.system = o.system;
     this.maxSteps = o.maxSteps;
@@ -289,6 +308,8 @@ export class AgentLoop {
   useProvider(next: ModelProvider): void {
     this.#provider = next;
     this.#tierTried = false;
+    // Another model has a cache of its own.
+    this.#lastCached = null;
   }
   /**
    * Spec 171 (D-207): the same, and if a failed request waits to be sent again, that wait ends and the turn sends the request to `next` at once. Says whether
@@ -365,9 +386,37 @@ export class AgentLoop {
     const p = this.#provider;
     return { tokens: this.#tokensNow(), window: this.#window(), reserve: p.maxTokens, compactAt: p.compactAt > 0 ? p.compactAt : this.compactAt,
       autoCompact: this.autoCompact, estimated: !this.#counted, compactedThrough: this.#compactedThrough, priceTier: p.price?.tiers[0]?.above ?? 0,
-      belowTier: p.compactBelowTier };
+      belowTier: p.compactBelowTier, letGo: this.#letGone };
   }
   get #summaryTokens(): number { const t = this.#provider.summaryTokens; return t > 0 ? t : DEFAULT_SUMMARY_TOKENS; }
+
+  /** Spec 248: before each request; replaces old, large results by notes when the prompt cache is gone anyway, or enough of them have piled up. */
+  #letGo(): void {
+    const p = this.#provider, all = this.#conversation, size = this.#counted ? this.#knownSize : 0, before = this.#tokensNow();
+    const counted = { size, scale: size === 0 ? 1 : this.#knownTokens / (estimate(this.#systemText) + estimates(all.slice(0, size))) };
+    const note = this.#old.lastNote, gone = this.#old.letGo(all, { letGoAt: this.letGoAt, window: this.#window(), counted,
+      cache: cacheAt(p.provider, p.cacheTtl, this.#lastReply, this.#clock.millis()) });
+    if (gone === null) return;
+    this.#lastCached ??= note;
+    // Until the next reply brings a new count.
+    this.#knownTokens -= gone.ofCounted;
+    const { results, reason } = gone;
+    this.#letGone = { results, tokensBefore: before, tokensAfter: this.#tokensNow() };
+    this.#publish("context.let_go", { ...this.#letGone, reason });
+  }
+
+  /**
+   * The messages whose mark in the prompt cache a request keeps or needs besides its last one's (D-314). Entries are only made at marks, and one is found from at
+   * most 20 blocks behind it: the last note's keeps what comes before the next results to go, and the one before it leads there when these are gone.
+   */
+  #marks(): number[] {
+    return [...new Set([this.#lastCached, this.#old.lastNote])].map(m => m === null ? -1 : this.#conversation.indexOf(m)).filter(i => i >= 0);
+  }
+  /** The model has read a request, and its cache is as new as that. */
+  #answered(): void {
+    this.#lastReply = this.#clock.millis();
+    this.#lastCached = null;
+  }
 
   /** /compact (spec 039): summarizes the whole conversation between turns. Gives a line for the user. */
   compact(): Promise<string> {
@@ -399,6 +448,8 @@ export class AgentLoop {
       tail = [user(cut(tail[0]!.content, 8000) + steps)];
     }
     if (summarized.length === 0 || this.#interrupted) return null;
+    // The last time that anyone reads these results: their copies go with the messages.
+    const whole = summarized.map(m => this.#old.whole(m));
     // Spec 066: a thinking model reasons before it writes, and its reasoning counts against the limit. So the request asks for the larger of maxTokens and
     // summaryTokens, and once more for twice as much when that runs out with nothing written.
     const wanted = this.#summaryTokens, words = Math.trunc(wanted * 3 / 4), limit = Math.min(Math.max(usage.reserve, wanted), half);
@@ -406,7 +457,7 @@ export class AgentLoop {
     try {
       for (const next = Math.min(limit * 2, Math.trunc(window * 3 / 4)); ; asked = next) {
         attempts++;
-        r = await this.#stream(chat(COMPACT_SYSTEM, [user(instructions(words) + transcript(summarized, promptBudget(usage, asked)))], asked, false), () => {});
+        r = await this.#stream(chat(COMPACT_SYSTEM, [user(instructions(words) + transcript(whole, promptBudget(usage, asked)))], asked, false), () => {});
         summary = strip(r.text);
         // Spec 214: no second request once the run's --max-cost is reached.
         if (summary !== "" || !ranOut(r) || attempts > 1 || next <= asked || this.requestGate()) break;
@@ -425,6 +476,8 @@ export class AgentLoop {
     if (inTurn) this.#liveTurns.set(current, 2);
     this.#compactedThrough = Math.max(this.#compactedThrough, inTurn ? current - 1 : current);
     this.#knownTokens = 0;
+    this.#old.keep(all);
+    this.#letGone = this.#lastCached = null;
     // Spec 165: the summary drops the folder files; those in the kept messages stay known.
     this.folders?.forget(this.agent);
     this.folders?.restored(this.agent, all);
@@ -481,6 +534,7 @@ export class AgentLoop {
     }
     this.#conversation.length = Math.min(this.#conversation.length, this.#liveTurns.get(undone[0]!)!);
     for (const t of undone) this.#liveTurns.delete(t);
+    this.#old.keep(this.#conversation);
     this.#undoNote = null;
     await this.#save();
     return { ...r, turns: undone };
@@ -494,6 +548,8 @@ export class AgentLoop {
     return this.#one.run(async () => {
       const messages = this.#conversation.splice(0).length;
       this.#liveTurns.clear();
+      this.#old.keep([]);
+      this.#letGone = null;
       this.#undoNote = this.#firstPrompt = null;
       this.#clearedThrough = Math.max(this.#clearedThrough, this.turnCounter.current);
       this.#knownTokens = 0;
@@ -509,11 +565,15 @@ export class AgentLoop {
 
   #snapshot(): Snapshot {
     return { conversation: this.conversation, turn: this.turnCounter.current, firstPrompt: this.#firstPrompt,
-      compactedThrough: Math.max(this.#compactedThrough, this.#restoredThrough, this.#clearedThrough) };
+      compactedThrough: Math.max(this.#compactedThrough, this.#restoredThrough, this.#clearedThrough), oldResults: this.#old.saved(this.#conversation) };
   }
   snapshot(): Promise<Snapshot> { return this.#one.run(() => this.#snapshot()); }
-  /** Starts from a saved conversation (spec 043). Its turns can't be undone, as their files' checkpoints belong to the earlier run. */
-  restore(s: Snapshot): void {
+  /**
+   * Starts from a saved conversation (spec 043). Its turns can't be undone, as their files' checkpoints belong to the earlier run.
+   *
+   * @param savedAt when it was saved, which is never before its last reply; null when that isn't known
+   */
+  restore(s: Snapshot, savedAt: number | null = null): void {
     this.#conversation.splice(0, Infinity, ...s.conversation);
     this.#liveTurns.clear();
     this.turnCounter.startAt(s.turn);
@@ -521,6 +581,9 @@ export class AgentLoop {
     this.#restoredThrough = s.turn;
     this.#knownTokens = this.#knownSize = this.#retryAbove = 0;
     this.#firstPrompt = s.firstPrompt;
+    this.#old.restore(this.#conversation, s.oldResults);
+    this.#lastReply = savedAt;
+    this.#lastCached = null;
     this.folders?.restored(this.agent, s.conversation);
   }
   saveState(): Promise<void> { return this.#one.run(() => this.#save()); }
@@ -575,16 +638,19 @@ export class AgentLoop {
     for (;;) {
       // Spec 214: no more requests, compactions included.
       if (this.requestGate()) return end("stopped", MAX_COST);
+      // First, as it may make a compaction needless.
+      this.#letGo();
       if (await this.#compactIfFull()) {
         if (this.#interrupted) return end("interrupted");
         if (this.requestGate()) return end("stopped", MAX_COST);
       }
       partial = "";
       let reply: ChatReply;
-      try { reply = await this.#stream(chat(this.system, this.#conversation), streamed); }
+      try { reply = await this.#stream(chat(this.system, this.#conversation, 0, true, this.#marks()), streamed); }
       catch (e) {
         if (!(e instanceof ModelException)) throw e;
         const stopped = this.#interrupted, declined = !stopped && e instanceof Declined;
+        if (e.streamed || partial !== "") this.#answered();
         // Spec 171: the user switched models while this request waited to be sent again; the new one gets it.
         if (this.#switched && !stopped) continue;
         // A refused request leaves the conversation also when some text came: it would be refused again with the next message.
@@ -597,6 +663,7 @@ export class AgentLoop {
           unanswered && takeBack(), kept);
       }
       last = reply.text;
+      this.#answered();
       this.#conversation.push(assistant(last));
       if (this.#interrupted) return end("interrupted");
       if (reply.inputTokens > 0) [this.#knownTokens, this.#knownSize] = [reply.inputTokens + reply.outputTokens, this.#conversation.length];
@@ -649,24 +716,32 @@ export class AgentLoop {
     this.folders?.clearMarks(agent);
     const feedback = all(this.checks?.feedback(this.turnCounter.origin, this.#check) ?? null, this.stepFeedback);
     feedback?.beginStep(agent);
+    this.#old.beginStep();
     const r = await this.#execute(code), folders = await this.#folderText(), said = resultText(r);
     this.#publish("loop.result", { step, status: r.status, ...r.limit !== null && { limit: r.limit },
       ...r.status !== "ok" && { error: cut(r.error ?? said, ERROR_CHARS), line: r.line } });
     if (this.#interrupted) {
       const git = this.gitSteps?.ofStoppedStep(agent) ?? "";
-      this.#tell(`${RESULT_PREFIX}The user stopped this code with Esc.${git}${folders}${this.#hookNotes()}`);
+      this.#tell(`${RESULT_PREFIX}The user stopped this code with Esc.${git}${folders}${this.#hookNotes()}`, 0);
       return r;
     }
     // The folder files, the checks and diagnostics, and what the hooks said come after the cap, so that it cuts none of them.
     const found = await feedback?.afterStep(this.turnCounter.origin(), step, () => this.#interrupted) ?? "";
-    this.#tell(RESULT_PREFIX + capped(said, this.resultChars) + ignoredNote(ignored) + folders + found + this.#hookNotes() +
-      (this.#interrupted ? "\n\nThe user stopped this turn with Esc." : ""));
+    const printed = capped(said, this.#old.room(this.resultChars));
+    this.#tell(RESULT_PREFIX + printed + ignoredNote(ignored) + folders + found + this.#hookNotes() +
+      (this.#interrupted ? "\n\nThe user stopped this turn with Esc." : ""), printed.length);
     return r;
   }
-  /** A message from the host in the middle of a turn, with the user's notes. */
-  #tell(text: string): void {
+  /**
+   * A message from the host in the middle of a turn, with the user's notes.
+   *
+   * @param printed for a result: how much of it, after the prefix, the agent's code printed (spec 248)
+   */
+  #tell(text: string, printed: number | null = null): void {
     const notes = [this.gitSteps?.late(this.agent) ?? "", this.stepNotes()].filter(n => n !== "").join("\n\n");
-    this.#conversation.push(user(notes === "" ? text : `${text}\n\n${notes}`));
+    const m = user(notes === "" ? text : `${text}\n\n${notes}`);
+    this.#conversation.push(m);
+    if (printed !== null) this.#old.add(m, printed);
   }
   async #execute(code: string): Promise<RunResult> {
     // A stop before the block started reached no engine.

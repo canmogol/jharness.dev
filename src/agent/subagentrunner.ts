@@ -258,9 +258,10 @@ export class SubagentRunner implements SessionSubagents {
     return around(inner, { decide: op => Caller.as(name, () => decide(op)) });
   }
   #loop(o: Pick<ConstructorParameters<typeof AgentLoop>[0], "provider" | "engine" | "services" | "turns" | "system" | "maxSteps">): AgentLoop {
-    const { s } = this, { loop: parent, settings: { agent } } = s, name = o.turns.agent, l = new AgentLoop({ ...o, resultChars: parent.resultChars });
+    const { s } = this, { loop: parent, settings: { agent } } = s, name = o.turns.agent, l = new AgentLoop({ ...o, resultChars: parent.resultChars, clock: s.clock });
     l.autoCompact = agent.autoCompact;
     l.compactAt = agent.compactAt;
+    l.letGoAt = agent.letGoAt;
     l.around = block => s.around(block, name);
     // Spec 091: the user's changes to its todo list reach it with its next result, or its next turn.
     l.notes = l.stepNotes = () => s.plans.drainAgentNotes(name);
