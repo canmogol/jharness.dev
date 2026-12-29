@@ -1,0 +1,81 @@
+# JHarness's two security profiles on every Linux node, for clusters whose nodes nobody logs in to (spec 247). Where something sets your nodes up already
+# (cloud-init, Ansible, a node image), let that run containers/install-node.sh instead: then no pod with these rights is needed.
+#
+# This pod's first container is as strong as root on the node: it reads the node's files, writes the two folders below and loads an AppArmor profile. So it has a
+# namespace of its own, which nobody but administrators should be able to use. It speaks to nobody, and what stays running afterwards has no rights at all.
+# All else of the node's is read-only for it, with what is mounted there, such as /run, by recursiveReadOnly: it works from Kubernetes 1.31 on, which the
+# profiles need anyway, with a kernel of 5.12 or later, containerd 2.0 and runc 1.1. Where one of those is older, as containerd 1.7 often is, IfPossible lets the
+# pod run all the same: then /run, /tmp, /dev/shm and whatever else is mounted on the node can be written by it.
+#
+# Nodes with taints get the profiles only where the pod tolerates them: see tolerations below.
+# Is the kubelet's folder another than /var/lib/kubelet? Then change it in three places, each marked "kubelet": the command, the mount and the volume.
+#
+# 1. Put the version that you use in the place of X.Y.Z, twice; the profiles and the script are in the image.
+# 2. kubectl apply -f node-profiles.yaml
+# 3. kubectl -n jharness-nodes rollout status daemonset/profiles
+#    A node that isn't right keeps its pod from starting: kubectl -n jharness-nodes logs ds/profiles -c install
+# 4. Tell Kubernetes which nodes are ready: kubectl label node NAME jharness.dev/profiles=1
+#
+# To remove them: kubectl delete -f node-profiles.yaml, then on each node install-node.sh --remove. Deleting this alone leaves the profiles in place.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: jharness-nodes
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: profiles
+  namespace: jharness-nodes
+spec:
+  selector:
+    matchLabels: {app: jharness-node-profiles}
+  template:
+    metadata:
+      labels: {app: jharness-node-profiles}
+    spec:
+      nodeSelector: {kubernetes.io/os: linux}
+      # Nodes kept for JHarness, as the examples tolerate them. Add your own taints, such as {key: node-role.kubernetes.io/control-plane, operator: Exists} for a
+      # cluster whose only nodes are those. {operator: Exists} alone means every node.
+      tolerations: [{key: jharness.dev/only, operator: Exists}]
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      initContainers:
+      - name: install
+        image: ghcr.io/canmogol/jharness:X.Y.Z
+        command: [/usr/local/share/jharness/install-node.sh, --root, /node, --kubelet, /var/lib/kubelet] # kubelet
+        securityContext:
+          runAsUser: 0
+          runAsGroup: 0
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          # Loading a profile takes MAC_ADMIN, and calling the node's own apparmor_parser SYS_CHROOT. The default AppArmor profile lets nobody load one.
+          capabilities: {drop: [ALL], add: [MAC_ADMIN, SYS_CHROOT]}
+          seccompProfile: {type: RuntimeDefault}
+          appArmorProfile: {type: Unconfined}
+        volumeMounts:
+        - {name: node, mountPath: /node, readOnly: true, recursiveReadOnly: IfPossible}
+        - {name: seccomp, mountPath: /node/var/lib/kubelet/seccomp} # kubelet
+        - {name: apparmor, mountPath: /node/etc/apparmor.d}
+        - {name: securityfs, mountPath: /node/sys/kernel/security}
+      containers:
+      - name: done
+        image: ghcr.io/canmogol/jharness:X.Y.Z
+        command: [/usr/bin/tini, --, sleep, infinity]
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
+          seccompProfile: {type: RuntimeDefault}
+        resources: {requests: {cpu: 1m, memory: 8Mi}, limits: {memory: 32Mi}}
+      volumes:
+      - {name: node, hostPath: {path: /}}
+      - {name: seccomp, hostPath: {path: /var/lib/kubelet/seccomp, type: DirectoryOrCreate}} # kubelet
+      # A node without AppArmor gets an empty folder, and nothing in it.
+      - {name: apparmor, hostPath: {path: /etc/apparmor.d, type: DirectoryOrCreate}}
+      - {name: securityfs, hostPath: {path: /sys/kernel/security}}

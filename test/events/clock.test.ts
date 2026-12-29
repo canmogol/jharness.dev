@@ -60,7 +60,7 @@ describe("SimClockTest", () => {
     await c.stepTo(75, undefined, t);
     expect(woke).toEqual([30, 60]);
     expect(c.elapsed).toBe(75);
-    expect(c.stepTo(10, undefined, t)).rejects.toThrow(RangeError);
+    await expect(c.stepTo(10, undefined, t)).rejects.toThrow(RangeError);
     await c.stepTo(90, undefined, t);
     await t.done;
     expect(woke).toEqual([30, 60, 90]);
@@ -81,13 +81,13 @@ describe("SimClockTest", () => {
     const c = new SimClock(), stop = new AbortController(), t = c.task("interrupted", () => sleep(c, 60_000, stop.signal));
     await c.awaitQuiet(undefined, t);
     stop.abort(new Error("interrupted"));
-    expect(t.done).rejects.toThrow("interrupted");
+    await expect(t.done).rejects.toThrow("interrupted");
     await c.awaitQuiet(() => !t.alive);
     expect(c.parked).toBe(0);
-    expect(sleep(c, 0, stop.signal), "stopped before it began").rejects.toThrow("interrupted");
+    await expect(sleep(c, 0, stop.signal), "stopped before it began").rejects.toThrow("interrupted");
   });
-  test("runUntilFailsWhenNothingWaitsAndTheConditionNeverHolds", () => {
-    expect(new SimClock().runUntil("a miracle", () => false)).rejects.toThrow("nothing waits");
+  test("runUntilFailsWhenNothingWaitsAndTheConditionNeverHolds", async () => {
+    await expect(new SimClock().runUntil("a miracle", () => false)).rejects.toThrow("nothing waits");
   });
   test("theSystemClockIsTheRealOne", async () => {
     const t0 = SYSTEM.now();

@@ -23,7 +23,7 @@ import { Asking, jh, js, open, tries } from "./opened.ts";
 
 afterEach(cleanUp);
 const agent = (o: Partial<AgentDefinition>): AgentDefinition =>
-  ({ name: "x", source: "user", dir: "/", description: "d", model: null, tools: null, maxSteps: null, mode: null, prompt: null, helpers: null, ...o }) as AgentDefinition;
+  ({ name: "x", source: "user", dir: "/", description: "d", model: null, tools: null, maxSteps: null, mode: null, prompt: null, helpers: null, ...o });
 const tool = (executable: string, args: string[], more: Fields = {}): string => write({ description: "d", executable, proxy: "none", operations: { x: { args } }, ...more });
 const once = new Asking().prompter;
 
@@ -53,7 +53,7 @@ describe("the limits of a session", () => {
     }
   });
   test("a custom agent's tools bind its hooks", async () => {
-    await using s = await open({ settings: '{"permissions": {"mode": "auto"}}', prompter: once, agent: agent({ tools: new Set(["readFile"]) as never }), replies: [js("api.readFile('src/App.java')"), "done"],
+    await using s = await open({ settings: '{"permissions": {"mode": "auto"}}', prompter: once, agent: agent({ tools: new Set(["readFile"]) }), replies: [js("api.readFile('src/App.java')"), "done"],
       before: p => { file(jh(p.home, "hooks/w.js"), "function postTool() { let said; try { api.writeFile('by-hook.txt', 'x'); said = 'wrote'; } catch (e) { said = e.message; } return {message: said}; }"); } });
     await s.turn("go");
     expect(existsSync(join(s.root, "by-hook.txt"))).toBeFalse();

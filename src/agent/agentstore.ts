@@ -1,7 +1,7 @@
 // Spec 080: api.customAgents, api.saveAgent and api.deleteAgent. A request is checked as loading would, so the user is asked only about an agent that loads;
 // every change is a config change, always asked. An agent can only narrow: its tools can't be wider than the saving agent's own.
 import { ConfigError } from "../config/check.ts";
-import { from, writeIndented, type Node } from "../config/jsonread.ts";
+import { from, writeIndented } from "../config/jsonread.ts";
 import type { EventBus, Origin } from "../events/bus.ts";
 import { write, type Fields } from "../events/json.ts";
 import * as P from "../events/paths.ts";
@@ -76,7 +76,7 @@ export class AgentStore {
     const exists = dir !== null && (look(dir, "agent.json")?.isFile ?? false);
     if (remove) {
       if (!exists) throw new Error(`there is no ${"scope" in q ? scope + " " : ""}agent ${name}`);
-      const texts = Agents.FILES.flatMap(f => { const t = toShow(dir!, f); return t === null ? [] : [[f, t] as const]; });
+      const texts = Agents.FILES.flatMap(f => { const t = toShow(dir, f); return t === null ? [] : [[f, t] as const]; });
       return { name, scope, files, text: together(texts), summary: `delete the agent ${name} (${path})`, path };
     }
     const def = this.#asLoaded(name, scope, files), mine = this.toolsOf(caller);
@@ -134,7 +134,7 @@ function filesOf(q: Fields): Map<string, string> {
   };
   const a: Record<string, unknown> = { description: q["description"], model: given("model"), mode: given("mode"), tools: q["tools"] ?? undefined,
     maxSteps: q["maxSteps"] ?? undefined };
-  const files = new Map([["agent.json", writable("description", writeIndented(from(a) as Node)) + "\n"]]);
+  const files = new Map([["agent.json", writable("description", writeIndented(from(a))) + "\n"]]);
   for (const [k, f] of [["prompt", "prompt.md"], ["helpers", "helpers.js"]] as const) {
     const t = given(k);
     if (t !== undefined && !P.isBlank(t)) files.set(f, writable(k, t.endsWith("\n") ? t : t + "\n"));

@@ -7,7 +7,6 @@ import { Display } from "../../src/cli/display.ts";
 import { DRAIN_MAX_MS, DRAIN_MS, EscWatcher, keep } from "../../src/cli/escwatcher.ts";
 import { KeyInput } from "../../src/cli/keys.ts";
 import { LIMIT, Outbox } from "../../src/cli/terminal.ts";
-import type { Fields } from "../../src/events/json.ts";
 import type { Operation } from "../../src/security/operation.ts";
 import type { Reply } from "../../src/security/permissions.ts";
 import { js } from "../agent/opened.ts";
@@ -336,6 +335,16 @@ describe("BufferedTerminalTest", () => {
     expect(text).toContain("a row");
     expect(text).not.toContain("after the end");
   }, 30_000);
+  test("whileTheProgramStopsNothingReachesTheShellsTerminal", async () => {
+    await using c = child("stopping");
+    const text = await new Response(c.output).text(), before = text.slice(0, text.indexOf("<stopped>"));
+    expect(before, "it stopped").not.toBe("");
+    expect(before.slice(before.lastIndexOf("\x1b[>4m")), "nothing after the terminal was given back").toBe("\x1b[>4m");
+    const { wrote, ...said } = Object.fromEntries(c.note().trim().split("\n").map(l => l.split(/: | (?=\d|live)/)));
+    expect(said).toEqual({ terminal: "live", "raw while it stops": "false", "shown while it stops": "false", "raw afterwards": "true", "shown afterwards": "true" });
+    expect([...text.matchAll(/tick (\d+);/g)].map(m => Number(m[1])), "all of it comes later, in order").toEqual([...Array(Number(wrote)).keys()]);
+    expect(text, "also when the program ends while it stops").toContain("last words");
+  }, 30_000);
   test("writesReturnWhileTheTerminalIsStalledAndArriveInOrderAfter", async () => {
     const s = new Stalled(), out = new Outbox(s.put, LIMIT), start = performance.now(), want = Array.from({ length: 1000 }, (_, i) => `line ${i}\n`);
     for (const l of want) out.write(l);
@@ -426,7 +435,7 @@ describe("TuiReaderTest", () => {
 
 /** Every answer claims its question once, from the terminal or the browser; the first wins, and a later one is told who answered and how. */
 describe("AnswerOnceTest", () => {
-  const write = (path: string): Operation => ({ api: "writeFile", kind: "write", summary: path, detail: {} as Fields });
+  const write = (path: string): Operation => ({ api: "writeFile", kind: "write", summary: path, detail: {} });
   const asking = (path: string): { u: Ui; asked: Promise<Reply> } => { const u = new Ui({ input: "", open: true }); u.tui.prompter.enter();
     return { u, asked: u.tui.prompter.ask(write(path)) }; };
   const inTerminal = async (u: Ui): Promise<number> => { await until("a question asked in the terminal", () => u.tui.prompter.waiting().some(w => w.asking) &&

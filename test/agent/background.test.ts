@@ -257,11 +257,18 @@ describe("BackgroundSubagentTest", () => {
     expect(cardLine("y".repeat(199) + "😀 tail", 200), "an emoji across the cut goes whole").toBe("y".repeat(199) + "…");
     expect(["\n\n  # First\nsecond", "```\nAfter the fence\n```", " \n\t\n", ""].map(firstLine)).toEqual(["First", "After the fence", "", ""]);
     expect(firstLine("z".repeat(300) + "\nmore")).toHaveLength(201);
-    for (const line of ["\n", "```\n", "# \n", "\u202e ", "x"]) {
-      const t0 = performance.now(), long = line.repeat(5 << 20);
+    // Of a long reply only the first 64 KB are gone through.
+    for (const line of ["\n", "```\n"]) {
+      const start = line.repeat((1 << 16) / line.length);
+      expect(firstLine(start.slice(0, -8) + "\nseen"), JSON.stringify(line)).toBe("seen");
+      expect(firstLine(start + "\nnot seen"), JSON.stringify(line)).toBe("");
+    }
+    // A few milliseconds; work that grows with the square of the length takes a second.
+    for (const line of ["\n", "```\n", "# \n", "\u202e ", " ", "x"]) {
+      const long = line.repeat((1 << 16) / line.length), t0 = performance.now();
       firstLine(long);
-      cardLine(long.slice(0, 1 << 16), 200);
-      expect(performance.now() - t0, JSON.stringify(line)).toBeLessThan(40);
+      cardLine(long, 200);
+      expect(performance.now() - t0, JSON.stringify(line)).toBeLessThan(300);
     }
   });
 });

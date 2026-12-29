@@ -98,7 +98,7 @@ export function op(d: ToolDefinition, req: Fields): string {
   return typeof o === "string" && d.operations.has(o) ? o : no(`${d.name} op must be one of ${[...d.operations.keys()].sort().join(", ")}`);
 }
 /** A value of a request that wasn't checked yet, as text; an object has none. */
-const shownText = (v: unknown): string => typeof v === "object" ? "" : String(v);
+const shownText = (v: unknown): string => typeof v === "object" ? "" : `${v as string}`;
 /** The arguments a field's value adds. */
 const expand = (f: Field, v: unknown): readonly string[] => f.type === "enum" ? f.values.get(v as string)!
   : f.args.map(x => x.replaceAll("{}", () => f.type === "flag" ? "" : shownText(v)));
@@ -323,7 +323,7 @@ export class BuildOperations {
       if (f.type === "folder") v = this.#folder(name, v as string, dir);
       if (f.check === "npm-script") {
         const scripts = await this.#scripts(dir);
-        if (!scripts.includes(v as string)) no(`${this.#shown(dir, "package.json")} has no script "${v}" (scripts: ${scripts.join(", ")})`);
+        if (!scripts.includes(v as string)) no(`${this.#shown(dir, "package.json")} has no script "${v as string}" (scripts: ${scripts.join(", ")})`);
       }
       if (f.check === "pip-requirements") await inSlices(pipRequirements(workspace, this.#shown(dir, v as string)));
       out.set(name, v);
@@ -499,8 +499,9 @@ export class BuildOperations {
   }
   /** Everything for a start, made in one go, once it is sure that what starts is what was worked out, and what the user agreed to. */
   #ready(p: Plan, req: Fields, agreed: Agreed | null): Prepared {
-    const { def: d, dir, exe, values } = p, { sandbox } = this.#o.runner,
-      route = sandbox.route() ?? no(d.name + " needs the egress proxy, and this session has none");
+    const { def: d, dir, exe, values } = p, { sandbox } = this.#o.runner;
+    sandbox.mustRun(d.name);
+    const route = sandbox.route() ?? no(d.name + " needs the egress proxy, and this session has none");
     const settings = d.proxy === "maven-settings" ? writeMavenSettings(route) : null, fromModel: string[] = [],
       argv = this.#argv(d, op(d, req), values, settings, fromModel), caches = this.caches(d);
     for (const c of caches) makeFolder(c);
@@ -592,11 +593,11 @@ export class BuildOperations {
   #serving(port: number | null): string | null {
     return port === null ? null : `serving ${url(port)}${this.#o.runner.sandbox.mechanism === "seatbelt" ? ", which your network may reach too" : ""}`;
   }
-  /** The background processes, oldest first. */
-  started(): Started[] { return [...this.#processes.values()]; }
+  /** The background processes, oldest first: by their numbers, as of two that were started at once the second may be there first. */
+  started(): Started[] { return [...this.#processes.values()].sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1))); }
   /** `api.processes()`: every background process of the session, oldest first. */
   processesJson(): string { return write(this.started().map(info)); }
-  #find(id: string): Started { return this.#processes.get(P.strip(id)) ?? no(`no background process ${id}${this.#processes.size === 0 ? "" : ` (known: ${[...this.#processes.keys()].join(", ")})`}`); }
+  #find(id: string): Started { return this.#processes.get(P.strip(id)) ?? no(`no background process ${id}${this.#processes.size === 0 ? "" : ` (known: ${this.started().map(p => p.id).join(", ")})`}`); }
   /**
    * `api.processOutput({id, from})`: without `from`, the last characters; with it, those from that offset, up to the most that a result has. `next` is where to
    * go on; `skipped` counts characters no longer kept.

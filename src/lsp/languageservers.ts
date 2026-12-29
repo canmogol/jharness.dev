@@ -149,7 +149,7 @@ export class LanguageServers {
   rootFor(s: LanguageServer, file: string): string {
     const { workspace } = this.#o;
     for (let dir = P.parent(file); dir !== null && P.startsWith(dir, workspace); dir = P.parent(dir))
-      if (s.rootMarkers.some(m => F.exists(P.resolve(dir!, m)))) return dir;
+      if (s.rootMarkers.some(m => F.exists(P.resolve(dir, m)))) return dir;
     return workspace;
   }
 
@@ -260,6 +260,7 @@ export class LanguageServers {
       mkdirSync(p, { recursive: true });
       return p;
     })];
+    runner.sandbox.mustRun(exe!.name);
     if (s.network) {
       const route = runner.sandbox.route();
       if (route === null) throw new Error("network: true needs the egress proxy, and this session has none");

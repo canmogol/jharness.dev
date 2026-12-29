@@ -58,7 +58,7 @@ export async function startProxy({ home, workspace, trusted }: Places, settings:
 
 /** The tokens for git.credentials (spec 017, AC-06), by key. */
 export function gitTokens(settings: Settings, secrets: Secrets): Record<string, string> {
-  const tokens: Record<string, string> = Object.create(null);
+  const tokens = Object.create(null) as Record<string, string>;
   for (const [key, name] of settings.git.credentials) {
     const v = secrets.get(name);
     if (v === null || isBlank(v)) fail(`git.credentials.${key}: secret ${name} is not set: put ${name}=<the token> in ~/.jharness/secrets (mode 0600) or in ` +

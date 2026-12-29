@@ -552,7 +552,7 @@ export class Tui {
         const r = await this.#turn(s, text);
         await this.#ended(s, r, text, true);
         // Spec 181: Esc on the user's turn stops the automatic ones too, until the user writes again.
-        if (r!.stopReason === "interrupted") { this.#autoRun = s.settings.agent.autoTurns; this.#autoCapped = true; }
+        if (r.stopReason === "interrupted") { this.#autoRun = s.settings.agent.autoTurns; this.#autoCapped = true; }
       }
       text = this.#takeQueued();
       if (text !== null) { this.#userWrote(); continue; }

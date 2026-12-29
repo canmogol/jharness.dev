@@ -3,7 +3,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as Secrets from "../../src/config/secrets.ts";
-import { BodyLog, REDACTED } from "../../src/events/bodylog.ts";
+import { BodyLog } from "../../src/events/bodylog.ts";
+import { REDACTED } from "../../src/events/redact.ts";
 import { toLine } from "../../src/events/bus.ts";
 import { parse, type Fields } from "../../src/events/json.ts";
 import { forgetReported, reported } from "../../src/llm/contextprobe.ts";
@@ -589,7 +590,8 @@ describe("what ends a call, and what doesn't", () => {
     expect(reported(p.profile)).toBeUndefined();
   });
   test("offline, a model that the rules refuse is named as such, and not asked again", async () => {
-    for (const url of ["https://model.invalid", "http://model.invalid"]) {
+    // An address of no network (RFC 5737): a name would be looked up, and one late answer takes the whole time limit.
+    for (const url of ["https://203.0.113.5", "http://203.0.113.5"]) {
       const at = url + "/v1", p = kit.provider(OPENAI, url, {}, "key", OFFLINE);
       expect(await fails(p)).toBe(`offline mode doesn't allow openai-compatible at ${at}`);
       expect(kit.first("model.error")["reason"]).toBe("offline");
@@ -666,9 +668,9 @@ describe("ModelBodyLogTest", () => {
     expect(await ended).toBe("interrupted");
     expect(lines()[1]).toMatchObject({ end: "cancelled", stream: expect.stringContaining("Hello") });
   });
-  // The proxy answers for a server that can't be reached, so here the proxy itself refuses the tunnel of a name that isn't allowed.
+  // The proxy answers for a server that can't be reached, so here the proxy itself refuses the tunnel: to an address (RFC 5737), as a name would be looked up.
   test("aConnectionThatFailsGetsAResponseLineWithNoStatus", async () => {
-    await fails(logged(ANTHROPIC, {}, "https://model.invalid"), SECRET);
+    await fails(logged(ANTHROPIC, {}, "https://203.0.113.5"), SECRET);
     const [, rs, ...more] = lines();
     expect(more).toEqual([]);
     expect(rs).toMatchObject({ status: null, end: "error", reason: expect.stringMatching(/^cannot reach .*Tunnel failed, got: 403$/) });

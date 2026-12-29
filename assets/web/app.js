@@ -1318,6 +1318,9 @@ function jharnessFollowing(following, y, lastY, gap) {
       case "session.log_notice":
         step(ev, ev.notice, "bad");
         break;
+      case "memory.stopped":
+        step(ev, ev.what + " was ended: " + ev.reason, "bad");
+        break;
       case "session.state_failed":
         step(ev, "cannot save the session for --resume: " + ev.error, "bad");
         break;

@@ -11,6 +11,7 @@ import { OperationException } from "./operationexception.ts";
 import { NO_GRANTS, type Grants, type Policy, type ProxyRoute } from "./policy.ts";
 import type { ReadsDescriptors } from "./readsdescriptors.ts";
 import { RootAllowlist } from "./rootallowlist.ts";
+import { procArgs, type Proc } from "./sharedproc.ts";
 
 export const BWRAP = "/usr/bin/bwrap";
 
@@ -117,6 +118,8 @@ export interface ArgsOptions {
   readonly byDescriptor?: boolean;
   /** What `hidden` gives for this run. */
   readonly hidden?: Hidden;
+  /** Spec 247: which /proc it sees. */
+  readonly proc?: Proc;
 }
 /** --unshare-all keeps a private network namespace even with network: only the bridge's socket leads out. */
 export function bubblewrapArgs(p: Policy, cwd: string, g: Grants = NO_GRANTS, route: ProxyRoute | null = null, o: ArgsOptions = {}): string[] {
@@ -142,7 +145,7 @@ export function bubblewrapArgs(p: Policy, cwd: string, g: Grants = NO_GRANTS, ro
     fds !== null && root.readable.includes(f) && (root.reads.includes(f) || byDescriptor) ? fds.bind(f) : ["--ro-bind", f, f]));
   // Spec 101, D-134: a private, empty /tmp before every other bind, so tools that ignore TMPDIR (native-image) can write there and
   // no child sees the host's /tmp; the binds after it put the workspace and the session's folders back in place.
-  a.push("--dev", "/dev", "--proc", "/proc", "--tmpfs", TMP);
+  a.push("--dev", "/dev", ...procArgs(o.proc ?? "new"), "--tmpfs", TMP);
   // Spec 194, D-226: the folders where services keep their sockets are empty too (a read-only bind doesn't stop a connect), with
   // the few things builds read there put back; before the binds below, which may lie inside them.
   a.push(...sockets.emptyFolders());

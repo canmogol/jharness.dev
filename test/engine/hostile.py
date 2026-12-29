@@ -1,20 +1,57 @@
 #!/usr/bin/env python3
 """Step A2: every limit, each case in its own host process with an outer time limit and a 2 GB memory cut-off (cgroup).
 
-    scripts/hostile.py [--only TEXT] [--quick] [--no-cgroup]     writes results/hostile.json
+    scripts/hostile.py [--only TEXT] [--quick] [--no-cgroup] [--no-scope]     writes results/hostile.json
+
+--no-scope leaves the cut-off out: in a container there is no systemd to ask for it, and the container has a limit of its own.
 """
-import argparse, json, os, platform, subprocess, sys, tempfile, time
+import argparse, json, os, platform, resource, subprocess, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.makedirs(ROOT + "/work/results", exist_ok=True)
 MAC = sys.platform == "darwin"  # no cgroups there, so no cut-off either
-OVER = 256 if MAC else 64  # MB over the limit: on macOS only the host's look every few milliseconds stops what grows (D-302)
-WRAP = [] if MAC else ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=2G", "-p", "MemorySwapMax=0"]
+# MB over the limit. On macOS, and on Linux without a cgroup, only the host's look every few milliseconds stops what grows (D-302): at most 10, in which a heap
+# that is filled as fast as can be takes 60 MB more (measured on CI's runners, 50 to 66 over the limit).
+OVER = 256 if MAC else 128 if "--no-cgroup" in sys.argv else 64
+WRAP = [] if MAC or "--no-scope" in sys.argv else ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=2G", "-p", "MemorySwapMax=0"]
 # This machine's results have no suffix; those of others are named after them.
 SUFFIX = "" if (sys.platform, platform.machine()) == ("linux", "x86_64") else "-" + ("macos" if MAC else "linux") + "-" + platform.machine().replace("aarch64", "arm64")
 REVERSE = "Array.prototype.reverse.call({length: 2 ** 53 - 1})"
 BOMB = "const a = []; while (true) { a.push(new Array(100000).fill(1)); }"
 CPU, WALL, HEAP, HARD, OUT = "sandbox.MaxCPUTime", "wallClock", "sandbox.MaxHeapMemory", "engine.MaxIsolateMemory", "sandbox.MaxOutputStreamSize"
 MEM = [HEAP, HARD]
+def family_cpu(top, seen):
+    """Linux: notes in `seen` the CPU time in ms that the system counts for `top` and each process below it, the engine's too."""
+    stat = {}
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{pid}/stat", errors="replace") as f:  # a name is cut at 15 bytes, also inside a character
+                v = f.read().rpartition(")")[2].split()
+            stat[int(pid)] = (int(v[1]), (int(v[11]) + int(v[12])) * 1000 / os.sysconf("SC_CLK_TCK"))
+        except (OSError, IndexError):
+            pass  # it has just ended
+    below = {top}
+    while more := {pid for pid, (parent, _) in stat.items() if parent in below} - below:
+        below |= more
+    seen.update({pid: stat[pid][1] for pid in below if pid in stat})
+def run(cmd, timeout):
+    """The exit code, the output, and the CPU time in ms by the system's own count, which owes nothing to the counter that the limit reads."""
+    before, seen = resource.getrusage(resource.RUSAGE_CHILDREN), {}
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as p:
+        end = time.monotonic() + timeout
+        while True:
+            try:
+                out, err = p.communicate(timeout=0.05)
+                break
+            except subprocess.TimeoutExpired:
+                if time.monotonic() > end:
+                    p.kill()
+                    raise
+                if not MAC:
+                    family_cpu(p.pid, seen)
+    # macOS adds the engine's time to its parent's when it ends. On Linux it is lost with the sandbox around it, so it was read on the way: the engine is the
+    # one process that uses the most, and the host's own looks at it, some 2 % of the time, don't count.
+    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return p.returncode, out, err, max([*seen.values(), 1000 * (after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime)])
 CASES = []
 def case(name, js, want, flags=(), at=None):  # want: limits any of which may stop it; "" = an ordinary error; "ok" = it finishes
     CASES.append((name, js, want, list(flags), at))
@@ -74,7 +111,7 @@ for name, js, flags in (("while(true){}", "while (true) {}", []), ("reverse", RE
     case("stop from outside at 1 s: " + name, js, ["stopped"], STOP + flags)
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--only"); ap.add_argument("--quick", action="store_true", help="leave out the 30 s cases"); ap.add_argument("--no-cgroup", action="store_true")
+ap.add_argument("--only"); ap.add_argument("--quick", action="store_true", help="leave out the 30 s cases"); ap.add_argument("--no-cgroup", action="store_true"); ap.add_argument("--no-scope", action="store_true")
 a = ap.parse_args()
 rows = []
 for name, js, want, flags, at in CASES:
@@ -83,18 +120,23 @@ for name, js, want, flags, at in CASES:
     with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
         f.write(js)
     cmd = [*WRAP, ROOT + "/bin/here/jsbox", "--ws", ROOT + "/evals", *(["--no-cgroup"] if a.no_cgroup else []), *flags, f.name]
+    counted = 1e9
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
-        o = json.loads(p.stdout) if p.returncode == 0 else {"status": "HOST CRASH " + str(p.returncode), "error": p.stderr[:300]}
+        code, out, err, counted = run(cmd, 100)
+        o = json.loads(out) if code == 0 else {"status": "HOST CRASH " + str(code), "error": err[:300]}
     except subprocess.TimeoutExpired:
         o = {"status": "OUTER TIMEOUT"}
     os.unlink(f.name)
     st = o["status"]
     got = "stopped" if st == "cancelled" and o.get("stopMs") is not None else "ok" if st == "ok" else o.get("limit") if st in ("limit", "cancelled") else "" if st == "error" else st
     hard = int(flags[flags.index("--mem") + 1]) if "--mem" in flags else 512
-    late = None if at is None or got in ("ok", "") else o.get("ms", 1e9) - 1000 * at
+    # A CPU limit is judged by CPU time: on a busy machine 2 s of it take much longer. The larger of two counts, as ours is the one that the limit itself reads.
+    used = max(o.get("cpuMs") or 1e9, counted) if got == CPU else o.get("ms", 1e9)
+    late = None if at is None or got in ("ok", "") else used - 1000 * at
     peak = o.get("hostPeakMB", 1e9) + o.get("peakMB", 1e9)
     checks = {"stopped as expected": got in want, "next run works": o.get("next") == "alive:42", "at most 500 ms late": late is None or late <= 500,
+              "the system counted the engine's CPU time": got != CPU or counted >= 0.8 * (o.get("cpuMs") or 1e9),
+              "at most three times the limit by the clock": late is None or got != CPU or o.get("ms", 1e9) <= 3000 * at + 500,
               "memory in bounds": peak <= o.get("idleRssMB", 0) + hard + OVER}
     if "--stop" in flags:
         checks["outside stop within 1 s"] = o.get("stopMs", 1e9) <= 1000

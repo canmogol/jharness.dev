@@ -52,7 +52,7 @@ export interface RestoreLimits {
   /** The largest file /undo saves. */
   readonly maxBytes: number;
   /** Whether a file changed after the agent's own edit in this turn, so /undo has no copy of it. */
-  changedSince(file: string): boolean | Promise<boolean>;
+  changedSince: (file: string) => boolean | Promise<boolean>;
 }
 
 /** The most characters of git's words that a refusal repeats. */

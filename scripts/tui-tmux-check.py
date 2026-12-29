@@ -313,10 +313,25 @@ def check_size(args, w, h, tmp):
     return fails
 
 
+def runs_until(ok):
+    """Agent code that runs until this JavaScript holds. Not by a clock: agent code sees whole seconds only. The counting keeps its api calls few."""
+    return "while (!(%s)) { for (let i = 0, n = 0; i < 1e7; i++) n ^= i; }" % ok
+
+
+def runs_until_let_go(name):
+    """Agent code that runs until let_go makes this file in the workspace."""
+    return runs_until("JSON.parse(api.stat('%s')).exists" % name)
+
+
+def let_go(ws, name):
+    with open(os.path.join(ws, name), "w", encoding="utf-8"):
+        pass
+
+
 WAITING = [
     # The main agent starts a background subagent and waits in its step until the subagent's question waits.
     "```js\napi.spawnAgent({task: 'save c', background: true});\n"
-    "for (let i = 0; i < 400 && JSON.parse(api.agents())[0].status !== 'waiting'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n"
+    + runs_until("JSON.parse(api.agents())[0].status === 'waiting'") + "\n"
     "JSON.parse(api.agents())[0].status\n```",
     "```js\napi.writeFile('c.txt', 'saved')\n```",
     "Started it.",
@@ -376,9 +391,9 @@ def check_waiting(args, w, h, tmp):
 
 
 SUBAGENT_MAIN = [
-    # Turn 1: a foreground sub-1 sleeps a step (time to type /follow sub-1), then writes a.txt.
+    # Turn 1: a foreground sub-1 runs a step until /follow sub-1 shows it, then writes a.txt.
     "```js\napi.spawnAgent({task: 'write a.txt'})\n```",
-    "```js\nconst t = Date.now(); while (Date.now() - t < 4000) {}\n'slept'\n```",
+    "```js\n" + runs_until_let_go("sub-1.now") + "\n'waited'\n```",
     "```js\napi.writeFile('a.txt', 'from sub-1\\n')\n```",
     "Wrote a.txt.",
     "Sub-1 wrote a.txt.",
@@ -415,6 +430,10 @@ def check_subagent_main(args, w, h, tmp):
             save(args.out, "sub-main-nostart", w, h)
             return ["no start line for sub-1 on the main view"]
         tmux("send-keys", "-t", "t", "/follow sub-1", "Enter")
+        if not wait_for("Following sub-1 (write a.txt", 10):
+            save(args.out, "sub-main-nofollow", w, h)
+            return ["/follow sub-1 didn't follow the foreground subagent"]
+        let_go(ws, "sub-1.now")
         if not wait_for("Sub-1 wrote a.txt.", 20):
             save(args.out, "sub-main-nofollow", w, h)
             return ["the first turn didn't end"]
@@ -1248,11 +1267,11 @@ def check_events(args, w, h, tmp):
     with open(os.path.join(home, ".jharness", "settings.json"), "w", encoding="utf-8") as f:
         f.write('{"agent": {"autoTurns": 0}}\n')
     replay = os.path.join(tmp, "events-%dx%d.jsonl" % (w, h))
-    # Main starts a background subagent and works 8 s; meanwhile the subagent takes the next two replies (a 3 s step, then
-    # its answer), and main the last two.
+    # Main starts a background subagent and works until its replies were seen; meanwhile the subagent takes the next two (a step until
+    # all agents are followed, then its answer), and main the last two.
     replies = [
-        "```js\napi.spawnAgent({task: 'count to two', background: true});\nconst t = Date.now(); while (Date.now() - t < 8000) {}\n'ok'\n```",
-        "```js\nconst t = Date.now(); while (Date.now() - t < 3000) {}\n'slept'\n```",
+        "```js\napi.spawnAgent({task: 'count to two', background: true});\n" + runs_until_let_go("main.now") + "\n'ok'\n```",
+        "```js\n" + runs_until_let_go("sub-1.now") + "\n'waited'\n```",
         "Sub says hi.\nAll done.",
         "Main done.",
         "```js\napi.readFile('a.txt')\n```",
@@ -1296,11 +1315,13 @@ def check_events(args, w, h, tmp):
             save(args.out, "events-nofollow", w, h)
             return fails + ["/follow all didn't start during the turn"]
         tmux("send-keys", "-t", "=t:", "typed meanwhile")
+        let_go(ws, "sub-1.now")
         if not flat_wait("[sub-1] Sub says hi.", 20) or not flat_wait("[sub-1] All done.", 5):
             save(args.out, "events-noreply", w, h)
             fails.append("the subagent's reply didn't show tagged")
         if not flat_wait("[sub-1] step 1: ok", 5):
             fails.append("the subagent's step didn't show tagged")
+        let_go(ws, "main.now")
         if not flat_wait("Main done.", 20):
             fails.append("main's reply didn't show")
         time.sleep(0.5)

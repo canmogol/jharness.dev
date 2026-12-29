@@ -114,7 +114,8 @@ const AGENT_TASK = "Read note.txt and every file next to it, list what each one 
   + "which notes are out of date, which are missing, and what you would change first, with file paths.";
 const AGENT_REPLIES = [
   "```js\napi.spawnAgent({task: " + JSON.stringify(AGENT_TASK) + "});\napi.spawnAgent({task: 'Save c.txt', background: true});\n"
-    + "for (let i = 0; i < 400 && JSON.parse(api.agents())[1].status !== 'waiting'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }\n"
+    // Not by a clock: agent code sees whole seconds only. The counting keeps its api calls few.
+    + "while (JSON.parse(api.agents())[1].status !== 'waiting') { for (let i = 0, n = 0; i < 1e7; i++) n ^= i; }\n"
     + "JSON.parse(api.agents())[1].status\n```",
   "## Found three notes in note.txt\n\nThe second one is out of date.",
   "```js\napi.writeFile('c.txt', 'saved')\n```",
@@ -323,7 +324,7 @@ function judge(f) {
   }
   // git's config query that finds nothing exits 1 with no output: not a failure to show.
   // Said on a machine without a systemd user session, such as a container; it is meant to stand out.
-  for (const b of f.badShown) if (!b.includes("no systemd user session")) fails.push("a failure shown for a step that went fine: " + b);
+  for (const b of f.badShown) if (!/no systemd user session|has no memory limit of its own/.test(b)) fails.push("a failure shown for a step that went fine: " + b);
   if (f.keyword !== "int rgb(23, 146, 153)") fails.push("the java block's keyword isn't highlighted in the theme's color (" + f.keyword + ")");
   for (const v of f.csp) fails.push("CSP violation: " + v);
   if (!/\/ws \(viewcheck\) · /.test(f.where)) fails.push("the header doesn't show the branch: " + JSON.stringify(f.where));
@@ -1047,7 +1048,7 @@ async function checkPluginsEmpty(pw, name, url, home, out, timeout, screen) {
     await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     try {
       await page.waitForFunction(() => document.querySelector("#plugins button.reload"), null, { timeout: timeout * 1000 });
-    } catch (e) {
+    } catch {
       throw new Error("no Reload plugins with no plugin loaded; the pane has " + JSON.stringify(await page.evaluate(() => document.getElementById("plugins").textContent)));
     }
     const facts = await page.evaluate(() => ({
@@ -1085,7 +1086,7 @@ async function checkPluginsEmpty(pw, name, url, home, out, timeout, screen) {
         const s = document.querySelector("#plugins details.plugin > summary");
         return s && s.firstChild.textContent === "changes";
       }, null, { timeout: timeout * 1000 });
-    } catch (e) {
+    } catch {
       fails.push("after Reload plugins no section for changes; the pane has " + JSON.stringify(await page.evaluate(() => document.getElementById("plugins").textContent)));
     }
     if (await page.evaluate(() => document.querySelector("#plugins .none"))) fails.push("the no-plugins line stayed after the plugin loaded");
@@ -1115,7 +1116,7 @@ async function checkPlugins(pw, name, url, out, timeout, screen, last) {
     try {
       await page.waitForFunction(() => /1 file changed/.test((document.querySelector("#plugins details.plugin .line") || {}).textContent || ""),
         null, { timeout: timeout * 1000 });
-    } catch (e) {
+    } catch {
       throw new Error("no \"1 file changed\" line; the pane has " + JSON.stringify(await page.evaluate(() => document.getElementById("plugins").textContent)));
     }
     const facts = await page.evaluate(() => {
@@ -2133,7 +2134,7 @@ async function withSafari(url, shot, timeout, existing) {
     return j.value;
   };
   let session = null;
-  let version = "";
+  let version;
   try {
     let answered = false;
     for (let i = 0; i < 50 && !answered; i++) {

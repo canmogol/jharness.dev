@@ -20,13 +20,13 @@ export const skills = list("skills", p => p.skills());
 
 interface Change {
   /** The question's summary and its detail. */
-  check(p: Planning): Later<Fields>;
+  check: (p: Planning) => Later<Fields>;
   /** Makes the change after the yes, held to that detail. */
-  apply(p: Planning, asked: Fields): Later<string>;
+  apply: (p: Planning, asked: Fields) => Later<string>;
   /** Whether the gate isn't asked first for the refusals that need no question; it is where `check` may load submitted code. */
   unchecked?: boolean;
   /** How it is decided; as a change to the user's setup, which always asks, when left out. */
-  kind?(asked: Fields): Kind;
+  kind?: (asked: Fields) => Kind;
 }
 async function change(c: Call, { check, apply, unchecked = false, kind = () => "config" }: Change): Promise<Answer> {
   const p = planningOf(c), refused = unchecked ? null : c.precheck();

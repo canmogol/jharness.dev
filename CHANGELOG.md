@@ -1,6 +1,23 @@
 # Changelog
 
-<!-- last-commit: ff04c3b20e841c6f1b2b7b9f797634fffadbc00c -->
+<!-- last-commit: 4ca39c01d89bbd5ab7fc1caa2644ef843eacc42e -->
+
+## 2026-12-29 · Ctrl-Z below another program
+
+- Fix: when a program that stays above JHarness started it (a script, `timeout`, Python), one `fg` after Ctrl-Z brings it back. The terminal used to seem dead until Ctrl-Z and `fg` once more.
+- Fix: while JHarness stops, nothing of it reaches the shell's screen, and a question that opens in that moment is asked after `fg`. Keys typed before it was shown don't answer it.
+- The example image for build tools has Node.js 26 now, and `libatomic1`, which that needs. An image of your own with Node.js 26 needs it too: `docs/containers.md`.
+- For JHarness's own tests: three tests of refused model servers no longer ask a name server, whose late answer could take their whole time limit. A test of a subagent's line on its card no longer fails when the machine pauses for a moment.
+
+## 2026-12-29 · 247 JHarness in containers and Kubernetes pods
+
+- JHarness runs in Docker and in Kubernetes pods with its full sandbox, under the strictest standard (`restricted`), without privilege or added capability. For that an administrator puts two security profiles on each node: `containers/install-node.sh` or a DaemonSet does it, and checks it. `docs/containers.md` is the guide.
+- Tried on nodes with Ubuntu 22.04, 24.04 and 26.04 and Debian 12 and 13, on x86-64 and ARM64. A build in a pod sees the command lines of the pod's other processes, not their environment, memory or files; JHarness empties its own.
+- Releases will publish an image, `ghcr.io/canmogol/jharness`, for both processors, with examples for a Job and a workspace pod. The first one comes with the next release.
+- In a container with a memory limit JHarness fits its own limits to it, and ends the run or build that holds the most, with the reason, before the system ends the whole container. A program that does nothing but take memory can still be faster.
+- `jharness -p` ends with 2, before it asks a model, wherever no agent code can run. The start says so when git and builds can't run though agent code can.
+- Fix: Ctrl-D pressed before the first prompt is no longer lost on Linux. Ctrl-Z does nothing where no shell could bring JHarness back, as in `docker run -it`; there it used to freeze.
+- For JHarness's own tests: agent code's clock shows whole seconds only, so tests no longer let agent code wait by it. That was why one test stalled in CI at times.
 
 ## 2026-12-28 · 245 The system prompt in cached blocks
 

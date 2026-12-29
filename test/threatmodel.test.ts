@@ -94,7 +94,7 @@ describe("ThreatModelTest", () => {
         ["test/cli", "no file test/cli"],
       ["scripts/install.sh#a line it never had", 'scripts/install.sh no longer holds "a line it never had"'],
         ["SandboxPolicy.UNTRUSTED", "not a test reference"]] as const) expect(problem(ref), ref).toStartWith(says);
-    for (const good of ["ArchitectureTest#sideEffectsStayInTheirModules", "INJ-01", "scripts/install.sh#SHA256SUMS",
+    for (const good of ["ArchitectureTest#theIsolateClassesUseNoProcessNetworkOrMcpCode", "INJ-01", "scripts/install.sh#SHA256SUMS",
       "ThreatModelTest#theCheckCatchesReferencesThatRotted"]) expect(problem(good), good).toBeNull();
   });
 });

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { forModel, type AgentEngine } from "../../src/engine/agentengine.ts";
-import { Clock, Engine, NO_SCOPE, PROFILES, type Host, type Options } from "../../src/engine/engine.ts";
+import { Clock, Engine, noScope, PROFILES, type Host, type Options } from "../../src/engine/engine.ts";
 import { MB, texts } from "../../src/engine/wire.ts";
+import { limitNow } from "../../src/events/memorylimit.ts";
 import { ENGINE, engine, files } from "../support/engine.ts";
 
 const open: AgentEngine[] = [];
@@ -224,7 +225,7 @@ describe("the host's side", () => {
     await run({ without: "bubblewrap is not installed" });
     expect(said).toEqual([]);
     await run({});
-    if (process.platform === "linux") expect(said).toEqual([NO_SCOPE]);
+    if (process.platform === "linux") expect(said).toEqual([noScope(limitNow())]);
   });
   test("a call ends when its engine has died, also while the clock stands still", async () => {
     let aborted = false;

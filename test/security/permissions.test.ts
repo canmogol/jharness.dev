@@ -309,7 +309,7 @@ describe("ReviewerGateTest", () => {
   test("a reviewer that fails allows nothing (new here)", async () => {
     const e = engine("auto", "once");
     e.reviewer = { review: () => Promise.reject(new Error("model down")) };
-    expect(e.decide(W)).rejects.toThrow("model down");
+    await expect(e.decide(W)).rejects.toThrow("model down");
   });
 });
 

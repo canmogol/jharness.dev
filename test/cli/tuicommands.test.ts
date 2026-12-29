@@ -12,12 +12,12 @@ import { Outbox } from "../../src/cli/terminal.ts";
 import { load } from "../../src/config/settings.ts";
 import { THEMES } from "../../src/config/uisettings.ts";
 import { js, logged, type Setup } from "../agent/opened.ts";
+import { runsUntil } from "../support/agentwaits.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
 import { until } from "../support/until.ts";
 import { plain, times, Ui, type Key } from "./ui.ts";
 
 afterEach(cleanUp);
-const spinUntil = (what: string): string => `for (let i = 0; i < 400 && !(${what}); i++) { const t = Date.now(); while (Date.now() - t < 50) {} }`;
 const all = (sc: string, ...parts: string[]): void => { for (const s of parts) expect(sc).toContain(s); };
 const none = (sc: string, ...parts: string[]): void => { for (const s of parts) expect(sc).not.toContain(s); };
 const choices = (cmd: string, before: string[], session: Session | null, blocks: number[] = []): Promise<string[]> => argChoices(cmd, before,
@@ -33,7 +33,7 @@ describe("TuiTest", () => {
   test("agentsAndStopCommands", async () => {
     // Main spins until the subagent took its reply, an endless loop.
     const [sc] = await lines("go\n/agents\n/agents sub-1\n/agents sub-9\n/undo\n/stop sub-9\n/stop all\n/stop all\n/agents\n/exit\n", { replies: [
-      js(`api.spawnAgent({task: 'spin   forever', background: true}); ${spinUntil("JSON.parse(api.agents())[0].steps >= 1")} 'running'`), js("while (true) {}"),
+      js(`api.spawnAgent({task: 'spin   forever', background: true}); ${runsUntil("JSON.parse(api.agents())[0].steps >= 1")} 'running'`), js("while (true) {}"),
       "Started it."] });
     all(sc, "▸ [sub-1] started in the background: spin forever", "events of sub-1 (jharness log --agent sub-1 shows all):", "[sub-1]  subagent.started",
       "No subagent sub-9 in this session. Subagents: sub-1.",
@@ -99,7 +99,7 @@ describe("TuiTest", () => {
       { after: ({ session }) => expect(session.plans.list("main").map(t => `${t.status} ${t.text}`)).toEqual(["done read the code", "pending fix it"]) });
     all(sc, `Changed main's todo list: added "read the code". The agent is told.`, `Changed main's todo list: marked 1 "read the code" done.`,
       "/todos: no item 9; the list has 1 to 2. Usage: /todos [AGENT] [add TEXT | done N | remove N]", "/todos: no agent sub-9 in this session.");
-    expect(sc).toMatch(/  1\.  ✓ read the code\n  2\.  ☐ fix it/);
+    expect(sc).toMatch(/ {2}1\. {2}✓ read the code\n {2}2\. {2}☐ fix it/);
   });
   test("pluginsCommand", async () => {
     const u = new Ui({ input: "/plugins\n/plugins note\n/plugins note redo\n/plugins note ask\n\n/plugins off note\n/plugins nope\n/extensions " +
@@ -191,7 +191,7 @@ describe("TuiTest", () => {
   });
   const sub = (name: string, customAgent: string, status: string): SubagentInfo =>
     ({ name, task: "t", customAgent, model: "m", modelId: "m", background: true, status, steps: 1, durationMs: 5, open: true, mode: "ask", current: "",
-    replyLine: "" }) as unknown as SubagentInfo;
+    replyLine: "" });
   test("tabOffersOneNamePerSubagent", () => {
     const reviewer = sub("sub-1", "code-reviewer", "running");
     expect(subagentChoices([reviewer]), "not sub-1 too").toEqual(["code-reviewer"]);
@@ -477,7 +477,10 @@ describe("TuiTest", () => {
         if (folder) symlinkSync(join(home, ".jharness"), join(root, ".jharness")); else symlinkSync(general, join(dir(root, ".jharness"), "network.rules"));
       } });
       expect(readFileSync(join(u.opened.home, ".jharness/network.rules"), "utf8")).toBe("allow kept.example.com\n");
-      expect(times(sc, "is a link")).toBe(2);
+      // On Linux the start says besides that no program runs beside a folder that is a link.
+      const stops = folder && process.platform === "linux" ? 1 : 0;
+      expect(times(sc, "is a link")).toBe(2 + stops);
+      expect(times(sc, "Git, builds and other programs can't run here")).toBe(stops);
       none(sc, "Added ", "Removed ");
     }
   });

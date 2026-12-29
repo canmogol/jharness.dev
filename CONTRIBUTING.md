@@ -35,7 +35,7 @@ Every kind of test and check, what it catches, where it runs and how to run it l
 
 ### Code conventions
 
-- The rules of the one thread and of the folders are in [product/architecture.md](product/architecture.md); `test/architecture.test.ts` checks what may import what.
+- The rules of the one thread and of the folders are in [product/architecture.md](product/architecture.md); `test/architecture.test.ts` checks what may import what, and `bunfig.toml` says what each file may do. `scripts/code-checks.sh` runs these checks.
 - In tests, wait with `until` for what must become true. A wait for time itself says why.
 - A change to the event stream or the terminal's screen updates its golden files on purpose: `JHARNESS_GOLDEN_UPDATE=1`, then review the diff ([golden-tests.md](docs/testing/golden-tests.md)).
 

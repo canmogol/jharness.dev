@@ -6,7 +6,7 @@ import { Kept } from "../../src/cli/output.ts";
 import { run as program } from "../../src/cli/program.ts";
 import { parse, write, type Fields } from "../../src/events/json.ts";
 import { tempFolder } from "../../src/events/files.ts";
-import { operations } from "../../src/process/gitoperations.ts";
+import { operations } from "../../src/process/gitrequest.ts";
 import { TrustStore } from "../../src/security/truststore.ts";
 import { TEST_ENGINE } from "../agent/opened.ts";
 import { cleanUp, file } from "../support/help.ts";

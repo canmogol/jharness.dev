@@ -15,7 +15,7 @@ const object = (v: unknown): v is Fields => typeof v === "object" && v !== null;
 /** A field of the call as text, or null when it isn't there. */
 const text = (op: Operation, name: string): string | null => {
   const v = op.detail?.[name];
-  return v === undefined || v === null ? null : String(v);
+  return v === undefined || v === null ? null : `${v as string}`;
 };
 /** Spec 079: api.moveFile, whose detail has the source as `from` and the target as `path`. */
 const moves = (op: Operation): boolean => op.kind === "write" && text(op, "from") !== null && text(op, "path") !== null;

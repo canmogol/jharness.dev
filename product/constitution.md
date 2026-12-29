@@ -82,4 +82,4 @@ Copy this into each feature's `plan.md` and answer every line.
 
 - `bun check` and all tests pass; the hostile and escape suites pass on the built programs when the engine changed.
 - The comparison with 0.0.6 (`compare/`) passes for the parts that changed, or the spec names the difference.
-- No `fetch`, socket, `Bun.spawn` or `node:child_process` outside their owning modules (`test/architecture.test.ts`).
+- No `fetch`, socket, `Bun.spawn` or `node:child_process` outside their owning modules (`bunfig.toml`, `test/lint.test.ts`).

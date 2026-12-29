@@ -10,6 +10,7 @@ import { levelOf } from "../../src/events/eventlevel.ts";
 import type { HostClock } from "../../src/events/clock.ts";
 import type { Fields } from "../../src/events/json.ts";
 import { open, TEST_ENGINE, type Opened, type Setup } from "../agent/opened.ts";
+import { letGo } from "../support/agentwaits.ts";
 import { until } from "../support/until.ts";
 import { Vt } from "../support/vt.ts";
 
@@ -55,9 +56,12 @@ export const HOLD = /\x1b7\x1b\[r\x1b8(?:\x1bD)+\x1b\[\d+A\x1b7\x1b\[1;\d+r\x1b8
 export const times = (s: string, part: string): number => s.split(part).length - 1;
 export const wait = (ms: number): (() => boolean) => { let end = 0; return () => performance.now() > (end ||= performance.now() + ms); };
 
+/** A key that is none: lets the agent code go that waits for this name (`runsUntilLetGo`). */
+export const lets = (u: Ui, name?: string) => (): boolean => { letGo(u.opened.root, name); return true; };
+
 let made = 0;
 export const event = (agent: string, type: string, body: Fields = {}, turn = 1): Event =>
-  ({ id: `e-${++made}`, ts: new Date().toISOString(), session: "s", agent, turn, source: "host", type, body, level: levelOf(agent, type, body) }) as Event;
+  ({ id: `e-${++made}`, ts: new Date().toISOString(), session: "s", agent, turn, source: "host", type, body, level: levelOf(agent, type, body) });
 
 /** What is typed: strings, and conditions that hold the rest back until they are true. */
 export type Key = string | (() => boolean);

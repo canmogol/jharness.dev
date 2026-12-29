@@ -124,7 +124,7 @@ export function manifest(json: string): Manifest {
     `file.*, or *`);
   if (tools !== undefined && (!Array.isArray(tools) || tools.length > MAX_TOOLS)) throw new Error(`plugin.json: "tools" must be a list of at most ` +
     `${MAX_TOOLS} api methods`);
-  for (const t of tools as Exact[] | undefined ?? []) {
+  for (const t of tools ?? []) {
     if (typeof t !== "string" || !TOOL.test(t)) throw new Error(`plugin.json: ${write(t)} is not an api method name`);
     if (BARRED.includes(t)) throw new Error(`plugin.json: plugins can't use api.${t} (messages to agents go only through the user)`);
   }

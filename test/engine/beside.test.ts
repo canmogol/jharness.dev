@@ -28,18 +28,17 @@ describe("jharness without its engine", () => {
   };
   test("says once at the start what is missing, where, and what installs it", () => {
     const { code, err } = run(alone), told = err.split("\n").filter(l => l.includes("must lie side by side"));
-    expect(code).toBe(1);
-    expect(told, "at the start, and as the reason the run ended with").toHaveLength(2);
+    expect(code).toBe(2);
+    expect(told).toHaveLength(1);
     expect(told[0]).toStartWith("jharness: The agent can't run any code here");
     expect(told[0]).toContain(`jharness-engine is missing in ${join(at, "bin")}`);
     expect(told[0]).toEndWith(INSTALL);
-    expect(told[1]).toStartWith("jharness: stopped: no_action (agent code can't run here: jharness-engine is missing");
   });
   test("names the real folder behind a link, and gives a program that asks for JSON the reason", () => {
     const { code, out, err } = run(join(at, "link/jharness"), ["--output", "json"]);
-    expect(code).toBe(1);
+    expect(code).toBe(2);
     expect(err).toContain(`jharness-engine is missing in ${join(at, "bin")}`);
-    expect(JSON.parse(out)).toMatchObject({ stopReason: "no_action", exitCode: 1, error: expect.stringContaining("jharness-engine is missing in") });
+    expect(JSON.parse(out)).toMatchObject({ stopReason: "error", exitCode: 2, error: expect.stringContaining("jharness-engine is missing in") });
   });
   // Every name that the source writes in capitals, so also one that somebody adds, names a working engine, or its folder.
   test("takes no engine from the environment, the folder it is started in, the project or the home", () => {
@@ -54,7 +53,7 @@ describe("jharness without its engine", () => {
     for (const value of [engine, join(engine, "..")]) {
       const { code, err } = run(alone, [], { ...Object.fromEntries([...names].map(n => [n, value])), PATH: `${join(engine, "..")}:/usr/bin:/bin` });
       expect(err, value).toContain(`jharness-engine is missing in ${join(at, "bin")}`);
-      expect(code, value).toBe(1);
+      expect(code, value).toBe(2);
     }
   });
   test("names an engine that can't be one, and what is wrong with it", () => {
@@ -73,7 +72,7 @@ describe("jharness without its engine", () => {
       make();
       const { code, err } = run(alone);
       rmSync(engine, { recursive: true, force: true });
-      expect(code, what).toBe(1);
+      expect(code, what).toBe(2);
       expect(err.split("\n")[0]).toStartWith(`jharness: The agent can't run any code here, so it can't do its work: ${engine} ${what}.`);
       expect(err.split("\n")[0]).toEndWith(INSTALL);
     }

@@ -67,8 +67,8 @@ describe("EventStreamGoldenTest", () => {
       expect(await s.turn(prompt)).toMatchObject({ stopReason: "done" });
       await s.close();
       validLog(s.session.logPath);
-      // Two things differ by platform: which sandbox the system has, and the estimate over a system prompt that names it.
-      const lines = readFileSync(s.session.logPath, "utf8").split("\n").filter(l => !l.includes('"type":"sandbox.os"'));
+      // Three things differ by machine: which sandbox the system has, the estimate over a system prompt that names it, and a memory limit.
+      const lines = readFileSync(s.session.logPath, "utf8").split("\n").filter(l => !/"type":"(?:sandbox\.os|memory\.limit)"/.test(l));
       Golden.check(join(import.meta.dir, "golden-events"), name + ".jsonl", Golden.events(lines, [[s.root, "<ws>"], [s.home, "<home>"], [s.tmp, "<tmp>"]], ["contextTokens"]));
     }
   });
@@ -166,7 +166,7 @@ describe("ProxyWiringTest", () => {
     await using s = await open({ settings: write({ offline: true, models }), profile: "lan", prompter: null });
     const { rules } = s.session.proxy;
     expect(automatic(s)).toEqual(["allow 192.168.68.140:1234", "allow [::1]:11434"]);
-    expect(decide(rules, "api.anthropic.com", 443, Address.literal("160.79.104.10")!)).toMatchObject({ action: "deny", reason: expect.stringMatching(/^offline mode/) });
+    expect(decide(rules, "api.anthropic.com", 443, Address.literal("160.79.104.10"))).toMatchObject({ action: "deny", reason: expect.stringMatching(/^offline mode/) });
     expect(readFileSync(s.session.logPath, "utf8").split("\n")[0]).toContain('"offline":true');
   });
   test("missingGitSecretStopsStartUp", async () => {

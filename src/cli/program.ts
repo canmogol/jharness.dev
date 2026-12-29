@@ -1,5 +1,5 @@
-// The jharness command. Exit codes: 0 done, 1 a turn that failed or was stopped, 2 a wrong command line, settings or files, 3 an internal error with a crash
-// report (spec 021), and 128 and its number for a signal.
+// The jharness command. Exit codes: 0 done, 1 a turn that failed or was stopped, 2 a wrong command line, settings or files, or a -p run where no agent
+// code can run (spec 247), 3 an internal error with a crash report (spec 021), and 128 and its number for a signal.
 import type { AgentDefinition } from "../agent/agentdefinition.ts";
 import { DefinitionDeny } from "../agent/denieddefinitions.ts";
 import { resolve as agentNamed } from "../agent/agentdefinition.ts";

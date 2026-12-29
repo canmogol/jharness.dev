@@ -117,8 +117,8 @@ describe("api.tool", () => {
     fx.bus.subscribe(e => {
       if (e.type !== "process.started") return;
       swapped = true;
-      renameSync(fx.path(name!), fx.path("was"));
-      symlinkSync(to!, fx.path(name!));
+      renameSync(fx.path(name), fx.path("was"));
+      symlinkSync(to, fx.path(name));
     });
     const r = await call(fx.services(undefined, { builds: b }), "tool", ["t", JSON.stringify({ ...RUN, background, ...what === "folder"
       && { folder: "one" } })]);

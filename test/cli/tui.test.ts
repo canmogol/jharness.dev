@@ -19,15 +19,13 @@ import { seed, userFolder } from "../../src/process/tooldefinitions.ts";
 import { Styler } from "../../src/cli/styler.ts";
 import type { Operation } from "../../src/security/operation.ts";
 import { js, logged } from "../agent/opened.ts";
+import { letGo, runsUntil, runsUntilLetGo } from "../support/agentwaits.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
 import { until } from "../support/until.ts";
 import { Cli } from "./help.ts";
-import { event, Fake, live, plain, times, Ui, wait } from "./ui.ts";
+import { event, Fake, lets, live, plain, times, Ui, wait } from "./ui.ts";
 
 afterEach(cleanUp);
-/** For the agent's code: waits, looking every 50 ms, until something is true of the subagents. */
-const spinUntil = (what: string): string => `for (let i = 0; i < 400 && !(${what}); i++) { const t = Date.now(); while (Date.now() - t < 50) {} }`;
-const spin = (ms: number): string => `const t = Date.now(); while (Date.now() - t < ${ms}) {}`;
 const agents = "JSON.parse(api.agents())";
 const NO_AUTO = '{"agent": {"autoTurns": 0}}';
 const op = (api: string, kind: Operation["kind"], summary: string, detail: Fields = {}): Operation => ({ api, kind, summary, detail });
@@ -218,9 +216,12 @@ describe("TuiTest", () => {
   });
   test("followShowsABackgroundSubagentLive", async () => {
     // Main waits until the subagent's first step runs, so that it takes its reply before main's next.
-    const sc = await new Ui({ input: "go\n/follow sub-9\n/follow\n/follow sub-1\n/agents\n/exit\n" }).run({ settings: NO_AUTO, replies: [
-      js(`api.spawnAgent({task: 'count to two', background: true});\n${spinUntil(agents + "[0].steps >= 1")}\n'ok'`), js(spin(2000) + "\n'slept'"),
-      "Started it.", "Sub says hi.\nAll done."] });
+    const u = new Ui({ input: "go\n/follow sub-9\n/follow\n/follow sub-1\n/agents\n/exit\n" }), sc = await u.run({ settings: NO_AUTO, replies: [
+      js(`api.spawnAgent({task: 'count to two', background: true});\n${runsUntil(agents + "[0].steps >= 1")}\n'ok'`), js(runsUntilLetGo() + "\n'slept'"),
+      "Started it.", "Sub says hi.\nAll done."] }, { also: async () => {
+      await until("/follow sub-1", u.shows("Following sub-1"));
+      letGo(u.opened.root);
+    } });
     expect(sc).toContain("No subagent sub-9 in this session. Running: sub-1.");
     const at = sc.indexOf("Following sub-1 (count to two, 1 step so far)."), watched = sc.slice(at);
     expect(at).toBeGreaterThan(0);
@@ -230,8 +231,9 @@ describe("TuiTest", () => {
     expect(sc.slice(0, at), "not shown before /follow").not.toContain("Sub says hi.");
   });
   test("followWatchesAForegroundSubagent", async () => {
-    const u: Ui = new Ui({ keys: ["go\r", () => u.screen.includes("[sub-1] started"), "/follow sub-1\r", () => settled(), "/exit\r"] }), settled = u.settled();
-    await u.run({ settings: '{"permissions": {"mode": "accept-edits"}}', replies: [js("api.spawnAgent({task: 'write a'})"), js(spin(1500) + "\n'slept'"),
+    const u: Ui = new Ui({ keys: ["go\r", () => u.screen.includes("[sub-1] started"), "/follow sub-1\r", () => u.shows("Following sub-1")(), () => lets(u)(),
+      () => settled(), "/exit\r"] }), settled = u.settled();
+    await u.run({ settings: '{"permissions": {"mode": "accept-edits"}}', replies: [js("api.spawnAgent({task: 'write a'})"), js(runsUntilLetGo() + "\n'slept'"),
       js("api.writeFile('a.txt', 'from sub\\n')"), "Wrote a.txt.", "Sub-1 wrote it."] });
     const sc = u.plain, at = sc.indexOf("Following sub-1 (write a"), before = sc.slice(0, at), watched = sc.slice(at);
     expect(at).toBeGreaterThan(0);
@@ -243,7 +245,7 @@ describe("TuiTest", () => {
   test("switchTalksToASubagent", async () => {
     const u = new Ui({ input: "go\n/switch sub-9\n/switch sub-1\nblue\ny\n/agents\n/switch main\n/exit\n" }),
       sc = await u.run({ settings: NO_AUTO, interactive: true, replies: [
-      js(`api.spawnAgent({task: 'pick a color', background: true});\n${spinUntil(agents + "[0].status !== 'running'")}\n'started'`), "Which color?",
+      js(`api.spawnAgent({task: 'pick a color', background: true});\n${runsUntil(agents + "[0].status !== 'running'")}\n'started'`), "Which color?",
       "It asks which color.",
       js("api.writeFile('c.txt', 'blue')"), "Saved blue."] });
     for (const s of ["No subagent sub-9 in this session. Subagents: sub-1.",
@@ -253,7 +255,7 @@ describe("TuiTest", () => {
     expect(readFileSync(join(u.opened.root, "c.txt"), "utf8")).toBe("blue");
   });
   const SAVES = { settings: NO_AUTO, interactive: true,
-    replies: [js(`api.spawnAgent({task: 'save c', background: true});\n${spinUntil(agents + "[0].status === 'waiting'")}\n${agents}[0].status`),
+    replies: [js(`api.spawnAgent({task: 'save c', background: true});\n${runsUntil(agents + "[0].status === 'waiting'")}\n${agents}[0].status`),
     js("api.writeFile('c.txt', 'saved')"), "Started it.", "Saved c.txt."] };
   test("aHeldQuestionIsAnsweredThroughSwitch", async () => {
     const u = new Ui({ input: "go\n/agents\n/switch sub-1\ny\n/switch main\n/exit\n" }), sc = await u.run(SAVES);
@@ -273,7 +275,7 @@ describe("TuiTest", () => {
   });
   test("aFinishedSubagentStartsAMainTurn", async () => {
     const u = new Ui({ input: "go\n" }),
-      sc = await u.run({ replies: [js(`api.spawnAgent({task: 'count TODOs', background: true});\n${spinUntil(agents + "[0].status !== 'running'")}\n'started'`),
+      sc = await u.run({ replies: [js(`api.spawnAgent({task: 'count TODOs', background: true});\n${runsUntil(agents + "[0].status !== 'running'")}\n'started'`),
       "Found 3 TODOs.", "Started it.", "sub-1 found 3 TODOs."] });
     const notice = sc.indexOf("▸ the main agent goes on with the finished subagents' replies (Esc stops it)");
     expect(notice).toBeGreaterThan(sc.indexOf("Started it."));
@@ -286,9 +288,12 @@ describe("TuiTest", () => {
     // The prompt waits for the user until the subagent wakes it.
     const w = new Ui({ input: "", open: true });
     const sc = await w.run({ replies: [
-      js(`api.spawnAgent({task: 'slow job', background: true});\n${spinUntil(`${agents}[0].steps >= 1 || ${agents}[0].status !== 'running'`)}\n'started'`),
-      js(spin(1500) + "\n'slept'"), "Started it.", "The slow job is done.", "It finished."] }, { also: async () => {
+      js(`api.spawnAgent({task: 'slow job', background: true});\n${runsUntil(`${agents}[0].steps >= 1 || ${agents}[0].status !== 'running'`)}\n'started'`),
+      js(runsUntilLetGo() + "\n'slept'"), "Started it.", "The slow job is done.", "It finished."] }, { also: async () => {
       w.term.input.type("go\n");
+      const idle = w.settled();
+      await until("the prompt after the first turn", () => w.screen.includes("Started it.") && idle());
+      letGo(w.opened.root);
       await until('"It finished." on the screen', () => w.screen.includes("It finished."));
       w.term.input.type("/exit\n");
     } });
@@ -296,7 +301,7 @@ describe("TuiTest", () => {
     expect(sc).not.toContain("[interrupted]");
   });
   test("automaticTurnsStopAtTheLimit", async () => {
-    const spawn = js(`api.spawnAgent({task: 'job', background: true});\n${spinUntil(`!${agents}.some(a => a.status === 'running')`)}\n'started'`),
+    const spawn = js(`api.spawnAgent({task: 'job', background: true});\n${runsUntil(`!${agents}.some(a => a.status === 'running')`)}\n'started'`),
       u = new Ui({ input: "go\nthanks\n" });
     const sc = await u.run({ settings: '{"agent": {"autoTurns": 1}}', replies: [spawn, "first job done", "Started one.", spawn, "second job done",
       "Started another.", "Both are done."] });
@@ -309,7 +314,7 @@ describe("TuiTest", () => {
   });
   test("thePromptStartsAtTheBottom", async () => {
     // The cursor is on row 5 of 50, so it moves down 43 rows to row 48, for the thin line, with the input on row 49; keys around the answer reach the prompt.
-    const u = new Ui({ keys: [() => u.term.text.includes("\x1b[6n"), "he\x1b[5;1Rllo\r"] }) as Ui, sc = await u.run({ replies: ["Hi."] });
+    const u = new Ui({ keys: [() => u.term.text.includes("\x1b[6n"), "he\x1b[5;1Rllo\r"] }), sc = await u.run({ replies: ["Hi."] });
     expect(/^\n*/.exec(sc.slice(sc.indexOf("\x1b[6n") + 4))![0].length, "moved to row 48").toBe(43);
     expect(prompts(u)).toEqual(["hello"]);
   });

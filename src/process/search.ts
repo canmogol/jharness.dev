@@ -2,7 +2,7 @@
 // relative to the workspace, sorted by path.
 import type { Timeouts } from "../config/timeouts.ts";
 import * as F from "../events/files.ts";
-import { parse, type Fields } from "../events/json.ts";
+import { parse } from "../events/json.ts";
 import * as P from "../events/paths.ts";
 import { inSlices, STEP } from "../events/slices.ts";
 import { isBuildFolder, type DenyList } from "../security/denylist.ts";
@@ -171,6 +171,7 @@ export class RipgrepSearch implements Search {
     const r = await this.#runner.run(this.#rg, args, this.#ws.root, this.#timeoutMs,
       { grants: grantsFor(open), filter: records, shown: r => inSlices(event(r)), shownArgs: this.#told(args) });
     if (records.failed) throw records.failed.why;
+    if (r.endedFor !== undefined) throw new OperationException("rg was ended: " + r.endedFor);
     if (r.timedOut) throw new OperationException(`rg timed out after ${Math.floor(this.#timeoutMs / 1000)} s`);
     return r;
   }
@@ -220,6 +221,11 @@ const UNREADABLE = "it couldn't look into everything";
 const LONG = 64 * 1024;
 /** What to do with a record: keep it as it is, leave it out, or put something in its place. */
 type Fate = boolean | string;
+/** A line of `rg --json`. A text that isn't UTF-8 has `bytes` in place of `text`. */
+interface RgLine {
+  readonly type?: string;
+  readonly data?: { readonly path?: { readonly text?: string }; readonly lines?: { readonly text?: string }; readonly line_number?: number | null; readonly submatches?: readonly unknown[] };
+}
 /**
  * rg's output, record by record as it comes, without what is hidden: so neither the limit of what is kept nor a count tells of that. Once something is a
  * record, what isn't one is left out too.
@@ -326,18 +332,18 @@ function* shownMatches(r: ProcessResult): Generator<void, string> {
   let out = "";
   for (const line of lines) {
     yield;
-    let j: any;
-    try { j = parse(line); }
+    let j: RgLine | null;
+    try { j = parse(line) as RgLine | null; }
     catch { continue; }
-    const path: unknown = j?.data?.path?.text;
+    const path = j?.data?.path?.text;
     if (typeof path !== "string") {
       if (j?.type === "summary") out += JSON.stringify({ data: { stats }, type: "summary" }) + "\n";
       continue;
     }
     if (files.add(path).size > EVENT_FILES) return out + MORE;
     out += line + "\n";
-    if (j.type === "match") { stats.matched_lines++; stats.matches += j.data.submatches?.length ?? 1; }
-    else if (j.type === "begin") stats.searches_with_match++;
+    if (j?.type === "match") { stats.matched_lines++; stats.matches += j.data!.submatches?.length ?? 1; }
+    else if (j?.type === "begin") stats.searches_with_match++;
   }
   return out;
 }
@@ -361,13 +367,13 @@ function* found(r: ProcessResult, max: number): Generator<void, Matches> {
     if (next < 0) next = full.length;
     yield;
     if (full[at] !== "{") continue;
-    let j: any;
-    try { j = parse(full.slice(at, next)); }
+    let j: RgLine | null;
+    try { j = parse(full.slice(at, next)) as RgLine | null; }
     catch { continue; } // the cut-off end of output too long to keep
     if (j?.type !== "match") continue;
     if (matches.length >= max) return { matches, truncated: true };
-    const { path, line_number, lines } = j.data as { path?: Fields; line_number?: number | null; lines?: Fields };
-    matches.push({ path: plain(String(path?.["text"] ?? "")), line: line_number ?? 0, text: clip(String(lines?.["text"] ?? "")) });
+    const { path, line_number, lines } = j.data!;
+    matches.push({ path: plain(path?.text ?? ""), line: line_number ?? 0, text: clip(lines?.text ?? "") });
   }
   return { matches, truncated: r.fullTruncated };
 }

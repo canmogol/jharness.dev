@@ -1,0 +1,170 @@
+# The rules of `bun lint`: Bun's defaults, those that need types, and what each module may do. A rule that is off has its reason beside it. The programs don't
+# read this file (build.sh).
+[lint]
+typeAware = true
+maxWarnings = 0
+# The browser page and the website are plain JavaScript with checks of their own; the rest is data.
+ignorePatterns = ["assets/**", "evals/**", "examples/**", "website/**"]
+
+[lint.rules]
+# Escapes, bells and NULs are what a terminal program looks for.
+no-control-regex = "off"
+# An error here says the other's words itself. A cause changes what the agent is told (src/host/api/call.ts), so it is given on purpose or not at all.
+preserve-caught-error = "off"
+# A function without `await` is `async` to answer a type that asks for a promise, and so that what it throws is a rejection.
+"@typescript-eslint/require-await" = "off"
+# What was caught, or an abort's reason, is passed on as it came.
+"@typescript-eslint/prefer-promise-reject-errors" = ["warn", { allowThrowingAny = true, allowThrowingUnknown = true }]
+
+# Tests and comparisons take apart JSON and other untyped answers on purpose; a wrong guess fails them.
+[[lint.overrides]]
+files = ["test/**", "compare/**"]
+[lint.overrides.rules]
+"@typescript-eslint/no-explicit-any" = "off"
+"@typescript-eslint/no-unsafe-argument" = "off"
+"@typescript-eslint/no-unsafe-assignment" = "off"
+"@typescript-eslint/no-unsafe-call" = "off"
+"@typescript-eslint/no-unsafe-member-access" = "off"
+"@typescript-eslint/no-unsafe-return" = "off"
+"@typescript-eslint/no-base-to-string" = "off"
+"@typescript-eslint/restrict-plus-operands" = "off"
+"@typescript-eslint/restrict-template-expressions" = "off"
+# They replace a method and call the original with `.call`, and take the helpers of a stand-in out of it.
+"@typescript-eslint/unbound-method" = "off"
+# They run pieces of the page's script.
+"@typescript-eslint/no-implied-eval" = "off"
+
+# Halves of a script, put together with the page's own.
+[[lint.overrides]]
+files = ["test/cli/golden/*.js"]
+[lint.overrides.rules]
+no-undef = "off"
+no-unused-vars = "off"
+
+# What only its owning module may do (constitution, Articles III to V). What isn't named here is refused, also what a new Bun brings. The files below may do
+# more: each has a list with that name too, as the rules of an override replace these. test/lint.test.ts holds all of it to its word.
+[[lint.overrides]]
+files = ["src/**"]
+[lint.overrides.rules]
+no-restricted-globals = ["error", "fetch", "WebSocket", "EventSource", "XMLHttpRequest", "eval", "Function", "ShadowRealm", "globalThis", "global", "self", "Worker", "WebAssembly", "require", "module"]
+no-restricted-imports = ["error", { patterns = [{ regex = '^(?!\.\.?/|node:(async_hooks|crypto|fs|fs/promises|os|path|stream|util)$)', allowTypeImports = true, message = "Only its owner may load this module." }] }]
+no-restricted-properties = ["error",
+  { object = "Bun", allowProperties = ["CryptoHasher", "main", "peek", "sleep", "sleepSync", "stdin", "version", "which", "zstdDecompressSync"], message = "Only its owner may use this part of Bun." },
+  { object = "process", allowProperties = ["arch", "argv", "cwd", "execPath", "exit", "exitCode", "getuid", "memoryUsage", "off", "on", "once", "pid", "platform", "stderr", "stdin", "stdout"], message = "Only its owner may use this part of process." }]
+"bun/no-restricted-text" = ["error", { patterns = [{ pattern = '^(/bin/|/usr/bin/)?(sh|bash|dash|zsh|ksh|mksh|csh|tcsh|fish|ash|cmd|cmd\.exe|powershell|powershell\.exe|pwsh)$', in = ["strings", "templates"], message = "No shell." }] }]
+no-restricted-syntax = ["error",
+  { selector = ':not(MemberExpression, Property, PropertyDefinition, TSPropertySignature, TSQualifiedName) > Identifier[name=/^(Bun|process)$/], :matches(Property, PropertyDefinition) > Identifier.value[name=/^(Bun|process)$/], :matches(MemberExpression, Property, PropertyDefinition)[computed=true] > Identifier[name=/^(Bun|process)$/]', message = "Bun and process only by the name of a part: Bun.sleep, process.pid." },
+  { selector = ':not(MemberExpression) > MetaProperty[meta.name="import"], MemberExpression[object.type="MetaProperty"]:not([computed=false][property.name=/^(main|path|url)$/])', message = "Of import.meta only main, path and url." },
+  { selector = 'ImportExpression:not([source.value=/^\.\.?\/[\w.\/-]+$/])', message = "import() only of a file of ours, by its name." },
+  { selector = ':not(BinaryExpression, MemberExpression[property.name="name"]) > MemberExpression[property.name="constructor"], Property[key.name="constructor"], :not(CallExpression[callee.name="defineProperty"]) > Literal[value="constructor"]', message = "A constructor leads to code from text." },
+  { selector = ':not(MemberExpression[object.callee.name="userInfo"]) > Identifier[name="homedir"], Literal[value="homedir"]', message = "os.homedir() follows $HOME: userInfo().homedir asks the user database." },
+  { selector = 'Identifier[name=/^(rejectUnauthorized|checkServerIdentity|NODE_TLS_REJECT_UNAUTHORIZED)$/], Literal[value=/rejectUnauthorized|checkServerIdentity|NODE_TLS_REJECT_UNAUTHORIZED/], TemplateElement[value.raw=/rejectUnauthorized|checkServerIdentity|NODE_TLS_REJECT_UNAUTHORIZED/]', message = "TLS checks stay on." },
+  { selector = ':not(CallExpression[callee.name="f"]) > Identifier[name="require"]', message = "Nothing is loaded by require; the engine's program only hands it to the code of its escape test." },
+  { selector = '[declare=true], ImportDeclaration:not([importKind!="type"][source.value="node:worker_threads"]) > * > Identifier.local[name=/^(fetch|WebSocket|EventSource|XMLHttpRequest|eval|Function|ShadowRealm|globalThis|global|self|Worker|WebAssembly|require|module)$/], ImportSpecifier[importKind="type"] > Identifier.local[name="Worker"]', message = "A name that is only declared, or a type's, hides the real one from the rules on globals." },
+  { selector = ':matches(ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration, ImportExpression)[source.value=/(^|\/)(assets|examples)\//]:not(:has(ImportAttribute[value.value=/^(text|file|json)$/]))', message = "What lies in assets and examples is data: with { type: \"text\" }, file or json." },
+  { selector = 'MemberExpression[object.name="globalThis"], VariableDeclarator[init.name="globalThis"] > ObjectPattern', message = "What is behind globalThis goes by its own name." },
+  { selector = 'Property[key.name=/^(posix_spawnp?|v?fork|fexecve|popen|execv[ep]*|execl[ep]*|system|execveat)$/] > ObjectExpression > Property[key.name="args"]', message = "No process by a call of the C library." }]
+
+# They start processes, and end them.
+[[lint.overrides]]
+files = ["src/engine/engine.ts", "src/process/guard.ts"]
+[lint.overrides.rules]
+no-restricted-properties = ["error",
+  { object = "Bun", allowProperties = ["CryptoHasher", "main", "peek", "sleep", "sleepSync", "stdin", "version", "which", "zstdDecompressSync", "spawn"], message = "Only its owner may use this part of Bun." },
+  { object = "process", allowProperties = ["arch", "argv", "cwd", "execPath", "exit", "exitCode", "getuid", "memoryUsage", "off", "on", "once", "pid", "platform", "stderr", "stdin", "stdout", "kill"], message = "Only its owner may use this part of process." }]
+
+# The same; it asks `ps`, and reads and writes its children's descriptors.
+[[lint.overrides]]
+files = ["src/process/runner.ts"]
+[lint.overrides.rules]
+no-restricted-properties = ["error",
+  { object = "Bun", allowProperties = ["CryptoHasher", "main", "peek", "sleep", "sleepSync", "stdin", "version", "which", "zstdDecompressSync", "file", "spawn", "spawnSync"], message = "Only its owner may use this part of Bun." },
+  { object = "process", allowProperties = ["arch", "argv", "cwd", "execPath", "exit", "exitCode", "getuid", "memoryUsage", "off", "on", "once", "pid", "platform", "stderr", "stdin", "stdout", "kill"], message = "Only its owner may use this part of process." }]
+
+# It starts the program inside the sandbox, which reaches the proxy through it.
+[[lint.overrides]]
+files = ["src/process/bridge.ts"]
+[lint.overrides.rules]
+no-restricted-properties = ["error",
+  { object = "Bun", allowProperties = ["CryptoHasher", "main", "peek", "sleep", "sleepSync", "stdin", "version", "which", "zstdDecompressSync", "spawn"], message = "Only its owner may use this part of Bun." },
+  { object = "process", allowProperties = ["arch", "argv", "cwd", "execPath", "exit", "exitCode", "getuid", "memoryUsage", "off", "on", "once", "pid", "platform", "stderr", "stdin", "stdout"], message = "Only its owner may use this part of process." }]
+no-restricted-imports = ["error", { patterns = [{ regex = '^(?!\.\.?/|node:(async_hooks|crypto|fs|fs/promises|os|path|stream|util)$|node:net$)', allowTypeImports = true, message = "Only its owner may load this module." }] }]
+
+# They end one of their own, or stop with the terminal's job.
+[[lint.overrides]]
+files = ["src/cli/main.ts", "src/cli/microphone.ts", "src/cli/terminal.ts"]
+[lint.overrides.rules]
+no-restricted-properties = ["error",
+  { object = "Bun", allowProperties = ["CryptoHasher", "main", "peek", "sleep", "sleepSync", "stdin", "version", "which", "zstdDecompressSync"], message = "Only its owner may use this part of Bun." },
+  { object = "process", allowProperties = ["arch", "argv", "cwd", "execPath", "exit", "exitCode", "getuid", "memoryUsage", "off", "on", "once", "pid", "platform", "stderr", "stdin", "stdout", "kill"], message = "Only its owner may use this part of process." }]
+
+# The one that reads the environment.
+[[lint.overrides]]
+files = ["src/events/environment.ts"]
+[lint.overrides.rules]
+no-restricted-properties = ["error",
+  { object = "Bun", allowProperties = ["CryptoHasher", "main", "peek", "sleep", "sleepSync", "stdin", "version", "which", "zstdDecompressSync"], message = "Only its owner may use this part of Bun." },
+  { object = "process", allowProperties = ["arch", "argv", "cwd", "execPath", "exit", "exitCode", "getuid", "memoryUsage", "off", "on", "once", "pid", "platform", "stderr", "stdin", "stdout", "env"], message = "Only its owner may use this part of process." }]
+
+# The browser view.
+[[lint.overrides]]
+files = ["src/web/viewer.ts"]
+[lint.overrides.rules]
+no-restricted-properties = ["error",
+  { object = "Bun", allowProperties = ["CryptoHasher", "main", "peek", "sleep", "sleepSync", "stdin", "version", "which", "zstdDecompressSync", "serve"], message = "Only its owner may use this part of Bun." },
+  { object = "process", allowProperties = ["arch", "argv", "cwd", "execPath", "exit", "exitCode", "getuid", "memoryUsage", "off", "on", "once", "pid", "platform", "stderr", "stdin", "stdout"], message = "Only its owner may use this part of process." }]
+
+# The way out of everything that runs here.
+[[lint.overrides]]
+files = ["src/net/egressproxy.ts"]
+[lint.overrides.rules]
+no-restricted-imports = ["error", { patterns = [{ regex = '^(?!\.\.?/|node:(async_hooks|crypto|fs|fs/promises|os|path|stream|util)$|node:net$|node:dns/promises$)', allowTypeImports = true, message = "Only its owner may load this module." }] }]
+
+# The client that all requests go through.
+[[lint.overrides]]
+files = ["src/net/httpclient.ts"]
+[lint.overrides.rules]
+no-restricted-imports = ["error", { patterns = [{ regex = '^(?!\.\.?/|node:(async_hooks|crypto|fs|fs/promises|os|path|stream|util)$|node:net$|node:tls$)', allowTypeImports = true, message = "Only its owner may load this module." }] }]
+
+# A dev server's port, open on this computer.
+[[lint.overrides]]
+files = ["src/process/portforward.ts"]
+[lint.overrides.rules]
+no-restricted-imports = ["error", { patterns = [{ regex = '^(?!\.\.?/|node:(async_hooks|crypto|fs|fs/promises|os|path|stream|util)$|node:net$)', allowTypeImports = true, message = "Only its owner may load this module." }] }]
+
+# Calls of the system's libraries.
+[[lint.overrides]]
+files = ["src/cli/alsa.ts", "src/cli/macrecorder.ts", "src/cli/recording.ts", "src/engine/mac.ts", "src/engine/worker/lock.ts", "src/events/libc.ts"]
+[lint.overrides.rules]
+no-restricted-imports = ["error", { patterns = [{ regex = '^(?!\.\.?/|node:(async_hooks|crypto|fs|fs/promises|os|path|stream|util)$|bun:ffi$)', allowTypeImports = true, message = "Only its owner may load this module." }] }]
+
+# What runs agent code, in the engine's locked process.
+[[lint.overrides]]
+files = ["src/engine/worker/worker.ts"]
+[lint.overrides.rules]
+no-restricted-globals = ["error", "fetch", "WebSocket", "EventSource", "XMLHttpRequest", "eval", "ShadowRealm", "globalThis", "global", "self", "Worker", "WebAssembly", "module"]
+no-restricted-imports = ["error", { patterns = [{ regex = '^(?!\.\.?/|node:(async_hooks|crypto|fs|fs/promises|os|path|stream|util)$|node:vm$|bun:jsc$)', allowTypeImports = true, message = "Only its owner may load this module." }] }]
+
+# It takes agent code's global object apart.
+[[lint.overrides]]
+files = ["src/engine/worker/realm.js"]
+[lint.overrides.rules]
+no-restricted-globals = ["error", "fetch", "WebSocket", "EventSource", "XMLHttpRequest", "eval", "Function", "ShadowRealm", "global", "self", "Worker", "WebAssembly", "require", "module"]
+
+# The local reviewer's threads.
+[[lint.overrides]]
+files = ["src/reviewer/crew.ts", "src/reviewer/worker.ts"]
+[lint.overrides.rules]
+no-restricted-imports = ["error", { patterns = [{ regex = '^(?!\.\.?/|node:(async_hooks|crypto|fs|fs/promises|os|path|stream|util)$|node:worker_threads$)', allowTypeImports = true, message = "Only its owner may load this module." }] }]
+
+# The local reviewer's module and its memory.
+[[lint.overrides]]
+files = ["src/reviewer/kernel.ts", "src/reviewer/laya.ts"]
+[lint.overrides.rules]
+no-restricted-globals = ["error", "fetch", "WebSocket", "EventSource", "XMLHttpRequest", "eval", "Function", "ShadowRealm", "globalThis", "global", "self", "Worker", "require", "module"]
+
+# It names the shells to refuse them.
+[[lint.overrides]]
+files = ["src/process/tooldefinition.ts"]
+[lint.overrides.rules]
+"bun/no-restricted-text" = "off"

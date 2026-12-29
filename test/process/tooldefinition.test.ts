@@ -447,7 +447,7 @@ describe("ToolDefinitionTest", () => {
     cut("    \"crate\": {", "    \"package\": {", "    \"crate\": { \"type\": \"flag\", \"args\": [\"--x\"] },\n");
     cargo = cargo.replace("\"args\": [\"fetch\", \"{locked}\"]", "\"args\": [\"fetch\", \"{locked}\", \"{crate}\"]");
     file(folder + "/cargo.json", cargo);
-    parse("cargo", cargo.replace(/    "version": \{\n[^]*?\n    \},\n/, "").replace(/    "dev": .*\n/, ""), "user", "c", "h");
+    parse("cargo", cargo.replace(/ {4}"version": \{\n[^]*?\n {4}\},\n/, "").replace(/ {4}"dev": .*\n/, ""), "user", "c", "h");
     expect(T.update(home, "cargo").error).toContain("\"crate\" has another type");
     expect(read("cargo")).toBe(cargo);
     // A missing file, or an unedited one, gets the shipped file.

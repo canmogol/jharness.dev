@@ -5,6 +5,7 @@ import { EventBus, type Event, type Origin } from "../../src/events/bus.ts";
 import { ChildSandbox } from "../../src/process/childsandbox.ts";
 import { Executable } from "../../src/process/executables.ts";
 import { sessionPolicy, type Policy } from "../../src/process/policy.ts";
+import { above, type Proc } from "../../src/process/sharedproc.ts";
 import { ProcessRunner, type ProcessResult, type RunOptions } from "../../src/process/runner.ts";
 import { dir, file, goesAfterTheTest, temp } from "./help.ts";
 
@@ -44,6 +45,9 @@ export async function sandbox(p: Policy): Promise<ChildSandbox> {
   expect(s.reason).toBeNull();
   return s;
 }
+
+/** The /proc its children get, for a test that builds bubblewrap's arguments itself. */
+export const procOf = (s: ChildSandbox): Proc => s.proc === "shared" ? above() : "new";
 
 let scripts = 0;
 /** A test-only script; production code can only resolve git, rg and the tools of definitions. */

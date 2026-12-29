@@ -1,5 +1,5 @@
 // What api.todos, proposePlan, mode, commands, functions, agents, skills and requestMount need of the session. The agent module
-// implements it; `NOT_HERE` answers for what a session doesn't have.
+// implements it.
 //
 // A change is made in two steps. The first checks the request, before the user is asked, and throws for a bad one; it returns the
 // question's `summary` and its detail. The second makes the change after the user's yes. `asked` is the detail the question showed.
@@ -56,16 +56,3 @@ export interface Planning {
   skillChange(json: string | null): Later<Fields>;
   applySkillChange(json: string | null, asked: Fields): Later<string>;
 }
-
-const not = (what: string) => (): never => { throw new Error(what + " in this session"); };
-const missing = (method: string) => not(method + " is not available"), fixed = (what: string) => not(what + " can't be changed");
-/** Everything but `todos` and `proposePlan`, for a session without it: spread it into an implementation. */
-export const NOT_HERE: Omit<Planning, "todos" | "proposePlan"> = {
-  guide: () => null,
-  mode: missing("mode"),
-  commands: missing("commands"), commandChange: fixed("commands"), applyCommandChange: fixed("commands"),
-  mountRequest: missing("requestMount"), applyMount: missing("requestMount"),
-  customAgents: missing("customAgents"), agentChange: fixed("agents"), applyAgentChange: fixed("agents"),
-  functions: missing("functions"), functionChange: fixed("functions"), applyFunctionChange: fixed("functions"),
-  skills: missing("skills"), skill: missing("skill"), skillChange: fixed("skills"), applySkillChange: fixed("skills"),
-};

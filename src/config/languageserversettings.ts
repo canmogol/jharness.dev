@@ -100,8 +100,6 @@ const SHIPPED = from({
   },
 }) as Obj;
 
-/** The servers that are turned on. */
-export const enabled = (s: LanguageServerSettings): LanguageServer[] => [...s.values()].filter(x => x.enabled);
 
 /** The names a project may refer to: the shipped servers' and those in the user's own section. */
 export const knownNames = (user: Node | undefined): Set<string> => new Set([...SHIPPED.keys(), ...isObject(user) ? user.keys() : []]);

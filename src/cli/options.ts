@@ -30,7 +30,7 @@ export interface Options {
   readonly home?: string;
 }
 /** What a subcommand was given; each reads its own names of it. */
-export type Given = Readonly<Record<string, string | number | true | "false" | readonly string[] | undefined>>;
+export type Given = Readonly<Record<string, string | number | true | readonly string[] | undefined>>;
 /** Which command: "" is jharness itself. */
 export type Name = "" | "log" | "models" | "tools" | "usage" | "view";
 /** What the command line asks for: a run, a command's help or the version, a subcommand with its own arguments, or what is wrong with it. */
@@ -85,7 +85,7 @@ export function parse(args: readonly string[]): Command {
     throw e;
   }
 }
-type Value = string | number | true | "false" | readonly string[];
+type Value = string | number | true | readonly string[];
 interface Parsed { readonly of: Name; readonly got: ReadonlyMap<string, Value>; readonly sub: Parsed | null }
 /**
  * Reads one command's arguments, and with them those of the subcommand among them, whose mistakes count first.

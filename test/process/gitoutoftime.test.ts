@@ -866,13 +866,40 @@ describe("a real checkout that is stopped at any moment", () => {
     here("branch", "-q", "--set-upstream-to=origin/up", "up");
   }
   const switches = (args: readonly string[]): boolean => holds(args, SWITCH);
+  /**
+   * git makes the lock's file first and notes it for its signal handler after that (tempfile.c, create_tempfile_mode), so one that is asked to end in between
+   * leaves it. One moment may hit that. Only a git that went at once was in that gap: after two seconds it was killed, which would be our doing.
+   */
+  class Stops {
+    #gaps = 0;
+    /** When it was stopped. */
+    at = 0;
+    readonly events: Event[] = [];
+    /** Asks whether git left its lock, and takes it away where that is git's own doing. @param said what the call told of what git left */
+    unlocked(ms: number, said: string): void {
+      if (!locked()) return;
+      const end = this.events.findLast(e => e.type === "process.completed" && (e.body["timedOut"] === true || e.body["cancelled"] === true)),
+        took = end ? Date.parse(end.ts) - this.at : NaN;
+      const what = `after ${ms} ms git left its lock; its end took ${took} ms; the call said: ${said}`;
+      console.log(what);
+      expect(said, what).toContain(".git/index.lock is there: another git is running, or one that was stopped left it.");
+      expect(took, what).toBeLessThan(2000);
+      expect(++this.#gaps, "more than one moment: " + what).toBe(1);
+      rmSync(ws + "/.git/index.lock");
+    }
+  }
 
   test("by its time", async () => {
-    const ends = new Set<string>();
+    const ends = new Set<string>(), stops = new Stops();
     for (const ms of stopped) {
-      const r = await run(await git({ waiting: (ended, args, all) => within(ended, switches(args) ? ms : all) }), UPDATE), what = `after ${ms} ms: ${r.output}`;
+      const g = await git({ events: stops.events, waiting: async (ended, args, all) => {
+        const inTime = await within(ended, switches(args) ? ms : all);
+        if (!inTime) stops.at = Date.now();
+        return inTime;
+      } });
+      const r = await run(g, UPDATE), what = `after ${ms} ms: ${r.output}`;
       const on = HEAD() === "ref: refs/heads/up\n";
-      expect(locked(), what).toBeFalse();
+      stops.unlocked(ms, r.output);
       expect(here("rev-parse", "up"), what).toBe(on ? to : from);
       if (r.timedOut) says(r, on ? ["HEAD is on up, so the switch was made.", "up is now at " + to.slice(0, 12)]
         : ["HEAD is on work, and files may be half changed", "up was left at " + from.slice(0, 12)]);
@@ -885,14 +912,15 @@ describe("a real checkout that is stopped at any moment", () => {
   });
 
   test("by Esc", async () => {
+    const stops = new Stops();
     for (const ms of stopped) {
-      const stop = new AbortController(), g = await git({ waiting: (ended, args, all) => {
-        if (switches(args)) setTimeout(() => stop.abort(), ms);
+      const stop = new AbortController(), left: Left[] = [], g = await git({ events: stops.events, waiting: (ended, args, all) => {
+        if (switches(args)) setTimeout(() => { stops.at = Date.now(); stop.abort(); }, ms);
         return within(ended, all);
       } });
-      const said = await Cancel.by(stop.signal, () => run(g, UPDATE)).then(r => r.output, e => e as Error);
+      const said = await Cancel.by(stop.signal, () => g.run(UPDATE, () => false, null, null, l => { left.push(l); })).then(r => r.output, e => e as Error);
       if (typeof said !== "string") expect(said, `after ${ms} ms`).toBeInstanceOf(Interrupted);
-      expect(locked(), `after ${ms} ms`).toBeFalse();
+      stops.unlocked(ms, left.map(l => l.user).join("\n"));
       again();
     }
   });

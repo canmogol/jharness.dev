@@ -32,6 +32,7 @@ describe("EgressProxyTest", () => {
   test("aContentLengthIsReadInOnePass", () => {
     expect(contentLength("1" + " ".repeat(16_000) + "1")).toBe(-1);
     expect(contentLength(" \t5\t ")).toBe(5);
+    // eslint-disable-next-line no-loss-of-precision -- as near as a number gets
     expect(contentLength("123456789012345678")).toBe(123456789012345678);
     for (const bad of ["", " ", "+3", "-3", "0x3", "3,3", "3 3", "1234567890123456789", "\u0663", "3\x0b"]) expect(contentLength(bad), bad).toBe(-1);
   });
@@ -240,6 +241,14 @@ describe("EgressProxyTest", () => {
     expect(why[3]).toBe("cannot resolve bad.test");
     expect(why[4], "loopback without an explicit allow").toStartWith("built-in deny");
     expect(s.types()).not.toContain("network.allowed");
+  });
+  test("offline, a name without an address is refused too, and not said to be out of reach", async () => {
+    const none = empty("none"), offline = { rules: () => ({ general: none, project: none, trusted: false, offline: true }) }, connect = "CONNECT bad.test:443 HTTP/1.1\r\nHost: x\r\n";
+    const s = await start("", offline);
+    expect(await through(s.proxy, connect + auth(s.proxy.credentials) + "\r\n")).toStartWith("HTTP/1.1 403");
+    expect(reasons(s, "network.blocked")).toEqual(["cannot resolve bad.test"]);
+    const online = await start("");
+    expect(await through(online.proxy, connect + auth(online.proxy.credentials) + "\r\n"), "online it is").toStartWith("HTTP/1.1 502");
   });
   test("badRequests", async () => {
     const s = await start("allow upstream.test");

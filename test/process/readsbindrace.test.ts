@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, renameSync, symlinkSync } from "node:fs";
 import type { Event } from "../../src/events/bus.ts";
-import { bubblewrapForTests, type ChildSandbox } from "../../src/process/childsandbox.ts";
+import { bubblewrapForTests, type ChildSandbox, type Launch } from "../../src/process/childsandbox.ts";
 import { OperationException } from "../../src/process/operationexception.ts";
 import { grants, NO_GRANTS, type Grants } from "../../src/process/policy.ts";
 import type { Background } from "../../src/process/runner.ts";
@@ -37,6 +37,9 @@ const linuxSees = (o: string, ...any: string[]): void => { if (LINUX) expect(any
 
 // Spec 201 (threat model F-13): a path read back, swapped for a link to a hidden key after JHarness checked it and right before the
 // child starts, shows the child nothing hidden. On macOS Seatbelt decides each access by the path it resolves to.
+/** The descriptors of paths: where a container's /proc is shared, bubblewrap gets one more, for the receipt of the covers. */
+const paths = (l: Launch): number[] => l.descriptors.filter(fd => fd !== l.receipt?.theirs);
+
 describe("ReadsBindRaceTest", () => {
   // The link, relative so it resolves inside the child's root too, leads to another deny-listed workspace file, which the child sees as
   // an empty stand-in: bubblewrap followed the link on the host and bound the real file over that stand-in.
@@ -81,14 +84,14 @@ describe("ReadsBindRaceTest", () => {
     expect(readFileSync(env, "utf8")).toBe("PUBLIC-ENV\n");
     if (!LINUX) return;
     using l = await s.prepare(["/usr/bin/true"], b.ws, g, {});
-    expect(l.descriptors.length).toBe(2);
+    expect(paths(l)).toHaveLength(2);
     for (const p of [env, notes]) expect(l.argv[l.argv.lastIndexOf(p) - 2]).toBe("--ro-bind-fd"); // not by path
   });
 
   test("aRunWithoutReadsHasNoDescriptors", async () => {
     const s = await seeing();
     using l = await s.prepare(["/usr/bin/true"], b.ws, NO_GRANTS, {});
-    expect(l.descriptors).toBeEmpty();
+    expect(paths(l)).toBeEmpty();
     expect(l.argv).not.toContain("--ro-bind-fd");
     expect(await run(s, NO_GRANTS, "echo plain-run")).toBe("plain-run\n");
   });
@@ -129,7 +132,7 @@ describe("ReadsBindRaceTest", () => {
     bubblewrapForTests(bubblewrap("0.9.0", ["--clearenv"]));
     expect(await run(s, NO_GRANTS, `cat ${data}/a.txt`)).toBe("PUBLIC-DATA\n");
     using l = await s.prepare(["/usr/bin/true"], b.ws, NO_GRANTS, {});
-    expect(l.descriptors).toBeEmpty();
+    expect(paths(l)).toBeEmpty();
     expect(await s.descriptorBindNotice()).toContain(why);
     expect(await s.descriptorBindNotice()).toContain("F-13");
     for (const g of [reads([], [".env"]), reads([data], [])]) expect((await failure(() => run(s, g, "cat .env"))).message).toContain(why);
@@ -143,7 +146,7 @@ describe("ReadsBindRaceTest", () => {
     bubblewrapForTests(bubblewrap("0.6.1", NEW));
     expect(await s.descriptorBindNotice()).toBeNull();
     using l = await s.prepare(["/usr/bin/true"], b.ws, NO_GRANTS, {});
-    expect(l.descriptors).toHaveLength(1);
+    expect(paths(l)).toHaveLength(1);
     expect(l.argv).toContain("--ro-bind-fd");
     expect(await run(s, reads([], [".env"]), "cat .env")).toBe("PUBLIC-ENV\n");
   });

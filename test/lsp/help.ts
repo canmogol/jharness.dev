@@ -1,19 +1,19 @@
 import { copyFileSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { from, type Obj } from "../../src/config/jsonread.ts";
+import { from } from "../../src/config/jsonread.ts";
 import { parse as languageServers, type LanguageServerSettings } from "../../src/config/languageserversettings.ts";
 import { EventBus, type Event, type Origin } from "../../src/events/bus.ts";
 import { parse, type Fields } from "../../src/events/json.ts";
 import * as P from "../../src/events/paths.ts";
 import type { Project } from "../../src/lsp/codeedits.ts";
 import { LanguageServers } from "../../src/lsp/languageservers.ts";
+import { ChildSandbox } from "../../src/process/childsandbox.ts";
 import { ProcessRunner } from "../../src/process/runner.ts";
-import { dir, file, goesAfterTheTest } from "../support/help.ts";
+import { dir, file } from "../support/help.ts";
 import { box, main, policyOf, processesWith, sandbox, type Box } from "../support/sandbox.ts";
 import { TestProxy } from "../support/testproxy.ts";
 
-export { main };
-export const settings = (servers: Fields): LanguageServerSettings => languageServers(from(servers) as Obj, "test");
+export const settings = (servers: Fields): LanguageServerSettings => languageServers(from(servers), "test");
 
 /** What the host's search gives a rename, by walking a small workspace; hidden folders and node_modules are left out. */
 export const wordSearch = (root: string): Project => word => {
@@ -45,6 +45,11 @@ export class Kit {
     const b = box(), proxy = await TestProxy.open(await sandbox(policyOf(b)), dir(b.tmp, "net"), new EventBus("proxy"));
     return { k: new Kit(b, bus => new ProcessRunner(bus, () => main, 4000, proxy.sandbox)), proxy };
   }
+  /** On a system without an OS sandbox, where nothing starts, and why. */
+  static async withoutSandbox(): Promise<{ k: Kit; reason: string }> {
+    const b = box(), none = await ChildSandbox.detect(policyOf(b), "an unknown system");
+    return { k: new Kit(b, bus => new ProcessRunner(bus, () => main, 4000, none)), reason: none.reason! };
+  }
   get ws(): string { return this.box.ws; }
   /** @param more settings besides the fake's own */
   servers(more: Fields = {}, args: readonly string[] = [], trusted = true): LanguageServers {
@@ -72,4 +77,3 @@ export class Kit {
 }
 /** Every text the server got, as [uri, text]. */
 export const received = (log: string): [string, string][] => readFileSync(log, "utf8").split("\n").filter(l => l !== "").map(l => parse(l) as [string, string]);
-export { dir, goesAfterTheTest };

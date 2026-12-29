@@ -30,7 +30,7 @@ import { samePlace } from "./otherspellings.ts";
 import type { Grants, ProxyRoute } from "./policy.ts";
 import { endAfter, proxyRefused, type ProcessResult, type ProcessRunner } from "./runner.ts";
 
-export { checkCount, kind, network, operations, pullRead } from "./gitrequest.ts";
+export { checkCount, kind, network, pullRead } from "./gitrequest.ts";
 
 export interface GitOptions {
   /** How long a call may take without a timeoutMs of its own, and the most that may ask for (D-028), in ms. */
@@ -204,7 +204,7 @@ export class GitOperations {
   readonly #secretNames: ReadonlyMap<string, string>;
 
   constructor(runner: ProcessRunner, git: Executable, workspace: Workspace, o: GitOptions) {
-    if (git.name !== "git") throw new RangeError("not git: " + git);
+    if (git.name !== "git") throw new RangeError("not git: " + git.toString());
     this.#runner = runner;
     this.#git = git;
     this.#workspace = workspace;
@@ -691,6 +691,7 @@ export class GitOperations {
   /** @param begins called right after git has gone to the remote */
   async #network(plan: Plan, t: number, begins: () => void, req: Fields = {}, hidden: HidesPath | null = null): Promise<ProcessResult> {
     const { op, url, remote, alias } = plan;
+    this.#runner.sandbox.mustRun("git");
     const route = this.#runner.sandbox.route() ?? no(`git ${op} needs the egress proxy, and this session has none`), g = this.#runs();
     const filters = op === "clone" ? [] : await g.filtersOff(t),
       config = [...this.networkConfig(route, url, { remote: remote && alias, ownVerify: plan.ownVerify }), ...plan.settings], auth = this.#authorization(url);

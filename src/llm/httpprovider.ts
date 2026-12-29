@@ -151,8 +151,7 @@ export abstract class HttpProvider extends ModelProvider {
     const { retries, retryMaxWait, name } = this.profile, attempts = retries + 1;
     let last: Failure | null = null, tried = 0;
     try {
-      for (let n = 1; ; n++) {
-        last = null;
+      for (let n = 1; ; n++, last = null) {
         try {
           const r = await this.#attempt(req, onDelta, n), by = this.answeredBy;
           this.#publish("model.completed", {

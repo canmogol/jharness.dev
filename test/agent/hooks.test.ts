@@ -10,10 +10,12 @@ import { userName } from "../../src/events/files.ts";
 import { agentEngine } from "../../src/host/hostapi.ts";
 import { Cancel } from "../../src/process/cancel.ts";
 import type { Prompter } from "../../src/security/permissions.ts";
+import { letGo, looks, runsUntil } from "../support/agentwaits.ts";
 import { ENGINE } from "../support/engine.ts";
 import { Fixture } from "../support/fixture.ts";
 import { commitFile, repository, sh as git } from "../support/git.ts";
 import { chmod, cleanUp, dir, exists, file, link } from "../support/help.ts";
+import { until } from "../support/until.ts";
 import { put } from "./help.ts";
 import { js, open, tries, type Opened, type Setup } from "./opened.ts";
 
@@ -160,9 +162,12 @@ describe("HookTest", () => {
     expect(performance.now() - t0).toBeLessThan(5000);
   });
   test("a link among the hooks isn't followed, and the user's own hooks of two agents run at the same time", async () => {
-    const { r, f } = await making({ wait: "function preTool(c) { const t = Date.now(); while (Date.now() - t < 300); return {block: c.agent}; }" });
+    const { r, f } = await making({ wait: `function preTool(c) { ${runsUntil("JSON.parse(api.stat(c.agent + '.now')).exists")} return {block: c.agent}; }` });
     link(join(f.home, ".jharness/hooks/way.js"), join(f.home, ".jharness/hooks/wait.js"));
-    expect(await Promise.all(["main", "sub-1"].map(agent => r.preTool(agent, "readFile", "read", "", {})))).toEqual(["wait: main", "wait: sub-1"]);
+    const agents = ["main", "sub-1"], blocked = Promise.all(agents.map(agent => r.preTool(agent, "readFile", "read", "", {})));
+    await until("both to run", () => agents.every(a => looks(f.events, a) > 0));
+    for (const a of agents) letGo(f.root, a);
+    expect(await blocked).toEqual(["wait: main", "wait: sub-1"]);
     const again = await HookRunner.load({ home: f.home, workspace: f.root, trusted: false }, new TurnCounter("main"), f.services(), () => { throw new Error("no engine"); });
     expect(Object.fromEntries(again.errors)).toEqual({ "~/.jharness/hooks/wait.js": "no engine", "~/.jharness/hooks/way.js": "must be a regular file, not a link" });
     unlinkSync(join(f.home, ".jharness/hooks/way.js"));

@@ -476,7 +476,7 @@ describe("LanguageServerSettingsTest", () => {
         settle: "1s", start: "2m", idle: "1h", cpu: "30m", maxDiagnostics: 50, languageId: "rust" },
     });
     expect(s.get("go")).toMatchObject({ args: ["serve"], command: "gopls", memoryBytes: 2 ** 30, wait: 2 * SECOND });
-    expect(Servers.enabled(s).map(x => x.name)).toEqual(["java", "typescript", "go", "rust"]);
+    expect([...s.values()].filter(x => x.enabled).map(x => x.name)).toEqual(["java", "typescript", "go", "rust"]);
     expect(s.get("rust")).toMatchObject({ network: true, initializationOptions: '{"check":{"command":"clippy"}}', cpu: 30 * MINUTE, maxDiagnostics: 50, languageId: "rust", env: new Map([["RA_LOG", "error"]]) });
   });
   test("editLimitsHaveDefaultsAndRanges", () => {

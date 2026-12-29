@@ -116,7 +116,7 @@ describe("/network", () => {
     expect(shown(sc)).toContain(shown(`  default ${C.step}allow${RESET}`));
   });
   /** `/network`'s default lines, the general file's first: whether each is dim or has its action's color. */
-  const defaults = async (how: How): Promise<string[]> => [...(await run(["/network"], how)).replace(HOLD, "").matchAll(/^  (.*)default (.*)$/gm)]
+  const defaults = async (how: How): Promise<string[]> => [...(await run(["/network"], how)).replace(HOLD, "").matchAll(/^ {2}(.*)default (.*)$/gm)]
     .map(([, before = "", after = ""]) => (before === C.dim ? "dim" : (["step", "warning", "error"] as const).find(r => after.startsWith(C[r]))) + " " +
       withoutColors(after));
   test("a default line that decides nothing is dim", async () => {

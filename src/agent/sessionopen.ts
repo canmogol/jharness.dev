@@ -2,13 +2,12 @@
 // step fails or the user breaks it off. What a setting names and isn't there (a secret, a git host's kind) stops it before anything runs.
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { ModelProfile } from "../config/modelprofiles.ts";
 import { readablePaths } from "../config/processsettings.ts";
 import { linkNotice } from "../config/projectfolder.ts";
 import { load as loadSecrets, type Lookup } from "../config/secrets.ts";
 import { projectFile, type Settings } from "../config/settings.ts";
 import * as Themes from "../config/themes.ts";
-import { lacksEngine, type Options as EngineOptions } from "../engine/engine.ts";
+import { heapWithin, lacksEngine, type Options as EngineOptions } from "../engine/engine.ts";
 import { BodyLog } from "../events/bodylog.ts";
 import { EventBus, newSessionId, type Event, type Origin } from "../events/bus.ts";
 import { instant, SYSTEM, type HostClock } from "../events/clock.ts";
@@ -16,6 +15,7 @@ import * as Environment from "../events/environment.ts";
 import type { HostType } from "../events/eventtypes.ts";
 import * as F from "../events/files.ts";
 import type { Fields } from "../events/json.ts";
+import { limitNow } from "../events/memorylimit.ts";
 import { pathFor, SessionLog } from "../events/sessionlog.ts";
 import type { ApiServices } from "../host/apiservices.ts";
 import * as Checkpoints from "../host/checkpoints.ts";
@@ -30,6 +30,7 @@ import { HttpOperations } from "../net/httpoperations.ts";
 import { selfBridgeCommand } from "../process/bridge.ts";
 import { BuildOperations, findOnPath } from "../process/buildoperations.ts";
 import { ChildSandbox, noEngine } from "../process/childsandbox.ts";
+import { confined } from "../process/confined.ts";
 import { resolve as resolveProgram, type Executable } from "../process/executables.ts";
 import { GitOperations } from "../process/gitoperations.ts";
 import { ProxyRoute, sessionPolicy } from "../process/policy.ts";
@@ -52,11 +53,12 @@ import { FunctionLibrary } from "./functionlibrary.ts";
 import { FunctionStore } from "./functionstore.ts";
 import { pluginAgent, toolsGate } from "./gates.ts";
 import { HookRunner } from "./hookrunner.ts";
+import { memoryNotice } from "./memorynotice.ts";
 import { MountStore } from "./mountstore.ts";
 import { Opening } from "./opening.ts";
 import { PlanState } from "./planstate.ts";
 import { plugins } from "./pluginrunner.ts";
-import { instructionsEvent, Session } from "./session.ts";
+import { cantWork, instructionsEvent, Session } from "./session.ts";
 import { forges, gitTokens, mcpSecrets, reviewerKey, startProxy, tellShortSecrets } from "./sessionnetwork.ts";
 import type { PluginsFactory, SubagentsFactory } from "./sessionparts.ts";
 import { reviewing as makeReviewing } from "./sessionreviewer.ts";
@@ -172,7 +174,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   publish("session.started", {
     workspace, provider: provider.provider, model: provider.model, trusted, offline: settings.offline, customAgent: agent?.name ?? "default",
       theme: theme.theme.name,
-    ...provider.cacheTtl !== null && { promptCacheTtl: provider.cacheTtl }, ...(first as ModelProfile | null)?.logBodies && { bodyLog: bodies.path },
+    ...provider.cacheTtl !== null && { promptCacheTtl: provider.cacheTtl }, ...first?.logBodies && { bodyLog: bodies.path },
     // Spec 121: so that the browser view can show a user's theme; checked #rrggbb values only.
     ...theme.theme.palette && { themeColors: theme.theme.colorsJson() }, ...agent && { agentSource: agent.source },
     branch: head?.name ?? null, detached: head?.detached ?? false,
@@ -198,12 +200,20 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
     if (box.mechanism === "bubblewrap") await proxy.serveUnix(socket);
     return box.withProxy(new ProxyRoute(proxy.address.port, socket, user, password), selfBridgeCommand()).withCallers(c => proxy.credentialsFor(c).password);
   }
+  // Spec 247: only where children share the container's /proc, and where something holds JHarness from outside, does it say so.
+  const held = confined();
   publish("sandbox.os", { mechanism: sandbox.mechanism, available: sandbox.available, tmp: sandbox.policy.tmp, ...!sandbox.available &&
-    { reason: sandbox.reason } });
+    { reason: sandbox.reason }, ...sandbox.available && sandbox.proc === "shared" && { proc: "shared" }, ...held && { confined: { ...held } } });
   // The engine's processes start through bubblewrap too: without it no turn can do anything, and each would cost its price.
   const without = engineOptions.without ?? (engineOptions.program === undefined ? lacksEngine() : null)
     ?? (sandbox.mechanism !== "bubblewrap" ? null : await opening.during(sandbox.available ? sandbox.engineLacks() : noEngine()));
-  if (without !== null) notice("The agent can't run any code here, so it can't do its work: " + without);
+  if (without !== null) notice(cantWork(without)!);
+  // Such as in a service that covers parts of /proc: the first git or build would be the first to say so.
+  else if (!sandbox.available) notice("Git, builds and other programs can't run here, though the agent's code can: " + sandbox.reason);
+  // Spec 247: only where something limits the memory.
+  const memory = limitNow(), heap = settings.sandbox.main.bytes("sandbox.MaxHeapMemory"), short = memoryNotice(memory, heap);
+  if (memory !== null) publish("memory.limit", { limitBytes: memory.bytes, heapBytes: heapWithin(heap, memory), cgroup: memory.version });
+  if (short !== null) notice(short);
   // Spec 201: it can't bind by descriptor.
   const binds = await sandbox.descriptorBindNotice();
   if (binds !== null) notice(binds);
@@ -315,7 +325,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   loop.notes = () => [plans.note(), s.subagents?.drainFinished() ?? "", plans.drainAgentNotes("main")].filter(n => n !== "").join("\n\n");
   loop.stepNotes = () => plans.drainAgentNotes("main");
   // Spec 092: who started a background process is told when it ends by itself.
-  builds.onProcessExit = p => plans.addAgentNote(p.agent, `[Background process ${p.id} (${p.summary}) ended by itself with exit code ${p.process.exitCode}; ` +
+  builds.onProcessExit = p => plans.addAgentNote(p.agent, `[Background process ${p.id} (${p.summary}) ${p.process.endedFor === null ? "ended by itself" : `was ended, as ${p.process.endedFor},`} with exit code ${p.process.exitCode}; ` +
     `api.processOutput({id: "${p.id}"}) shows its output.]`);
 
   // ---- The saved state

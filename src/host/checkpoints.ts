@@ -341,6 +341,7 @@ export class Checkpoints {
   }
   /** The file's path as the disk has it, in another spelling maybe; the path itself when it isn't there. */
   #nameOnDisk(file: string): string { return this.#disk.of(this.workspace, file); }
+  // eslint-disable-next-line require-yield -- one step of work
   #at<T>(work: () => T): Promise<T> { return this.#run(function* () { return work(); }); }
 
   /**
@@ -351,7 +352,7 @@ export class Checkpoints {
   beforeChange(turn: number, file: string, display: string, hidden = false): Promise<boolean> { return this.#run(() => this.#before(turn, file, display, hidden)); }
   *#before(turn: number, file: string, display: string, hidden: boolean): Generator<void, boolean> {
     let t = this.#turns.get(turn);
-    if (t === undefined) this.#turns.set(turn, t = new Map());
+    if (t === undefined) this.#turns.set(turn, t = new Map<string, Entry>());
     this.#meet(file);
     const as = this.#nameOnDisk(file), had = t.get(file);
     if (had !== undefined) {

@@ -23,7 +23,7 @@ describe("ApiContractTest", () => {
     const host = Object.fromEntries([...METHODS].map(([name, f]) => [name, f.length - 1]));
     expect(METHODS.size).toBe(45);
     expect(arity(declaration.slice(declaration.indexOf("declare const api")).matchAll(/^\s+(\w+)\(([^)]*)\):/gm))).toEqual(host);
-    const inShim = arity((shim as string).matchAll(/^\s+(\w+): \(([^)]*)\) =>/gm));
+    const inShim = arity(shim.matchAll(/^\s+(\w+): \(([^)]*)\) =>/gm));
     // Spec 054: only a stub that explains the removal is left of api.waitAgent.
     expect(inShim["waitAgent"]).toBe(0);
     delete inShim["waitAgent"];

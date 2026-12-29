@@ -123,7 +123,7 @@ export function* redactStream(text: string, secrets: readonly string[]): Generat
   const forms = variants(secrets);
   if (forms.length === 0 || !text.includes("data:")) return text;
   const lines: Line[] = [], groups: Groups = new Map();
-  for (let start = 0, n = 0, end = 0; start <= text.length; start = end + 1) {
+  for (let start = 0, n = 0, end: number; start <= text.length; start = end + 1) {
     end = text.indexOf("\n", start);
     if (end < 0) end = text.length;
     if (++n % STEP === 0) yield;

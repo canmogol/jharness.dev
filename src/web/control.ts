@@ -4,9 +4,9 @@ import type { Fields } from "../events/json.ts";
 export class Refused extends Error {
   constructor(readonly status: number, message: string) { super(message); }
   /** A bad value; IllegalArgumentException in the original. */
-  static bad(message: string): Refused { return new Refused(400, message); }
+  static bad(this: void, message: string): Refused { return new Refused(400, message); }
   /** A request that the session can't take now; IllegalStateException in the original. */
-  static notNow(message: string): Refused { return new Refused(409, message); }
+  static notNow(this: void, message: string): Refused { return new Refused(409, message); }
 }
 
 type Said = string | Promise<string>;

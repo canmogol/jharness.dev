@@ -5,6 +5,7 @@ import { inner, SECCOMP } from "../seccomp.ts";
 
 export function lock(cpuSeconds: number): string {
   const mac = process.platform === "darwin";
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- it needs no `this`
   const { symbols: c, close } = dlopen(mac ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", {
     syscall: { args: [FFIType.i64, FFIType.u64, FFIType.u64, FFIType.ptr], returns: FFIType.i64 },
     getrlimit: { args: [FFIType.i32, FFIType.ptr], returns: FFIType.i32 },

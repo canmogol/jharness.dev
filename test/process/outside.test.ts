@@ -23,7 +23,8 @@ setDefaultTimeout(60_000);
 let b: Box;
 beforeEach(() => { b = box(); });
 
-// Spec 228: what a sandboxed child can see of a process outside its sandbox. On Linux nothing, by /proc. On macOS its memory is out of
+// Spec 228: what a sandboxed child can see of a process outside its sandbox. On Linux nothing, by /proc, but in a container its command line
+// (sharedproc.test.ts). On macOS its memory is out of
 // reach; what it was started with isn't.
 describe("OutsideProcessesTest", () => {
   const CANARY = "MADE-UP-CANARY-228";
@@ -41,8 +42,14 @@ describe("OutsideProcessesTest", () => {
     const read = "for f in /proc/[0-9]*/environ /proc/[0-9]*/cmdline; do tr '\\0' '\\n' < $f; echo \"read $f\"; done 2>&1", s = await sandbox(policyOf(b));
     expect(await host("/", "/bin/bash", "-c", read)).toContain(CANARY); // outside the sandbox it is there to read
     const o = await output(s, read);
-    expect(o).toContain("read /proc/1/environ");
-    expect(o).not.toContain(CANARY);
+    if (s.proc === "new") {
+      expect(o).toContain("read /proc/1/environ");
+      expect(o).not.toContain(CANARY);
+    } else {
+      // Spec 247: in a container children see the others' command lines, and still nothing else of them.
+      expect(o).toContain(`read /proc/${pid}/cmdline`);
+      expect(o.replaceAll(CANARY + "-ARG", "")).not.toContain(CANARY);
+    }
     expect(await output(s, `cat /proc/${pid}/environ /proc/${pid}/task/${pid}/environ 2>&1; kill -9 ${pid} 2>&1 && echo KILLED; true`)).not.toMatch(/KILLED|CANARY/);
     process.kill(pid, 0); // it still runs
   }));
@@ -349,7 +356,7 @@ echo left > /tmp/left-behind; echo left > /dev/shm/left-behind; (echo left > /va
       expect(reached).toBe(0);
     } finally {
       service.close();
-      net.close();
+      await net.close();
     }
     expect(["/tmp", "/dev/shm", "/var/tmp", b.home].filter(d => existsSync(d + "/left-behind"))).toEqual([]);
     expect(Math.abs(readdirSync("/tmp").length - before)).toBeLessThan(50);

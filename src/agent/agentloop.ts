@@ -454,7 +454,7 @@ export class AgentLoop {
     // Spec 066: a thinking model reasons before it writes, and its reasoning counts against the limit. So the request asks for the larger of maxTokens and
     // summaryTokens, and once more for twice as much when that runs out with nothing written.
     const wanted = this.#summaryTokens, words = Math.trunc(wanted * 3 / 4), limit = Math.min(Math.max(usage.reserve, wanted), half);
-    let summary = "", r: ChatReply | null = null, attempts = 0, asked = limit;
+    let summary: string, r: ChatReply | null = null, attempts = 0, asked = limit;
     try {
       for (const next = Math.min(limit * 2, Math.trunc(window * 3 / 4)); ; asked = next) {
         attempts++;

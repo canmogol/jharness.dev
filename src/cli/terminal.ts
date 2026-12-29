@@ -4,6 +4,7 @@ import { closeSync, constants, openSync, writeSync } from "node:fs";
 import type { ReadStream } from "node:tty";
 import { SYSTEM, within } from "../events/clock.ts";
 import * as Environment from "../events/environment.ts";
+import { comesBack } from "../events/jobcontrol.ts";
 import { readable, terminalName } from "../events/libc.ts";
 import { INTERRUPTED, KeyInput } from "./keys.ts";
 import type { Terminal } from "./linereader.ts";
@@ -123,7 +124,7 @@ export interface Tty extends Terminal {
   onDropped(f: () => void): void;
   /** Called when the user stops the program (Ctrl-Z, or a signal); `stop` then does it. */
   onStop(f: () => Promise<void>): void;
-  /** What Ctrl-Z does where it is read as a key: it stops all that the shell started with this program. */
+  /** What Ctrl-Z does where it is read as a key: it stops all that the shell started with this program, or nothing where no shell could go on with it. */
   askStop(): void;
   /** Gives the terminal to the shell and stops the program, until it is brought back. */
   stop(): Promise<void>;
@@ -194,36 +195,49 @@ export async function open(): Promise<Tty> {
     catch (e) { if ((e as { code?: string }).code === "EAGAIN") return 0; throw e; }
   });
   let readers = 0, raw = false, cooked = false, closed = false, mode = false;
+  /** What is written while the program stops: the terminal is the shell's then. Null at other times. */
+  let held: string | null = null;
   // Only text that the terminal's encoding has.
-  const write = (s: string): void => { if (!closed) outbox.write(unicode ? s : s.replace(/[^\0-\x7f]/gu, "?")); };
+  const write = (s: string): void => {
+    if (held !== null) held += s;
+    else if (!closed) outbox.write(unicode ? s : s.replace(/[^\0-\x7f]/gu, "?"));
+  };
   const take = (on: boolean): void => {
     if (on === raw) return;
     raw = on;
-    // Until now the terminal made a line end of Enter, which is another key at the prompt.
+    // Until now the terminal made a line end of Enter, which is another key at the prompt, and Linux's a NUL of Ctrl-D.
     cooked = on && !dumb && readable(0);
     if (!dumb) try { stdin.setRawMode(on); } catch { /* the window is closed; reading says so */ }
     if (on) stdin.resume(); else stdin.pause();
   };
   stdin.on("data", (b: Buffer) => {
     const text = decoder.decode(b, { stream: true });
-    input.type(cooked ? text.replaceAll("\n", "\r") : text);
+    input.type(cooked ? text.replaceAll("\n", "\r").replaceAll("\0", "\x04") : text);
     cooked = false;
   });
   stdin.on("end", () => input.end());
   stdin.on("error", () => input.end());
   stdin.pause();
   const size = (): [number, number] => fd === null ? [0, 0] : ((fd === 1 ? process.stdout : process.stderr) as NodeJS.WriteStream).getWindowSize();
+  const release = (): void => {
+    const late = held;
+    held = null;
+    if (late) { write(late); outbox.push(); }
+  };
   const back = (): void => {
     if (closed) return;
+    release();
     if (!dumb) outbox.last((mode ? "\x1b[?2027l" : "") + COOKED);
     take(false);
   };
-  let stopping = false, asked: () => Promise<void> = async () => {};
-  const onStop = (): void => {
-    if (stopping) return;
+  let stopping = false, group = false, asked: () => Promise<void> = async () => {};
+  const begin = (whole: boolean): void => {
+    if (stopping || !comesBack()) return;
     stopping = true;
+    group = whole;
     void asked().finally(() => { stopping = false; });
   };
+  const onStop = (): void => { begin(false); };
   // Whatever ends the program, the shell gets its terminal back.
   const atExit = (): void => {
     back();
@@ -236,31 +250,49 @@ export async function open(): Promise<Tty> {
     get columns() { return size()[0]; },
     get rows() { return size()[1]; },
     raw() {
-      if (readers++ === 0) take(true);
+      // While the program stops, the shell's settings stay; what the readers need then is set once it goes on.
+      if (readers++ === 0 && held === null) take(true);
       let given = false;
-      return () => { if (!given && --readers === 0) take(false); given = true; };
+      return () => { if (!given && --readers === 0 && held === null) take(false); given = true; };
     },
     onResize(f: () => void) { if (live) process.on("SIGWINCH", f); },
     onStop(f: () => Promise<void>) { asked = f; if (live) process.on("SIGTSTP", onStop); },
-    askStop() { if (live) process.kill(0, "SIGTSTP"); },
+    // The others stop only once the terminal is given back: a shell takes it as soon as the program that it started, a script say, stands still.
+    askStop() { if (live) begin(true); },
     onDropped(f: () => void) { outbox.onDropped = f; },
-    flushed: (ms: number) => outbox.flushed(ms),
+    async flushed(ms: number) {
+      if (held === null) return outbox.flushed(ms);
+      // What waits here wasn't shown: a question would take the keys that were typed before it as its answer.
+      await new Promise(r => { setTimeout(r, ms); });
+      return false;
+    },
     get drops() { return outbox.drops; },
     async stop() {
+      let continued = false;
+      const onContinue = (): void => { continued = true; };
+      process.on("SIGCONT", onContinue);
       write((mode ? "\x1b[?2027l" : "") + COOKED);
+      held = "";
       await outbox.flushed(500);
-      const was = raw;
+      // After a signal from outside, a shell may have the terminal back already. Then the system stops the program right here, and once it goes on it was stopped.
       take(false);
-      // The system's own stop, which does nothing where no shell could bring the program back.
-      process.off("SIGTSTP", onStop);
-      process.kill(process.pid, "SIGTSTP");
-      await new Promise(r => { setTimeout(r, 20); });
-      process.on("SIGTSTP", onStop);
-      take(was);
-      if (mode) write("\x1b[?2027h");
+      if (!group) await new Promise(r => { setTimeout(r, 20); });
+      process.off("SIGCONT", onContinue);
+      if (!continued) {
+        // The system's own stop, which does nothing where no shell could bring the program back.
+        process.off("SIGTSTP", onStop);
+        process.kill(group ? 0 : process.pid, "SIGTSTP");
+        await new Promise(r => { setTimeout(r, 20); });
+        process.on("SIGTSTP", onStop);
+      }
+      if (closed) return;
+      take(readers > 0);
+      if (mode) held = "\x1b[?2027h" + (held ?? "");
+      release();
     },
     async close() {
       if (closed) return;
+      release();
       await outbox.flushed(CLOSE_WAIT_MS);
       back();
       await outbox.flushed(LAST_WAIT_MS);

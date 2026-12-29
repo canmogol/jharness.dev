@@ -9,6 +9,7 @@ import { STOPPED_ALREADY } from "../../src/cli/tui.ts";
 import type { Fields } from "../../src/events/json.ts";
 import { Cancel } from "../../src/process/cancel.ts";
 import { js, logged, type Setup } from "../agent/opened.ts";
+import { letGo, runsUntilLetGo } from "../support/agentwaits.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
 import { commitFile, repository, sh } from "../support/git.ts";
 import { until } from "../support/until.ts";
@@ -51,6 +52,7 @@ async function steered(setup: Setup, script: (b: Browser, u: Ui, s: Session) => 
     await until("the view", () => u.tui.viewer !== null && u.shows("Control: ")());
     try { await script(new Browser(u), u, u.session); } catch (e) { failed = e; } finally { done = true; }
   } });
+  // eslint-disable-next-line @typescript-eslint/only-throw-error -- as it was caught
   if (failed !== null) throw failed;
   return u;
 }
@@ -133,7 +135,7 @@ describe("TuiBrowserControlTest", () => {
   });
   /** A double click doesn't stop the turn of the queued message, which starts at once. */
   test("aSecondStopLeavesTheQueuedMessagesTurn", async () => {
-    const u = await steered({ replies: [UNTIL_STOPPED, js("const t = Date.now(); while (Date.now() - t < 1500) {}\n'second'"), "Queue done."] },
+    const u = await steered({ replies: [UNTIL_STOPPED, js(runsUntilLetGo() + "\n'second'"), "Queue done."] },
       async (b, u) => {
       u.term.input.type("spin\r");
       await until("the code", u.shows("running 2 lines"));
@@ -142,6 +144,7 @@ describe("TuiBrowserControlTest", () => {
       await b.post("stop");
       await until("the queued turn", () => u.tui.queued.length === 0);
       expect(await b.post("stop")).toEqual(ok(STOPPED_ALREADY));
+      letGo(u.opened.root);
       await until("its reply", u.shows("Queue done."));
     });
     expect(times(u.plain, "Stopped "), "one turn was stopped").toBe(1);
@@ -463,7 +466,7 @@ describe("what the control link refuses", () => {
       s.clear = () => { signal = Cancel.current(); return clear.call(s); };
       expect(await Cancel.by(stopped, () => c.act("clear", {}))).toBe("The conversation is already empty.");
       expect(signal).toBeUndefined();
-      await Cancel.by(stopped, () => c.send("go"));
+      Cancel.by(stopped, () => c.send("go"));
       await b.until("the turn", s => !s.busy && s.turns.length === 1);
       c.close();
     });

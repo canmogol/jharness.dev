@@ -7,6 +7,9 @@ test/ by the time each took, and takes a file it has no time for as well, so a n
   test-files.py ran REPORTS [ROOT]    fails unless the reports under REPORTS, of all parts together, hold every
                                       *.test.ts under ROOT/test and at least one test of each
   test-files.py skipped REPORTS       names every test that was skipped, as Markdown: a check skipped for want of a tool is seen
+  test-files.py contained INSIDE OUTSIDE FOLDER...
+                                      fails unless every test under these folders that ran OUTSIDE also ran INSIDE, a
+                                      container: one that is skipped or missing only there would leave a hole nobody sees
   test-files.py times REPORTS         prints a system's test-times file from the reports of a whole run, for a better share
 """
 import glob
@@ -59,12 +62,37 @@ def skipped(folder):
     return 0
 
 
+def ran_cases(folder, under):
+    """The tests under some folders that ran, with those in both a skipped and a passed form (a part run twice) as run."""
+    out = set()
+    for root in reports(folder):
+        for case in root.iter("testcase"):
+            if case.find("skipped") is None and any(case.get("file").startswith(u.rstrip("/") + "/") for u in under):
+                out.add((case.get("file"), case.get("classname") or "", case.get("name")))
+    return out
+
+
+def contained(inside, outside, *under):
+    want, have = ran_cases(outside, under), ran_cases(inside, under)
+    for u in under:
+        if not any(f.startswith(u.rstrip("/") + "/") for f, _, _ in want):
+            raise SystemExit(f"test-files: no test under {u} ran outside, so there is nothing to compare with")
+    missing = sorted(want - have)
+    for f, c, n in missing:
+        print(f"::error::{f}: {c + ' > ' if c else ''}{n} ran outside the container and not in it")
+    if not missing:
+        print(f"test-files: all {len(want)} tests under {', '.join(under)} that ran outside ran in the container too")
+    return 1 if missing else 0
+
+
 def times(folder):
     print(json.dumps({"version": 1, "files": {f: ms for f, (_, ms) in sorted(files(reports(folder)).items())}}, indent=2))
     return 0
 
 
 def main(argv):
+    if len(argv) >= 4 and argv[0] == "contained":
+        return contained(*argv[1:])
     if len(argv) in (2, 3) and argv[0] == "ran":
         return ran(*argv[1:])
     if len(argv) == 2 and argv[0] in ("skipped", "times"):

@@ -71,7 +71,7 @@ const TYPES = [...Object.keys(HOST_TYPES), "result", "agent.note", "custom.x", "
 const AGENTS = ["main", "sub-1", "plugin-x", "dictation", "plugin-", ""];
 const VALUES: Record<string, string[]> = { outcome: ["timeout", "stopped", "ok", "deny", "answered"], by: ["auto", "host", "user"], reason: ["crashed", "limit", "start_failed", "idle", "exit"], stopReason: ["done", "interrupted"],
   background: [], on: [], process: [], notice: [], folder: [], level: [...LEVELS, "loud"] };
-const value = (name: string): string => maybe(3, () => json(1), () => VALUES[name]?.length ? JSON.stringify(g.of(VALUES[name]!)) : g.of(["true", "false", "null", "1", "0", "0.0", '"true"', '" true "', '"no"', "[]", "{}", "1.5", "NaN".length ? "2" : ""]));
+const value = (name: string): string => maybe(3, () => json(1), () => VALUES[name]?.length ? JSON.stringify(g.of(VALUES[name])) : g.of(["true", "false", "null", "1", "0", "0.0", '"true"', '" true "', '"no"', "[]", "{}", "1.5", "NaN".length ? "2" : ""]));
 const body = (type: string, extra: string[] = []): string => {
   const names = [...(Object.hasOwn(HOST_TYPES, type) ? HOST_TYPES[type as HostType] : []).filter(() => g.below(12) > 0), ...list(0, 4, () => g.of([...Object.keys(VALUES), "id", "ts", "session", "turn", "source", "type", "costUsd", "confidence", ...NAMES.slice(0, 5)]))];
   return `{${[...extra, ...[...new Set(names)].map(n => `"${n}":${DOUBLES.has(n) ? g.of(["0.0", "1.0", "0.25", "12.5", "1.0E-4"]) : value(n)}`)].join(",")}}`;
@@ -149,7 +149,7 @@ const mask = (s: string): string => s.replace(/"id":"[0-9a-f]{8}-/g, '"id":"X-')
 const KINDS: Record<string, Kind> = {
   json: { count: 60_000, ask: n => ({ text: n % 2000 === 0 ? deep() : n % 200 === 1 ? long() : n % 3 === 0 ? json(4) : broken() }), answer: q => {
     // Both readers accept and refuse the same.
-    let e = "", p = "";
+    let e: string, p = "";
     try {
       e = write(parseExact(q.text));
       if (atOnce(writing(parseExact(q.text))).join("") !== e) return "the writer with pauses writes something else";
@@ -185,7 +185,7 @@ const KINDS: Record<string, Kind> = {
   log: { count: 5000, ask: n => ({ n, bytes: base64(damaged()) }), answer: q => {
     const file = join(tree, `log-${q.n}.jsonl`), bytes = Buffer.from(q.bytes, "base64"), ws = join(tree, "ws"), home = join(tree, "home");
     writeFileSync(file, bytes);
-    let b = "";
+    let b: string;
     // As values: numbers a plain value can't keep are asked in `json`.
     try { b = read(file).map(v => write(v) + " ").join(""); }
     catch (e) { b = e instanceof TypeError ? "not UTF-8" : "no: " + (e as Error).message; }

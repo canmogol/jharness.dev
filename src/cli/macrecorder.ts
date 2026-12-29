@@ -50,7 +50,7 @@ export class MacRecorder implements Device {
     if (rc !== 0) no(`no microphone: AudioQueue can't record from the default input (OSStatus ${rc})`);
     this.#queue = read.ptr(ptr(out)) as Pointer;
     for (let i = 0; i < BUFFERS; i++) {
-      rc = aq.AudioQueueAllocateBuffer(this.#queue, BYTES_PER_SECOND / 10, ptr(out)) || aq.AudioQueueEnqueueBuffer(this.#queue, read.ptr(ptr(out)) as Pointer,
+      rc = aq.AudioQueueAllocateBuffer(this.#queue, BYTES_PER_SECOND / 10, ptr(out)) || aq.AudioQueueEnqueueBuffer(this.#queue, read.ptr(ptr(out)),
         0, null);
       if (rc !== 0) no(`AudioQueue can't set up its buffers (OSStatus ${rc})`);
     }

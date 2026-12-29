@@ -72,6 +72,8 @@ EOF
 sudo apparmor_parser -r /etc/apparmor.d/bwrap
 ```
 
+**In a container or a Kubernetes pod** bubblewrap needs two profiles on the machine or node instead. [JHarness in containers](containers.md) has the script that installs them, the image `ghcr.io/canmogol/jharness`, examples of a Job and a pod to work in, and what differs there.
+
 To build from source instead, see the README.
 
 ## Models and keys
@@ -923,7 +925,7 @@ jharness -p "fix the build" --max-cost 2                       # stop once it ha
 - **Exit codes.**
   - 0: the turn finished.
   - 1: it failed, stopped early (such as at `agent.maxSteps`), or its last reply's code never ran (`stopReason` `no_action`; `error` says why). A plain answer is 0.
-  - 2: bad flags or settings.
+  - 2: bad flags or settings, or a system on which no agent code can run; then no model is asked.
   - 3: JHarness crashed.
 - **Permissions.** `--mode` sets the mode; anything still left to ask is denied.
 - **Spend limit.** `--max-cost USD` adds up what each model request costs, subagents' too, and once the total reaches the limit no agent sends another request: the run ends with `stopReason` `max_cost`, exit code 1, and a `cost.limit_reached` event. Requests already under way finish and count, so the total can pass the limit by those. The profile needs a `price` (see Cost under [Models and keys](#models-and-keys)); without one the run doesn't start (exit 2), and a request that comes back without a price, such as from a subagent's unpriced profile, ends the run too. A reply that is stopped or breaks off isn't counted, though the provider may bill it.
@@ -932,7 +934,7 @@ jharness -p "fix the build" --max-cost 2                       # stop once it ha
 
 | Symptom | Cause and fix |
 | --- | --- |
-| "The agent can't run any code here", "bubblewrap is not installed", "has no --clearenv" or "needs unprivileged user namespaces" | Install bubblewrap, 0.5 or later; on Ubuntu 24.04 also add the AppArmor profile under [Install](#install) |
+| "The agent can't run any code here", "bubblewrap is not installed", "has no --clearenv" or "needs unprivileged user namespaces" | Install bubblewrap, 0.5 or later; on Ubuntu 24.04 also add the AppArmor profile under [Install](#install); in a container see [JHarness in containers](containers.md#when-something-is-missing) |
 | "jharness-engine is missing in …" | `jharness` was copied alone, or an installer of 0.0.6 or earlier put it there. Copy `jharness-engine` from the same archive beside it, or run the command under [Install](#install) |
 | "jharness-engine is cut short: it has … bytes of at least …" | A full disk or a broken download left only a part of the program. Run the command that the message names |
 | "the engine's process did not start" | Once: the machine was busy, so try again. Each time: `jharness-engine` is damaged or another program; the message names the command that installs it again |

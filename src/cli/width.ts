@@ -115,7 +115,7 @@ export function cutTo(line: string, columns: number, g: Grouping): string {
   if (width(line, g) <= columns) return line;
   let out = "", used = 0, colors = "", full = false;
   walk(line, g, s => { if (!full) { colors = after(colors, s); out += s; } }, (c, w) => {
-    if (full ||= used + w > columns) return;
+    if ((full ||= used + w > columns)) return;
     out += c;
     used += w;
   });

@@ -74,6 +74,7 @@ function tree(top: string): Tree {
   if (chance(6)) make(() => { rmSync(join(top, "home/me/.jharness"), { recursive: true }); mkdirSync(join(top, "home/me/dot/jh"), { recursive: true });
     symlinkSync("dot/jh", join(top, "home/me/.jharness")); });
   // A link further along the way there: ~/.jharness -> ~/ws/lnk/jh, ~/ws/lnk -> ~/ws/real.
+  // eslint-disable-next-line no-dupe-else-if -- each `chance` draws anew
   else if (chance(6)) make(() => {
     rmSync(join(top, "home/me/.jharness"), { recursive: true });
     mkdirSync(join(top, "home/me/ws/real/jh"), { recursive: true });
@@ -139,7 +140,7 @@ function run(t: Tree, bound: string[]): void {
   };
   userHomeForTests(q.user);
   const p = home === null ? policy(workspace, tmp, q.hidden, { deny: new DenyList(q.deny), readable: q.readable })
-    : { ...sessionPolicy(workspace, tmp, home, q.deny, q.moved as Record<string, string>), readable: q.readable };
+    : { ...sessionPolicy(workspace, tmp, home, q.deny, q.moved), readable: q.readable };
   const answer = tried(() => {
     const real: Policy = { ...p, hidden: p.hidden.map(realOrAbsolute) };
     const gr = grants({ writable: writable.map(realOrAbsolute), network, loopback: q.loopback, serves: q.serveSocket === null ? 0

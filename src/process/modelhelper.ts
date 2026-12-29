@@ -362,6 +362,6 @@ function object(line: string): Fields | null {
   catch { return null; }
 }
 const textIn = (j: Fields | null, name: string): string | null => { const v = j?.[name] ?? null; return v === null ? null : typeof v === "object" ? ""
-  : String(v); };
+  : `${v as string}`; };
 const whole = (v: unknown): number | null => typeof v === "number" ? Math.trunc(v) : null;
 const since = (t0: number): number => Math.floor(performance.now() - t0);

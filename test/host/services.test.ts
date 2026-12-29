@@ -27,7 +27,7 @@ import { TestProxy } from "../support/testproxy.ts";
 import { defined, definitions, found } from "../support/tools.ts";
 import { answer as mcpAnswer, stdio } from "../mcp/help.ts";
 import { FakeForge } from "../net/forgehelp.ts";
-import { closeAll, closedPort, later, listen, requestOf, start as proxy } from "../net/help.ts";
+import { closeAll, freePort, later, listen, requestOf, start as proxy } from "../net/help.ts";
 import { settings } from "../lsp/help.ts";
 
 setDefaultTimeout(60_000);
@@ -44,7 +44,7 @@ const http = (): HttpOperations => new HttpOperations(fx.bus, fx.origin, HTTP, T
 interface Tool { readonly ops: BuildOperations; readonly port: number }
 /** The tool `ticker`, which runs a Python program in the background, and `version`. */
 async function ticker(): Promise<Tool> {
-  const port = await closedPort(), run = (...a: string[]): object => ({ args: ["-I", "-c", TICKER, ...a] });
+  const port = await freePort(), run = (...a: string[]): object => ({ args: ["-I", "-c", TICKER, ...a] });
   const net = await TestProxy.open(fx.runner.sandbox, fx.tmp, fx.bus);
   later(() => net.close());
   const { ProcessRunner } = await import("../../src/process/runner.ts");
@@ -277,7 +277,7 @@ describe("BackgroundProcessApiTest", () => {
     expect(all.ops[0]!.detail).toMatchObject({ background: true, serving: expect.stringContaining(`http://localhost:${port}`) });
   });
   test("aServerOnThePortTheAgentChose", async () => {
-    const { ops: builds } = await ticker(), port = await closedPort();
+    const { ops: builds } = await ticker(), port = await freePort();
     expect(await fx.ok(`const p = JSON.parse(api.tool('ticker', {op: 'choose', port: ${port}, background: true, waitFor: 'listening', timeoutMs: 60000})); [p.status, p.serves, p.url].join(' ')`,
       fx.services(undefined, { builds }))).toBe(`running ${port} http://localhost:${port}`);
     expect(await reached(port)).toBe("hello from the sandbox\n");

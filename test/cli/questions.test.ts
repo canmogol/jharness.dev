@@ -18,6 +18,7 @@ import { Caller, type Reply } from "../../src/security/permissions.ts";
 import type { Operation } from "../../src/security/operation.ts";
 import { TrustStore } from "../../src/security/truststore.ts";
 import { js, logged } from "../agent/opened.ts";
+import { runsUntil } from "../support/agentwaits.ts";
 import { cleanUp, dir } from "../support/help.ts";
 import { until } from "../support/until.ts";
 import { GatedModel } from "./gated.ts";
@@ -190,8 +191,8 @@ describe("which answers a question takes", () => {
   });
   test("/answer takes a name only: the question is shown whole before any answer", async () => {
     const u = new Ui({ input: "go\n/answer sub-1 yes\n/answer sub-1\nn\n/exit\n" }), sc = await u.run({ settings: '{"agent": {"autoTurns": 0}}',
-      interactive: true, replies: [js("api.spawnAgent({task: 'write', background: true});\nfor (let i = 0; i < 400 && JSON.parse(api.agents())[0].status " +
-        "!== 'waiting'; i++) { const t = Date.now(); while (Date.now() - t < 50) {} }"), js("api.writeFile('c.txt', 'saved')"), "Started.", "Not saved."] });
+      interactive: true, replies: [js("api.spawnAgent({task: 'write', background: true});\n" +
+        runsUntil("JSON.parse(api.agents())[0].status === 'waiting'")), js("api.writeFile('c.txt', 'saved')"), "Started.", "Not saved."] });
     expect(sc).toContain("sub-1 yes isn't waiting for an answer. Waiting: sub-1.");
     expect(sc).toContain("Allow writeFile: write c.txt");
     expect(existsSync(join(u.opened.root, "c.txt"))).toBe(false);

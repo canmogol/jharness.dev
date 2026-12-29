@@ -1,0 +1,22 @@
+# What outlives the pod of workspace.yaml (spec 247): your projects, and the home with the settings, the sessions and the answers to "do you trust this folder".
+# In a file of its own, so that ending the pod with kubectl delete -f workspace.yaml leaves them alone.
+#
+# kubectl apply -f workspace-storage.yaml, once, before workspace.yaml.
+#
+# kubectl delete -f workspace-storage.yaml DELETES ALL OF IT, and so does deleting the namespace: with most storage classes the disk goes with the claim. Push your
+# work first. A claim that a pod still uses goes once that pod has.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jharness-work
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jharness-home
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}

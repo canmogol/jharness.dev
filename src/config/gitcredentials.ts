@@ -52,7 +52,7 @@ export function targetOf(url: string): Target {
 export const keysFor = ({ host, owner, repo }: Target): string[] =>
   [...repo !== null ? [`${host}/${owner}/${repo}`] : [], ...owner !== null ? [`${host}/${owner}`] : [], host];
 /** HOST/OWNER/REPO, or as much of it as is known: a key's canonical form. */
-export const text = (k: Key | Target): string => keysFor(k)[0]!;
+export const text = (k: Target): string => keysFor(k)[0]!;
 
 /** How specific a key is: 1 for a host, 2 for an owner, 3 for a repository. */
 export const rank = (k: Key): number => k.repo !== null ? 3 : k.owner !== null ? 2 : 1;

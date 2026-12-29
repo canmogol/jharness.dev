@@ -15,8 +15,6 @@ import { bytes, code } from "./safefs.ts";
 import { createPrivateDirs, pathFor as sessionLogFor, writeAll } from "./sessionlog.ts";
 import { inSlices } from "./slices.ts";
 
-export { MIN_SECRET, REDACTED, redact, secretHeader } from "./redact.ts";
-
 /** The most bytes of one request body or response stream logged. */
 export const MAX_BODY = 8 * 1024 * 1024;
 /** The most bytes of one body log. */
@@ -108,8 +106,8 @@ export class BodyLog {
 
   /** Writes a line with the fields that `more` makes in its turn; says whether it was written. */
   #line(line: Fields, more: Generator<void, Fields>): Promise<boolean> {
-    const log = this;
-    return this.#lines.run(() => this.#stopped ? false : inSlices(function* () { return yield* log.#write({ ...line, ...yield* more }); }()));
+    const write = (whole: Fields): Generator<void, boolean> => this.#write(whole);
+    return this.#lines.run(() => this.#stopped ? false : inSlices(function* () { return yield* write({ ...line, ...yield* more }); }()));
   }
   *#write(line: Fields): Generator<void, boolean> {
     const parts: Buffer[] = [];

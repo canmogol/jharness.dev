@@ -16,7 +16,7 @@ function original(main: string): { ask(q: unknown): Promise<unknown>; end(): voi
   mkdirSync(home, { recursive: true });
   const java = Bun.spawn(["java", "-Duser.home=" + home, "--enable-native-access=ALL-UNNAMED", "-Dpolyglot.engine.WarnInterpreterOnly=false", "-cp", classes,
     "dev.jharness.cli." + main],
-    { stdin: "pipe", stdout: "pipe", stderr: Bun.file(join(out, main + ".err")), env: process.env as Record<string, string> });
+    { stdin: "pipe", stdout: "pipe", stderr: Bun.file(join(out, main + ".err")), env: process.env });
   const lines = (async function* () {
     let kept: string[] = [];
     const d = new TextDecoder();
@@ -28,13 +28,13 @@ function original(main: string): { ask(q: unknown): Promise<unknown>; end(): voi
   })();
   return {
     async ask(q) {
-      java.stdin.write(JSON.stringify(q) + "\n");
+      void java.stdin.write(JSON.stringify(q) + "\n");
       await java.stdin.flush();
       const { value, done } = await lines.next();
       if (done) throw new Error(`the original ended; see ${join(out, main + ".err")}`);
       return JSON.parse(value);
     },
-    end: () => { java.stdin.end(); },
+    end: () => { void java.stdin.end(); },
   };
 }
 
