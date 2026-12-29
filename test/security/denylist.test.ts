@@ -5,8 +5,8 @@ import { canonical, glob, GlobError } from "../../src/events/glob.ts";
 import * as P from "../../src/events/paths.ts";
 import { atOnce, inSlices } from "../../src/events/slices.ts";
 import { Workspace } from "../../src/security/workspace.ts";
-import { longestWait } from "../support/holds.ts";
-import { all, cleanUp, dir, file, Gen, link, MAC, none, refused, temp } from "../support/help.ts";
+import { longestWait, spent } from "../support/holds.ts";
+import { all, chmod, cleanUp, dir, file, Gen, link, MAC, none, refused, temp } from "../support/help.ts";
 
 afterEach(cleanUp);
 
@@ -385,6 +385,18 @@ describe("new here", () => {
     link(t + "/lnk", "real");
     expect([isBuildFolder(t, "real/target"), isBuildFolder(t, "lnk/target"), isBuildFolder(t, "/real/target")]).toEqual([true, false, false]);
   });
+  test("a file is no build folder, nor is what can't be looked at", () => {
+    const t = temp();
+    file(t + "/app/target");
+    dir(t, "locked/target");
+    expect(isBuildFolder(t, "app/target"), "a file").toBe(false);
+    for (const x of ["a\0/target", "a\ud800/target"]) expect(isBuildFolder(t, x), JSON.stringify(x)).toBe(false);
+    expect(isBuildFolder(t, "locked/target")).toBe(true);
+    chmod(t + "/locked", 0o300);
+    // Root reads it all the same.
+    if (process.getuid!() !== 0) expect(isBuildFolder(t, "locked/target"), "in a folder whose names can't be read").toBe(false);
+    chmod(t + "/locked", 0o700);
+  });
 });
 
 describe("the globs' own matcher", () => {
@@ -444,7 +456,49 @@ describe("DenyListEntryTest", () => {
     expect(names(".jharness/{skills/*/*,skills/release}", "release")).toBe(true);
     expect(names(".jharness/{skills/*/*,skills/release}", "other")).toBe(false);
     expect(names(".jharness/{skills,commands}/**", "release")).toBe(false);
+    expect(names(".jharness/skills/{*,release}", "mine"), "one choice names the folder, the other another entry").toBe(false);
+    // A comma in a class parts no choices.
+    expect(names(".jharness/{skills[x,],skills/re[l,]ease}", "release")).toBe(true);
+    expect(names(".jharness/{skills,skill[s,]}/**", "release")).toBe(false);
   });
+  test("a glob for all entries, or from the top of the workspace, names no entry by itself", () => {
+    for (const g of [".jharness/skills/*", ".jharness/skills/**", ".jharness/skills/*/**", ".jharness/*/*", "/release", "./release"])
+      expect(names(g, "release"), g).toBe(false);
+    for (const g of ["release", "rel*", "/.jharness/skills/release", ".jharness/skills/r*"]) expect(names(g, "release"), g).toBe(true);
+  });
+  test("the user's own definitions have no path in a workspace", () => {
+    const user = (globs: string[], path: string): boolean => atOnce(list(...globs).namesEntry(".jharness/skills", path, false));
+    expect(user(["/release", ".jharness/skills/release"], "release")).toBe(false);
+    expect(user(["release"], "release")).toBe(true);
+  });
+  test("a list without the built-in globs doesn't answer with them", () => {
+    const d = new DenyList(["/x.key"], { builtIn: false });
+    expect(atOnce(d.namesEntry(".jharness/skills", "x.key", true))).toBe(false);
+  });
+  test("an entry that no glob denies is answered at once, without a look at each glob", () => {
+    for (const workspace of [true, false])
+      expect(list(".jharness/skills/a", "b").namesEntry(".jharness/skills", "release", workspace).next()).toEqual({ done: true, value: false });
+    // This one denies it by the path in the workspace only.
+    expect(list(".jharness/skills/release").namesEntry(".jharness/skills", "release", false).next()).toEqual({ done: true, value: false });
+  });
+  // Up to the limits each choice is looked at; above them the glob counts as one for the entries.
+  test("the limits hold to the last choice and character, over all globs together", () => {
+    const choices = (...groups: number[]): string => ".jharness/skills/*" + groups.map(n => `{${",".repeat(n - 1)}}`).join("");
+    const long = (length: number): string => ".jharness/skills/".padEnd(length, "*");
+    for (const [globs, is] of [[[choices(10, 10, 10)], false], [[choices(7, 11, 13)], true], [[choices(1001)], true],
+      [[choices(20, 30)], false], [[choices(20, 30), choices(25, 25)], true],
+      [[long(50_000)], false], [[long(50_001)], true], [[long(30_000)], false], [[long(30_000), long(29_999)], true]] as const)
+      expect(atOnce(list(...globs).namesEntry(".jharness/skills", "mine", true)), globs.map(g => `${g.slice(0, 30)} ${g.length}`).join()).toBe(is);
+  });
+  test("a group of very many empty choices is given up at once", () => {
+    const glob = ".jharness/skills/*{" + ",".repeat(50_000) + "}";
+    expect(spent(() => { expect(names(glob, "mine")).toBe(true); })).toBeLessThan(2000);
+  }, 60_000);
+  test("each glob is read once for all entries", () => {
+    const d = list(...Array.from({ length: 20 }, (_, i) => `x${i}/${"{a,b}".repeat(2000)}`), "?*");
+    const all = (): void => { for (let i = 0; i < 100; i++) expect(atOnce(d.namesEntry(".jharness/skills", "r" + i, true))).toBe(true); };
+    expect(spent(all)).toBeLessThan(2500);
+  }, 60_000);
 });
 
 // Spec 233: how deny globs are matched. That they match what the JDK's own matcher does is asked by compare/security.
@@ -556,5 +610,104 @@ describe("a project's globs take bounded time", () => {
       expect(theirs.denied(path), path).toBe(all.denied(path));
       expect(theirs.deniedEntry(path), path).toBe(all.deniedEntry(path));
     }
+  }, 60_000);
+});
+
+describe("rules that only these tests ask about", () => {
+  const without = (...globs: string[]): DenyList => new DenyList(globs, { builtIn: false });
+  test("ripgrep is given what the globs mean, in both forms, and for a mount from its top", () => {
+    for (const [glob, mount, given] of [
+      ["vault", null, ["vault"]], ["a/vault", null, ["a/vault"]], ["vault/**", null, ["vault/**"]], ["vault/", null, ["**/vault"]],
+      ["/vault", null, ["/vault"]], ["./a/x", null, ["/a/x"]], ["**/vault", null, ["**/vault"]], ["/", null, []], [".", null, []],
+      ["/**", null, ["**"]], ["**", null, ["**"]], ["vault", "/m", ["vault"]], ["vault/", "/m", ["**/vault"]], ["x/**", "/m", ["**/x"]],
+      ["**/a/b", "/m", ["**/a/b"]], ["**", "/m", ["**"]], ["/", "/m", []],
+      // One '/' more, as rg takes one for "from the top"; the mount's own name isn't a glob.
+      ["/vault", "/m", ["//m/vault"]], ["a/x", "/m[1]", ["//m\\[1\\]/a/x"]],
+      ["\u00e9*", null, ["\u00e9*", "e\u0301*"]], ["e\u0301*", null, ["e\u0301*", "\u00e9*"]],
+      // A class takes one character, so a form that parts one isn't given.
+      ["[\u00e9]\u00e9", null, ["[\u00e9]\u00e9"]], ["\\[\u00e9]", null, ["\\[\u00e9]", "\\[e\u0301]"]],
+    ] as const) expect(without(glob).ripgrepGlobs(mount), `${glob} ${mount}`).toEqual([...given]);
+  });
+  test("the globs as written, and each by itself, bring no built-in ones along", () => {
+    const d = without("vault/", "*.txt").asWritten();
+    expect(["vault/x", ".env", "a.txt"].map(p => d.denied(p))).toEqual([false, false, true]);
+    expect(list("vault/").asWritten().denied(".env"), "but keep those there are").toBe(true);
+    expect(without("vault").each().map(one => one.globs)).toEqual([["vault"], ["vault"]]);
+  });
+  // A denied link is hidden where it leads, but not for the folder it lies in.
+  test("a glob denies an entry by itself when it denies no folder above it", () => {
+    for (const [glob, entry, is] of [
+      ["vault", "notes", false], ["vault", "vault", true], ["vault", "a/b/vault", true], ["vault", "vault/x", false], ["vault/**", "vault", true],
+      ["vault/**", "vault/x", false], ["vault/**", "vault/a/x", false], ["a/vault", "a/vault/x", false], ["a/*", "a/x", true], ["a/*", "a/x/y", false],
+      ["*.txt", "a/b.txt/c.txt", false],
+    ] as const) expect(DenyList.byItself(without(glob).each(), entry), `${glob} ${entry}`).toBe(is);
+    const lists = list("vault/**", "vault/*.pem").each();
+    expect(DenyList.byItself(lists, "vault/x"), "named by the folder's glob only").toBe(false);
+    expect(DenyList.byItself(lists, "vault/x.pem"), "one glob names the folder, another the entry").toBe(true);
+    // A project's glob that takes too long hides rather than shows.
+    const slow = "a/" + "{?,*,/}".repeat(60) + "{\u00e9,z}";
+    expect(DenyList.byItself(new DenyList([slow], { builtIn: false, bounded: [slow] }).each(), "a/" + "bcdefghi".repeat(490))).toBe(true);
+  });
+  test("the folder itself is no entry, whatever the globs say, and neither is the top of the disk", () => {
+    for (const g of ["**", "*", "**/*", "/*", "{.,x}", "*/"]) {
+      const d = list(g);
+      for (const p of ["", "."]) {
+        open(d, p, `${g} ${JSON.stringify(p)}`);
+        expect(d.deniedInWorkspace(p, all), g).toBe(false);
+        expect(d.inBuildFolder(p, all), g).toBe(false);
+      }
+      expect(d.deniedEntry("/"), g).toBe(false);
+    }
+  });
+  test("a name counts in every folder of an absolute path too, whatever marks its glob has", () => {
+    for (const g of ["vault", "vault/", "**/vault", "vault/**"])
+      for (const p of ["/x/vault", "/x/vault/y", "/vault/y"]) denied(list(g), p, `${g} ${p}`);
+  });
+  test("a path that no disk holds is denied below a build folder too, when the odd name is above it", () => {
+    for (const x of ["a\0/target/x", "a\ud800/target/x"]) expect(list().deniedInWorkspace(x, all), JSON.stringify(x)).toBe(true);
+  });
+  test("a list for reading back asks about build folders only when that changes the answer", () => {
+    const asked: string[] = [], d = DenyList.only(["vault"]);
+    expect(d.deniedInWorkspace("src/target/App.class", x => { asked.push(x); return true; })).toBe(false);
+    expect(asked).toEqual([]);
+  });
+  test("a glob whose folding turns a class around is folded all the same", () => {
+    const d = withCase(["[_-a]\\\u00df", "va\uf000?"], true);
+    denied(d, "_SS");
+    open(d, "_s");
+    // On exFAT a name ends before this character, so nothing behind it counts, be it a glob's.
+    denied(d, "VA");
+  });
+  // Steps, not time: a glob of a project's that is asked twice would use up what all of them may take twice as fast.
+  test("a glob is matched once for an entry", () => {
+    const body = "{?,*}".repeat(30) + "{y,z}";
+    /** How long a name that it doesn't match may be before the list gives up. */
+    const longest = (glob: string, folder: string, reading: "denied" | "as-written"): number => {
+      let from = 1, to = 4000;
+      while (from < to) {
+        const n = Math.ceil((from + to) / 2);
+        let spent = false;
+        new DenyList([glob], { builtIn: false, reading, bounded: [glob], onSpent: () => { spent = true; } }).deniedEntry(folder + "b".repeat(n));
+        if (spent) to = n - 1; else from = n;
+      }
+      return from;
+    };
+    for (const [glob, folder] of [["a/" + body, "a/"], ["**/a/" + body, "x/a/"], ["**/" + body, "x/"]] as const) {
+      const once = longest(glob, folder, "as-written");
+      expect(once, glob.slice(0, 6)).toBeWithin(50, 4000);
+      expect(longest(glob, folder, "denied"), glob.slice(0, 6)).toBeGreaterThan(0.8 * once);
+    }
+  }, 30_000);
+  test("an answer given again takes no more steps than the first time", () => {
+    for (const g of ["{q,r}*/s", "a/" + "{?,*}".repeat(30) + "z"]) {
+      const d = new DenyList([g], { bounded: [g] }), path = "src/site/target/" + "b".repeat(50) + ".key";
+      for (let i = 0; i < 3; i++) expect(d.deniedInWorkspace(path, all), `${g.slice(0, 10)}, time ${i + 1}`).toBe(false);
+    }
+  });
+  test("the answers that are kept take a bounded part of the memory", () => {
+    const g = "a/{?,*}*z", d = new DenyList([g], { bounded: [g] });
+    const used = (): number => { Bun.gc(true); return process.memoryUsage().rss; }, before = used();
+    for (let i = 0; i < 300; i++) denied(d, "a/" + i + "b".repeat(1_000_000), "path " + i);
+    expect(used() - before).toBeLessThan(150 << 20);
   }, 60_000);
 });
