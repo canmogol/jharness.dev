@@ -30,7 +30,7 @@ Three places where the rules on files disagree or say something wrong, and a tes
 | Piece | What it does |
 | --- | --- |
 | Mounts in the settings | One rule for `/mount`, `api.requestMount` and the settings: never `/`, nor a home or a folder that holds one. The home is the session's and the user's own; it counts by its real path, through links, and by both paths macOS shows a folder at. The other mounts of the list are mounted. What else `/mount` refuses (`~/.jharness`, credential folders, folders in the workspace) is no error in the settings, as before: what is hidden there stays hidden. The settings file isn't changed; `/unmount` takes the entry out |
-| Links | A link that leads to the workspace, to a folder of the system's programs (`/usr`, `/bin`, `/sbin`, `/lib`, `/nix`; on macOS `/System` and `/dev` too), or to one that holds these, hides nothing from processes, wherever it stands: without them nothing starts. Any other link hides what it leads to, as before, `/etc` and `/opt` included |
+| Links | A link that leads to the workspace or to a folder above it hides nothing from processes, wherever it stands. Nor does one to the system's programs and what they load (`/bin`, `/sbin`, `/lib`, the same in `/usr`, `/nix/store`; on macOS `/System` and `/dev` too), to anything in there or to a folder that holds them: without them nothing starts. Any other link hides what it leads to, as before, `/usr/local`, `/etc` and `/opt` included |
 | Unreadable folders | A read, a write, an edit, a move and a delete say `A wasn't read, as the folder B can't be read` (written, moved, deleted). A file that is really gone or really was swapped is said as before |
 | Hidden files | A refusal for a hidden file still names neither it nor its folder |
 | Events | No new type: the notice is a `session.log_notice`, which the terminal, the browser and `-p` show |
@@ -42,10 +42,17 @@ Three places where the rules on files disagree or say something wrong, and a tes
 | AC-01 | `files.mounts` with the home, a folder that holds it, `/`, or a link to one of them, in the user's settings or a trusted project's: not mounted, one notice names the path and the reason, the session starts, the other mounts work; `/mount` refuses the same folders |
 | AC-02 | With a deny-listed link to the workspace, to the folder above it, to one further up, to `/` or `/usr`, also in a denied folder, processes run and see the workspace's ordinary files, and its deny-listed files stay hidden |
 | AC-03 | A deny-listed link to anything else hides what it leads to, as before |
-| AC-04 | Each call that names a file in a folder without the right to read or to enter says that the folder can't be read, and changes nothing |
+| AC-04 | `readFile`, `readBytes`, `writeFile`, `editFile`, `moveFile` and `deleteFile` of a file in a folder that can't be read say that, and change nothing. `stat` answers where the folder can be entered, and says it otherwise. What is known to be missing is still said to be missing |
 | AC-05 | One test asks the calls, the result filter, a real process, `rg`, the search without it and git about one set of files, and fails when two places differ without a reason written in it |
 | AC-06 | The existing tests of the deny list, the build folders, the races and the canary pass with their assertions unchanged |
 | AC-07 | The user guide says the above |
+
+## What remains
+
+| Limit | Why |
+| --- | --- |
+| A folder in which the home is mounted a second time (a bind mount) is mounted | Finding that takes a look at every mount of the machine; the home's credential files and `~/.jharness` stay hidden there |
+| `listFiles`, `grep` and git say of a closed folder what `rg` and git say of it | They look at many files, and say that they couldn't look into all |
 
 ## Out of scope
 

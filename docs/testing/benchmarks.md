@@ -79,7 +79,7 @@ python3 -I scripts/perf-bench.py update --baseline scripts/perf-baselines/TARGET
 ```
 
 A baseline names the Bun and the fixed program it holds for. With another Bun `scripts/perf-bench-test.py` fails in the `lint` job until
-there are new baselines: a Bun that starts everything slower would make every limit longer unseen. `update` takes no results of another one. The `programs` jobs of that pull
+there are new baselines: a Bun that starts everything slower would make every limit longer unseen. `update` takes no results of another one, or without their Bun's name. The `programs` jobs of that pull
 request measure them.
 
 ## Measuring locally

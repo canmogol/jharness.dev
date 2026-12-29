@@ -37,14 +37,15 @@ const rootOf = (c: Call, path: string): string | undefined =>
 /**
  * Spec 253: why nothing was done, when that is a folder on the way that can't be read: its files then look as if they were gone or swapped. Asked only once a call
  * has failed, so it decides nothing. The path was allowed, so no folder on it is hidden; the file itself may be, and isn't named then.
+ * @param right what the call needed of the folders: opening a file here takes listing them too, and knowing whether it is there doesn't
  */
-function shut(c: Call, path: string, rel: string, what: string, hidden = false): ApiError | null {
+function shut(c: Call, path: string, rel: string, what: string, { hidden = false, right = constants.R_OK | constants.X_OK } = {}): ApiError | null {
   const root = rootOf(c, path);
   if (root === undefined || path === root) return null;
   let at = root;
   for (const name of ["", ...P.names(P.relativize(root, path)).slice(0, -1)]) {
     if (name !== "") at = P.resolve(at, name);
-    try { accessSync(F.onDisk(at), constants.R_OK | constants.X_OK); }
+    try { accessSync(F.onDisk(at), right); }
     catch (e) {
       if (code(e) !== "EACCES") return null;
       if (hidden) return new ApiError(`a file on the deny list wasn't ${what}, as its folder can't be read`);
@@ -59,9 +60,12 @@ function plainFile(c: Call, p: string, rel: string, what: string): Attributes {
   if (!a?.isFile) throw missing(c, p, rel, what);
   return a;
 }
-const missing = (c: Call, path: string, rel: string, what: string): ApiError => shut(c, path, rel, what) ?? new ApiError("no such file: " + rel);
-const refused = (c: Call, path: string, rel: string, e: unknown, what: string): unknown => (e instanceof ApiError ? null : shut(c, path, rel, what))
-  ?? (!(e instanceof Plain.NotPlain) ? e : new ApiError(e.wrote ? `${rel} was changed by someone else while it was written (${e.message})`
+/** Nothing has the name, or a folder on the way keeps that from being known. */
+const missing = (c: Call, path: string, rel: string, what: string): ApiError =>
+  shut(c, path, rel, what, { right: constants.X_OK }) ?? new ApiError("no such file: " + rel);
+/** @param not what wasn't done to `rel` when a folder can't be read */
+const refused = (c: Call, path: string, rel: string, e: unknown, what: string, not = what): unknown =>
+  (e instanceof ApiError || e instanceof Plain.NotPlain && e.wrote ? null : shut(c, path, rel, not)) ?? (!(e instanceof Plain.NotPlain) ? e : new ApiError(e.wrote ? `${rel} was changed by someone else while it was written (${e.message})`
     : `${rel} changed after it was checked (${e.message}); nothing was ${what}`));
 
 /** The file that a checked path names, open. A folder swapped since the check for a link, to JHarness's folder or out of the workspace, is refused. */
@@ -112,7 +116,7 @@ async function step(c: Call, { path, rel, from, hidden = false }: Step, what: st
   const { checkpoints } = c.s;
   let saved: boolean | undefined;
   try { saved = await checkpoints?.beforeChange(c.turn, path, rel, hidden); }
-  catch (e) { throw shut(c, path, rel, what, hidden) ?? e; }
+  catch (e) { throw shut(c, path, rel, what, { hidden }) ?? e; }
   let replaced = false, left: Wrote;
   try {
     c.live();
@@ -121,7 +125,7 @@ async function step(c: Call, { path, rel, from, hidden = false }: Step, what: st
       left = wrote(path, now());
     } catch (e) {
       replaced = e instanceof Plain.NotPlain && e.wrote;
-      throw hidden && e instanceof Plain.NotPlain ? shut(c, path, rel, what, true)
+      throw hidden && e instanceof Plain.NotPlain ? shut(c, path, rel, what, { hidden })
         ?? new ApiError("a file on the deny list changed after it was checked; it was not deleted") : refused(c, path, rel, e, what);
     }
   } catch (e) {
@@ -156,7 +160,7 @@ async function move(c: Call, from: Step, to: Step, diff: string, { data, permiss
     try {
       Plain.write(root, to.path, data, true, { permissions });
       made = wrote(to.path, data);
-    } catch (e) { throw shut(c, to.path, to.rel, "written") ?? refused(c, to.path, to.rel, e, "moved"); }
+    } catch (e) { throw refused(c, to.path, to.rel, e, "moved", "written"); }
   } catch (e) {
     if (first) await quietly(checkpoints!.forget(turn, to.path));
     throw e;
@@ -253,7 +257,7 @@ export async function stat(c: Call, path: string | null): Promise<Answer> {
   return c.run("read", "stat " + rel, { path: rel }, () => {
     const s = F.linkInfo(t.path);
     if (s === null) {
-      const why = shut(c, t.path, rel, "looked at");
+      const why = shut(c, t.path, rel, "looked at", { right: constants.X_OK });
       if (why !== null) throw why;
       return json({ path: rel, exists: false, type: null });
     }
@@ -496,6 +500,9 @@ function* held(c: Call, folder: string, rel: string): Generator<void, Held> {
   for (let next = todo.pop(); next !== undefined; next = todo.pop()) {
     yield;
     const [p, a] = next, r = workspace.relative(p);
+    /** What the system says of a file in it would name that one, which may be hidden. */
+    const closed = (e: unknown): unknown => code(e) === "EACCES" || e instanceof Plain.NotPlain && code(e.cause) === "EACCES"
+      ? new ApiError(`${rel} wasn't deleted, as ${files.hidden(r) ? "a folder in it" : "the folder " + r} can't be read`) : e;
     // Spec 213 (D-249): what a build folder (node_modules, target) holds doesn't keep it.
     if (files.keepsFolder(r) || P.names(r).includes(".git")) throw new ApiError(`${rel} holds ${shown(r)}, which is off limits; the folder can't be deleted`);
     if (a === null) throw notText(files.hidden(r) ? shown(r) : P.fileName(p)!);
@@ -505,7 +512,9 @@ function* held(c: Call, folder: string, rel: string): Generator<void, Held> {
     if (a.isFolder) {
       if (out.folders.push(p) > MAX_DELETE_FOLDERS) throw new ApiError(`${rel} has more than ${MAX_DELETE_FOLDERS} folders; delete smaller ones`);
       let left = MAX_DELETE_FILES;
-      const inside = yield* Plain.entries(c.root, p, x => x.isFile && left-- === 0);
+      let inside: [string, Attributes | null][];
+      try { inside = yield* Plain.entries(c.root, p, x => x.isFile && left-- === 0); }
+      catch (e) { throw closed(e); }
       for (const [name, x] of inside) todo.push([P.resolve(p, name), x]);
       continue;
     }

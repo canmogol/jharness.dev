@@ -154,8 +154,7 @@ def load_results(paths):
             if name not in METRICS:
                 raise SystemExit(f"{path}: unknown metric {name}")
             merged.setdefault(name, []).append(m)
-        if "yardstick_ms" in data["metrics"]:
-            yardsticks.add(data.get("yardstick"))
+        yardsticks.add(data.get("yardstick"))
     return merged, yardsticks
 
 
@@ -260,7 +259,7 @@ def update(results, yardsticks, baseline_path, source):
     if yardsticks - {now}:
         raise SystemExit(f"the results were measured with {', '.join(sorted(map(str, yardsticks)))}, and this is {now}: measure again")
     baseline = load_baseline(baseline_path)
-    if yardsticks and baseline.get("yardstick") != now:
+    if baseline.get("yardstick") != now:
         # What another Bun or program was measured with says nothing beside these.
         baseline.pop("metrics", None)
     baseline.setdefault("target", os.path.splitext(os.path.basename(baseline_path))[0])
@@ -269,8 +268,7 @@ def update(results, yardsticks, baseline_path, source):
         metrics[name] = round(statistics.median(m["best"] for m in runs), 1)
     if source:
         baseline["source"] = source
-    if "yardstick_ms" in results:
-        baseline["yardstick"] = now
+    baseline["yardstick"] = now
     write_json(baseline_path, {"target": baseline["target"], **{k: v for k, v in baseline.items() if k not in ("target", "metrics")},
                                "metrics": {k: metrics[k] for k in METRICS if k in metrics}})
 

@@ -70,7 +70,7 @@ def measured(**values):
 
 
 def results(tmp, **medians):
-    return write(tmp, "results.json", {"metrics": measured(**medians)})
+    return write(tmp, "results.json", {"yardstick": B.yardstick_of(B.SETUP), "metrics": measured(**medians)})
 
 
 class MeasureTest(unittest.TestCase):
@@ -265,7 +265,7 @@ class UpdateTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             b, now = os.path.join(tmp, "linux-amd64.json"), B.yardstick_of(B.SETUP)
             def result(name, label):
-                return write(tmp, name, {**({"yardstick": label} if label else {}), "metrics": measured(yardstick_ms=20.0, turn_ms=100.0)})
+                return write(tmp, name, {**({"yardstick": label} if label else {}), "metrics": measured(turn_ms=100.0)})
             for old in ("Bun 1.4.9, program 000000000000", None):
                 code, out = run("update", "--baseline", b, result("new.json", now), result("old.json", old))
                 self.assertEqual((1, False), (code, os.path.exists(b)), out)
@@ -284,13 +284,14 @@ class UpdateTest(unittest.TestCase):
     def test_the_middle_of_several_runs_is_the_baseline(self):
         with tempfile.TemporaryDirectory() as tmp:
             b = os.path.join(tmp, "linux-amd64.json")
-            files = [write(tmp, f"{i}.json", {"metrics": {"turn_ms": {"best": v, "median": 999, "first": 999}}}) for i, v in enumerate((150, 110, 120))]
+            files = [write(tmp, f"{i}.json", {"yardstick": B.yardstick_of(B.SETUP), "metrics": {"turn_ms": {"best": v, "median": 999, "first": 999}}}) for i, v in enumerate((150, 110, 120))]
             self.assertEqual(0, run("update", "--baseline", b, *files)[0])
             self.assertEqual({"turn_ms": 120}, read(b)["metrics"])
 
     def test_update_writes_the_best_runs_and_keeps_the_other_metrics(self):
         with tempfile.TemporaryDirectory() as tmp:
-            b = write(tmp, "linux-aarch64.json", {"target": "linux-aarch64", "metrics": {"startup_ms": 5.0, "turn_ms": 400.0}})
+            b = write(tmp, "linux-aarch64.json", {"target": "linux-aarch64", "yardstick": B.yardstick_of(B.SETUP),
+                                                 "metrics": {"startup_ms": 5.0, "turn_ms": 400.0}})
             code, out = run("update", "--baseline", b, "--source", "CI run 1", results(tmp, turn_ms=512.345, isolate_run_ms=3.0))
             self.assertEqual(0, code, out)
             data = read(b)
@@ -306,7 +307,7 @@ class UpdateTest(unittest.TestCase):
             code, out = run("update", "--baseline", b, results(tmp, startup_ms=11.6))
             self.assertEqual(0, code, out)
             data = read(b)
-            self.assertEqual({"target": "macos-aarch64", "metrics": {"startup_ms": 11.6}}, data)
+            self.assertEqual({"target": "macos-aarch64", "yardstick": B.yardstick_of(B.SETUP), "metrics": {"startup_ms": 11.6}}, data)
 
 
 class BaselinesTest(unittest.TestCase):

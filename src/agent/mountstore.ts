@@ -28,18 +28,17 @@ const MAX_LISTED = 1000;
 
 /**
  * Why a folder is never mounted, by /mount, by api.requestMount or by files.mounts in the settings (D-115): it is the whole file system, or a home or a folder
- * that holds one; null when it is neither. Both the session's home and the user's own count, by each path that macOS shows them at, and wherever the disk says
- * that the folder is the same.
+ * that holds one; null when it is neither. Both the session's home and the user's own count, by each path that macOS shows them at, and where one of these very
+ * folders is mounted a second time. A folder that only holds such a second mount isn't noticed.
  * @param real the folder's real path
  */
 export function tooWide(real: string, home: string): string | null {
   if (real === "/") return "/ is the whole file system; mount the folders the agent needs instead";
-  const key = F.fileKey(real);
   for (const h of [home, userHome()]) {
-    const at = RealPath.orAbsolute(h);
-    let holds = RealPath.bothNames(at).some(n => P.startsWith(n, real));
-    for (let up: string | null = at; up !== null && !holds; up = P.parent(up)) holds = key !== null && F.isDirectory(up) && F.fileKey(up) === key;
-    if (holds) return real + " holds your home folder; mount a project folder inside it instead";
+    const at = RealPath.orAbsolute(h), holding: string[] = [];
+    for (let up: string | null = at; up !== null; up = P.parent(up)) holding.push(up);
+    if (RealPath.bothNames(at).some(n => P.startsWith(n, real)) || holding.includes(new RealPath.Places(holding).by(real) ?? ""))
+      return real + " holds your home folder; mount a project folder inside it instead";
   }
   return null;
 }

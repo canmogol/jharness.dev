@@ -1,6 +1,6 @@
 // Spec 253: a deny-listed link that leads to the workspace, to a folder above it or to the system's programs hides nothing, so processes start.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { realpathSync, symlinkSync, unlinkSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, symlinkSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { deniedInWorkspace } from "../../src/process/hiding.ts";
 import { sessionPolicy, type Policy } from "../../src/process/policy.ts";
@@ -29,7 +29,9 @@ async function linked(path: string, to: string, body: () => unknown): Promise<vo
 }
 
 test("processes start, and hidden files stay hidden", async () => {
-  for (const to of [".", "..", "../..", ws, home, base, "/", "/usr", "/bin", ...MAC ? ["/System", "/System/Volumes/Data"] : ["/lib"]])
+  // What the loader needs, too: Debian and Ubuntu keep it in a folder named after the machine.
+  const libraries = MAC ? ["/System", "/System/Library", "/System/Volumes/Data"] : ["/lib", ...readdirSync("/usr/lib").filter(n => n.endsWith("-linux-gnu")).map(n => "/usr/lib/" + n)];
+  for (const to of [".", "..", "../..", ws, home, base, "/", "/usr", "/bin", "/usr/bin", "/usr/lib", ...libraries])
     for (const at of ["a.pem", "vault/a.pem"])
       await linked(join(ws, at), at.startsWith("vault") && to.startsWith(".") ? "../" + to : to, async () => expect(await seen(), `${at} to ${to}`).toBe("PLAIN\nend\n"));
 });
@@ -40,7 +42,7 @@ test("a chain of links counts by where it ends", async () => {
 });
 test("other links hide what they lead to", async () => {
   await linked(join(ws, "a.pem"), "plain.txt", async () => expect(await seen()).toBe("end\n"));
-  const beside = dir(home, "src/ws2"), others = [beside, "/opt", "/etc", "/usr/bin/env"];
+  const beside = dir(home, "src/ws2"), others = [beside, "/etc", ...["/opt", "/usr/local"].filter(d => existsSync(d))];
   others.forEach((to, i) => symlinkSync(to, join(ws, `b${i}.pem`)));
   expect([...deniedInWorkspace(policy()).hide].sort()).toEqual([join(ws, ".env"), join(ws, "vault"), ...others.map(o => realpathSync(o))].sort());
 });

@@ -59,9 +59,9 @@ function target(link: Buffer, rel: string): string | null {
   return s;
 }
 
-/** Where the system's programs lie, with what they load: without them nothing starts. Not /etc or /opt, which a deny list may mean. */
-const PROGRAMS: readonly string[] = process.platform === "darwin" ? ["/usr", "/bin", "/sbin", "/dev", "/System"]
-  : ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/nix", "/gnu"];
+/** Where the system's programs lie, with what they load: without them nothing starts. Not /usr/local, /etc or /opt, which a deny list may mean. */
+const PROGRAMS: readonly string[] = ["/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/lib", "/usr/libexec",
+  ...process.platform === "darwin" ? ["/dev", "/System"] : ["/lib", "/lib32", "/lib64", "/libx32", "/usr/lib32", "/usr/lib64", "/nix/store", "/gnu/store"]];
 
 class Walk {
   readonly #ws: string;
@@ -78,8 +78,8 @@ class Walk {
   readonly #linked = new Set<string>();
   /** The folder hidden or given back whole that the walk is in, where it looks at links only; else null. */
   #whole: string | null = null;
-  /** What `#needed` asks about, made when the first link needs it. */
-  #need: readonly string[] | null = null;
+  /** PROGRAMS and where they lead, made when the first link needs it. */
+  #programs: readonly string[] | null = null;
   /** DenyList.each, made when the first link needs it. */
   #each: DenyList[] | null = null;
 
@@ -240,10 +240,10 @@ class Walk {
   #nothingToHide(x: string, real: string, link: boolean): boolean {
     return link && (!F.exists(real) || this.#needed(real)) || real !== x && this.#outOfSight(real);
   }
-  /** Whether it is the workspace or a folder of the system's programs, or holds one, by both paths macOS shows a folder at. */
+  /** Whether it is the workspace or holds it, by both paths macOS shows a folder at, or is, holds or lies in a folder of the system's programs. */
   #needed(real: string): boolean {
-    this.#need ??= [...RealPath.bothNames(this.#ws), ...PROGRAMS.flatMap(d => [d, realOrAbsolute(d)])];
-    return this.#need.some(n => P.startsWith(n, real));
+    this.#programs ??= PROGRAMS.flatMap(d => [d, realOrAbsolute(d)]);
+    return [...RealPath.bothNames(this.#ws), ...this.#programs].some(n => P.startsWith(n, real)) || underAny(real, this.#programs);
   }
   #outOfSight(real: string): boolean { return P.startsWith(real, TMP) && !P.startsWith(real, this.#ws) && !P.startsWith(real, this.#tmp); }
 
