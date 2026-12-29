@@ -2,28 +2,17 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { ConfigError } from "../../src/config/check.ts";
 import * as A from "../../src/net/address.ts";
 import { decide, isLocal, line, load, loadProject, MAX_PROJECT_CHARS, parse, rule, type Action, type NetworkRules } from "../../src/net/networkrules.ts";
 import * as Editor from "../../src/net/ruleseditor.ts";
 import { refusal } from "../config/help.ts";
 import { cleanUp, dir, file, Gen, link, temp } from "../support/help.ts";
+import { PARSERS } from "../support/parsers.ts";
 
 afterEach(cleanUp);
 
 const ip = A.literal, PUBLIC = ip("93.184.216.34"), F = "/home/u/.jharness/network.rules";
-const EXAMPLE = `# ~/.jharness/network.rules
-default ask
-allow registry.npmjs.org
-allow repo.maven.apache.org
-allow *.github.com
-allow 10.20.0.0/16
-allow build.internal.example.com:8443   # trailing comment
-deny  169.254.169.254
-deny  *.corp.example.com
-allow [::1]:11434
-deny fc00::/7
-`;
+const EXAMPLE = PARSERS.rules.seeds[0]!;
 
 describe("RulesFileTest", () => {
   test("parsesTheD025Example", () => {
@@ -91,11 +80,11 @@ describe("RulesFileTest", () => {
 
 describe("RulesFileFuzzTest", () => {
   test("rulesParseOnlyRefusesWithAConfigException", () => {
-    const g = new Gen(3), seeds = [EXAMPLE, "default deny\nallow 0.0.0.0/0\nallow ::/0"], bits = ["allow ", "deny", "\n", "[", "]", ":", "::", "%", "/", "*.", "1.2.3.4", "#", " ", "\0", "é", "\ud800", "99999", "default ", "fe80::1%lo"];
+    const g = new Gen(3), { seeds, words, holds } = PARSERS.rules;
     for (let i = 0; i < 4000; i++) {
       let s = g.of(seeds);
-      for (let n = g.below(6); n >= 0; n--) { const at = g.below(s.length); s = s.slice(0, at) + g.of(bits) + s.slice(at + g.below(4)); }
-      try { parse(s, "network-rules"); } catch (e) { if (!(e instanceof ConfigError)) throw e; }
+      for (let n = g.below(6); n >= 0; n--) { const at = g.below(s.length); s = s.slice(0, at) + g.of(words) + s.slice(at + g.below(4)); }
+      holds(s);
     }
   });
 });

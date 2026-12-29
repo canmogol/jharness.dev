@@ -1,6 +1,6 @@
 # The slow checks, once a night and by hand: a long session watched for leaks, a session under load, and the same recorded
 # sessions on Linux and macOS (spec 103, D-136), all of the local reviewer's stored cases, and how strong the tests are (spec 250): faults planted in the code,
-# and the lines that the tests come by.
+# the lines that the tests come by, and new input for the parsers.
 name: nightly
 
 on:
@@ -485,6 +485,29 @@ jobs:
           . ./env.sh
           mkdir -p "$RUNNER_TEMP/coverage"
           bun scripts/coverage.ts "$RUNNER_TEMP/coverage" 4 | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Spec 250: five minutes of new input for each of the four parsers that read what others wrote, side by side, led by what the input reaches.
+  fuzz:
+    if: inputs.only != 'containers'
+    name: new input for the parsers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Bun
+        run: scripts/setup.sh --no-original
+
+      - name: Settings, network rules, tool definitions and replies
+        run: |
+          . ./env.sh
+          echo "## New input for the parsers" >> "$GITHUB_STEP_SUMMARY"
+          bun scripts/fuzz.ts --seconds 300 | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Spec 247: the container's system call filter starts from Docker's default at a pinned commit. This says when Docker's has changed; nothing fails.
   container-base:

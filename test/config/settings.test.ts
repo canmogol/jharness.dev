@@ -13,6 +13,7 @@ import { HOUR, KB, MINUTE, SECOND } from "../../src/config/units.ts";
 import { validate } from "../../src/engine/engine.ts";
 import { engineProfile } from "../../src/host/hostapi.ts";
 import { dir, file, link, MAC, temp } from "../support/help.ts";
+import { PARSERS, READ } from "../support/parsers.ts";
 import { allBad, bad, badProfile, CLAUDE, layers, LOCAL, parse, profile, refusal } from "./help.ts";
 
 const EXAMPLES = join(import.meta.dir, "../../examples");
@@ -163,15 +164,11 @@ describe("SettingsTest", () => {
 describe("SettingsFuzzTest", () => {
   // compare/config asks a hundred thousand more, with the original's answers.
   test("settingsParseOnlyRefusesWithAConfigException", () => {
-    const full = `{"model": "claude", "models": {"claude": {"provider": "anthropic", "model": "claude-sonnet-5-5", "apiKeyEnv": "ANTHROPIC_API_KEY"},
-      "lan": {"provider": "openai-compatible", "baseUrl": "http://192.168.1.2:1234/v1", "model": "q"}},
-      "sandbox": {"main": {"sandbox.MaxHeapMemory": "128MB", "sandbox.MaxCPUTime": "30s", "engine.MemoryProtection": "auto"}}, "timeouts": {"process": "5m", "processMax": "10m", "outputChars": 100000},
-      "files": {"deny": ["secrets/**", "*.p12"]}, "reviewer": {"enabled": true, "model": "local", "askBelow": 0.6, "askBelowByKind": {"write": 0.15}},
-      "web": {"port": 8765, "path": "/my-project", "hosts": ["mac.tail1a2b3.ts.net"]}, "mcp": {"servers": {"files": {"command": "mcp-files", "args": ["--root", "."], "timeout": "20s"}}}}`;
-    parse(full);
+    const { seeds: [full], holds } = PARSERS.settings;
+    expect(holds(full!)).toBe(READ);
     const texts = ["{}", '{"sandbox":{"main":{"sandbox.MaxHeapMemory":"999999999999GB"}}}'];
-    for (let i = 0; i < full.length; i += 3) texts.push(full.slice(0, i), full.slice(0, i) + full.slice(i + 1), full.slice(0, i) + "\ud800" + full.slice(i), full.slice(0, i) + "1" + full.slice(i));
-    for (const t of texts) try { parse(t); } catch { refusal(() => parse(t), t); }
+    for (let i = 0; i < full!.length; i += 3) texts.push(full!.slice(0, i), full!.slice(0, i) + full!.slice(i + 1), full!.slice(0, i) + "\ud800" + full!.slice(i), full!.slice(0, i) + "1" + full!.slice(i));
+    for (const t of texts) try { holds(t); } catch (e) { throw new Error(t, { cause: e }); }
   });
 });
 
