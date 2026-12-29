@@ -6,6 +6,7 @@ import { MB, texts } from "../../src/engine/wire.ts";
 import { MARK } from "../../src/events/kin.ts";
 import { limitNow } from "../../src/events/memorylimit.ts";
 import { ENGINE, engine, files } from "../support/engine.ts";
+import { until } from "../support/until.ts";
 
 const open: AgentEngine[] = [];
 const make = (...a: Parameters<typeof engine>): ReturnType<typeof engine> => { const m = engine(...a); open.push(m.e); return m; };
@@ -221,9 +222,10 @@ describe("the host's side", () => {
       e.close();
       expect((await r).status).toBe("cancelled");
     }
-    await Bun.sleep(1500);
-    expect(running().filter(p => !before.has(p))).toEqual([]);
-  }, 30_000);
+    // One that is closed while it starts ends once it has started, which takes its time on a busy machine.
+    let left: string[] = [];
+    await until(() => "the end of the engines " + left.join(", "), () => (left = running().filter(p => !before.has(p))).length === 0);
+  }, 40_000);
   test("a process that never says it is ready is given up", async () => {
     const e = new Engine(PROFILES.main, { program: Bun.which("cat")!, bare: true, startMs: 300 }), t0 = performance.now();
     expect(await e.run("1", files)).toMatchObject({ status: "failed", error: expect.stringContaining("the engine's process did not start. If this goes on, ") });

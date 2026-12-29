@@ -1,6 +1,6 @@
 {
-  "src/engine/agentengine.ts": {"share": 0.666, "seconds": 1190, "tests": "3b500193"},
-  "src/engine/engine.ts": {"share": 0.623, "seconds": 21964, "tests": "923023d7"},
+  "src/engine/agentengine.ts": {"share": 1, "seconds": 564, "tests": "50cb3ce9"},
+  "src/engine/engine.ts": {"share": 0.859, "seconds": 18957, "tests": "35d10bd9"},
   "src/engine/mac.ts": {"share": 0, "seconds": 125, "tests": "ed1def7c"},
   "src/engine/seccomp.ts": {"share": 0.75, "seconds": 582, "tests": "ed1def7c"},
   "src/engine/wire.ts": {"share": 0.707, "seconds": 1561, "tests": "40d8239b"},
