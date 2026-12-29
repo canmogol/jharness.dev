@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
-import { mutants, places, testsOf, wall, where, type FileResult, type Machine } from "../scripts/mutants.ts";
+import { chosen, mutants, places, testsOf, UNKNOWN_MS, wall, where, type FileResult, type Machine } from "../scripts/mutants.ts";
 import { modules } from "../scripts/modules.ts";
 import { cleanUp, dir, file, link, temp } from "./support/help.ts";
 
@@ -71,6 +71,13 @@ test("the tests of a file are those that load it, through others too", () => {
   expect([...of.get("src/b.ts")!]).toEqual([["test/far.test.ts", 2]]);
 });
 
+test("a fault is tried with the nearest tests first, then the fastest, and one that takes too long leaves its room to the next", () => {
+  const far = new Map([["far", 2], ["long", 1], ["slow", 1], ["quick", 1]]), known = new Map([["far", 20], ["long", 900], ["slow", 60], ["quick", 10]]);
+  expect(chosen(far, known, 100)).toEqual(["quick", "slow", "far"]);
+  expect(chosen(far, known, 10_000)).toEqual(["quick", "slow", "long", "far"]);
+  expect(chosen(new Map([["new", 1]]), known, UNKNOWN_MS - 1), "one that CI hasn't measured isn't taken for a quick one").toEqual([]);
+});
+
 describe.if(LINUX)("planted faults", () => {
   const SMALL = "export const small = (n: number): boolean => n < 10;\n", head = 'import { expect, test } from "bun:test";\n';
   const plant = (root: string, files = ["src/a.ts"]): Promise<FileResult[]> => mutants(root, files, { jobs: 2, walled: true });
@@ -87,6 +94,19 @@ describe.if(LINUX)("planted faults", () => {
     expect(r!.faults.map(f => f.reason)).toEqual(["nobody asks for 10"]);
     for (const old of [reason(at.replace("10", "11"), "gone"), reason(at, " ")]) await expect(plant(repo({ ...hole, ...old }))).rejects.toThrow("no such place any more: src/a.ts");
     expect(left(await plant(repo({ "src/a.ts": SMALL, "test/other.test.ts": `${head}test("x", () => { expect(1).toBe(1); });\n` })))).toEqual(["((n) <= (10))"]);
+  }, 60_000);
+  test("a night plants a piece of a file, stops when its time is over, and leaves out what has a reason", async () => {
+    const within = "export const small = (n: number): boolean => «n < 10» && n > 1;", reason = "nobody asks for 10";
+    const root = repo({ "src/a.ts": within.replace(/[«»]/g, "") + "\n",
+      "test/a.test.ts": `${head}import { small } from "../src/a.ts";\ntest("small", () => { expect(small(5)).toBe(true); });\n`,
+      "scripts/mutant-reasons.json": JSON.stringify([{ file: "src/a.ts", within, fault: "((n) <= (10))", reason }]) });
+    const night = async (o: object): Promise<FileResult> => (await mutants(root, ["src/a.ts"], { jobs: 2, walled: true, ...o }))[0]!;
+    const all = await night({ trusting: true });
+    expect(all.faults.map(f => [f.result, f.tried, f.reason])).toEqual([["survived", 0, reason], ["survived", 1, null], ["survived", 1, null]]);
+    const pieces = await Promise.all([[0], [1]].map(mine => night({ pieces: new Map([["src/a.ts", { of: 2, mine }]]) })));
+    expect(pieces.map(p => p.places)).toEqual([3, 3]);
+    expect(pieces.map(p => p.faults.map(f => f.fault))).toEqual([[all.faults[0]!.fault, all.faults[2]!.fault], [all.faults[1]!.fault]]);
+    expect(await night({ until: 0 })).toMatchObject({ places: 3, faults: [], seconds: 0 });
   }, 60_000);
   test("one that never ends counts as noticed, and a test that fails without a fault is left out by name", async () => {
     const root = repo({ "src/a.ts": "export const up = (n: number): number => { let i = 0; while (!(i >= n)) i++; return i; };\nexport const off = (): boolean => false;\n",
