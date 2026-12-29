@@ -106,6 +106,13 @@
   },
   {
     "file": "src/net/conn.ts",
+    "in": "Conn.end",
+    "within": "end(): void { if («!this.#s.destroyed && !this.#s.writableEnded») this.#s.end(); }",
+    "fault": "((!this.#s.destroyed) || (!this.#s.writableEnded))",
+    "reason": "To end a stream that was ended or destroyed does nothing"
+  },
+  {
+    "file": "src/net/conn.ts",
     "in": "trimOws",
     "within": "while («from < to» && (v[from] === \" \" || v[from] === \"\\t\")) from++;",
     "fault": "((from) <= (to))",
