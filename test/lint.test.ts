@@ -112,15 +112,15 @@ function added(rule: string, now: unknown): string[] {
 }
 const permissions = MORE.flatMap(o => o.files.flatMap(file => Object.entries(o.rules).map(([rule, now]) => ({ file, rule, names: added(rule, now) }))));
 
-describe("what a module may do", () => {
-  test("each way to do more is refused in a file that may not, and what is harmless isn't", () => {
+describe("LintTest: what a module may do", () => {
+  test("everyWayToDoMoreIsRefusedWhereItMayNotBeDone", () => {
     const f = found(planted({ "src/agent/planted.ts": plants("planted.ts"), "src/agent/planted.js": "require('net'); const { spawn } = Bun; fetch('u');\n", "src/agent/x.ts": FINE }), ["src"]);
     const at = f.get("src/agent/planted.ts")!, missed = WAYS.filter(([rule, name], i) => !at.some(m => m.line === i + 1 && m.rule === rule && m.message.includes(name)));
     expect(missed.map(w => w[2])).toEqual([]);
     expect(f.get("src/agent/planted.js")!.filter(m => OWNED.test(m.rule)).map(m => m.rule).sort(), "the same in JavaScript").toEqual(["no-restricted-globals", "no-restricted-globals", "no-restricted-properties", "no-restricted-syntax"]);
     expect(f.get("src/agent/x.ts")!.filter(m => OWNED.test(m.rule))).toEqual([]);
   });
-  test("a file that may do more may do only that", () => {
+  test("aFileThatMayDoMoreMayDoOnlyThat", () => {
     const all = [...new Set(MORE.flatMap(o => o.files))], f = found(planted(Object.fromEntries(all.map(p => [p, plants(p)]))), ["src"]);
     for (const p of all) {
       const may = new Map(permissions.filter(x => x.file === p).map(x => [x.rule, x.names])), at = f.get(p)!;
@@ -131,7 +131,7 @@ describe("what a module may do", () => {
       }
     }
   });
-  test("each permission is needed", () => {
+  test("sideEffectsStayInTheirModulesAndEachPermissionIsNeeded", () => {
     // The rules for all of src, without the files that may do more. Nor is a comment heard: none may turn these off.
     const d = planted({}), config = join(d, "strict.toml"), start = BUNFIG.indexOf("\n# What only its owning"), end = BUNFIG.indexOf("\n[[lint.overrides]]", BUNFIG.indexOf('files = ["src/**"]'));
     writeFileSync(config, "[lint]\ntypeAware = false\n" + BUNFIG.slice(start, end));

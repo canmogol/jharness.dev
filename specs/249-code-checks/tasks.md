@@ -7,7 +7,7 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-29
 - [x] T003 What each module may do, as lint rules, with the 22 planted ways (AC-03, AC-04)
 - [x] T004 Unused exports: the script, its list, and what it finds taken out (AC-06)
 - [x] T005 The page's fields against the contract (AC-07)
-- [ ] T006 CI, one local command, testing docs, roadmap (AC-01, AC-09)
+- [x] T006 CI, one local command, testing docs, roadmap (AC-01, AC-09)
 - [ ] T007 The whole suite on Linux and macOS, and the benchmarks (AC-08)
 - [ ] T008 Independent review, its findings answered in `spec.md`
 - [ ] T009 CI on all systems
