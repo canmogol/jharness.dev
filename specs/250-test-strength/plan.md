@@ -36,7 +36,7 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-29
 
 | Case | Answer |
 | --- | --- |
-| A planted fault deletes files or starts processes without end | Each run has a time limit, a memory limit and a temporary home, in a copy of the repository, and runs only on CI's machine or through `scripts/capped.sh` |
+| A planted fault in the file rules lets a test really write or delete what it expects to be refused, in the home too | Outside CI each run is inside `bwrap`: everything read-only but its copy of the repository and an empty `/tmp`, an empty home, processes and network of its own. Tests that need our sandbox can't run in there; they are left out and named, and CI has them. Without `bwrap` (macOS) the script refuses. Everywhere: a time limit and a memory limit |
 | A planted fault in the code that ends processes ends all of the user's (`kill(-1)`, a check for the group's number turned round) | Faults in `src/process` and `src/engine`, and in any file that may call `process.kill`, are planted only on CI's own machine: the script refuses them unless `GITHUB_ACTIONS` is set. No option turns that off |
 | A test that is unsteady makes a fault look noticed | The tests of a file first run without a fault; one that fails then stops the job |
 | A fault makes an endless loop | The time limit counts as noticed, and is reported apart |

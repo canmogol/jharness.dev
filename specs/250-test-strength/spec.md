@@ -31,7 +31,7 @@ We have many tests, and nothing that says whether they would notice a fault. Thi
 - **Real tools.** A nightly job on Linux installs what these tests need, each download pinned by version and checksum: language servers, a JDK with Maven, and a browser. The tests with real models stay out, as they cost money or need a server (reason on the list), and the comparison with the old Java helper goes, as that helper is gone.
 - **Planted faults.** A script lists places in a file from the linter's syntax tree: comparisons, `&&`, `||`, `??`, `!`, `true`, `false`, `+`, `-` and conditions of `if`. It plants one at a time in a copy of the repository, and runs the test files that load the file, the fastest first, until one fails. A fault that no test notices has survived. One that ends in a time-out was noticed.
 - **What is planted where.** All of `src/security` and `src/engine` each night, `src/net` and `src/process` in parts that take turns by date, so that the job stays under an hour. The result by folder is held against a file of shares; it may rise, not fall.
-- **Where it may run.** Faults in code that starts or ends processes are planted only on CI's machines, never on a developer's: one wrong sign there can end every process of the user.
+- **Where it may run.** Faults in code that starts or ends processes are planted only on CI's machines, never on a developer's: one wrong sign there can end every process of the user. Other files may be tried on a Linux machine, inside a wall that leaves only the copy writable.
 - **Survivors.** Those in `src/security`, and in `src/net` the files for rules and the proxy, are looked at one by one in this spec: a test is written, or a list says why the fault changes nothing.
 - **Coverage.** Bun counts lines, not branches, and our lines are long, so a floor says only that code isn't left out altogether. Floors for `src/security`, `src/net`, `src/process` and `src/engine` are set just below what is measured.
 - **Guided input.** The four parsers of `*FuzzTest` get a nightly run of some minutes each. An input that reaches new code, as `bun:jsc` counts it, is kept and changed further. A failure prints the input, which becomes a test.
@@ -51,7 +51,7 @@ We have many tests, and nothing that says whether they would notice a fault. Thi
 | AC-08 | The guided run finds a fault planted behind a condition that the seeded inputs don't reach |
 | AC-09 | No test has a limit of 100 ms or less by the clock without a reason beside it, and each limit that was changed still finds its planted fault |
 | AC-10 | Pull requests don't get slower: the slow checks run at night only |
-| AC-11 | The planting script refuses files that may start or end processes outside CI, whatever it is given |
+| AC-11 | The planting script refuses files that may start or end processes outside CI, whatever it is given; others run there only behind the wall, shown by a planted fault that writes to the home and doesn't get there |
 
 ## Out of scope
 
