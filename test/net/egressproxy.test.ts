@@ -75,6 +75,20 @@ describe("EgressProxyTest", () => {
     await s.proxy.close();
     expect(events().at(-1)!["suppressed"], "closing logs what is still counted").toBe(11);
   });
+  test("a new minute starts a minute after the last one did, and a summary without hosts names none", async () => {
+    const s = await start("");
+    let now = 0;
+    s.proxy.now = () => now;
+    const refuse = (): void => s.proxy.refusedEvent(null, 400, "the request's URL is not valid", null), events = (): Record<string, unknown>[] => s.of("network.refused").map(e => e.body);
+    for (let i = 0; i < E.REFUSALS_PER_MINUTE; i++) refuse();
+    now = E.MINUTE_MS / 2;
+    refuse();
+    expect(events()).toHaveLength(E.REFUSALS_PER_MINUTE);
+    now = E.MINUTE_MS;
+    refuse();
+    expect(events().slice(E.REFUSALS_PER_MINUTE)).toEqual([
+      { status: 400, reason: "1 more in a minute weren't logged one by one: the request's URL is not valid", suppressed: 1 }, { status: 400, reason: "the request's URL is not valid" }]);
+  });
   test("refusalReasonsAreAFixedSet", () => {
     expect([...E.REFUSAL_REASONS].sort()).toEqual([
       "the request came without proxy credentials", "the request's proxy credentials are not this session's", `the request head is over ${MAX_HEAD} bytes`,
@@ -230,6 +244,75 @@ describe("EgressProxyTest", () => {
     expect(reasons(s, "network.failed")).toEqual(["cannot resolve bad.test", "cannot resolve bad.test"]);
     expect(await through(s.proxy, `CONNECT gone.test:443 HTTP/1.1\r\n${auth(s.proxy.credentials)}\r\n`), "a rule names it").toStartWith("HTTP/1.1 403");
   });
+  test("a host that can't be found or is refused gets one answer, whole, and nothing after it", async () => {
+    const s = await start("default allow\ndeny evil.test"), ask = (target: string): Promise<string> => through(s.proxy, `${target} HTTP/1.1\r\n${auth(s.proxy.credentials)}\r\n`);
+    for (const target of ["CONNECT bad.test:443", "GET http://bad.test:443/x"]) expect(await ask(target), target).toBe(E.badGateway("bad.test:443", new Error("cannot resolve bad.test")).toString());
+    for (const target of ["CONNECT evil.test:443", "GET http://evil.test/x"])
+      expect(await ask(target), target).toBe("HTTP/1.1 403 Forbidden\r\nX-JHarness-Proxy: denied\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+  });
+  test("a request line of other than three parts, and a target that isn't plain http, are refused for that", async () => {
+    const s = await start("default allow");
+    for (const line of ["CONNECT upstream.test:80 HTTP/1.1 x", "GET http://upstream.test/ x HTTP/1.1", "GET http://upstream.test/"])
+      expect(await through(s.proxy, `${line}\r\n${auth(s.proxy.credentials)}\r\n`), line).toStartWith("HTTP/1.1 400");
+    for (const target of ["https://upstream.test/", "ftp://upstream.test/", "/relative", "upstream.test:80"])
+      expect(await through(s.proxy, `GET ${target} HTTP/1.1\r\n${auth(s.proxy.credentials)}\r\n`), target).toStartWith("HTTP/1.1 400");
+    expect(reasons(s, "network.refused")).toEqual([...Array<string>(3).fill("the request line is not METHOD TARGET VERSION"), ...Array<string>(4).fill("only CONNECT and absolute http:// requests are proxied")]);
+    expect(s.types(), "no server is asked").not.toContain("network.allowed");
+  });
+  test("a port of 0 is that port, not the one that is meant when none is named", async () => {
+    const s = await start("default deny");
+    await through(s.proxy, `GET http://upstream.test:0/ HTTP/1.1\r\n${auth(s.proxy.credentials)}\r\n`);
+    expect(s.of("network.blocked").map(e => e.body["port"])).toEqual([0]);
+    expect(E.hostHeader(Uri.parse("http://a.test:0/")!)).toBe("a.test:0");
+  });
+  test("a client that vanishes inside its body is no refusal, and one that vanishes before its tunnel is made gets none", async () => {
+    const up = await listen(() => {}), s = await start(`allow upstream.test:${up.port}`);
+    const c = Client.to(s.proxy.address).send(`POST http://upstream.test:${up.port}/ HTTP/1.1\r\n${auth(s.proxy.credentials)}Content-Length: 10\r\n\r\nabc`);
+    await until("the server's end", () => up.clients.length === 1);
+    c.socket.resetAndDestroy();
+    await until("the connections to end", () => s.proxy.openConnections === 0);
+    expect(s.types()).toEqual(["network.allowed"]);
+    const held = Promise.withResolvers<void>(), reached = Promise.withResolvers<void>();
+    s.proxy.beforeTunnelConnects = () => { reached.resolve(); return held.promise; };
+    const t = Client.to(s.proxy.address).send(`CONNECT upstream.test:${up.port} HTTP/1.1\r\n${auth(s.proxy.credentials)}\r\n`);
+    await reached.promise;
+    t.socket.resetAndDestroy();
+    // The proxy hears of it on its own connection.
+    await Bun.sleep(100);
+    held.resolve();
+    await until("the connections to end", () => s.proxy.openConnections === 0);
+    await Bun.sleep(100);
+    expect(up.clients, "the server isn't even reached").toHaveLength(1);
+    expect(s.types()).not.toContain("network.refused");
+  });
+  test("a question that fails ends the connection, and isn't said to be the host's failure", async () => {
+    const s = await start("", { prompter: async () => { throw new Error("no terminal any more"); } });
+    expect(await through(s.proxy, `CONNECT api.example.com:443 HTTP/1.1\r\n${auth(s.proxy.credentials)}\r\n`)).toBe("");
+    expect(s.types()).toEqual(["network.asked"]);
+  });
+  test("closing never answers a request whose host is still being looked up", async () => {
+    const asked = Promise.withResolvers<void>(), gate = Promise.withResolvers<void>();
+    const s = await start("default allow", { resolve: async () => { asked.resolve(); await gate.promise; return []; }, timeouts: { drain: 50 } });
+    const c = Client.to(s.proxy.address).send(`CONNECT slow.test:443 HTTP/1.1\r\n${auth(s.proxy.credentials)}\r\n`);
+    await asked.promise;
+    s.proxy.afterUpstreamsClosed = () => { gate.resolve(); return until("the request to handle the close", () => s.proxy.openConnections === 0); };
+    await s.proxy.close();
+    expect(await c.all()).toBe("");
+  });
+  test("a tunnel ends with its server, whatever time the proxy's own answers have", async () => {
+    const up = await listen(async c => { await c.until("x"); c.send("bye"); c.socket.end(); }), s = await start("allow upstream.test", { timeouts: { drain: 3_600_000 } });
+    const c = Client.to(s.proxy.address).send(`CONNECT upstream.test:${up.port} HTTP/1.1\r\n${auth(s.proxy.credentials)}\r\nx`);
+    expect(await c.all()).toEndWith("\r\n\r\nbye");
+    await until("the connections to end", () => s.proxy.openConnections === 0, 4000);
+  });
+  test("a client on the Unix socket that only ends its side gets its answer", async () => {
+    const up = await listen(async c => { await requestOf(c); await Bun.sleep(100); c.send("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nlate"); c.socket.end(); });
+    const s = await start("allow upstream.test"), path = join(s.tmp, "half.sock");
+    await s.proxy.serveUnix(path);
+    const c = Client.to({ path }).send(`GET http://upstream.test:${up.port}/ HTTP/1.0\r\n${auth(s.proxy.credentials)}\r\n`);
+    c.socket.end();
+    expect(await c.all()).toEndWith("\r\n\r\nlate");
+  });
   test("blockedHostsGet403AndAnEvent", async () => {
     const s = await start("default deny\nallow *.example.com");
     for (const target of ["CONNECT evil.test:443", "GET http://evil.test/x", "CONNECT rebind.example.com:443", "CONNECT bad.test:443", "CONNECT upstream.test:80"])
@@ -276,6 +359,15 @@ describe("EgressProxyTest", () => {
     expect(all.every(a => a !== null)).toBe(true);
     expect(asked).toHaveLength(1);
   });
+  test("a host that was allowed doesn't wait for a question about another", async () => {
+    const later1 = Promise.withResolvers<{ answer: Answer }>(), s = await start("", { prompter: async op => op.summary.includes("slow") ? later1.promise : { answer: "once" } });
+    expect(await s.proxy.check("api.example.com", 443)).not.toBeNull();
+    const slow = s.proxy.check("slow.example.com", 443);
+    await until("the question", () => s.of("network.asked").length === 2);
+    expect(await s.proxy.check("api.example.com", 443)).not.toBeNull();
+    later1.resolve({ answer: "deny" });
+    expect(await slow).toBeNull();
+  });
   const PUBLIC = literal("93.184.216.34");
   test("alwaysAppendsToTheProjectFile", async () => {
     const s = await start("", { prompter: always("always") });
@@ -283,6 +375,7 @@ describe("EgressProxyTest", () => {
     expect(await s.proxy.check("API.example.com", 443)).not.toBeNull();
     expect(readFileSync(s.project, "utf8")).toBe("deny tracker.example.com\nallow api.example.com:443\n");
     expect(decide(s.proxy.rules, "api.example.com", 443, PUBLIC).action, "reloaded: the new rule decides now").toBe("allow");
+    expect(reasons(s, "network.allowed")).toEqual(["allowed by the user; saved to " + s.project]);
   });
   test("alwaysWaitsForAnotherJHarnessAndSaysWhenItCantBeSaved", async () => {
     const s = await start("", { prompter: always("always") }), folder = dirname(s.project), text = "deny tracker.example.com\n";
@@ -342,6 +435,7 @@ describe("EgressProxyTest", () => {
   test("hostPortParsing", () => {
     expect(E.hostPort("example.com:443")).toEqual({ host: "example.com", port: 443 });
     expect(E.hostPort("[::1]:8443")).toEqual({ host: "::1", port: 8443 });
+    for (const port of [1, 65535]) expect(E.hostPort("a:" + port)).toEqual({ host: "a", port });
     for (const bad of ["example.com", "example.com:0", ":443", "[::1]", "[::1", "[]:1", "a:65536", "a:123456", "a:-1"]) expect(E.hostPort(bad), bad).toBeNull();
     expect(E.keyOf("::1", 80)).toBe("[::1]:80");
   });
@@ -471,7 +565,7 @@ describe("EgressProxyTest", () => {
     const { says, notices } = await yes(at, { everywhere: () => wide, meanwhile: () => { wide = true; } });
     expect(says, "for this project").toBeUndefined();
     expect(existsSync(join(at, "network.rules")), "nothing saved").toBe(false);
-    expect(notices).toContain("this session only");
+    expect(notices).toContain(`this session only: ${join(at, "network.rules")} changed while the question waited`);
     expect((await yes(dir(temp(), "home/.jharness"), { everywhere: () => true })).says).toBe("for every project");
   });
   test("aSavedRuleInAFileThatDoesNotLoadIsNotCalledUnsaved", async () => {
@@ -643,6 +737,9 @@ describe("CallerCredentialsTest", () => {
     expect(await connect(s, s.proxy.credentials)).toStartWith("HTTP/1.1 403");
     expect(await connect(s, { user: "jharness", password: "0".repeat(64) }), "credentials the proxy never gave out").toStartWith("HTTP/1.1 407");
     expect(s.of("network.blocked").map(e => [e.agent, e.turn])).toEqual([["plugin-x", 3], ["main", 3]]);
+    // A refusal names its caller too, and main as nobody in particular.
+    for (const caller of ["plugin-x", "main"]) await through(s.proxy, `CONNECT nohost HTTP/1.1\r\n${auth(s.proxy.credentialsFor(caller))}\r\n`);
+    expect(s.of("network.refused").slice(-2).map(e => [e.agent, e.body["caller"]])).toEqual([["plugin-x", "plugin-x"], ["main", undefined]]);
   });
   test("theCallerAskerAnswersForItsCallers", async () => {
     const s = await callers("", "once"), asked: [string, Operation][] = [];

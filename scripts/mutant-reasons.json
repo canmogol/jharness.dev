@@ -126,6 +126,144 @@
     "reason": "The stream goes on one read earlier, when what is held is exactly the limit"
   },
   {
+    "file": "src/net/egressproxy.ts",
+    "within": "if («this.#closed») return;",
+    "fault": "((this.#closed), false)",
+    "reason": "A second close finds no server, no connection and no count left to deal with"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "const client = new Conn(s.setNoDelay(«true»));",
+    "fault": "false",
+    "reason": "Small pieces may wait a moment for more, as TCP does by itself: slower, and nothing else"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "if («this.#closed») return client.destroy();",
+    "fault": "((this.#closed), false)",
+    "reason": "A server that is closed takes no connection any more. This is for one that the system had handed over already, a moment that no test can hit on purpose"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "if («head === null») return;",
+    "fault": "((head === null), false)",
+    "reason": "Without a head the next step throws, which ends the connection just as quietly"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "if (this.#closed || client.destroyed) return «false»;",
+    "fault": "true",
+    "reason": "The connection is cut already, so there is nothing left to read from it"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "if («!ended») return;",
+    "fault": "((!ended), false)",
+    "reason": "The client is gone then, so the server's connection ends within a second anyway, and what is written to the client fails unseen"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "if (answering) return «false»;",
+    "fault": "true",
+    "reason": "The answer began, so the request's body was read to its end and nothing is left to read"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "answering = «true»;",
+    "fault": "false",
+    "reason": "The answer that says what failed is written at once and this side ended, so nothing can be written after it"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "if (e instanceof ClientSide) return this.#closed || client.destroyed ? «false» : bad(e.message);",
+    "fault": "true",
+    "reason": "The connection is cut already, so there is nothing left to read from it"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "return «false»;",
+    "fault": "true",
+    "reason": "The request's body was read to its end before the answer, so nothing is left to read"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "const s = dial({ host: A.text(ip), port, allowHalfOpen: true, noDelay: «true» });",
+    "fault": "false",
+    "reason": "Small pieces may wait a moment for more, as TCP does by itself: slower, and nothing else"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "void client.closed.then(() => { if («!over») cancel = SYSTEM.after(GONE_MS, () => up!.destroy()); });",
+    "fault": "((!over), true)",
+    "reason": "The timer ends a connection that was ended already"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "over = «true»;",
+    "fault": "false",
+    "reason": "The timer ends a connection that was ended already"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "if («up») { up.destroy(); this.#upstreams.delete(up); }",
+    "fault": "((up), true)",
+    "reason": "Whoever is given the way to open a connection opens one first of all, so there always is one"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "const all = [...this.#refusals].filter(([, n]) => n.left > 0).sort(([a], [b]) => «a < b» ? -1 : 1);",
+    "fault": "((a) <= (b))",
+    "reason": "Each key is there once, so two are never equal"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "if («!r || rules.length > 1» || defaultAction !== null || r.port !== port) return null;",
+    "fault": "((!r) && (rules.length > 1))",
+    "reason": "The host that the line names is compared below, and none of the texts that this refuses passes that"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "if («!r || rules.length > 1 || defaultAction !== null» || r.port !== port) return null;",
+    "fault": "((!r || rules.length > 1) && (defaultAction !== null))",
+    "reason": "The host that the line names is compared below, and none of the texts that this refuses passes that"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "if («!r || rules.length > 1 || defaultAction !== null || r.port !== port») return null;",
+    "fault": "((!r || rules.length > 1 || defaultAction !== null || r.port !== port), false)",
+    "reason": "The host that the line names is compared below, and none of the texts that this refuses passes that"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "if («!r || rules.length > 1 || defaultAction !== null || r.port !== port») return null;",
+    "fault": "((!r || rules.length > 1 || defaultAction !== null) && (r.port !== port))",
+    "reason": "The host that the line names is compared below, and none of the texts that this refuses passes that"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "if (!(\"range\" in r.target)) return «\"host\" in r.target && r.target.host === name» ? written : null;",
+    "fault": "((\"host\" in r.target) || (r.target.host === name))",
+    "reason": "A line that reads as another host has lost its port too, which is refused above"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "return «at < 0» || r.endsWith(NOT_ABSOLUTE) ? null : r.slice(at + 1).replace(/^.*?:\\/\\//, \"\").slice(0, SUMMARY_HOST_LENGTH) || null;",
+    "fault": "((at) <= (0))",
+    "reason": "What it looks in has no blank at its start"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "if («b === null») return;",
+    "fault": "((b === null), false)",
+    "reason": "The end then throws, which ends the reading just as quietly"
+  },
+  {
+    "file": "src/net/egressproxy.ts",
+    "within": "} catch { return «false»; }",
+    "fault": "true",
+    "reason": "The client is gone then, so the server's connection ends within a second anyway, and what is written to the client fails unseen"
+  },
+  {
     "file": "src/net/networkrules.ts",
     "within": "if («known») return known;",
     "fault": "((known), false)",

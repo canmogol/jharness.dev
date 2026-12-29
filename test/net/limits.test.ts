@@ -254,6 +254,53 @@ describe("clients that go away", () => {
       await settled(s);
     }
   });
+  test("a silence counts only once the client has ended its side, or while the server takes nothing", async () => {
+    const timeouts = { connect: 1000, read: 1000, silent: 300 };
+    const up = await listen(async c => { c.send("hi"); for (;;) { await c.next(); c.send("ok"); } }), s = await start("allow upstream.test", { timeouts });
+    // The server spoke, or bytes went both ways, and then nobody says anything for longer than that.
+    const first = Raw.to(s.proxy.address).send(request(s, "tunnel", up.port)), c = Raw.to(s.proxy.address).send(request(s, "tunnel", up.port, "x"));
+    await Promise.all([first.until("hi"), c.until("ok")]);
+    await Bun.sleep(800);
+    first.send("y");
+    c.send("y");
+    await Promise.all([first.until("ok"), c.until("okok")]);
+    first.socket.end();
+    c.socket.end();
+    await settled(s);
+    // A server that takes nothing any more ends it, though the client's side is open.
+    const held: { destroy(): void }[] = [], server = createServer({ pauseOnConnect: true, allowHalfOpen: true }, x => { held.push(x); });
+    await new Promise<void>(r => { server.listen(0, "127.0.0.1", r); });
+    later(() => { for (const x of held) x.destroy(); server.close(); });
+    const full = Raw.to(s.proxy.address).send(request(s, "tunnel", (server.address() as { port: number }).port));
+    await full.until("200");
+    for (let i = 0; i < 64; i++) full.send(Buffer.alloc(256 * 1024));
+    await until("the server's end", () => held.length === 1);
+    await settled(s, 10_000);
+  });
+  test("nor does it count while the client is the one that takes nothing", async () => {
+    const size = 32 << 20, up = await listen(async c => { await c.ended.promise; c.socket.write(Buffer.alloc(size, "x")); c.socket.end(); });
+    const s = await start("allow upstream.test", { timeouts: { connect: 1000, read: 1000, silent: 300 } }), c = Raw.to(s.proxy.address).send(request(s, "tunnel", up.port));
+    await c.until("200");
+    c.socket.end();
+    c.socket.pause();
+    await Bun.sleep(1000);
+    c.socket.resume();
+    const head = "HTTP/1.1 200 Connection Established\r\n\r\n";
+    expect((await c.all()).length).toBe(head.length + size);
+  });
+  test("a connection that has ended leaves no timer for its silence", async () => {
+    const SILENT = 1_234_567, real = [globalThis.setTimeout, globalThis.clearTimeout] as const, waiting = new Set<unknown>();
+    let made = 0;
+    globalThis.setTimeout = ((f: () => void, ms?: number) => { const t = real[0](f, ms); if (ms === SILENT) { waiting.add(t); made++; } return t; }) as typeof setTimeout;
+    globalThis.clearTimeout = ((t: ReturnType<typeof setTimeout>) => { waiting.delete(t); real[1](t); }) as typeof clearTimeout;
+    try {
+      const up = await listen(async c => { await c.next(); await Bun.sleep(50); c.send("HTTP/1.1 200 OK\r\n\r\nbye"); c.socket.end(); }), s = await start("allow upstream.test", { timeouts: { silent: SILENT } });
+      for (const how of ["tunnel", "plain"]) { const c = Raw.to(s.proxy.address).send(request(s, how, up.port, "x")); c.socket.end(); await c.all(); }
+      await settled(s, 10_000);
+      expect(made).toBeGreaterThan(0);
+      expect(waiting.size).toBe(0);
+    } finally { [globalThis.setTimeout, globalThis.clearTimeout] = real; for (const t of waiting) clearTimeout(t as Timer); }
+  });
   test("our own client, cut off inside TLS where it can't be reset, leaves nothing at a server that never reads", async () => {
     const held: { destroy(): void }[] = [], server = createServer({ pauseOnConnect: true, allowHalfOpen: true }, x => { held.push(x); });
     await new Promise<void>(r => { server.listen(0, "127.0.0.1", r); });
