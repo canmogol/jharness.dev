@@ -303,7 +303,24 @@ function reaches(run: Run, file: string, p: Place): boolean {
 
 // ---- A file's faults
 
-interface Ready { readonly test: string; readonly run: Run; found: number }
+/** `spent` is the time that its runs with faults took, and `found` how many of them it noticed. */
+export interface Ready { readonly test: string; readonly run: Pick<Run, "ms">; readonly near: boolean; readonly found: number; readonly spent: number }
+/**
+ * How soon a test has its turn: by how many faults it notices in a second. So a slow one waits when a faster one notices as much. As long as it had no turn,
+ * one that imports the file is taken for one that notices every second fault, and another for one in ten.
+ */
+export const worth = ({ run, near, found, spent }: Ready): number => (found + (near ? 0.5 : 0.1)) / (spent + run.ms + 300);
+
+/**
+ * Whether a control follows: the same test in the same copy, with the place's own code in parentheses, which changes nothing. A test that fails there fails by
+ * chance. The first fault that it notices in a file has one, then every fifth, or every second when the test is quick. After 22, which find a test that fails
+ * in one of ten runs in nine of ten cases (1 - 0.9 ** 22), every tenth. So they lie all over the night, beside the same other runs as the faults.
+ */
+export const controlled = (found: number, ms: number, controls: number): boolean =>
+  found === 1 || found % (controls >= CONTROLS ? 10 : ms < 3000 ? 2 : 5) === 0;
+export const CONTROLS = 22;
+/** How many controls a test had, and how many of them it failed. */
+export interface Counted { readonly failed: number; readonly of: number }
 /**
  * `by` is the test file that noticed it, and `tried` how many had their turn: none when no test comes by the place. `reason` says of one that survived why it
  * changes nothing for anyone.
@@ -326,6 +343,9 @@ export interface FileResult {
   readonly notRun: string[];
   /** The file's own tests that had their turn in the second round, with how many faults each noticed that no other did. */
   readonly alone: Readonly<Record<string, number>>;
+  /** The controls that each test had here, and the tests that would have had a turn and fail by chance, as a control showed. */
+  readonly controls: Readonly<Record<string, Counted>>;
+  readonly without: readonly string[];
   /** What its runs took together, one after the other. */
   readonly seconds: number;
 }
@@ -395,6 +415,8 @@ export async function mutants(root: string, files: readonly string[], o: Options
   const known = timesOf(top);
   /** What each test file does without a fault. */
   const plain = new Map<string, Promise<Run>>();
+  /** The controls of each test so far, and those that failed one. Nothing they say counts any more. */
+  const asked = new Map<string, Counted>(), unsteady = new Set<string>();
   try {
     for (const [file, { places: all }] of found) {
       const piece = o.pieces?.get(file);
@@ -402,59 +424,63 @@ export async function mutants(root: string, files: readonly string[], o: Options
       const excused = new Map(reasons.filter(r => r.file === file).map(r => [placeOf(r, all)!, r.reason]));
       const tested = [...near, ...own].sort(), leftOut: string[] = [], text = readFileSync(join(top, file), "utf8"), faults = new Map<Place, Fault>();
       let ms = 0;
+      const controls = new Map<string, Counted>(), without = new Set<string>();
       /** Tries these places with these tests. Of one whose time is over before all had their turn, nothing is said. */
-      const round = async (left: readonly Place[], names: readonly string[], alone = false): Promise<void> => {
-        const ready: Ready[] = [], asked = new Set<Ready>(), unsteady = new Set<Ready>();
+      const round = async (left: readonly Place[], names: readonly string[]): Promise<void> => {
+        const ready: (Ready & { readonly run: Run; found: number; spent: number })[] = [];
         await shared(copies, names, async (copy, test) => {
           if (Date.now() > until) return;
           const first = !plain.has(test), run = plain.get(test) ?? copy.plain(test, 10_000 + 5 * Math.max(5000, known.get(test) ?? UNKNOWN_MS));
           plain.set(test, run);
           const r = await run;
           if (first) ms += r.ms;
-          if (r.ok || r.passed > 0 && r.failed.size > 0) ready.push({ test, run: r, found: 0 });
+          if (r.ok || r.passed > 0 && r.failed.size > 0) ready.push({ test, run: r, near: far.get(test) === 1, found: 0, spent: 0 });
           leftOut.push(...r.ok ? [] : r.passed === 0 || r.failed.size === 0 ? [test] : [...r.failed].map(f => `${test}: ${f}`));
         });
-        await shared(copies, left, async (copy, p) => {
-          const change = { file, text: text.slice(0, p.start) + p.fault + text.slice(p.end) }, reason = excused.get(p) ?? null;
+        const one = async (copy: Copy, p: Place): Promise<void> => {
+          const planted = (code: string): How["change"] => ({ file, text: text.slice(0, p.start) + code + text.slice(p.end) }), reason = excused.get(p) ?? null;
           let result: Fault["result"] = "survived", by: string | null = null, tried = faults.get(p)?.tried ?? 0;
-          // First the test that noticed the most so far, then the nearest to the file, then the fastest.
-          const next = (a: Ready, b: Ready): number => b.found - a.found || far.get(a.test)! - far.get(b.test)! || a.run.ms - b.run.ms;
-          const turns = o.trusting === true && reason !== null ? [] : ready.filter(t => reaches(t.run, file, p)).sort(next);
+          const turns = o.trusting === true && reason !== null ? [] : ready.filter(t => reaches(t.run, file, p)).sort((x, y) => worth(y) - worth(x));
           for (let i = 0; i <= turns.length; i++) {
             if (Date.now() > until) { faults.delete(p); return; }
             const r = turns[i];
             if (r === undefined) break;
-            if (unsteady.has(r)) continue;
+            if (unsteady.has(r.test)) { without.add(r.test); continue; }
             // The first test that fails says enough, unless some fail without a fault.
-            const limit = 5000 + Math.min(4 * r.run.ms, 60_000 + 2 * r.run.ms), run = await copy.run(r.test, limit, { change, bail: r.run.ok });
+            const limit = 5000 + Math.min(4 * r.run.ms, 60_000 + 2 * r.run.ms);
+            const run = await copy.run(r.test, limit, { change: planted(p.fault), bail: r.run.ok });
             tried++;
             ms += run.ms;
+            r.spent += run.ms;
             if (same(run, r.run)) continue;
-            // Long tests may fail by chance, and here nothing but this one says that the fault is noticed: so it is asked once more without a fault.
-            if (alone && !asked.has(r)) {
-              asked.add(r);
-              const again = await copy.run(r.test, limit, { bail: r.run.ok });
-              ms += again.ms;
-              if (!same(again, r.run)) {
-                unsteady.add(r);
-                leftOut.push(`${r.test}, now and then,`);
-                continue;
-              }
-            }
             r.found++;
+            if (controlled(r.found, r.run.ms, asked.get(r.test)?.of ?? 0)) {
+              const control = await copy.run(r.test, limit, { change: planted(`(${p.code})`), bail: r.run.ok }), failed = !same(control, r.run);
+              ms += control.ms;
+              for (const m of [asked, controls]) {
+                const c = m.get(r.test) ?? { failed: 0, of: 0 };
+                m.set(r.test, { failed: c.failed + (failed ? 1 : 0), of: c.of + 1 });
+              }
+              if (failed) unsteady.add(r.test);
+            }
+            // Found out just now, or meanwhile beside this run.
+            if (unsteady.has(r.test)) { without.add(r.test); continue; }
             [result, by] = [run.timedOut ? "timed out" : "noticed", r.test];
             break;
           }
           faults.set(p, { ...p, result, by, tried, reason: result === "survived" ? reason : null });
-        });
+        };
+        // What a test noticed before it was found to fail by chance has to be noticed by another.
+        for (let next = left; next.length > 0; next = next.filter(p => unsteady.has(faults.get(p)?.by ?? ""))) await shared(copies, next, one);
       };
       const mine = all.filter((p, i) => (piece === undefined || piece.mine.includes(i % piece.of)) && (o.only?.(p) ?? true));
       await round(mine, near);
       const left = mine.filter(p => faults.get(p)?.result === "survived" && !(o.trusting === true && excused.has(p)));
-      if (own.length > 0 && left.length > 0) await round(left, own, true);
+      if (own.length > 0 && left.length > 0) await round(left, own);
       const alone = Object.fromEntries(own.map(t => [t, left.filter(p => faults.get(p)?.by === t).length]).filter(([, k]) => k !== 0)) as Record<string, number>;
       const r: FileResult = { file, places: all.length, faults: mine.flatMap(p => faults.get(p) ?? []), leftOut: leftOut.sort(), tests: tested,
-        notRun: [...far.keys()].filter(t => !tested.includes(t)).sort(), alone, seconds: Math.round(ms / 100) / 10 };
+        notRun: [...far.keys()].filter(t => !tested.includes(t)).sort(), alone,
+        controls: Object.fromEntries([...controls].sort()), without: [...without].sort(), seconds: Math.round(ms / 100) / 10 };
       o.done?.(r);
       out.push(r);
       say(told1(r));
@@ -470,10 +496,12 @@ export function timesOf(root: string): Map<string, number> {
   return new Map(existsSync(f) ? Object.entries((JSON.parse(readFileSync(f, "utf8")) as { files: Record<string, number> }).files) : []);
 }
 const short = (s: string): string => { const one = oneLine(s); return one.length > 90 ? one.slice(0, 88) + "…" : one; };
-function told1({ file, faults, leftOut, notRun }: FileResult): string {
+function told1({ file, faults, leftOut, notRun, controls }: FileResult): string {
   const n = (is: (f: Fault) => boolean): number => faults.filter(is).length, open = (f: Fault): boolean => f.result === "survived" && f.reason === null;
   return [`${file}: ${faults.length} faults, ${n(open)} survived, ${n(f => f.reason !== null)} more change nothing, ${n(f => f.result === "timed out")} timed out${leftOut.length ? `; left out, as they fail without a fault too: ${leftOut.length}` : ""}${
     notRun.length ? `; never tried, as they take too long and aren't its own: ${notRun.length} test files` : ""}`,
+  ...Object.entries(controls).filter(([, c]) => c.failed > 0).map(([t, c]) =>
+     `  ${t} fails by chance, in ${c.failed} of ${c.of} runs where nothing was changed: it doesn't count`),
   ...faults.filter(open).map(f => `  ${file}:${f.line}:${f.column} ${short(f.code)} → ${short(f.fault)}${f.tried === 0 ? " (no test comes by)" : ""}`)].join("\n");
 }
 

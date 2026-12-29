@@ -34,7 +34,12 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-29
 | A test that fails without a fault, on CI | It is named, and fails the result; the other tests go on. Stopping at once would have hidden all others, and cost the night |
 | The time | The first night has only estimates. No fault begins after 45 minutes, what wasn't tried is named, and the measured seconds are stored with the share for the next round |
 | Which tests? | Those that fit into 60 seconds together, the nearest first; then for survivors the file's own, however long. All long tests for each survivor would take several nights for `src/process/runner.ts` alone |
-| How many nights? | Fourteen, so that each file has its day in two weeks. Seven were enough before survivors had their second round. With it the fullest job would have 48 of its 45 minutes; with fourteen nights it has 38, and most have about 30, as the estimate may be too low |
+| How many nights? | Fourteen, so that each file has its day in two weeks. By what the first night took, all faults need 310,000 seconds of runs, and a night has 43,200: seven full ones. Twelve would do with 32 of 45 minutes for the fullest job; with fourteen most have 25, which leaves room for the controls and for estimates that are too low |
+| Which files every night? | None. The first night had `src/security` and `src/engine`, and nine of the sixteen files had no turn |
+| Is what is noticed true? | Controls say it: the code of the place in parentheses. Running the test once more without any change was the other way; a control is run as the fault is, with a file written and read again |
+| How many controls? | One after a file's first noticed fault, then after every fifth, or every second for a quick test; every tenth after 22. They add about a quarter to the time of the runs that notice something, and nothing to survivors, which take the most |
+| In which order are tests tried? | By faults noticed in a second. "Most noticed first" kept `beside.test.ts` in front, with 37 seconds of runs a fault, where `agentengine.test.ts` and `lock.test.ts` may have been enough |
+| How is a night shared out? | A file of over 1,200 seconds is cut into four. In the first night one job was done after 20 minutes and three weren't after 45, as whole files went to the job with the least by estimate |
 | When does a run say nothing? | When Bun's own first line, `bun test v…`, isn't in what it said: it prints that before it loads a test, so a fault can't keep it back |
 | How is a place named in the list of reasons? | By what is around it and its line's text, and which of how many alike. Line numbers would move with each change |
 
@@ -55,10 +60,27 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-29
 | Places for a fault, all folders whole | security 655, engine 778 (233 of them only in the built engine), net 3,787, process 6,526 (45 only in the guard) |
 | Eight files of `src/net` behind the wall, four faults at a time, those with a reason left out | 1,084 faults, 6,465 seconds of runs, 33 minutes. From 1 second of runs a fault (`networkrules.ts`) to 18 (`weburl.ts`, where 78 of 139 survived, and a survivor has every test run). `egressproxy.ts`: 363 faults in 12 minutes, where all with eight at a time took 17. The estimate for the eight was 7,764 seconds |
 | The same with the second round | `networkrules.ts`: 140 faults, 116 seconds of runs. `httpclient.ts`: 193 faults, 2,443 seconds, of which 1,121 were expected: 39 survived there, twice as many as the estimate takes |
-| Faults a night | 1,300 to 2,800 of about 11,500 |
-| Expected on CI | 17 to 38 minutes for the fullest job of each night, of 45. Only a night there can say it |
+| Faults a night | 300 to 1,400 of about 11,500 |
+| Expected on CI, after the first night | 10 to 32 minutes for the fullest job of each night, of 45, without the controls |
 | Lines reached by all tests | security 98.8 %, net 93.3 %, process 97.2 %, engine 94.2 %. All tests pass while lines are counted, in 9 to 11 minutes a part, two parts side by side |
 | `codeCoverageForFile` | 0.2 ms a file, so it is asked after 16 inputs for each file watched |
+
+## The first night on CI (2026-12-29, run 52519640531)
+
+| File | Tried of | Noticed | Survived | Seconds of runs | Expected for all |
+| --- | --- | --- | --- | --- | --- |
+| `src/engine/engine.ts` | 288 of 449 | 288 | 0 | 10,559 | 3,966 |
+| `src/security/denylist.ts` | 260 of 284 | 223 | 37 | 10,681 | 3,078 |
+| `src/security/filepolicy.ts` | 184 of 194 | 156 | 28 | 10,579 | 2,167 |
+| `src/process/runner.ts` | 179 of 447 | 161 | 18 | 3,036 | 20,472 |
+| `src/engine/seccomp.ts` | 20 of 20 | 15 | 5 | 442 | 174 |
+| `src/security/hiddenhome.ts`, `operation.ts` | 12 of 12 | 12 | 0 | 149 | 684 |
+
+- Nine files had no turn. The users, their sessions and the way of the results held.
+- Not one survivor in `engine.ts` wasn't true. `beside.test.ts`, which noticed 164 there, and `memoryend.test.ts`, which noticed 115 in `runner.ts`, fail in 8 of 8 runs with nothing planted when four run
+  side by side on two processors here, and pass alone. The first writes a gigabyte of copies within a limit of 5 seconds. The second looks for its programs among all processes of the machine and finds those of the
+  run beside it. So no share was stored from this night.
+- Six faults in seven are noticed by the first test asked. The time goes into survivors: about 370 seconds of runs each in `filepolicy.ts`.
 
 ## What can go wrong
 
@@ -66,6 +88,6 @@ Spec: `spec.md` · Status: Draft · Created: 2026-12-29
 | --- | --- |
 | A planted fault in the file rules lets a test really write or delete what it expects to be refused, in the home too | Outside CI each run is inside `bwrap`: everything read-only, its copy of the repository too, but for an empty `/tmp` and an empty home; processes and network of its own. Tests that need our sandbox can't run in there; they are left out and named, and CI has them. Without `bwrap` (macOS) the script refuses. Everywhere: a time limit and a memory limit |
 | A planted fault in the code that ends processes ends all of the user's (`kill(-1)`, a check for the group's number turned round) | Faults in `src/process` and `src/engine`, and in any file that may call `process.kill`, are planted only on GitHub's own runners: the script refuses them unless `GITHUB_ACTIONS` is `true` and `RUNNER_ENVIRONMENT` is `github-hosted`, as a runner of our own may be somebody's computer. No option turns that off. There each run is a user of its own |
-| A test that is unsteady makes a fault look noticed | The tests of a file first run without a fault; one that fails then is named and fails the result |
+| A test that is unsteady makes a fault look noticed | The tests of a file first run without a fault; one that fails then is named and fails the result. One that fails now and then is found by the controls |
 | A fault makes an endless loop | The time limit counts as noticed, and is reported apart |
 | A download for the real tools changes | Pinned by checksum: the job fails and says which |

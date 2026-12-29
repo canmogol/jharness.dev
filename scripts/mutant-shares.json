@@ -1,1 +1,9 @@
-{}
+{
+  "src/engine/engine.ts": { "seconds": 16462 },
+  "src/engine/seccomp.ts": { "seconds": 442 },
+  "src/process/runner.ts": { "seconds": 7581 },
+  "src/security/denylist.ts": { "seconds": 11667 },
+  "src/security/filepolicy.ts": { "seconds": 11154 },
+  "src/security/hiddenhome.ts": { "seconds": 81 },
+  "src/security/operation.ts": { "seconds": 68 }
+}

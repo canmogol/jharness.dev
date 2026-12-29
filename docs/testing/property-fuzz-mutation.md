@@ -69,10 +69,25 @@ bun scripts/mutant-nights.ts plan                    # which files have which ni
 ```
 
 **Which tests are tried.** In a first round the nearest to the file, then the fastest, as many as fit into 60 seconds together (`WITHIN_MS`, by
-`scripts/test-times-Linux.json`). What survives them has a second round with the file's own tests, however long they take: those that import it, are named for it, or are a
+`scripts/test-times-Linux.json`). Their order goes by how many faults each notices in a second, so a slow test waits when a faster one notices as much. What survives them has a second round with the file's own tests, however long they take: those that import it, are named for it, or are a
 suite of its folder (`test/security/suite.test.ts`). Any other test that loads the file is never tried, so a survivor may be noticed by one of those. The night's result lists them by file.
-A long test can fail by chance, which would look as if it had noticed the fault. So the first time one of the second round notices something in a file, it runs once more without the
-fault; when it fails then too, it counts for nothing and the night is red. The result also says how many faults only such a test noticed.
+The result also says how many faults only a test of the second round noticed.
+
+**Controls.** A test that fails by chance looks as if it had noticed the fault. So some runs change nothing: the same test, in the same copy, with the code of the same place put in
+parentheses, beside the same other runs. In each job a test has one after the first fault that it notices in a file, then after every fifth, or every second when it takes under 3 seconds. From
+22 on it has one after every tenth.
+
+| Controls of a test in a night | One that fails in 1 of 20 runs is found | 1 of 10 | 1 of 5 |
+| --- | --- | --- | --- |
+| 5 | 22 % | 41 % | 67 % |
+| 10 | 40 % | 65 % | 89 % |
+| 22 | 67 % | 90 % | 99 % |
+| 44 | 89 % | 99 % | 99 % |
+
+A test that notices about a hundred faults in a night has 22. One that notices few has few, and little depends on it; it has more on other nights. When a test fails a control, the night is red and says which
+test, in how many of how many controls. What it alone noticed doesn't count: the job asks the other tests about these faults, and what another job had from it is `Doubtful` in the table. A file
+where that matters has no share that night. Then make the test steady with four side by side, each by another user on the same machine: no short limit by the clock, no look at all processes
+of the machine, no large files written.
 
 **Survivors.** Write a test that notices it. When nobody could notice it, say why in `scripts/mutant-reasons.json`: that fault isn't tried at night any more. An entry is for exactly one
 place, named by its file, the classes and functions around it (`in`) and its line's text, with the code between « and ». Where a function has several alike, `nth` says which of how many
@@ -96,10 +111,11 @@ session when a fault ended the old one, ended a part of it, stopped it or asked 
 
 **Nights** (`scripts/mutant-nights.ts`, jobs `planted faults (1)` to `(4)`).
 
-- `src/security` and `src/engine` have their turn every night. The files of `src/net` and `src/process` share the fourteen nights of a round, by date: **every file once in two weeks**.
-- Four jobs share a night's faults, four at a time each, for at most 45 minutes. A large file is cut among them, so its share is whole when the night is over. What a night takes is worked
-  out from the number of places and the times of the tests until it is measured: 1,300 to 2,800 faults, and 17 to 38 minutes a job. `src/process/runner.ts` takes the most, as 19 of its own tests
-  have their turn in the second round.
+- All files share the fourteen nights of a round, by date: **every file once in two weeks**. `src/security` with `src/engine` alone would fill a night. After a change to a file, run its night by
+  hand: the workflow `nightly` with `strength` and a date of that night (`plan` numbers them; 2027-01-01 is night 2).
+- Four jobs share a night's faults, four at a time each, for at most 45 minutes. A file that takes over 20 minutes of runs is cut into a piece for each job, so its share is whole when the
+  night is over, and all jobs have as much to do. Small files are packed together and come first; so it is a large one that isn't finished when the time was too short.
+- What a file takes is stored once it was measured, and until then worked out from its places and the times of its tests: 300 to 1,400 faults a night, and 10 to 32 minutes for the fullest job.
 - A file whose faults weren't all tried is named, and has no share that night. It fails all the same when it couldn't reach its stored share even if all others were noticed. Store the seconds that are printed, and it gets more room. When a night gets too long,
   `test/mutantnights.test.ts` fails: raise `NIGHTS`.
 - Six files run only in a built program (the engine's own, and the guard), which no planted fault reaches. The result names them each night.
@@ -110,7 +126,7 @@ each file, not for each folder, as another part of a folder has its turn each ni
 - A share below the stored one fails the job. The summary names every survivor by file and line.
 - A file without a stored share fails nothing: the summary prints a line to paste, as it does for a better share. Nothing is stored by itself.
 - With each share stands a sum over the names of the tests that were tried (`tests`). A new test or new times change that choice; the summary then says so, and prints the entry anew when the share didn't fall.
-- A test that fails without a fault fails the job too, as it says nothing about one.
+- A test that fails without a fault, or in a control, fails the job too, as it says nothing about one.
 
 ## Coverage
 

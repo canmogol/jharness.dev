@@ -3,7 +3,8 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
-import { chosen, listed, mutants, places, second, stale, testsOf, UNKNOWN_MS, wall, where, type FileResult, type Machine } from "../scripts/mutants.ts";
+import { chosen, controlled, CONTROLS, listed, mutants, places, second, stale, testsOf, UNKNOWN_MS, wall, where, worth } from "../scripts/mutants.ts";
+import type { FileResult, Machine } from "../scripts/mutants.ts";
 import { modules } from "../scripts/modules.ts";
 import { cleanUp, dir, file, link, temp } from "./support/help.ts";
 
@@ -73,7 +74,12 @@ test("the places of a file, each with a fault that is still a program", () => {
     "3:7 !b → (!!(b))", "3:7 !b || a < 1 → ((!b || a < 1), true)", "3:7 !b || a < 1 → ((!b || a < 1), false)", "3:7 !b || a < 1 → ((!b) && (a < 1))", "3:13 a < 1 → ((a) <= (1))",
     "3:27 a - 1 → ((a) + (1))", "3:27 a - 1 >= 2 → ((a - 1) > (2))",
     "4:10 b.c && true → ((b.c) || (true))", "4:17 true → false", "4:24 a + 1 → ((a) - (1))", "4:32 b ?? a === 3 → ((b) && (a === 3))", "4:37 a === 3 → ((a) !== (3))"]);
-  for (const p of all) expect(() => new Bun.Transpiler({ loader: "ts" }).transformSync(code.slice(0, p.start) + p.fault + code.slice(p.end)), p.fault).not.toThrow();
+  // And so is each control: the code of the place in parentheses, which is the same program.
+  const built = (at: string): string => new Bun.Transpiler({ loader: "ts", minifyWhitespace: true }).transformSync(at);
+  for (const p of all) {
+    expect(() => built(code.slice(0, p.start) + p.fault + code.slice(p.end)), p.fault).not.toThrow();
+    expect(built(`${code.slice(0, p.start)}(${p.code})${code.slice(p.end)}`), p.code).toBe(built(code));
+  }
 });
 
 test("the tests of a file are those that load it, through others too", () => {
@@ -105,6 +111,26 @@ test("a reason is for one place only, by what is around it, and by which of seve
   expect([{ in: "C.#one" }, { in: "C.two", nth: "1 of 2" }, { in: "C.two", nth: "2 of 2" }].map(fits)).toEqual([true, true, true]);
   for (const more of [{}, { in: "C" }, { in: "C.two" }, { in: "C.#one", nth: "1 of 1" }, { in: "C.two", nth: "3 of 2" }, { in: "C.two", nth: "1 of 3" },
     { in: "C.#one", reason: " " }]) expect(fits(more), JSON.stringify(more)).toBeFalse();
+});
+
+test("a test has its turn by what it notices in a second, so a slow one waits for a faster one that notices as much", () => {
+  const of = (test: string, ms: number, found = 0, spent = 0, near = false): Parameters<typeof worth>[0] => ({ test, run: { ms }, near, found, spent });
+  const order = (...all: Parameters<typeof worth>[0][]): string[] => all.sort((a, b) => worth(b) - worth(a)).map(r => r.test);
+  expect(order(of("slow", 30_000, 20, 400_000), of("fast", 1000, 15, 20_000)), "of the two that notice").toEqual(["fast", "slow"]);
+  expect(order(of("far", 1000), of("near", 1000, 0, 0, true)), "before any had a turn").toEqual(["near", "far"]);
+  expect(order(of("useless", 100, 0, 30_000, true), of("slow", 9000, 20, 100_000)), "one that notices nothing goes back").toEqual(["slow", "useless"]);
+});
+test("controls begin with the first fault noticed, go on through the night, and are enough to find a test that fails in one of ten runs", () => {
+  const at = (ms: number, faults: number): number[] => {
+    const out: number[] = [];
+    for (let found = 1; found <= faults; found++) if (controlled(found, ms, out.length)) out.push(found);
+    return out;
+  };
+  expect(1 - 0.9 ** CONTROLS).toBeGreaterThan(0.9);
+  expect(at(10_000, 105).length).toBe(CONTROLS);
+  expect(at(200, 42).length).toBe(CONTROLS);
+  expect(at(10_000, 30)).toEqual([1, 5, 10, 15, 20, 25, 30]);
+  for (const ms of [200, 10_000]) expect(at(ms, 300).at(-1), "none stops").toBe(300);
 });
 
 describe.if(LINUX)("planted faults", () => {
@@ -149,15 +175,30 @@ describe.if(LINUX)("planted faults", () => {
     expect(r!.faults.map(f => [f.result, f.by])).toEqual([["noticed", "test/own.test.ts"]]);
     expect([r!.tests, r!.notRun, r!.alone]).toEqual([["test/near.test.ts", "test/own.test.ts"], ["test/far.test.ts"], { "test/own.test.ts": 1 }]);
   });
-  test("a long test that fails now and then without a fault says nothing, and is named", async () => {
+  test("a test that fails where nothing is changed doesn't count, is named with how often, and leaves its faults to the others", async () => {
     // It passes only while its lines are counted, which is the run without a fault that all others are held against.
     const chance = `${head}import { readFileSync } from "node:fs";\nimport { small } from "../src/a.ts";\n`
       + `test("by chance", () => { small(10); expect(readFileSync("/proc/self/cmdline", "utf8")).toContain("--coverage"); });\n`;
-    const root = repo({ "src/a.ts": SMALL, "test/own.test.ts": chance, "test/near.test.ts": LOADS,
-      "scripts/test-times-Linux.json": JSON.stringify({ files: { "test/own.test.ts": 900_000, "test/near.test.ts": 10 } }) });
-    const [r] = await plant(root);
-    expect(r!.faults.map(f => [f.result, f.by])).toEqual([["survived", null]]);
-    expect([r!.leftOut, r!.alone]).toEqual([["test/own.test.ts, now and then,"], {}]);
+    const edge = `${head}import { small } from "../src/a.ts";\ntest("at the edge", () => { expect(small(10)).toBe(false); });\n`;
+    const cases = [[{}, "survived", null], [{ "test/edge.test.ts": edge }, "noticed", "test/edge.test.ts"]] as const;
+    for (const [others, result, by] of cases) for (const ms of [10, 900_000]) {
+      const [r] = await plant(repo({ "src/a.ts": SMALL, "test/chance.test.ts": chance, ...others,
+        "scripts/test-times-Linux.json": JSON.stringify({ files: { "test/chance.test.ts": ms, "test/edge.test.ts": 20 } }) }));
+      expect(r!.faults.map(f => [f.result, f.by])).toEqual([[result, by]]);
+      expect(Object.keys(r!.controls).includes("test/chance.test.ts")).toBe(r!.without.length > 0);
+      if (by === null) expect([r!.controls, r!.without, r!.leftOut]).toEqual([{ "test/chance.test.ts": { failed: 1, of: 1 } }, ["test/chance.test.ts"], []]);
+    }
+  });
+  test("what a test had noticed before a control showed that it fails by chance is asked of the others again", async () => {
+    // It stands every change but the first control, so only the second one finds it out.
+    const line = "export const a = (n: number): boolean => n < 10;\n", more = "export const b = (n: number): boolean => n > 5;\n";
+    const chance = `${head}import { readFileSync } from "node:fs";\nimport { a, b } from "../src/a.ts";\ntest("by chance", () => { a(1); b(1);
+  const s = readFileSync("src/a.ts", "utf8");
+  expect(s === ${JSON.stringify(line + more)} || s.includes("=> (n < 10);")).toBeTrue(); });\n`;
+    const [r] = await mutants(repo({ "src/a.ts": line + more, "test/chance.test.ts": chance }), ["src/a.ts"], { jobs: 1, walled: true });
+    expect(r!.controls).toEqual({ "test/chance.test.ts": { failed: 1, of: 2 } });
+    expect(r!.faults.map(f => f.result)).toEqual(["survived", "survived"]);
+    expect(r!.without).toEqual(["test/chance.test.ts"]);
   });
   test("a run that never starts is no noticed fault: it is tried again, and then nothing is said at all", async () => {
     const root = repo({ "src/a.ts": SMALL, "test/a.test.ts": LOADS }), before = process.env["PATH"], real = Bun.which("systemd-run")!;
