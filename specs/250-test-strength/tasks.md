@@ -10,4 +10,4 @@
 - [x] T008 Coverage floors in the nightly job (AC-07)
 - [x] T009 Guided input for the four parsers, nightly (AC-08)
 - [x] T010 Docs: `docs/testing/README.md`, `property-fuzz-mutation.md`; the roadmap
-- [ ] T011 Whole suite on Linux and macOS, one nightly run by hand, review, changelog
+- [x] T011 Whole suite on Linux and macOS, one nightly run by hand, review, changelog
