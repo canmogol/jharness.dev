@@ -464,7 +464,10 @@ export async function mutants(root: string, files: readonly string[], o: Options
                 const c = m.get(r.test) ?? { failed: 0, of: 0 };
                 m.set(r.test, { failed: c.failed + (failed ? 1 : 0), of: c.of + 1 });
               }
-              if (failed) unsteady.add(r.test);
+              if (failed) {
+                unsteady.add(r.test);
+                console.error(`${r.test} failed with nothing changed${control.timedOut ? ", at its time limit" : ""}: ${[...control.failed].filter(f => !r.run.failed.has(f)).join("; ") || "no test named"}`);
+              }
             }
             // Found out just now, or meanwhile beside this run.
             if (unsteady.has(r.test)) { without.add(r.test); continue; }

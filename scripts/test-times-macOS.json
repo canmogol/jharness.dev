@@ -48,6 +48,7 @@
     "test/config/values.test.ts": 17,
     "test/engine/agentengine.test.ts": 14587,
     "test/engine/lock.test.ts": 5,
+    "test/engine/standin.test.ts": 15000,
     "test/events/bodylog.test.ts": 6811,
     "test/events/bus.test.ts": 13,
     "test/events/clock.test.ts": 28,
