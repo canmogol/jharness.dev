@@ -91,8 +91,15 @@ export async function upstream(...parts: string[]): Promise<{ port: number; requ
   });
   return { port, requests, more };
 }
-/** A port where nothing listens. */
+/** A port that refuses connections until the test ends: the near end of a connection that stays open. One that was only closed again may go to the next who listens. */
 export async function closedPort(): Promise<number> {
+  const { port } = await listen(() => {}), c = dial(port, "127.0.0.1");
+  later(() => { c.destroy(); });
+  await new Promise<void>((done, failed) => { c.once("connect", done).once("error", failed); });
+  return c.localPort!;
+}
+/** A port to listen on. */
+export async function freePort(): Promise<number> {
   const s = createServer();
   await new Promise<void>(r => { s.listen(0, "127.0.0.1", r); });
   const { port } = s.address() as { port: number };
