@@ -28,26 +28,36 @@ Every 5 seconds:
 
 | Metric | Linux | macOS |
 | --- | --- | --- |
-| `rss_kb`: resident memory | `/proc/PID/status` `VmRSS` | `ps -o rss=` |
+| `live_kb`: what the collector leaves in use, JavaScript's objects, texts and buffers | its log (`BUN_JSC_logGC`), the lowest since the last look | the same |
+| `memory_kb`: what the program holds itself | `/proc/PID/status` `RssAnon`, `RssShmem`, `VmSwap` | its physical footprint, by `proc_pid_rusage` |
+| `rss_kb`: resident memory, to read only | `/proc/PID/status` `VmRSS` | `ps -o rss=` |
 | `fds`: open file descriptors | `/proc/PID/fd` | `lsof -p PID` |
 | `threads` | `/proc/PID/status` `Threads` | `ps -M` |
-| `engines_kb`: memory of the engines, the processes that run agent code | `/proc/PID/status` of each | `ps` |
+| `engines_kb`: the same as `memory_kb`, for the engines, the processes that run agent code | each one's | each one's |
 | `children`: child processes, all levels | `/proc/*/stat` | `ps -A -o pid,ppid` |
 | `log_bytes`: the session log | file size | file size |
 | `tmp_bytes`, `tmp_entries`: JHarness's temporary folder | walk | walk |
 
-`rss_kb`, `fds` and `threads` are the host's only. `engines_kb` is written down and has no bound yet; an engine that stays
-shows in `children`.
+`memory_kb`, `fds` and `threads` are the host's only. An engine that stays shows in `children`; how much all of them hold has a bound in the
+[load test](load-test.md).
+
+`live_kb` finds a leak in JavaScript, exactly and on every system. `memory_kb` moves by megabytes for other reasons and is there for the rest: a leak
+outside JavaScript, or an allocator that breaks memory into pieces.
+
+On macOS the footprint hardly counts memory that Bun's allocator gave back and uses again: of 200 MB that a program took for the second time it had 24.
+So the test starts the program there with an allocator that gives nothing back (`MIMALLOC_PURGE_DELAY=-1`), and `memory_kb` is the most that was ever in use.
 
 ## The verdict
 
 1. The first half of the turns is warm-up (the heap, caches, the first subagents); the second half is the window.
-2. A least-squares slope per 100 turns is fitted to each metric over the window.
+2. A least-squares slope per 100 turns is fitted to each metric over the window; for `live_kb` and `memory_kb` to the lowest value of each 25 turns, as
+   what the collector hasn't freed yet is no growth.
 3. A metric fails when its slope is over its bound **and** it grew by more than its floor over the window, so noise in a short run doesn't fail it:
 
 | Metric | Bound per 100 turns | Floor |
 | --- | --- | --- |
-| `rss_kb` | 4,096 KB | 65,536 KB |
+| `live_kb` | 2,048 KB | 4,096 KB |
+| `memory_kb` | 6,144 KB, on macOS 16,384 KB | 16,384 KB, on macOS 32,768 KB |
 | `fds` | 2 | 10 |
 | `threads` | 1 | 8 |
 | `children` | 0.5 | 2 |
@@ -57,10 +67,18 @@ shows in `children`.
 4. The session log grows by design; it fails when the last quarter of the turns writes more than 1.5 times as many bytes per turn as the third quarter (and more than 4 KB a turn).
 5. The run also fails on: fewer than 6 samples or 30 turns in the window, a turn that didn't finish in 120 s, a failed JS step or model call, an `http` turn that didn't reach the server, an exit code other than 0, a child process still running after exit, or anything left in the temporary folder.
 
-The bounds and floors are in `BOUNDS` at the top of `scripts/soak.py`, and are still the ones measured on the Java version's
-healthy 30-minute run. One minute here (154 turns, Linux VPS, 2026-12-27) stayed within them: 100 MB, 24 descriptors, 15
-threads, 8 children, with no growth over a floor. A long run with the Bun program should set them anew. `scripts/soak-test.py`
-checks the analysis (CI's lint job runs it).
+The bounds and floors are in `BOUNDS` at the top of `scripts/soak.py`. `scripts/soak-test.py` checks the analysis (CI's lint job runs it).
+
+The bound for `live_kb` lies between healthy sessions and one that keeps 32 KB a turn, five minutes each, three side by side (2026-12-29), in MB per 100 turns:
+
+| System | Turns | `live_kb`, two healthy | With the leak | `memory_kb`, healthy | With the leak |
+| --- | --- | --- | --- | --- | --- |
+| Linux x86-64 | 722 | 0.1, 0.9 | 3.6 | -0.4 to 2.0 | 3.9 to 5.8 |
+| macOS ARM64 | 604 | -0.7, 0.4 | 2.8 | 5.3 to 8.0 | 7.4 to 13.3 |
+
+By `memory_kb` alone the two can't be told apart on macOS; its bound is about twice the most of a healthy session. The leaking one is the program with a recorded
+model that keeps 16 KB for each call; the bounds of the Java version let it pass. The recorded model itself (`--replay`) keeps nothing: it once kept every
+request, which was most of the growth here.
 
 ## Run it locally
 

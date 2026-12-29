@@ -24,9 +24,9 @@ def rnd(n, viewers, seconds=10.0, echo=(20.0, 30.0, 40.0)):
 
 CLEAN = {
     "platform": "test", "running": 16, "extra": 2, "tools": 500, "plugin_count": 5,
-    "measured": {"startup_s": 2.0, "mcp_turn_s": 0.5, "main_request_kb": 60.0, "grep_s": 1.0, "diff_s": 2.0, "write_s": 1.0,
-                 "print_s": 1.0, "long_reply_s": 1.0, "result_chars": 30100, "log_line_kb": 1200.0, "outputs_rss_mb": 900.0,
-                 "burst_rss_mb": 1100.0, "burst_threads": 120, "viewer_lag_s": 0.5, "threads_left": 0, "fds_left": 1},
+    "measured": {"startup_s": 2.0, "mcp_turn_s": 0.5, "main_request_kb": 40.0, "grep_s": 1.0, "diff_s": 2.0, "write_s": 1.0,
+                 "print_s": 1.0, "long_reply_s": 1.0, "result_chars": 30100, "log_line_kb": 1200.0, "outputs_memory_mb": 160.0,
+                 "burst_memory_mb": 170.0, "burst_engines_mb": 100.0, "burst_threads": 20, "viewer_lag_s": 0.5, "threads_left": 0, "fds_left": 1},
     "rounds": [rnd(0, False), rnd(1, False), rnd(2, False), rnd(3, True), rnd(4, True, 11.0), rnd(5, True, 12.0)],
     "sub_http_hits": 96, "mcp_ok": True, "outputs_ok": True,
     "viewers": {"connected": 8, "ninth": 503, "readers_complete": True, "stuck_slot_freed": True},

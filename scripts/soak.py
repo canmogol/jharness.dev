@@ -10,7 +10,7 @@ after turn until M minutes (default 3) or N turns have passed. The turns cycle t
 listFiles and grep (rg), git (add, commit, status, log), api.http to a local server through the egress proxy, a
 foreground subagent, an MCP server's tool, and a reply with no code; every K turns (default 25) /clear empties the
 conversation, so its expected growth doesn't hide a leak. Every S seconds (default 5) it samples the process's
-resident memory, open file descriptors, threads and child processes (Linux: /proc; macOS: ps and lsof), the session
+own memory, open file descriptors, threads and child processes (Linux: /proc; macOS: ps, lsof and libproc), the session
 log's size and the size of JHarness's temporary folder. Then it quits with Ctrl-D.
 
 The verdict: over the second half of the run (the first is warm-up) a least-squares slope per 100 turns is fitted to
@@ -23,10 +23,12 @@ terminal's last output). `analyze DIR` prints the verdict again from DIR/samples
 Exit code: 0 pass, 1 fail, 2 usage error.
 """
 import argparse
+import ctypes
 import http.server
 import json
 import os
 import pty
+import re
 import select
 import shutil
 import signal
@@ -38,9 +40,11 @@ import threading
 import time
 
 # metric: (largest slope per 100 turns, floor: the growth over the second half that a failure also needs, unit). Set
-# from a healthy 30-minute run: its worst 450-turn window grew RSS by 34 MB, fds by 7 and threads by 2.
+# from runs with the Bun programs on Linux and macOS, healthy ones and one that keeps 32 KB a turn (docs/testing/soak-test.md).
 BOUNDS = {
-    "rss_kb": (4096, 65536, "KB"),
+    "live_kb": (2048, 4096, "KB"),
+    # On macOS this is the most that was ever in use, which goes on growing for longer (COUNTED).
+    "memory_kb": (16384, 32768, "KB") if sys.platform == "darwin" else (6144, 16384, "KB"),
     "fds": (2.0, 10, ""),
     "threads": (1.0, 8, ""),
     "children": (0.5, 2, ""),
@@ -51,6 +55,8 @@ BOUNDS = {
 # times the third quarter (and more than LOG_RATE_FLOOR bytes a turn).
 LOG_RATE_RATIO = 1.5
 LOG_RATE_FLOOR = 4096
+# Memory is judged by its lowest value in so many turns.
+LOWEST_OF = 25
 # Below this many samples or turns in the second half the run says nothing, and fails.
 MIN_WINDOW_SAMPLES = 6
 MIN_WINDOW_TURNS = 30
@@ -82,9 +88,20 @@ def second_half(samples):
     return [s for s in samples if s["turns"] >= mid]
 
 
+def lowest(window, name):
+    """(turn, value) of the lowest value of each LOWEST_OF turns: between them the collector hasn't run yet, and that is no growth."""
+    best = {}
+    for s in window:
+        k = s["turns"] // LOWEST_OF
+        if k not in best or s[name] < best[k][1]:
+            best[k] = (s["turns"], s[name])
+    return [best[k] for k in sorted(best)]
+
+
 def check_metric(name, window, bound, floor):
-    xs = [s["turns"] for s in window]
-    ys = [s[name] for s in window]
+    points = lowest(window, name) if name in ("live_kb", "memory_kb") else [(s["turns"], s[name]) for s in window]
+    xs = [p[0] for p in points]
+    ys = [p[1] for p in points]
     k = slope(xs, ys)
     span = xs[-1] - xs[0] if xs else 0
     growth = k * span
@@ -128,11 +145,12 @@ def analyze(samples, result, bounds=None):
     enough = len(window) >= MIN_WINDOW_SAMPLES and window and window[-1]["turns"] - window[0]["turns"] >= MIN_WINDOW_TURNS
     if enough:
         for name, (bound, floor, _) in bounds.items():
-            if all(name in s for s in window):
+            if all(s.get(name) is not None for s in window):
                 rows.append(check_metric(name, window, bound, floor))
         rows.append(log_rate(samples))
     checks = {
         "enough samples": bool(enough),
+        "every metric measured": all(s.get(name) is not None for s in window for name in bounds),
         "every turn finished": result.get("turns_done", 0) >= result.get("turns_sent", 1) and not result.get("stuck"),
         "no failed step or model call": result.get("step_errors", 0) == 0 and result.get("model_errors", 0) == 0,
         "every http turn reached the server": result.get("http_hits", 0) >= result.get("http_turns", 0),
@@ -243,38 +261,97 @@ def temp_left(jtmp, session_tmp):
     return sorted(left)[:50]
 
 
+class Collections:
+    """What the collector leaves in use, from the log that BUN_JSC_logGC has the program write to its standard error: JavaScript's objects and
+    texts, and the buffers they hold. Exact, and the same on every system, where the memory of a process moves by megabytes for other reasons.
+    A process that the program starts, its guard, may write there too: the one that collects first and most is the program."""
+
+    LINE = re.compile(rb"\[GC<(0x[0-9a-f]+)>: START .*?=> (\d+)kb,")
+
+    def __init__(self, path):
+        self.path, self.at, self.rest, self.seen, self.last = path, 0, b"", {}, None
+
+    def lowest(self):
+        """The least that a collection left since the last call, in KB; without one, what the last left; None before the first."""
+        with open(self.path, "rb") as f:
+            f.seek(self.at)
+            new = f.read()
+        self.at += len(new)
+        whole, _, self.rest = (self.rest + new).rpartition(b"\n")
+        now = {}
+        for heap, left in self.LINE.findall(whole):
+            self.seen[heap] = self.seen.get(heap, 0) + 1
+            now.setdefault(heap, []).append(int(left))
+        main = max(self.seen, key=self.seen.get, default=None)
+        if now.get(main):
+            self.last = min(now[main])
+        return self.last
+
+    def others(self):
+        """What the program wrote there besides."""
+        with open(self.path, "rb") as f:
+            return b"\n".join(x for x in f.read().split(b"\n") if x.strip() and b"GC" not in x).decode("utf-8", "replace")
+
+
+def linux_status(pid):
+    with open(f"/proc/{pid}/status") as f:
+        return {k: v.strip() for k, _, v in (line.partition(":") for line in f)}
+
+
+def linux_memory_kb(st):
+    """What only this process holds: no pages of files, but memory it could share with others, and what was swapped out."""
+    return sum(int(st.get(k, "0").split()[0]) for k in ("RssAnon", "RssShmem", "VmSwap"))
+
+
+# On macOS Bun's allocator tells the system what it gives back, and not when it uses that again: so of 200 MB that a program takes for the
+# second time the footprint has 20. An allocator that gives nothing back is counted right: then memory is the most that was ever in use.
+COUNTED = {"MIMALLOC_PURGE_DELAY": "-1"} if sys.platform == "darwin" else {}
+_libproc = None
+
+
+def mac_memory_kb(pid):
+    """What macOS charges the process with, its physical footprint. ps counts what it has given back too, until the system collects it."""
+    global _libproc
+    _libproc = _libproc or ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    info = (ctypes.c_uint64 * 64)()  # struct rusage_info_v2: a 16-byte id, then 64-bit numbers, the eighth of which is ri_phys_footprint
+    if _libproc.proc_pid_rusage(pid, 2, ctypes.byref(info)) != 0:
+        raise OSError(ctypes.get_errno(), f"no memory count of process {pid}")
+    return info[9] // 1024
+
+
 def engines_kb(pids):
-    """Resident memory of the engines among these processes, where the agents' JavaScript lives."""
+    """Memory of the engines among these processes, where the agents' JavaScript lives."""
+    total = 0
     if sys.platform.startswith("linux"):
-        total = 0
         for p in pids:
             try:
-                with open(f"/proc/{p}/status") as f:
-                    st = dict(line.split(":", 1) for line in f if ":" in line)
+                st = linux_status(p)
             except OSError:
                 continue
             # Its sandbox shows it as /engine.
-            if st["Name"].strip() == "engine":
-                total += int(st.get("VmRSS", "0").split()[0])
+            if st.get("Name") == "engine":
+                total += linux_memory_kb(st)
         return total
-    out = subprocess.run(["ps", "-A", "-o", "pid=,rss=,comm="], capture_output=True, text=True, check=False).stdout
-    rows = [line.split(None, 2) for line in out.splitlines()]
-    return sum(int(r[1]) for r in rows if len(r) == 3 and int(r[0]) in pids and os.path.basename(r[2].strip()) == "jharness-engine")
+    out = subprocess.run(["ps", "-A", "-o", "pid=,comm="], capture_output=True, text=True, check=False).stdout
+    rows = [line.split(None, 1) for line in out.splitlines()]
+    for r in rows:
+        if len(r) == 2 and int(r[0]) in pids and os.path.basename(r[1].strip()) == "jharness-engine":
+            try:
+                total += mac_memory_kb(int(r[0]))
+            except OSError:
+                pass  # it has just ended
+    return total
 
 
 def process_stats(pid):
     if sys.platform.startswith("linux"):
-        st = {}
-        with open(f"/proc/{pid}/status") as f:
-            for line in f:
-                k, _, v = line.partition(":")
-                st[k] = v.strip()
-        return {"rss_kb": int(st["VmRSS"].split()[0]), "threads": int(st["Threads"]), "fds": len(os.listdir(f"/proc/{pid}/fd"))}
+        st = linux_status(pid)
+        return {"memory_kb": linux_memory_kb(st), "rss_kb": int(st["VmRSS"].split()[0]), "threads": int(st["Threads"]), "fds": len(os.listdir(f"/proc/{pid}/fd"))}
     rss = int(subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True, check=True).stdout.strip())
     threads = len(subprocess.run(["ps", "-M", "-p", str(pid)], capture_output=True, text=True, check=True).stdout.splitlines()) - 1
     lsof = subprocess.run(["lsof", "-n", "-P", "-p", str(pid), "-F", "f"], capture_output=True, text=True, check=False).stdout
     fds = sum(1 for line in lsof.splitlines() if line.startswith("f") and line[1:].isdigit())
-    return {"rss_kb": rss, "threads": threads, "fds": fds}
+    return {"memory_kb": mac_memory_kb(pid), "rss_kb": rss, "threads": threads, "fds": fds}
 
 
 # ---------------------------------------------------------------- the session
@@ -481,10 +558,16 @@ def run(args):
     # behind is JHarness's own; the path stays under the 104-byte limit of a Unix socket's name. temp_folders() has Linux's.
     jtmp = tempfile.mkdtemp(prefix="jhsoak-")
     argv = [binary, "--home", home, "--cwd", ws, "--replay", os.path.join(out, "replay.jsonl"), "--mode", "auto"]
+    gc_log = os.path.join(out, "gc.log")
+    open(gc_log, "x").close()
+    collections = Collections(gc_log)
     pid, fd = pty.fork()
     if pid == 0:
         os.environ["TERM"] = "xterm-256color"
         os.environ["TMPDIR"] = jtmp
+        os.environ.update(COUNTED)
+        os.environ["BUN_JSC_logGC"] = "1"
+        os.dup2(os.open(gc_log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), 2)
         os.execv(binary, argv)
     import fcntl
     import termios
@@ -503,7 +586,7 @@ def run(args):
         kids = descendants(pid, table)
         for k in kids:
             seen[k] = table[k][1]
-        s = {"t": round(time.time() - start, 2), "turns": log.turns, **process_stats(pid), "engines_kb": engines_kb(kids), "children": len(kids), "log_bytes": log.size()}
+        s = {"t": round(time.time() - start, 2), "turns": log.turns, "live_kb": collections.lowest(), **process_stats(pid), "engines_kb": engines_kb(kids), "children": len(kids), "log_bytes": log.size()}
         sizes = [folder_size(f) for f in temp_folders(jtmp, log.tmp)]
         s["tmp_bytes"], s["tmp_entries"] = (sum(x) for x in zip(*sizes))
         with sample_lock:
@@ -608,6 +691,10 @@ def run(args):
     shutil.rmtree(jtmp, ignore_errors=True)
     with open(os.path.join(out, "transcript.txt"), "w") as f:
         f.write(term.tail()[-200000:])
+        said = collections.others()
+        if said:
+            f.write("\n\n--- on its standard error ---\n" + said[-200000:] + "\n")
+    os.remove(gc_log)
     return report(out, samples, result)
 
 

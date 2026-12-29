@@ -114,6 +114,10 @@ jobs:
       - name: soak analysis check
         run: python3 -I scripts/soak-test.py
 
+      # Spec 251: whether a newer Bun is out, with made-up answers; the nightly run asks GitHub.
+      - name: Bun version check
+        run: python3 -I scripts/bun-version-test.py
+
       # Spec 170: the differential test's normalising, allow-list and comparison; the runs are in build.yml and nightly.
       - name: differential test check
         run: python3 -I scripts/differential-test.py

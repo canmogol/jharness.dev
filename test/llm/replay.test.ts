@@ -28,7 +28,11 @@ describe("ReplayProviderTest", () => {
     await expect(p.stream(REQ, nothing)).rejects.toThrow(new ModelException("rate limited"));
     await expect(p.stream(REQ, nothing)).rejects.toThrow("no more replies");
     expect(events.at(-1)!.type).toBe("model.error");
-    expect(p.requests).toHaveLength(3);
+  });
+  test("requests are kept for the tests that ask for them, and not in the program, where a long session would keep every prompt", async () => {
+    const own = ReplayProvider.ofReplies(["a", "b"], bus, () => main(1)), file = recording("k.jsonl", '{"reply":"a"}\n{"reply":"b"}\n');
+    for (const p of [own, own.forAgent(() => ({ agent: "sub", turn: 1 })), file, file.forAgent(() => ({ agent: "sub", turn: 1 }))]) await p.stream(REQ, nothing);
+    expect([own.requests, file.requests]).toEqual([[REQ, REQ], []]);
   });
   test("deltaMsPacesTheStreamedLines", async () => {
     const p = recording("paced.jsonl", '{"reply":"a\\nb\\nc","deltaMs":300}\n{"reply":"x\\ny","deltaMs":999999}\n'), at: number[] = [], start = performance.now();

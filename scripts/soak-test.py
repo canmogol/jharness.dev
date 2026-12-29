@@ -18,10 +18,10 @@ CLEAN = {"platform": "test", "turns_sent": 400, "turns_done": 400, "http_turns":
          "model_errors": 0, "exit_code": 0, "leftover_processes": [], "leftover_tmp": []}
 
 
-def run(turns=400, every=10, rss=lambda t: 500000 + (t * 7919) % 20000, fds=lambda t: 30, threads=lambda t: 60,
+def run(turns=400, every=10, live=lambda t: 25000 + (t * 7919) % 9000, memory=lambda t: 60000 + (t * 7919) % 20000, fds=lambda t: 30, threads=lambda t: 60,
         children=lambda t: 4, log=lambda t: 7000 * t, tmp=lambda t: 0):
     """Samples of a run of `turns` turns, one every `every` turns, each metric a function of the turn."""
-    return [{"t": t / 5.0, "turns": t, "rss_kb": rss(t), "fds": fds(t), "threads": threads(t), "children": children(t),
+    return [{"t": t / 5.0, "turns": t, "live_kb": live(t), "memory_kb": memory(t), "rss_kb": 2 * memory(t), "fds": fds(t), "threads": threads(t), "children": children(t),
              "log_bytes": log(t), "tmp_bytes": tmp(t), "tmp_entries": 5} for t in range(0, turns + 1, every)]
 
 
@@ -51,30 +51,50 @@ class WindowTest(unittest.TestCase):
 
     def test_warm_up_growth_is_ignored(self):
         # Memory climbs for the first half (heap, caches), then stays flat: no leak.
-        samples = run(rss=lambda t: 100000 + 2000 * min(t, 200))
-        self.assertTrue(row(soak.analyze(samples, CLEAN), "rss_kb")["pass"])
+        samples = run(memory=lambda t: 100000 + 2000 * min(t, 200))
+        self.assertTrue(row(soak.analyze(samples, CLEAN), "memory_kb")["pass"])
 
 
 class BoundsTest(unittest.TestCase):
     def test_a_clean_run_passes(self):
         v = soak.analyze(run(), CLEAN)
         self.assertTrue(v["pass"], v)
-        self.assertEqual({"rss_kb", "fds", "threads", "children", "tmp_bytes", "tmp_entries", "log_bytes"},
+        self.assertEqual({"live_kb", "memory_kb", "fds", "threads", "children", "tmp_bytes", "tmp_entries", "log_bytes"},
                          {r["metric"] for r in v["rows"]})
 
     def test_a_memory_leak_fails(self):
         # 400 KB a turn: 40 MB per 100 turns, 80 MB over the window.
-        v = soak.analyze(run(rss=lambda t: 500000 + 400 * t), CLEAN)
-        r = row(v, "rss_kb")
+        v = soak.analyze(run(memory=lambda t: 500000 + 400 * t), CLEAN)
+        r = row(v, "memory_kb")
         self.assertFalse(r["pass"])
         self.assertAlmostEqual(40000, r["per100"], delta=1)
         self.assertFalse(v["pass"])
 
+    def test_a_slow_leak_shows_in_what_the_collector_leaves(self):
+        # A nightly run on macOS: 555 turns, a sample every 9; the conversation, emptied every 25 turns, and what the collector left for later come and go. 32 KB a turn stay.
+        for leak, passes in ((0, True), (32, False)):
+            v = soak.analyze(run(turns=555, every=9, live=lambda t: 22000 + leak * t + t % 25 * 200 + (t * 7919) % 9000), dict(CLEAN, turns_sent=555, turns_done=555))
+            self.assertEqual(passes, row(v, "live_kb")["pass"], (leak, row(v, "live_kb")))
+
+    def test_the_lowest_of_some_turns_counts_for_memory_only(self):
+        window = [{"turns": t, "memory_kb": v, "fds": v} for t, v in ((25, 9), (30, 5), (49, 7), (50, 8), (80, 6), (99, 6))]
+        self.assertEqual([(30, 5), (50, 8), (80, 6)], soak.lowest(window, "memory_kb"))
+        self.assertEqual(6, len(soak.lowest([{"turns": 25 * i, "live_kb": i} for i in range(6)], "live_kb")))
+
+    def test_a_metric_that_a_sample_lacks_fails(self):
+        samples = run()
+        samples[-1]["live_kb"] = None
+        v = soak.analyze(samples, CLEAN)
+        self.assertEqual(["every metric measured"], [k for k, ok in v["checks"].items() if not ok])
+        self.assertFalse(v["pass"])
+        del samples[-1]["live_kb"]
+        self.assertFalse(soak.analyze(samples, CLEAN)["pass"])
+
     def test_a_steep_slope_below_the_floor_passes(self):
         # Over the bound per 100 turns, but 50 turns of window grow it by less than the floor.
-        samples = run(turns=100, every=5, rss=lambda t: 500000 + 120 * t)
+        samples = run(turns=100, every=5, memory=lambda t: 500000 + 120 * t)
         result = dict(CLEAN, turns_sent=100, turns_done=100)
-        self.assertTrue(row(soak.analyze(samples, result), "rss_kb")["pass"])
+        self.assertTrue(row(soak.analyze(samples, result), "memory_kb")["pass"])
 
     def test_a_file_descriptor_leak_fails(self):
         v = soak.analyze(run(fds=lambda t: 30 + t // 10), CLEAN)
@@ -90,7 +110,7 @@ class BoundsTest(unittest.TestCase):
         self.assertFalse(row(v, "tmp_bytes")["pass"])
 
     def test_shrinking_passes(self):
-        self.assertTrue(row(soak.analyze(run(rss=lambda t: 900000 - 300 * t), CLEAN), "rss_kb")["pass"])
+        self.assertTrue(row(soak.analyze(run(memory=lambda t: 900000 - 300 * t), CLEAN), "memory_kb")["pass"])
 
     def test_a_log_that_grows_faster_each_turn_fails(self):
         v = soak.analyze(run(log=lambda t: t ** 3 // 10), CLEAN)
@@ -103,6 +123,33 @@ class BoundsTest(unittest.TestCase):
     def test_custom_bounds(self):
         v = soak.analyze(run(fds=lambda t: 30 + t // 10), CLEAN, bounds={"fds": (20.0, 4, "")})
         self.assertTrue(row(v, "fds")["pass"])
+
+
+class CollectionsTest(unittest.TestCase):
+    LINE = "[GC<%s>: START M 30000kb => EdenCollection, ca=1.5kb h=2.5kb v=0kb i#1:P<Msm(0)>Pbc => %dkb, p=1.4ms (max 2.9), cycle 1.4ms END]\nGC END!\n[GC<%s>: epilogue 0.2ms]\n"
+
+    def test_the_lowest_since_the_last_look(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "gc.log")
+
+            def say(text):
+                with open(path, "a") as f:
+                    f.write(text)
+
+            def gc(kb, heap="0xa1"):
+                return self.LINE % (heap, kb, heap)
+            say("")
+            c = soak.Collections(path)
+            self.assertIsNone(c.lowest())
+            say(gc(900) + gc(700) + gc(800))
+            self.assertEqual(700, c.lowest())
+            self.assertEqual(700, c.lowest(), "none since: what is known")
+            half = gc(650)
+            say(half[:60])
+            self.assertEqual(700, c.lowest())
+            say(half[60:] + gc(20, "0xb2") + "a warning of the program\n")
+            self.assertEqual(650, c.lowest(), "another process collects seldom, and doesn't count")
+            self.assertEqual("a warning of the program", c.others())
 
 
 class ChecksTest(unittest.TestCase):
@@ -135,15 +182,15 @@ class ChecksTest(unittest.TestCase):
 
 class SummaryTest(unittest.TestCase):
     def test_the_table_names_each_metric_and_failure(self):
-        samples = run(rss=lambda t: 500000 + 400 * t)
+        samples = run(memory=lambda t: 500000 + 400 * t)
         result = dict(CLEAN, leftover_processes=[77])
         text = soak.summary(soak.analyze(samples, result), result, samples)
         self.assertIn("## Soak test (test): FAIL", text)
-        self.assertIn("| rss_kb | ", text)
+        self.assertIn("| memory_kb | ", text)
         self.assertIn("| log bytes per turn | ", text)
         self.assertIn("| no child process left | FAIL |", text)
         self.assertIn("leftover_processes: `[77]`", text)
-        self.assertRegex(text, r"\| rss_kb \|[^\n]*\| FAIL \|")
+        self.assertRegex(text, r"\| memory_kb \|[^\n]*\| FAIL \|")
 
     def test_a_pass(self):
         text = soak.summary(soak.analyze(run(), CLEAN), CLEAN, run())

@@ -24,37 +24,35 @@ At the end it quits with Ctrl-D and checks the exit code, child processes and JH
 ## Bounds
 
 The bounds are `BOUNDS` at the top of `scripts/load.py`; `scripts/load-test.py` checks the analysis (CI's `lint` job runs it).
-They are still those of the Java version, about three to four times what it took. The Bun program stays far below most of
-them, above all in memory and threads, so **a fault could make it several times worse and still pass**. New bounds need some
-nightly runs on both systems first.
+They are set from the Bun program's runs, about four times the slowest for times and about twice the most for memory and counts (spec 251).
 
-| Measurement | Java 0.0.6 | Here | Bound | Catches |
-| --- | --- | --- | --- | --- |
-| `startup_s`: start to the prompt with 500 MCP tools and 5 plugins | 0.56–0.66 s | 0.91–1.02 s | 5 s | a slow start |
-| `mcp_turn_s`: list every tool, call the last | 0.53 s | 0.54–0.56 s | 3 s | a tool list that got quadratic |
-| `main_request_kb`: largest main request (system prompt, tools) | 32.8 KB | 30.9 KB | 64 KB | every MCP tool's schema in the prompt |
-| `grep_s`: `rg` over the tree | 0.94–1.03 s | 1.17–1.38 s | 5 s | output read without its cap |
-| `diff_s`: 19 MB `git diff` | 1.11–1.16 s | 1.11–1.57 s | 6 s | an exact diff of a big rewrite again (minutes) |
-| `write_s`: 9.5 MB write, refused 19 MB write and read, parts | 1.23–1.31 s | 0.89–1.05 s | 6 s | the size checked after the diff |
-| `print_s`: 10 MB printed | 0.52 s | 0.54 s | 3 s | output kept in full |
-| `long_reply_s`: 2 MB reply | 0.61–0.66 s | 0.39–0.40 s | 4 s | a quadratic stream parser |
-| `result_chars`: largest result sent to the model | 30,045 | 30,045 | 32,000 | the result cap (30,000) gone |
-| `log_line_kb`: largest session-log line (`rg`'s `process.completed`) | 1,188 KB | 1,188 KB | 1,536 KB | a whole file in a log line (it was 9.7 MB) |
-| `outputs_rss_mb`: peak memory of the host in the outputs phase | 486–521 MB | 202–211 MB | 900 MB | a large output held several times |
-| `round_s`: median burst, spawn to the last delivery | 7.2–7.6 s | 5.0–5.6 s | 25 s | subagents running one at a time (16 × 2 s) |
-| `sub_turn_p95_s`: a subagent's run | 6.9–8.3 s | 4.8–4.9 s | 25 s | the same, per subagent |
-| `echo_p95_ms`, `echo_max_ms`: a typed key during a burst | 179–257, 468–782 ms | 40–54, 60–70 ms | 750, 2,500 ms | the prompt blocked by the burst |
-| `model_retries_pct`: model calls retried per 100 subagents | 1.0–2.1 | 0 | 6 | the proxy failing new clients more often |
-| `burst_rss_mb`: peak memory of the host in the bursts | 2,000–2,800 MB | 211–215 MB | 3,500 MB | something kept for each subagent |
-| `burst_threads`: peak threads | 331–352 | 16–18 | 450 | in Java, a client or pool per request |
-| `viewer_round_ratio`: rounds with 8 viewers over without | 1.07–1.18 | 1.01–1.16 | 1.5 | viewers slowing the session |
-| `viewer_lag_s`: a reading viewer behind an event | 0.23–0.6 s | 0.04–0.05 s | 3 s | a viewer falling behind the burst |
-| `threads_left`, `fds_left`: at the end over after the first round | 7–16, 10–12 | 0, 8 | 24, 24 | one thread or descriptor left per subagent (16 a round) |
+| Measurement | Measured | Bound | Catches |
+| --- | --- | --- | --- |
+| `startup_s`: start to the prompt with 500 MCP tools and 5 plugins | 0.61–1.25 s | 5 s | a slow start |
+| `mcp_turn_s`: list every tool, call the last | 0.53–0.59 s | 2.5 s | a tool list that got quadratic |
+| `main_request_kb`: largest main request (system prompt, tools) | 31–34 KB | 50 KB | every MCP tool's schema in the prompt |
+| `grep_s`: `rg` over the tree | 0.83–1.38 s | 5 s | output read without its cap |
+| `diff_s`: 19 MB `git diff` | 0.84–1.57 s | 6 s | an exact diff of a big rewrite again (minutes) |
+| `write_s`: 9.5 MB write, refused 19 MB write and read, parts | 0.67–1.05 s | 4 s | the size checked after the diff |
+| `print_s`: 10 MB printed | 0.51–0.60 s | 2.5 s | output kept in full |
+| `long_reply_s`: 2 MB reply | 0.30–0.43 s | 1.75 s | a quadratic stream parser |
+| `result_chars`: largest result sent to the model | 30,045 | 32,000 | the result cap (30,000) gone |
+| `log_line_kb`: largest session-log line (`rg`'s `process.completed`) | 1,188 KB | 1,536 KB | a whole file in a log line (it was 9.7 MB) |
+| `outputs_memory_mb`: most memory of the host in the outputs phase | 131–159 MB, macOS 248–308 | 350 MB, macOS 620 | a large output held several times |
+| `round_s`: median burst, spawn to the last delivery | 4.3–6.5 s | 20 s | subagents running one at a time (16 × 2 s) |
+| `sub_turn_p95_s`: a subagent's run | 4.1–11.1 s | 25 s | the same, per subagent |
+| `echo_p95_ms`, `echo_max_ms`: a typed key during a burst | 40–171, 45–282 ms | 600, 1,200 ms | the prompt blocked by the burst |
+| `model_retries_pct`: model calls retried per 100 subagents | 0 | 3 | the proxy failing new clients more often |
+| `burst_memory_mb`: most memory of the host in the bursts | 157–167 MB, macOS 314–342 | 350 MB, macOS 680 | something kept for each subagent |
+| `burst_engines_mb`: most memory of all engines in the bursts | 66–160 MB | 320 MB | engines that stay, or need more |
+| `burst_threads`: peak threads | 10–19 | 40 | a thread per request or subagent |
+| `viewer_round_ratio`: rounds with 8 viewers over without | 0.94–1.16 | 1.5 | viewers slowing the session |
+| `viewer_lag_s`: a reading viewer behind an event | 0.03–0.23 s | 1.5 s | a viewer falling behind the burst |
+| `threads_left`, `fds_left`: at the end over after the first round | -3–0, 1–8 | 8, 16 | one thread or descriptor left per subagent (16 a round) |
 
-- Both columns are from the Linux VPS: Java's from four runs, ours from two (2 and 3 rounds, 2026-12-27). It hasn't run on macOS with the Bun
-  program yet.
-- An engine is a process of its own here, so the host's memory doesn't hold it. `samples.jsonl` has the engines' memory as
-  `engines_kb` (463 MB at most, with 16 subagents); no bound looks at it.
+- Measured from 27 to 29 December 2026: six runs on the Linux VPS, two on GitHub's Linux x86-64 and one on its macOS ARM64; memory in three runs
+  on the VPS and two on a Mac, as it was counted in another way before.
+- Memory is what a process holds itself, as in the [soak test](soak-test.md#what-it-measures), the engines' too: each is a process of its own.
 - macOS checks a new binary the first time it runs (about 5 s), so the driver runs `BINARY --version` once before it times start-up.
 
 Each check must pass too: every phase ran; the limit started 16 and refused the rest; every subagent step and model
