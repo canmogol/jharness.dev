@@ -13,9 +13,9 @@ conversation, so its expected growth doesn't hide a leak. Every S seconds (defau
 own memory, open file descriptors, threads and child processes (Linux: /proc; macOS: ps, lsof and libproc), the session
 log's size and the size of JHarness's temporary folder. Then it quits with Ctrl-D.
 
-The verdict: over the second half of the run (the first is warm-up) a least-squares slope per 100 turns is fitted to
+The verdict: after the warm-up, the first half of the turns and 300 at least, a least-squares slope per 100 turns is fitted to
 each metric; a metric fails when its slope is over its bound in BOUNDS *and* it grew by more than the bound's floor
-over that half, so noise in a short run doesn't fail it. The run also fails on a turn that didn't finish, a JS step or
+over that time, so noise in a short run doesn't fail it. Too few turns, samples or full collections after the warm-up fail too. The run also fails on a turn that didn't finish, a JS step or
 model call that failed, a non-zero exit, a child process left running or a file left in the temporary folder.
 
 DIR gets samples.jsonl, result.json, summary.md (a Markdown table, for $GITHUB_STEP_SUMMARY) and transcript.txt (the
@@ -39,7 +39,7 @@ import tempfile
 import threading
 import time
 
-# metric: (largest slope per 100 turns, floor: the growth over the second half that a failure also needs, unit). Set
+# metric: (largest slope per 100 turns, floor: the growth after the warm-up that a failure also needs, unit). Set
 # from runs with the Bun programs on Linux and macOS, healthy ones and one that keeps 32 KB a turn (docs/testing/soak-test.md).
 BOUNDS = {
     "live_kb": (2048, 4096, "KB"),
@@ -279,10 +279,10 @@ class Collections:
     """What full collections leave in use, from the log that BUN_JSC_logGC has the program write to its standard error: JavaScript's objects and
     texts, and the buffers they hold. The same on every system, where the memory of a process moves by megabytes for other reasons. The many
     collections of young objects only don't count: dead old ones are still in what they leave.
-    A collection that runs beside the program has its result some lines after its start. Should another process write there too, the one that
+    A collection that runs beside the program has its result some lines after its start, on one of the program's thread (M) or the collector's (C). Should another process write there too, the one that
     collects most is the program."""
 
-    LINE = re.compile(rb"\[GC<(0x[0-9a-f]+)>: (?:START .*?=> (Full|Eden)Collection|M )(?:.*=> (\d+)kb, p=)?")
+    LINE = re.compile(rb"\[GC<(0x[0-9a-f]+)>: (?:START .*?=> (Full|Eden)Collection|[MC] )(?:.*=> (\d+)kb, p=)?")
 
     def __init__(self, path):
         self.path, self.at, self.rest, self.kind, self.seen = path, 0, b"", {}, {}

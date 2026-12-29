@@ -50,11 +50,17 @@ class ToldTest(unittest.TestCase):
 
 
     def test_a_list_without_ours_says_nothing_of_the_newest(self):
-        for releases in ([], [release("1.6.0", "2027-03-30")], [{"tag_name": "v1.5.0", "published_at": "2026-12-20T00:00:00Z"}]):
+        for releases in ([], [release("1.4.0", "2026-10-30")], [{"tag_name": "v1.5.0", "published_at": "2026-12-20T00:00:00Z"}]):
             text, warning, late = bun.told("1.5.0", releases, TODAY)
             self.assertNotIn("the newest", text)
             self.assertIn("nobody knows", warning)
             self.assertFalse(late)
+
+
+    def test_a_newer_one_counts_though_ours_is_no_longer_listed(self):
+        _, warning, late = bun.told("1.5.0", [release("2.0.0", "2026-12-31")], TODAY)
+        self.assertIn("Bun 2.0.0 is out", warning)
+        self.assertTrue(late)
 
 
 class RunTest(unittest.TestCase):

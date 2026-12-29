@@ -68,7 +68,7 @@ So the test starts the program there with an allocator that gives nothing back (
 | `tmp_entries` | 1 | 4 |
 
 4. The session log grows by design; it fails when the last quarter of the turns writes more than 1.5 times as many bytes per turn as the third quarter (and more than 4 KB a turn).
-5. The run also fails on: fewer than 6 samples, 200 turns or 8 full collections in the window, a value that a sample lacks, a turn that didn't finish in 120 s, a failed JS step or model call, an `http` turn that didn't reach the server, an exit code other than 0, a child process still running after exit, or anything left in the temporary folder.
+5. The run also fails on: fewer than 6 samples, 200 turns or 8 samples with a full collection in the window, a value that a sample lacks, a turn that didn't finish in 120 s, a failed JS step or model call, an `http` turn that didn't reach the server, an exit code other than 0, a child process still running after exit, or anything left in the temporary folder.
 
 The bounds and floors are in `BOUNDS` at the top of `scripts/soak.py`. `scripts/soak-test.py` checks the analysis (CI's lint job runs it).
 
@@ -82,6 +82,8 @@ The bound for `live_kb` lies between healthy sessions and one that keeps 32 KB a
 | Linux x86-64, with the leak | 708 | 3.5 | 3.2 to 4.3, all 18 fail | 5.5 |
 | macOS ARM64, healthy, two | 611, 611 | 0.1, 0.1 | -0.4 to 1.0, none of 24 fails | 8.6, 5.8 |
 | macOS ARM64, with the leak | 625 | 3.7 | 3.6 to 5.5, all 13 fail | 12.5 |
+
+Later runs, on GitHub's machines too, gave up to 1.2 for a healthy one.
 
 By `memory_kb` alone the two can hardly be told apart; its bound is about twice the most of a healthy session or more. The leaking one is the program with a
 recorded model that keeps 16 KB for each call; the bounds of the Java version let it pass. The recorded model itself (`--replay`) keeps nothing: it once kept

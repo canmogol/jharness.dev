@@ -43,11 +43,11 @@ def newer(releases, own):
 
 def told(own, releases, today):
     """What to say, as (Markdown, a warning or None, whether it fails)."""
-    if all(number(r.get("tag_name")) != number(own) for r in releases):
+    after = newer(releases, own)
+    if not after and all(number(r.get("tag_name")) != number(own) for r in releases):
         # The list goes back 100 releases. Without ours in it nothing was compared: other tags, or a very old Bun.
         text = f"Bun's releases don't name {own}, which the programs are built with, so nobody knows whether a newer one is out."
         return f"## Bun\n\n{text}\n", text, False
-    after = newer(releases, own)
     if not after:
         return f"## Bun\n\nThe programs are built with Bun {own}, the newest.\n", None, False
     dot = ".".join

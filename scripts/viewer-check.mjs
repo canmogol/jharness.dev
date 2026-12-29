@@ -2190,7 +2190,7 @@ async function withSafari(url, shot, timeout, existing) {
 async function removed(folder) {
   for (let left = 50; ; left--) {
     try { fs.rmSync(folder, { recursive: true, force: true }); return; }
-    catch (e) { if (left === 0 || e.code !== "ENOTEMPTY") throw e; }
+    catch (e) { if (left === 0 || !["ENOTEMPTY", "EBUSY", "EPERM"].includes(e.code)) throw e; }
     await new Promise(r => setTimeout(r, 200));
   }
 }
