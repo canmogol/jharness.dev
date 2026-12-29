@@ -1,6 +1,7 @@
 #!/bin/bash
 # What the tests with real tools need and CI's runners don't have (spec 250): language servers for Python, TypeScript, Go and Java, a JDK with Maven and the
-# plugins and packages that work offline, and Chromium with Playwright. Each has its version and checksum here, and a changed one stops this script.
+# plugins and packages that work offline, and Chromium with Playwright. Each has its version and checksum here, or in real-tools.sha256, and is held to it before
+# anything of it runs; a changed one stops this script. gopls is built from source that Go itself holds to sums.
 #
 #   scripts/real-tools.sh DIR [REPOSITORY]    # Linux x86-64; fills DIR and Maven's REPOSITORY (~/.m2/repository), and writes DIR/env.sh for `.`
 #
@@ -52,7 +53,8 @@ link tsc typescript/bin/tsc
 package typescript-language-server 6.1.0 7e32f3958f4ce9f6e5d7169dd091602456896d2768a62a32b5abc62ea51767b0
 link typescript-language-server typescript-language-server/lib/cli.mjs
 
-# Playwright fetches the browser that its version names, and has no checksum for it. So all files of the two folders are held to one here, before any is run.
+# Playwright fetches the browser that its version names, and has no checksum for it. So all files of its two folders are held to one here, before any is run.
+# The ffmpeg that comes with them records videos, which no test does: it goes, unchecked and never run.
 package playwright 1.65.1 e2ebec5abb40f511c7a4442e83042fd8a4e654c3367e120b76e94a61a8f91e01
 mkdir -p "$modules/playwright/node_modules"
 package playwright-core 1.65.1 6f5a60be62a4fddfbe7d10c448d8fbd54547da3358f2f8a04211440471ee863e "$modules/playwright/node_modules"
@@ -62,6 +64,7 @@ held() { # folder, SHA-256 of the list of its files with theirs
   local got; got=$(cd "$dir/browsers/$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
   [ "$got" = "$2" ] || { echo "$1 has another checksum: $got" >&2; exit 1; }
 }
+rm -rf "$dir"/browsers/ffmpeg-*
 held chromium-1255/chrome-linux64 cdc517739626c4ce3b79194009447da47d4a4420944be45324b49c49c0c93461
 held chromium_headless_shell-1255/chrome-headless-shell-linux64 66b32db18fb207a7c11d6dda4b5897ad5533cc0632d5a51006b7b0e01ec5ee00
 
@@ -73,15 +76,20 @@ if command -v go > /dev/null; then
   (cd "$dir" && go install golang.org/x/tools/gopls@v0.25.0)
 else echo "no Go here, so gopls is left out"; fi
 
-# Maven's own packages: those that a build of this small project needs, held to the list beside this script.
+# Maven's own packages, plugins among them: those that a build of this small project needs. The list beside this script names each with its checksum. They are
+# fetched by that list and held to it, and only then does Maven run, offline: it can take nothing that isn't on the list, and fails when one is missing there.
+mkdir -p "$m2"
+central=https://repo.maven.apache.org/maven2
+(cd "$m2" && while read -r _ path; do [ -f "$path" ] || printf 'url = "%s/%s"\noutput = "%s"\n' "$central" "$path" "$path"; done < "$here/real-tools.sha256") > "$dir/dl/maven.txt"
+[ ! -s "$dir/dl/maven.txt" ] || (cd "$m2" && curl -fsSL --retry 3 --parallel --parallel-max 8 --create-dirs -K "$dir/dl/maven.txt")
+(cd "$m2" && sha256sum --check --quiet "$here/real-tools.sha256") || { echo "a package of Maven's has another checksum" >&2; exit 1; }
 export JAVA_HOME=$dir/jdk
 project=$dir/project
-mkdir -p "$project/src/main/java/a" "$project/src/main/resources" "$m2"
+mkdir -p "$project/src/main/java/a" "$project/src/main/resources"
 echo "package a; class A { com.fasterxml.jackson.core.JsonFactory f; }" > "$project/src/main/java/a/A.java"
 echo x > "$project/src/main/resources/x.txt"
 cp "$here/real-tools.pom.xml" "$project/pom.xml"
-"$dir/maven/bin/mvn" -B -q --strict-checksums -f "$project/pom.xml" -Dmaven.repo.local="$m2" install
-(cd "$m2" && sha256sum --check --quiet "$here/real-tools.sha256") || { echo "a package of Maven's has another checksum" >&2; exit 1; }
+"$dir/maven/bin/mvn" -B -q --offline -f "$project/pom.xml" -Dmaven.repo.local="$m2" install
 
 cat > "$dir/env.sh" <<EOF
 export PATH="$dir/bin:$dir/npm/bin:$dir/jdtls/bin:$dir/maven/bin:$dir/jdk/bin:\$PATH"

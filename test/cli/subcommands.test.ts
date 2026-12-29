@@ -1,5 +1,5 @@
 // The subcommands: log, usage, models, tools and view, run as from the command line.
-import { fair, longestWait } from "../support/holds.ts";
+import { longestWait } from "../support/holds.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, chmodSync, existsSync, lstatSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -180,7 +180,8 @@ describe("LogCommandTest", () => {
     appendFileSync(at, write(event("2026-11-23T10:00:00Z", 1, "turn.started", { prompt: "two" })));
     expect(await c.log("last")).toMatch(/prompt=one\nline 2: not JSON\n.*prompt=two\n$/);
   });
-  test("a large log is neither kept in memory nor holds the thread", async () => {
+  // That others have their turn while a log is read is asked of LogTail below. Here each quarter of a megabyte is waited for anyway.
+  test("a large log isn't kept in memory", async () => {
     const c = new Sub(), line = JSON.stringify(event("2026-11-23T10:00:00Z", 1, "turn.started", { prompt: "p".repeat(900) })) + "\n",
       at = c.hand("s-2026-11-23T100003Z-aaaa");
     for (let i = 0; i < 40; i++) appendFileSync(at, line.repeat(1000));
@@ -189,12 +190,9 @@ describe("LogCommandTest", () => {
     const out = { write(s: string): void { held += s.length; printed += s.length; most = Math.max(most, held); },
       async flushed(): Promise<void> { await Bun.sleep(1); held = 0; } };
     const { run } = await import("../../src/cli/program.ts");
-    const { longest, took } = await longestWait(async () => {
-      expect(await run(["log", "--home", c.home, "--cwd", c.ws, "last"], { out, err: out, color: false })).toBe(0);
-    });
+    expect(await run(["log", "--home", c.home, "--cwd", c.ws, "last"], { out, err: out, color: false })).toBe(0);
     expect(printed).toBeGreaterThan(5_000_000);
     expect(most).toBeLessThan(1_000_000);
-    expect(longest).toBeLessThan(fair(took));
   }, 30_000);
 });
 
