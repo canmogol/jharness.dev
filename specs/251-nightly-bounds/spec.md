@@ -1,6 +1,6 @@
 # Spec 251 — Nightly bounds and a Bun alert
 
-Status: Draft · Phase: Bun · Created: 2026-12-29
+Status: Done · Phase: Bun · Created: 2026-12-29
 
 ## Summary
 

@@ -9,4 +9,4 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-29
 - [x] T005 A program that keeps 32 KB a turn is found, on both systems (AC-01)
 - [x] T006 The Bun check and its nightly job (AC-05)
 - [x] T007 Testing docs, roadmap
-- [ ] T008 Whole suite, one nightly run by hand, review, changelog
+- [x] T008 Whole suite, one nightly run by hand, review, changelog
