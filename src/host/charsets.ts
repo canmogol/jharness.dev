@@ -7,7 +7,7 @@ import packed from "../../assets/charsets.zst" with { type: "file" };
 
 /** What decoding a range gave: `at` is where it stopped, `bad` whether at bytes that are no character rather than at the end or a cut one. */
 export interface Decoded { text: string; at: number; bad: boolean }
-export interface Charset { name: string; decode(b: Buffer, from: number): Decoded }
+export interface Charset { name: string; decode: (b: Buffer, from: number) => Decoded }
 
 interface Scanned { at: number; units: number; bad: boolean }
 /**

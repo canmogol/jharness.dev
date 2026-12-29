@@ -4,8 +4,8 @@ What is checked without running the program (spec 102, D-135). The index of ever
 
 | Check | Where | Fails on |
 | --- | --- | --- |
-| `bun check` | CI `lint` job; every `./build.sh` | A type error in `src/`, `test/` or `compare/`. `tsconfig.json` is strict: unchecked index access, unused locals and imports, missing `override` and fall-through in a `switch` are errors |
-| `ArchitectureTest` (`test/architecture.test.ts`) | with the tests, every target | A process, HTTP client, socket, native call or evaluated code outside the files that may; a shell named; TLS checks turned off; the environment or `$HOME` read elsewhere; a folder that imports one above it; the engine's program importing the host's; a package at run time |
+| `bun check` | CI `lint` job; every `./build.sh` | A type error in `src/`, `test/`, `compare/` or `scripts/`. `tsconfig.json` is strict: unchecked index access, unused locals and imports, missing `override` and fall-through in a `switch` are errors |
+| `scripts/code-checks.sh` (spec 249): `bun check`, `bun lint`, unused exports, what each module may do and load, the page's fields | CI `lint` job; its tests also with the tests, every target | See [below](#code-checks-spec-249) |
 | `WorkflowSafetyTest` (`test/release.test.ts`) | with the tests, every target | A workflow without `permissions:`, `pull_request_target`, a `github.*` expression inside a `run:` block, a secret named by another step than the two that may, a checkout that leaves its token, a setup that goes on with a Bun of another checksum |
 | CodeQL `security-extended` | `codeql.yml` | A new alert on a pull request, in the TypeScript and JavaScript that ships or that CI runs (`.github/codeql-config.yml`): not in tests and comparisons, which hold attacks on purpose |
 | shellcheck (`-S warning`) | CI `lint` job | `scripts/*.sh`, `scripts/demo/*.sh`, `build.sh` |
@@ -16,22 +16,41 @@ What is checked without running the program (spec 102, D-135). The index of ever
 To run the linters locally, install shellcheck, actionlint and ruff, then:
 
 ```sh
-. ./env.sh && bun check
-bun test ./test/architecture.test.ts ./test/release.test.ts
+scripts/code-checks.sh
+. ./env.sh && bun test ./test/release.test.ts
 shellcheck -S warning scripts/*.sh scripts/demo/*.sh build.sh
 SHELLCHECK_OPTS="-S warning" actionlint
 ruff check scripts/*.py scripts/demo/*.py
 python3 -I scripts/action-pins-test.py && python3 -I scripts/action-pins.py
 ```
 
-## Not here yet
+## Code checks (spec 249)
 
-The Java version also had Error Prone, SpotBugs, Checkstyle, a formatter and a check for unused code. What takes their place is
-planned ("Code checks for TypeScript" in the [roadmap](../../product/roadmap.md)): a formatter, a linter, a check for promises nobody
-awaits, one for unused exports, and an architecture test that can't be fooled. Until then:
+`scripts/code-checks.sh` runs all of them in some seconds, without a build.
 
-- A promise that nobody awaits ends the program when it rejects, and only a review or a test finds it.
-- `ArchitectureTest` looks for patterns in the text. It stops an honest mistake; code that means to get past it could. It is no control against a hostile change, which is what the [adversarial review](adversarial-review.md) is for.
+| Check | Finds | When it finds something |
+| --- | --- | --- |
+| `bun lint`, with `bunfig.toml` | Likely bugs, a promise nobody awaits, an `await` of a plain value, an unused private field | Fix it, or put `// eslint-disable-next-line RULE -- why` above the one line that is right as it is. A rule is off for all files only with its reason in `bunfig.toml` |
+| `scripts/unused.ts` | An export that nothing uses, neither another file nor its own; one of `src/` that only tests use | Take it out. One that the tests need stays, listed in `FOR_TESTS` there under a reason |
+| `test/architecture.test.ts` | A folder that imports one above it; the engine's program or the local reviewer loading what is the host's | Move the code; the order of the folders is in [architecture.md](../../product/architecture.md) |
+| `test/web/pagefields.test.ts` | `ev.FIELD` in `assets/web/app.js` that the contract doesn't have for the `case` it stands under | Fix the page, or add the field to the contract with the event |
+
+`bun lint --explain RULE` tells what a rule is for. The tests plant faults and see them found, so that a rule that was loosened by mistake is noticed.
+
+What they don't see: a method of a class that nobody calls; an export used only in its own file, which needn't be one; two that only use each other; a file that nobody loads
+and that exports nothing. Where a whole module is taken apart (`const { a } = All`, `import(…).then(…)`), all of its exports count as used. In the page, a function that takes a whole
+event is only checked for fields that no event has. Nothing checks the layout, as `bun lint` has no such rules.
+
+### What each module may do
+
+`bunfig.toml` refuses `src/` every module, global and part of `Bun` and `process` that isn't on its lists of harmless ones, `import()` of anything but a file of ours, `require`, `declare`, `.constructor`,
+shell names, `os.homedir()` and turned-off TLS checks. The files that may do more follow there one by one, each with its reason.
+
+- To let a file do more: an override in `bunfig.toml` with the rule's whole list and the one name more. `test/lint.test.ts` fails when the file doesn't need it, and when the rest of the list isn't the same.
+- To let every file use a new harmless part of Bun: its name in each list of `no-restricted-properties`.
+- Some refuse harmless code too, as they go by names: write `userInfo().homedir` in one piece, and call no field or property `require`.
+- No comment can turn these rules off: the test runs them without comments.
+- It stops mistakes, and code that takes a detour. Code that means to hide what it does still can (`Object.getPrototypeOf`, a name put together at run time): that is what the [adversarial review](adversarial-review.md) is for.
 
 ## Pinned actions (spec 156, D-192)
 

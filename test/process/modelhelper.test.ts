@@ -114,7 +114,7 @@ describe("ModelHelperTest", () => {
       origin: () => main, calibrates,
   }));
   const started = (...a: Parameters<typeof helper>): ModelHelper => { const h = helper(...a); h.start(); return h; };
-  const bodies = (type: string): Fields[] => events.filter(e => e.type === "reviewer.helper." + type).map(e => e.body as Fields), types = (): string[] =>
+  const bodies = (type: string): Fields[] => events.filter(e => e.type === "reviewer.helper." + type).map(e => e.body), types = (): string[] =>
     events.map(e => e.type.replace("reviewer.helper.", ""));
   const request = (state: object = {}): string => JSON.stringify({ model: "local", state, questions: { fits: { type: "noul", instructions: "x" } } }),
     REQUEST = request();

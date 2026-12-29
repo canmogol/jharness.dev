@@ -613,7 +613,7 @@ describe("MainEndingTest", () => {
     #reading!: Promise<void>;
     start(prompt = "loop", before: readonly string[] = [], format = "stream-json", replies = [SPIN, "Done."]): this {
       this.#p = Bun.spawn([...before, PROGRAM, "--home", this.c.home, "--cwd", this.c.ws, "--replay", this.c.replay(...replies), "--output", format, "-p", prompt],
-        { stdio: ["ignore", "pipe", "pipe"], env: { PATH: process.env["PATH"]!, ...Object.fromEntries(["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "TMPDIR"].flatMap(k => process.env[k] ? [[k, process.env[k]!]] : [])) } });
+        { stdio: ["ignore", "pipe", "pipe"], env: { PATH: process.env["PATH"]!, ...Object.fromEntries(["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "TMPDIR"].flatMap(k => process.env[k] ? [[k, process.env[k]]] : [])) } });
       const read = async (s: ReadableStream<Uint8Array>): Promise<void> => { const d = new TextDecoder(); for await (const b of s) this.said += d.decode(b, { stream: true }); };
       this.#reading = Promise.all([read(this.#p.stdout), read(this.#p.stderr)]).then(() => {});
       return this;

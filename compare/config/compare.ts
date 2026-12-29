@@ -46,7 +46,7 @@ function show(v: unknown): string {
   if (v instanceof ModelProfiles) return show({
     all: v.all, defaultName: v.defaultName, instructions: new Map([...v.all.keys()].map(n => [n, v.instructions(n)])), names: [...v.all.keys()].join(" "), top: v.instructions(null),
   });
-  const entries = v instanceof Map ? [...v] : Object.entries(shape(v as object));
+  const entries = v instanceof Map ? [...v] : Object.entries(shape(v));
   return `{${entries.map(([key, x]) => [String(key), show(x)] as const).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, x]) => `${J.write(key)}:${x}`).join(",")}}`;
 }
 const theme = (t: Theme.Theme): string => show({ name: t.name, title: t.title, dark: t.dark, builtIn: t.builtIn, colors: t.colors });
@@ -258,7 +258,7 @@ times(3000, () => {
   askFile({ what: "set", user, section, key, value }, home => {
     const f = S.userFile(home);
     if (user !== null) file(f, user);
-    S.setUserValue(home, section!, key!, JSON.parse(value!));
+    S.setUserValue(home, section, key, JSON.parse(value));
     return readFileSync(f, "utf8") + mode(f);
   });
 });

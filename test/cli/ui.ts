@@ -61,7 +61,7 @@ export const lets = (u: Ui, name?: string) => (): boolean => { letGo(u.opened.ro
 
 let made = 0;
 export const event = (agent: string, type: string, body: Fields = {}, turn = 1): Event =>
-  ({ id: `e-${++made}`, ts: new Date().toISOString(), session: "s", agent, turn, source: "host", type, body, level: levelOf(agent, type, body) }) as Event;
+  ({ id: `e-${++made}`, ts: new Date().toISOString(), session: "s", agent, turn, source: "host", type, body, level: levelOf(agent, type, body) });
 
 /** What is typed: strings, and conditions that hold the rest back until they are true. */
 export type Key = string | (() => boolean);

@@ -59,7 +59,7 @@ const NOWHERE = "http://127.0.0.1:1", NO_KEY = "JHC_NO_SUCH_KEY";
  */
 export function refusal(c: Case): string | null {
   const only = (what: string, o: unknown, known: readonly string[]): string | null => {
-    const more = Object.keys((o ?? {}) as object).find(k => !known.includes(k));
+    const more = Object.keys(o ?? {}).find(k => !known.includes(k));
     return more === undefined ? null : `${what} "${more}" isn't one that a case may set`;
   };
   const elsewhere = (v: unknown): string | null => {
@@ -118,7 +118,7 @@ const tmux = async (socket: string, ...args: string[]): Promise<string> => {
   const p = Bun.spawn(["tmux", "-u", "-L", socket, "-f", "/dev/null", ...args], { stdout: "pipe", stderr: "pipe",
     env: { PATH: process.env["PATH"]!, HOME: process.env["HOME"]!, LANG: "C.UTF-8", TERM: "xterm-256color",
     // Where the engine's memory limit comes from.
-    ...Object.fromEntries(["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"].flatMap(k => process.env[k] ? [[k, process.env[k]!]] : [])) } });
+    ...Object.fromEntries(["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"].flatMap(k => process.env[k] ? [[k, process.env[k]]] : [])) } });
   const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
   if (await p.exited !== 0) throw new Error(`tmux ${args[0]}: ${err}`);
   return out;
@@ -226,7 +226,6 @@ export class Runs {
       const [ansi, cursor] = await Promise.all([tmux(this.socket, "capture-pane", "-p", "-e", "-t", s).then(t => t.replace(/[\x0e\x0f]/g, "")),
         tmux(this.socket, "display-message", "-p", "-t", s, "#{cursor_x},#{cursor_y} #{pane_dead}")]), now = ansi + cursor;
       if (now !== last) { last = now; since = performance.now(); }
-      // eslint-disable-next-line no-control-regex
       const plain = ansi.replace(/\x1b\[[0-9;:]*m/g, "").replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, ""),
         asks = /\[n\] no[^\n]*: ?$/.test(plain.trimEnd().split("\n").findLast(l => l.includes("[n] no")) ?? "");
       const busy = !asks && /working \d|waiting for the model|Esc stops$/m.test(plain) || first && plain.trim() === "" || /don't trust: (y|n)$/m.test(plain);

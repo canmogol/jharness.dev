@@ -268,7 +268,7 @@ describe("FolderInstructionsTest", () => {
   });
   test("marksFromTheApiCallEvent", async () => {
     const ws = temp(), f = folders(ws, [], ["AGENTS.md"]), e = (agent: string, type: string): Event =>
-      ({ id: "e", ts: "", session: "s", agent, turn: 1, source: "host", type, level: "all" as Event["level"],
+      ({ id: "e", ts: "", session: "s", agent, turn: 1, source: "host", type, level: "all",
         body: { api: "listFiles", status: "ok", folders: ["api"] } });
     file(join(ws, "api/AGENTS.md"), "api");
     f.onEvent(e("sub-9", "api.call"));

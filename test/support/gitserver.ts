@@ -66,7 +66,7 @@ export class GitServer {
     s.sandbox = s.proxy.sandbox;
     return s;
   }
-  close(): void { this.proxy.close(); this.#server.close(); }
+  close(): void { void this.proxy.close(); this.#server.close(); }
 
   get port(): number { return (this.#server.address() as AddressInfo).port; }
   /** The host key for git.credentials: host and port. */

@@ -17,6 +17,8 @@
 | `src/web` | `jharness-web` | Browser view | `events` |
 | `src/cli` | `jharness-cli` | Command line, terminal UI | everything |
 
+What a file may do beside importing (start processes, open sockets, read the environment, call the system's libraries) is listed in `bunfig.toml`, file by file.
+
 `assets/` holds what the programs embed (system prompt, `api.d.ts`, themes, the browser page). `compare/` asks 0.0.6's Java classes the same questions as ours. `third_party/jharness` is 0.0.6, the last Java version, fetched from this repository's tag by `scripts/setup.sh` and never changed.
 
 ## One thread

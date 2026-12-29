@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { find, save, type SessionState } from "../../src/agent/sessionstate.ts";
+import { find, save } from "../../src/agent/sessionstate.ts";
 import { Checkpoints } from "../../src/host/checkpoints.ts";
 import { EventBus } from "../../src/events/bus.ts";
 import { pathFor, SessionLog } from "../../src/events/sessionlog.ts";
@@ -46,7 +46,7 @@ describe("a session that is open", () => {
     const s = await open({ replies: ["one"] });
     await s.turn("hi");
     await s.close();
-    const state = await find(s.home, s.root, "last") as SessionState;
+    const state = await find(s.home, s.root, "last");
     await save({ ...state, turn: 9 }, s.home, s.root);
     await s.loop.saveState();
     expect((await find(s.home, s.root, "last")).turn, "it may be another program's by now").toBe(9);

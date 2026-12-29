@@ -11,7 +11,7 @@ const text = ({ doc, declaration }: Unit): string => doc === "" ? declaration : 
 const unindented = (s: string): string => s.split("\n").map(l => l.startsWith("  ") ? l.slice(2) : l).join("\n");
 
 /** The shipped api.d.ts. */
-export const declaration = apiDeclaration as string;
+export const declaration = apiDeclaration;
 
 export class ApiDocs {
   readonly #types = new Map<string, Unit>();
@@ -34,7 +34,7 @@ export class ApiDocs {
         inDoc = !t.endsWith("*/");
         continue;
       }
-      const name = (inApi ? /^  (\w+)\(/ : /^(?:type|interface) (\w+)/).exec(line)?.[1];
+      const name = (inApi ? /^ {2}(\w+)\(/ : /^(?:type|interface) (\w+)/).exec(line)?.[1];
       if (inApi) {
         if (name !== undefined) this.#methods.set(name, { name, doc, declaration: through(statement), helpOnly: false, method: true });
         else if (t === "};") inApi = false;

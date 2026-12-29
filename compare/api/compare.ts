@@ -469,7 +469,7 @@ async function moves(n: number): Promise<void> {
         args: ["-I", join(ws, "fake_lsp_server.py"), "--extra", join(ws, "extra.json"), "--rename-files"] } } }) },
       gate: short ? [{ allow: true }, { allow: true, then: [first] }, { allow: true }] : some(1 + g.below(9), () => ({ allow: true, ...chance(3) && { then: [...["", "m", "n"].map(d => bits(d, true)), ...chance(3) ? [] : [theirs()]] } })),
       onSaved: Object.fromEntries(failing.map(p => [p, wrong(p)])), calls: short ? [["writeFile", "Widget.fake", "def Widget\n"], ["writeFile", "c.txt", "x"],
-        rename("Widget", "Gadget")()] : some(10, () => g.of(CALL)() as (string | null)[]) });
+        rename("Widget", "Gadget")()] : some(10, () => g.of(CALL)()) });
   }
 }
 await moves(800);

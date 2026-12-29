@@ -1048,7 +1048,7 @@ async function checkPluginsEmpty(pw, name, url, home, out, timeout, screen) {
     await page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
     try {
       await page.waitForFunction(() => document.querySelector("#plugins button.reload"), null, { timeout: timeout * 1000 });
-    } catch (e) {
+    } catch {
       throw new Error("no Reload plugins with no plugin loaded; the pane has " + JSON.stringify(await page.evaluate(() => document.getElementById("plugins").textContent)));
     }
     const facts = await page.evaluate(() => ({
@@ -1086,7 +1086,7 @@ async function checkPluginsEmpty(pw, name, url, home, out, timeout, screen) {
         const s = document.querySelector("#plugins details.plugin > summary");
         return s && s.firstChild.textContent === "changes";
       }, null, { timeout: timeout * 1000 });
-    } catch (e) {
+    } catch {
       fails.push("after Reload plugins no section for changes; the pane has " + JSON.stringify(await page.evaluate(() => document.getElementById("plugins").textContent)));
     }
     if (await page.evaluate(() => document.querySelector("#plugins .none"))) fails.push("the no-plugins line stayed after the plugin loaded");
@@ -1116,7 +1116,7 @@ async function checkPlugins(pw, name, url, out, timeout, screen, last) {
     try {
       await page.waitForFunction(() => /1 file changed/.test((document.querySelector("#plugins details.plugin .line") || {}).textContent || ""),
         null, { timeout: timeout * 1000 });
-    } catch (e) {
+    } catch {
       throw new Error("no \"1 file changed\" line; the pane has " + JSON.stringify(await page.evaluate(() => document.getElementById("plugins").textContent)));
     }
     const facts = await page.evaluate(() => {
@@ -2134,7 +2134,7 @@ async function withSafari(url, shot, timeout, existing) {
     return j.value;
   };
   let session = null;
-  let version = "";
+  let version;
   try {
     let answered = false;
     for (let i = 0; i < 50 && !answered; i++) {

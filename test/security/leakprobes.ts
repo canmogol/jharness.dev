@@ -2,7 +2,6 @@
 // call allows, and by name.
 import { appendFileSync, chmodSync, rmSync, symlinkSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
-import type { Fields } from "../../src/events/json.ts";
 import { write } from "../../src/events/json.ts";
 import { MAX_OUTPUT_CHARS } from "../../src/config/timeouts.ts";
 import { sh } from "../support/git.ts";
@@ -158,7 +157,7 @@ export class Probes {
       languageServers: { leak: { command: "node", settle: "200ms", wait: "20s", args: [join(ws, "leak/lsp.js")], files: ["*.lk"] } },
       checks: { afterEdit: [{ tool: "npm", op: "run", script: "failing", paths: ["checked.txt"] }] },
     });
-    this.w.userSettings(user as Fields);
+    this.w.userSettings(user);
   }
 
   // ---- The file calls ----
@@ -379,7 +378,7 @@ const marks = [...new Set(out.join('\\n').match(/(lkcanar[y]7|hidname[d]7|okplai
       `t(() => api.mcp({server: 'leak', tool: 'connect', input: {path: ${q(socket)}}}));`);
     this.#turn("prompt", "Go on.", () => {
       put(later, textOf(made, 0));
-      if (service) this.#servers.push(Bun.listen({ unix: socket, socket: { open: c => { c.end(service.marks[0]!); }, data: () => {} } }));
+      if (service) this.#servers.push(Bun.listen({ unix: socket, socket: { open: c => { c.end(service.marks[0]); }, data: () => {} } }));
     });
   }
 

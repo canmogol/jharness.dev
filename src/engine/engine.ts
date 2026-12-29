@@ -320,7 +320,7 @@ class Worker {
   }
 
   /** The next frame, or null when the worker is gone or sent nonsense. */
-  async read(): Promise<{ kind: number; text: string } | null> {
+  async read(): Promise<{ kind: Kind; text: string } | null> {
     const want = async (n: number): Promise<boolean> => {
       while (this.#size < n) {
         const { done, value } = await this.#out.read();
@@ -334,7 +334,7 @@ class Worker {
     if (!(await want(5))) return null;
     const head = this.#have[0]!;
     const n = head[0]! | (head[1]! << 8) | (head[2]! << 16) | (head[3]! << 24);
-    const kind = head[4]!;
+    const kind: Kind = head[4]!; // or any other byte: the reader refuses it
     const most = kind === Kind.Call ? MAX_FRAME : kind === Kind.Done ? MAX_DONE : kind === Kind.Output ? this.#maxOutput
       : kind === Kind.Errors ? this.#maxErrors : MAX_SMALL;
     if (n < 0 || n > most) throw new Refused("a frame of " + (n >>> 0) + " bytes");
@@ -349,7 +349,7 @@ class Worker {
   /** Resolves when the worker has taken it, so that one that never reads can't fill the host's memory. */
   async send(kind: Kind, text: string): Promise<void> {
     try {
-      this.#in.write(frame(kind, text));
+      void this.#in.write(frame(kind, text));
       await this.#in.flush();
     } catch { /* it has just died; the reader says so */ }
   }
@@ -512,7 +512,7 @@ export class Engine {
     if (this.#halt) throw new Error("this engine is running");
     this.#halt = halt;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let done: Done | null = null, watched: { over(): string | null } | null = null, bySystem: string | null = null;
+    let done: Done | null = null, watched: { over(): string | null } | null = null, bySystem: string | null;
     try {
       // A spare that died while it waited is replaced once, and so is one that failed for want of systemd.
       for (let i = 0; i < 2 && !w && !why; i++) {

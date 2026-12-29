@@ -18,14 +18,19 @@ linux-amd64, linux-aarch64 and macos-aarch64 on every pull request and push to `
 | --- | --- | --- | --- | --- | --- | --- |
 | Unit tests | Wrong behaviour in each folder of `src/` | `bun test`; the parts are shared out by the time each file took | `tests (…)`, every target | `. ./env.sh && scripts/capped.sh bun test ./test/FOLDER`; everything: `bun test ./test` | every spec (Article XI) | — |
 | The Java version's tests, one by one | A test of 0.0.6 that has neither a counterpart of the same name here nor a reason in `test/not-ported.md` | `scripts/test-map.py`, which reads 0.0.6's source | by hand | `python3 scripts/test-map.py --missing` | 240; D-310 | — |
-| Architecture and code rules | A process, client, socket, native call or evaluated code outside the files that may; a shell named; TLS checks turned off; the environment or the home read elsewhere; a folder that imports one above it; a package at run time | `ArchitectureTest`, patterns over the text of `src/` | `tests (…)`, every target | `bun test ./test/architecture.test.ts` | 102, 103; D-135, D-136 | [static-analysis.md](static-analysis.md) |
+| Code checks | All of the next five rows and the types, in some seconds | `scripts/code-checks.sh` | `lint` | `scripts/code-checks.sh` | 249 | [static-analysis.md](static-analysis.md#code-checks-spec-249) |
+| Lint rules | A likely bug, a promise nobody awaits, an `await` or a callback that waits for nothing, an unused private field; a rule that is off without a reason | `bun lint` with `bunfig.toml`; `test/lint.test.ts` plants faults | `lint`; the test also in `tests (…)`, every target | `. ./env.sh && bun lint` | 249 | [static-analysis.md](static-analysis.md#code-checks-spec-249) |
+| What each module may do | A process, client, socket, native call, evaluated code, the environment, a signal or a module such as `node:vm` in a file that may not, however it is written; a shell named; TLS checks turned off; `$HOME` asked for the home; a package; a permission that its file no longer needs | the `no-restricted-*` rules of `bunfig.toml`; `test/lint.test.ts` plants each way in each file that may do more | `lint`; the test also in `tests (…)`, every target | `. ./env.sh && bun test ./test/lint.test.ts` | 249, 102, 103; D-135, D-136 | [static-analysis.md](static-analysis.md#what-each-module-may-do) |
+| Architecture | A folder that imports one above it; the engine's program or the local reviewer importing the host's code, or files opened there for writing | `ArchitectureTest`, over the imports that `scripts/modules.ts` reads from the syntax tree | `lint`; `tests (…)`, every target | `. ./env.sh && bun test ./test/architecture.test.ts` | 249, 102; D-135 | [static-analysis.md](static-analysis.md#code-checks-spec-249) |
+| Unused exports | An export that nothing uses, or that only tests use and that has no reason in the script's list | `scripts/unused.ts`; `test/unused.test.ts` plants both kinds | `lint`; the test also in `tests (…)`, every target | `. ./env.sh && bun scripts/unused.ts` | 249; D-218 | [static-analysis.md](static-analysis.md#code-checks-spec-249) |
+| The page's fields | The browser page reading a field that the event at hand doesn't have in `contracts/events`, or handling a type that isn't there | `test/web/pagefields.test.ts`, `test/support/pagereads.ts` | `lint`; `tests (…)`, every target | `. ./env.sh && bun test ./test/web/pagefields.test.ts` | 249, 168; D-204 | [static-analysis.md](static-analysis.md#code-checks-spec-249) |
 | Docs match the code | A guide that names a missing file or setting, an `api.md` out of date | `DocsTest`, `ApiReferenceTest` | `tests (…)`, every target | `bun test ./test/cli/docs.test.ts ./test/host/apidocs.test.ts` | 065 | — |
 | Property tests | A rule that fails for some input: paths, file policy, ranges, escaping, units, tool arguments | `*PropertiesTest`, `test/support/gen.ts` | `tests (…)`, every target | `bun test ./test -t PropertiesTest`; another seed for some: `JHARNESS_SEED=N` | 103, 157; D-136, D-193 | [property-fuzz-mutation.md](property-fuzz-mutation.md) |
 | Damaged input | A parser of settings, network rules, tool definitions or replies that throws something other than its own error. Seeded changes, not guided by coverage | `*FuzzTest` | `tests (…)`, every target | `bun test ./test -t FuzzTest` | 103; D-136 | [property-fuzz-mutation.md](property-fuzz-mutation.md) |
 | Orders and races | A prompt, Esc, reload, switch or end of session that comes at a bad moment; two agents that change one file; a second process that swaps files for links while JHarness reads, writes or starts a run | `test/agent/orders.test.ts`, `test/host/together.test.ts`, `test/host/races.test.ts`, `test/process/hiderace.test.ts`, `test/process/readsbindrace.test.ts` | `tests (…)`, every target | `bun test ./test/agent/orders.test.ts`, more with `ORDERS=500`; `bun test ./test/host/races.test.ts`, longer with `JHARNESS_RACE_MS=5000` | 240 | — |
 | Flaky test report | A test that failed and then passed in one run, when a job was run again (tests are never retried); a workflow, script, `package.json`, `bunfig.toml` or test that has Bun run a test again | `scripts/flaky-report.py`, its cases `scripts/flaky-report-test.py` | `tests (…)` on a job's later attempt, every target, in the job summary; `no-retries` and the cases in `lint` | `python3 -I scripts/flaky-report-test.py && python3 -I scripts/flaky-report.py no-retries .`; `python3 -I scripts/flaky-report.py report --earlier DIR --now .` | 202 | [#flaky-tests](#flaky-tests) |
 | Every test file ran | A test file that no part of the tests took; the tests that were skipped are named in the job summary | `scripts/test-files.py`, its cases `scripts/test-files-test.py` | the job named after the target; cases in `lint` | `python3 -I scripts/test-files-test.py`; `python3 -I scripts/test-files.py ran REPORTS`; new times for the parts: `python3 -I scripts/test-files.py times REPORTS > scripts/test-times-Linux.json`, and `scripts/test-times-macOS.json` from a macOS run | 240 | — |
-| Types | A type error in `src/`, `test/` and `compare/` | `bun check` | `lint`, and every build (`./build.sh`) | `. ./env.sh && bun check` | 240 | — |
+| Types | A type error in `src/`, `test/`, `compare/` and `scripts/` | `bun check` | `lint`, and every build (`./build.sh`) | `. ./env.sh && bun check` | 240 | — |
 | Golden tests | A change to the event stream of fixed scripted runs, to the TUI's screen in fixed states, to a section of the system prompt, or to how old session logs read | `EventStreamGoldenTest`, `TuiFramesGoldenTest`, `SessionLogGoldenTest`, `PromptBlocksTest`, `test/support/golden.ts` | `tests (…)`, every target | `bun test ./test -t "GoldenTest\|PromptBlocksTest"` | 170, 182, 245; D-206, D-218 | [golden-tests.md](golden-tests.md) |
 | CodeQL | New security alerts in the TypeScript and JavaScript | CodeQL `security-extended` | `codeql (javascript)`, pull requests, `master` and weekly | GitHub only | 102; D-135 | [static-analysis.md](static-analysis.md) |
 | Script and workflow lint | Shell, workflow and Python mistakes in `scripts/` and `.github/` | shellcheck, actionlint, ruff | `lint` | `shellcheck -S warning scripts/*.sh scripts/demo/*.sh build.sh`; `SHELLCHECK_OPTS="-S warning" actionlint`; `ruff check scripts/*.py scripts/demo/*.py` | 102; D-135 | [static-analysis.md](static-analysis.md) |
@@ -88,7 +93,7 @@ here or a row names one that is gone.
 
 | Workflow | Job | Name | When | Runs |
 | --- | --- | --- | --- | --- |
-| `ci.yml` | `lint` | lint | pull requests, `master` | script and workflow lint, types, the reviewer's kernel check, the container profile check, action pins, benchmark, soak, load and differential analysis, install, test report scripts and no retries, macOS watchdog, website, live eval guard, demo video scripts and testing docs checks |
+| `ci.yml` | `lint` | lint | pull requests, `master` | script and workflow lint, code checks (types, lint rules, unused exports, what each module may do), the reviewer's kernel check, the container profile check, action pins, benchmark, soak, load and differential analysis, install, test report scripts and no retries, macOS watchdog, website, live eval guard, demo video scripts and testing docs checks |
 | `ci.yml` | `tla` | TLA+ model | pull requests, `master` | TLC on the session flow's TLA+ model, and on the flow before spec 181's fixes, which must fail (`scripts/tlc-check.sh`) |
 | `ci.yml` | `build` | build (linux-amd64), build (linux-aarch64) | pull requests, `master` | `build.yml` for each Linux target |
 | `ci.yml` | `container` | container (linux-amd64), container (linux-aarch64) | pull requests, `master`, after `build` | `scripts/node-check.sh`; then in a Docker container with the two profiles of `containers/`: `scripts/container-check.py --machine`, `scripts/memory-check.py --group`, the image from this run's archive (`scripts/image-check.sh`), on images from elsewhere that `scripts/ci-images.sh` keeps by their pins: when that step fails, a server didn't answer and nothing was checked, limits and escapes with the 30 s cases, `test/engine`, `test/security` and `test/process`; fails when a test that ran outside didn't run in it |
@@ -156,7 +161,7 @@ as the tables above say. "Planned" names the row under "JHarness on Bun" in the 
 | Check of 0.0.6 | Now | Where, or why not |
 | --- | --- | --- |
 | Unit and JVM tests | Here | Each of its 2,858 test methods has a counterpart in `test/` or a reason in `test/not-ported.md`; `scripts/test-map.py` counts them |
-| Architecture test | Here | `test/architecture.test.ts` looks for patterns in the text of `src/`; for the code around the engine Java's read the compiled classes too. One that can't be fooled is planned: "Code checks for TypeScript". The rule that a sleep in a test names its reason is dropped (`test/not-ported.md`) |
+| Architecture test | Here | Lint rules over the syntax tree say what each module may do (`bunfig.toml`, spec 249), `test/architecture.test.ts` which folder loads which. The rule that a sleep in a test names its reason is dropped (`test/not-ported.md`) |
 | Docs match the code | Here | `test/cli/docs.test.ts`, `test/host/apidocs.test.ts`. `sync-guide.py` is dropped: the README no longer repeats the agent's guide |
 | Property tests | Here | The same five, on seeded input |
 | Fuzz tests, their seeds | Partly | The same four parsers get damaged input on every run, from a fixed seed. Jazzer's saved input files weren't taken along |
@@ -165,12 +170,12 @@ as the tables above say. "Planned" names the row under "JHarness on Bun" in the 
 | Coverage, with floors for four modules | Planned | "Test strength". Until then nothing reports coverage |
 | Flaky test report, no retries | Here | `scripts/flaky-report.py`, on Bun's reports |
 | Sandbox skips | Here, in another way | A test that needs the OS sandbox fails without one. `scripts/test-files.py` names every skipped test, and the job named after the target fails when a test file didn't run |
-| Compiler warnings, Error Prone | Partly | `bun check` with strict settings finds type errors and unused locals. A linter and a check for promises nobody awaits are planned: "Code checks for TypeScript" |
-| Checkstyle, Java format | Planned | "Code checks for TypeScript": formatter and linter |
-| SpotBugs with FindSecBugs | Partly | CodeQL looks for security faults. The rest is planned: "Code checks for TypeScript" |
-| Unused code | Partly | `bun check` finds unused locals and imports, not an unused export. Planned: "Code checks for TypeScript" |
+| Compiler warnings, Error Prone | Here | `bun check` with strict settings, and `bun lint` with the rules that need types (spec 249) |
+| Checkstyle, Java format | Partly | `bun lint` has no rules about layout. A formatter is the user's choice: "A formatter for TypeScript" |
+| SpotBugs with FindSecBugs | Here | CodeQL looks for security faults, `bun lint` for the others |
+| Unused code | Here | `bun check` finds unused locals and imports, `bun lint` unused private fields, `scripts/unused.ts` unused exports. Unused methods of a class aren't looked for |
 | CodeQL | Here | On the TypeScript and JavaScript |
-| Dependency vulnerabilities (OWASP) | Dropped | The programs hold no package, which `ArchitectureTest#noPackageAtRunTime` checks. They hold Bun: "An alert when a new Bun version is out" is planned, and until then nobody is told of one |
+| Dependency vulnerabilities (OWASP) | Dropped | The programs hold no package, which the lint rules check (`no-restricted-imports` in `bunfig.toml`). They hold Bun: "An alert when a new Bun version is out" is planned, and until then nobody is told of one |
 | Script and workflow lint, action pins | Here | As before |
 | Maven pins | Dropped with Maven | In their place: `bun.lock` for the development packages, Bun's SHA-256 in `scripts/bun.sha256` and Zig's in `scripts/zig.sha256`, checked before either is used. The Bun that `./build.sh` fetches for another system isn't checked by us (F-36 in [threat-model.md](threat-model.md)); releases don't use it |
 | Release version build | Dropped with Maven | It guarded against pins that a snapshot version skips. The release trial builds and installs the version that is to be released |
@@ -187,7 +192,7 @@ as the tables above say. "Planned" names the row under "JHarness on Bun" in the 
 | Chaos tests | Here | The same test classes, and `scripts/chaos-check.py` |
 | Model-based tests, TLA+ model | Here | `test/cli/sessionflow.test.ts`; the model in `tla/` is unchanged |
 | Deterministic simulation | Here | `test/support/simclock.ts` |
-| Contract tests | Here | All but the check that the browser's page reads only fields the contract has: the page is 0.0.6's own |
+| Contract tests | Here | `test/web/pagefields.test.ts` checks what the browser's page reads (spec 249) |
 | Differential: JVM against native | Dropped | There is one kind of build. The built program is compared with itself, which shows what isn't stable |
 | Differential: Linux against macOS, old session logs | Here | Nightly; `SessionLogGoldenTest` |
 | Undo model test, comparison with plain git | Here | `test/host/undomodel.test.ts`, `test/process/gitwork.test.ts` |
@@ -230,7 +235,7 @@ test writes its doc into `docs/testing/` and its rows into the tables above.
 
 | Roadmap row | Test work |
 | --- | --- |
-| Code checks for TypeScript | Formatter, linter, promises nobody awaits, unused code, an architecture test that can't be fooled |
+| A formatter for TypeScript | Whether to have one: `bun fmt` would make the code 42 % longer |
 | Test strength | Coverage floors, nightly fuzzing, mutation tests for the security code. It isn't known yet how well the tools work with Bun |
 | Speed | Baselines and limits for the benchmarks |
 | An alert when a new Bun version is out | A Bun with a known fault is noticed |

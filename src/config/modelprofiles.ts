@@ -1,14 +1,13 @@
 // The model and models sections: named profiles and the default (D-032), and the instructions lists (spec 144, D-179): the
 // top-level list and each profile's own, which replaces it for that profile.
 import { isBlank, withoutSlashes } from "../events/paths.ts";
-import { compactAt, MAX_COMPACT_AT, MIN_COMPACT_AT } from "./agentsettings.ts";
+import { compactAt } from "./agentsettings.ts";
 import { duration, fail, flag, hasControl } from "./check.ts";
 import { asInt, asLong, asText, fitsInt, isNumber, isObject, isText, isWhole, type Node, type Obj } from "./jsonread.ts";
 import * as Price from "./modelprice.ts";
 import { MINUTE, SECOND } from "./units.ts";
 import * as Uri from "./uri.ts";
 
-export { MAX_COMPACT_AT, MIN_COMPACT_AT };
 export const OPENAI_COMPATIBLE = "openai-compatible", ANTHROPIC = "anthropic";
 export type CacheTtl = "5m" | "1h";
 

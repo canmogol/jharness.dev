@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, readFileSync } from "node:fs";
 import type { Event } from "../../src/events/bus.ts";
-import { unmapped, unmappedGithubTarget, suggestedSecret } from "../../src/process/forge.ts";
-import { kind, network, operations, pullRead, withoutUserInfo, type GitOperations } from "../../src/process/gitoperations.ts";
-import { HARDENING, TITLE_MAX } from "../../src/process/gitrequest.ts";
+import { unmapped, suggestedSecret } from "../../src/process/forge.ts";
+import { kind, network, pullRead, withoutUserInfo, type GitOperations } from "../../src/process/gitoperations.ts";
+import { HARDENING, operations, TITLE_MAX } from "../../src/process/gitrequest.ts";
 import { filterOverrides, settings } from "../../src/process/gitconfig.ts";
 import { GitSaid, OperationException } from "../../src/process/operationexception.ts";
 import { ProxyRoute } from "../../src/process/policy.ts";
@@ -133,7 +133,7 @@ describe("GitOperationsTest", () => {
     // Spec 134: no token for the repository: the message names its keys, the secret, the permissions and the restart.
     const missing = await no(git);
     expect(missing).toContain("\"github.com/canmogol/menu.stream\": \"GITHUB_TOKEN\"");
-    expect(unmappedGithubTarget(missing)).toBe("github.com/canmogol/menu.stream");
+    expect(unmapped(missing)).toMatchObject({ product: "GitHub", target: "github.com/canmogol/menu.stream" });
     expect((await gh.pullRequest({ op: "pr", title: "T", base: "main", head: "other", draft: true })).head).toBe("other");
     for (const bad of [{ title: undefined }, { title: " " }, { base: undefined }, { base: "-main" }, { base: "docs-move" },
       { title: "x".repeat(TITLE_MAX + 1) }, { repo: "other/repo" }]) await no(gh, bad);
@@ -397,7 +397,7 @@ describe("GitPullRequestHostsTest", () => {
     for (const part of ["\"git.acme.corp/g/p\": \"GIT_TOKEN\"", "api scope", "restart JHarness"]) expect(e).toContain(part);
     expect(e).not.toContain("tok-");
     expect(unmapped(e)).toEqual({ noun: "merge request", product: "GitLab", target: "git.acme.corp/g/p" });
-    expect([unmappedGithubTarget(e), unmapped("something else"), unmapped(null)]).toEqual([null, null, null]);
+    expect([unmapped("something else"), unmapped(null)]).toEqual([null, null]);
     remote("https://github.com/a/b");
     expect(g.token((await g.pullRequest(PR)).repo)).toBe("tok-gh");
     await refusedPull(await withTokens({ "api.github.com": "tok-api", "ghe.acme.corp": "tok-ghe" }));

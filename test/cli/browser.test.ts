@@ -52,6 +52,7 @@ async function steered(setup: Setup, script: (b: Browser, u: Ui, s: Session) => 
     await until("the view", () => u.tui.viewer !== null && u.shows("Control: ")());
     try { await script(new Browser(u), u, u.session); } catch (e) { failed = e; } finally { done = true; }
   } });
+  // eslint-disable-next-line @typescript-eslint/only-throw-error -- as it was caught
   if (failed !== null) throw failed;
   return u;
 }
@@ -465,7 +466,7 @@ describe("what the control link refuses", () => {
       s.clear = () => { signal = Cancel.current(); return clear.call(s); };
       expect(await Cancel.by(stopped, () => c.act("clear", {}))).toBe("The conversation is already empty.");
       expect(signal).toBeUndefined();
-      await Cancel.by(stopped, () => c.send("go"));
+      Cancel.by(stopped, () => c.send("go"));
       await b.until("the turn", s => !s.busy && s.turns.length === 1);
       c.close();
     });

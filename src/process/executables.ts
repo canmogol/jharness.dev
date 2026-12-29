@@ -9,8 +9,6 @@ import { isExecutable } from "./hostpaths.ts";
 import { OperationException } from "./operationexception.ts";
 import { EXECUTABLE, REFUSED } from "./tooldefinition.ts";
 
-/** The tools JHarness runs itself; the rest come from tool definitions (D-066). */
-export const BUILT_IN = ["git", "rg"] as const;
 /** The program this is. */
 const JHARNESS = "jharness";
 

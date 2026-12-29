@@ -3,7 +3,7 @@
 // runs both sides and compares them.
 import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve as absolute } from "node:path";
-import { from, type Obj } from "../../src/config/jsonread.ts";
+import { from } from "../../src/config/jsonread.ts";
 import { parse as settingsOf } from "../../src/config/languageserversettings.ts";
 import { parse as allSettings } from "../../src/config/settings.ts";
 import { EventBus, main as mainAt } from "../../src/events/bus.ts";
@@ -122,7 +122,7 @@ for (let i = 0; i < 5000 * k; i++) {
       ? `{"id":${id},"result":{"tools":${list(3, () => object(2))},"nextCursor":${str("c" + text())}}}`
       : call === "init" ? g.of([`{"id":${id},"error":${fields({ code: () => g.of(NUMBERS), message: () => str(text()) }, 99)}}`, '{"id":999,"result":{}}',
         `{"id":"${id}","result":{}}`]) : g.below(12) ? answered(call, id) : "";
-    return utf8(noise.join("") + a + g.of(["\n", "\n", "\r\n"]) + some(JUNK, 0, 2).join("")) as Buffer;
+    return utf8(noise.join("") + a + g.of(["\n", "\n", "\r\n"]) + some(JUNK, 0, 2).join(""));
   });
   await ask({ kind: "stdio", call, secrets, parts: parts.map(base64), lines }, async () => {
     const own: string[] = [], replies: string[] = [], over = Promise.withResolvers<void>();
@@ -261,7 +261,7 @@ for (let i = 0; i < 4000 * k; i++) {
   const own = { languageServers: { ada: { command: "x", files: ["src/**/*.ada", "*.{adb,ads}", "[a-c]?.x"] },
     all: { command: "y", files: ["docs/**", "**/deep/*.md", "Make*"] } } };
   writeFileSync(join(out, "settings.json"), write(own));
-  const l = new LanguageServers({ settings: settingsOf(from(own.languageServers) as Obj, "test"), runner: null as never, workspace: "/w", home: "/h",
+  const l = new LanguageServers({ settings: settingsOf(from(own.languageServers), "test"), runner: null as never, workspace: "/w", home: "/h",
     trusted: true, bus: new EventBus("s-compare"), origin: () => mainAt(1), readable: () => true });
   for (let i = 0; i < 2500 * k; i++) {
     const rel = some(["a", "src", "docs", "deep", "x.ada", "y.adb", "a1.x", "d1.x", "Makefile", "A.java", "b.tsx", "c.py", "go.mod", "n.md", "é.go", ".ts",
@@ -353,7 +353,7 @@ const shownPlan = (p: Plan): string => `edits ${p.edits}` + p.changes.map(c =>
         : value(2)).replaceAll("2147483647", "99");
     const sent = Object.entries(files).filter(() => g.below(6) === 0).map(([file, t]) => ({ file, version: 1 + g.below(2), text: g.below(8) ? t : t + "x" })),
       old = some(Object.keys(files), 0, 3).join();
-    const limits = g.of([[50, 5000, 4 << 20], [50, 5000, 4 << 20], [2, 6, 900], [1, 3, 20]]) as [number, number, number];
+    const limits = g.of<[number, number, number]>([[50, 5000, 4 << 20], [50, 5000, 4 << 20], [2, 6, 900], [1, 3, 20]]);
     await ask({ kind: "plan", ws, edit, sent, old, limits }, async () => shownPlan(await plan(parseExact(edit), {
       workspace: ws, sent: f => sent.find(s => join(ws, s.file) === f) ?? null, mayBeOld: f => old.includes(P.fileName(f)!),
         limits: { maxFiles: limits[0], maxEdits: limits[1], maxBytes: limits[2], request: 30_000 }, deadline: Infinity,

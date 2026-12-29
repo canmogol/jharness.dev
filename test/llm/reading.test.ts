@@ -40,11 +40,11 @@ describe("SseTest", () => {
   test("aLineOverTheLimitIsAnErrorNotAnAllocation", async () => {
     let read = 0;
     async function* endless(): AsyncGenerator<Uint8Array> { for (const b = Buffer.alloc(64 * 1024, "y"); read < 64 * Sse.MAX_LINE; read += b.length) yield b; }
-    expect(Sse.read(endless(), () => true)).rejects.toThrow(new ModelException("the server sent an event longer than 4 MiB"));
+    await expect(Sse.read(endless(), () => true)).rejects.toThrow(new ModelException("the server sent an event longer than 4 MiB"));
     await Sse.read(endless(), () => true).catch(() => {});
     expect(read).toBeLessThan(4 * Sse.MAX_LINE);
     const half = "data: " + "z".repeat(Sse.MAX_LINE / 2) + "\n";
-    expect(Sse.read(bytes(half, half, "\n"), () => true)).rejects.toThrow("longer than");
+    await expect(Sse.read(bytes(half, half, "\n"), () => true)).rejects.toThrow("longer than");
   });
 });
 
@@ -134,6 +134,7 @@ describe("RetryRulesTest", () => {
     expect(javaName(new TimedOut("request timed out"))).toBe("HttpTimeoutException");
   });
   test("counts that are too large are the largest", () =>
+    // eslint-disable-next-line no-loss-of-precision -- larger than any number
     expect([3e9, 1e400, -3e9, 3_000_000_000, 7.5, "12", null].map(asCount)).toEqual([2 ** 31 - 1, 2 ** 31 - 1, -(2 ** 31), 2 ** 31 - 1, 7, 12, 0]));
   test("backoffDoublesUpToTheMaximum", () => {
     const within = (n: number, low: number, high: number): void => { expect(n).toBeGreaterThanOrEqual(low); expect(n).toBeLessThanOrEqual(high); };

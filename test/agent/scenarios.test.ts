@@ -166,7 +166,7 @@ describe("ProxyWiringTest", () => {
     await using s = await open({ settings: write({ offline: true, models }), profile: "lan", prompter: null });
     const { rules } = s.session.proxy;
     expect(automatic(s)).toEqual(["allow 192.168.68.140:1234", "allow [::1]:11434"]);
-    expect(decide(rules, "api.anthropic.com", 443, Address.literal("160.79.104.10")!)).toMatchObject({ action: "deny", reason: expect.stringMatching(/^offline mode/) });
+    expect(decide(rules, "api.anthropic.com", 443, Address.literal("160.79.104.10"))).toMatchObject({ action: "deny", reason: expect.stringMatching(/^offline mode/) });
     expect(readFileSync(s.session.logPath, "utf8").split("\n")[0]).toContain('"offline":true');
   });
   test("missingGitSecretStopsStartUp", async () => {

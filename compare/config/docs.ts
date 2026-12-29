@@ -12,7 +12,7 @@ export function toRaw(v: unknown): Raw {
   return JSON.stringify(v);
 }
 export const toText = (r: Raw, space = ""): string => typeof r === "string" ? r
-  : isEntries(r) ? `{${r.map(([k, v]) => `${JSON.stringify(k)}:${space}${toText(v, space)}`).join("," + space)}}` : `[${(r as Raw[]).map(x => toText(x, space)).join("," + space)}]`;
+  : isEntries(r) ? `{${r.map(([k, v]) => `${JSON.stringify(k)}:${space}${toText(v, space)}`).join("," + space)}}` : `[${r.map(x => toText(x, space)).join("," + space)}]`;
 
 const NUMBERS = ["0", "1", "-1", "2", "3", "4", "5", "6", "10", "11", "16", "17", "100", "101", "200", "201", "499", "500", "501", "512", "600", "601", "1000", "1001", "1023", "1024", "2048",
   "3650", "3651", "4096", "8192", "8765", "30000", "30001", "32768", "65535", "65536", "100000", "150000", "150001", "200000", "1000000", "10000000", "52428800", "0.5", "0.95", "0.96", "0.15",
@@ -61,7 +61,7 @@ export function mutate(g: Gen, r: Raw): Raw {
     }
     return object(out);
   }
-  const out = [...r as Raw[]], at = g.below(out.length);
+  const out = [...r], at = g.below(out.length);
   switch (out.length === 0 ? 1 : g.below(8)) {
     case 0: out.splice(at, 1); break;
     case 1: out.splice(at, 0, scalar(g)); break;

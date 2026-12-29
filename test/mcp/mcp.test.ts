@@ -96,7 +96,7 @@ describe("McpClientTest", () => {
         : called === "t" ? { result: { content: [{ type: "text", text: `a${secret}b` }], structuredContent: { [secret]: `[${secret}]`, big, ["k" + big]: 1 } } }
         : { error: { code: -32000, message: "bad token " + secret } } }) + "\n");
     }, [secret]);
-    const seen = [js(await c.initialize(T)), js(c.serverInfo), js(await c.listTools(T) as Exact)], r = await c.callTool("t", null, T);
+    const seen = [js(await c.initialize(T)), js(c.serverInfo), js(await c.listTools(T))], r = await c.callTool("t", null, T);
     seen.push(js(r), await fails(c.callTool("other", null, T)));
     for (const text of seen) expect(text.includes(secret), text.slice(0, 200)).toBeFalse();
     expect(texts(r)).toEqual(["a***b"]);
@@ -288,7 +288,7 @@ describe("McpContractTest", () => {
       const ask = async (id: number | null, method: string, params?: Fields): Promise<void> => {
         const m = { jsonrpc: "2.0", ...id !== null && { id }, method, ...params && { params } };
         expect(mcp.errors(m, null)).toEqual([]);
-        p.stdin.write(write(m) + "\n");
+        void p.stdin.write(write(m) + "\n");
         await p.stdin.flush();
         if (id !== null) mcp.requireFromServer(parse((await from.line(1 << 20))!.bytes.toString()) as Fields, method);
       };

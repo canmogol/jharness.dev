@@ -3,7 +3,7 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { EventBus, main } from "../../src/events/bus.ts";
-import { write, type Fields } from "../../src/events/json.ts";
+import { write } from "../../src/events/json.ts";
 import * as P from "../../src/events/paths.ts";
 import { atOnce } from "../../src/events/slices.ts";
 import { ApiDocs, declaration, shipped } from "../../src/host/apidocs.ts";
@@ -296,7 +296,7 @@ const play = async (kind: "scene" | "history", n: number, make: () => Json[][]):
     fs.writeFileSync(join(top, "outside/o"), "outside\n");
     const bus = new EventBus("s-1");
     let said = "";
-    bus.subscribe(e => { said += `event ${write({ type: e.type, ...e.body as Fields })}\n`; });
+    bus.subscribe(e => { said += `event ${write({ type: e.type, ...e.body })}\n`; });
     const cp = new C.Checkpoints(root, ws, bus, () => main(1));
     for (const op of all) {
       let r: string | null;

@@ -219,7 +219,7 @@ export class Commands {
       } catch (e) { this.#error("▸ " + message(e)); }
       return true;
     }
-    let prompt: string | null = null;
+    let prompt: string | null;
     if (cmd.startsWith("/s-") && (await s.skills.read()).found.has(name)) prompt = await s.skills.invoke(name, arg);
     else if (cmd.startsWith("/c-")) {
       const c = await s.commands();

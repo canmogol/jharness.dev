@@ -29,7 +29,6 @@ import { SkillStore } from "../../src/agent/skillstore.ts";
 import * as Prompt from "../../src/agent/systemprompt.ts";
 import { GitSteps } from "../../src/agent/gitsteps.ts";
 import * as Stop from "../../src/agent/turnstop.ts";
-import type { RunResult } from "../../src/engine/agentengine.ts";
 import { EventBus, main } from "../../src/events/bus.ts";
 import { write, type Fields } from "../../src/events/json.ts";
 import { FilePolicy } from "../../src/security/filepolicy.ts";
@@ -221,7 +220,7 @@ await ask("check", 1200, () => ({ tool: g.of(["npm", "a\"b"]), status: g.of(["ok
     result: { exitCode: g.of([0, 0, 1, 137, null, [], undefined]), timedOut: g.below(4) === 0, ...maybe(2, () => ({ durationMs: g.below(9999) })),
     output: pick(LINE, 5, "\n") } }) + g.of(["", "", "x"]) : null }), async q => {
   const c = { label: "l", tool: q.tool, request: '{"op":1}', paths: [] },
-    r = await Checks.result({ status: q.status, value: q.text, error: q.error, line: 0, limit: q.limit, output: "", durationMs: 5 } as RunResult, 7);
+    r = await Checks.result({ status: q.status, value: q.text, error: q.error, line: 0, limit: q.limit, output: "", durationMs: 5 }, 7);
   return [Checks.code(c), r.outcome, r.exitCode, r.timedOut, r.durationMs, r.summary, r.output].join("|");
 });
 const HAPPENS: (() => Fields)[] = [

@@ -332,7 +332,8 @@ JHarness goes on in TypeScript on Bun (D-310). Rows above that are still open an
 - [ ] JHarness in containers without those profiles: agent code locked by Landlock and system call filters alone, then processes too, and plain words about what is weaker there. Only if clusters whose nodes we don't control come up; it changes Articles III and IV (user, 2026-12-27)
 - [x] The findings of the 0.0.7 release test: the input row that some terminals lose after a resize, answers of sessions open at once that overwrite each other, the reviewer's check for deleted tests in folders above them, and the small ones but for the empty rows above the status line after a change of width (F-A06) (spec 246; `findings/v0.0.7.md`)
 - [x] CI runs the tests on Linux x86-64, Linux ARM64 and macOS for each pull request with code, in parallel parts (came with spec 240)
-- [ ] Code checks for TypeScript: formatter, linter, promises nobody awaits, unused code, an architecture test that can't be fooled, the fields that the browser page reads checked against the events' contract again, CodeQL
+- [x] Code checks for TypeScript: linter, promises nobody awaits, unused code, rules over the syntax tree for what each module may do, the fields that the browser page reads checked against the events' contract again, CodeQL (spec 249)
+- [ ] A formatter for TypeScript, or none: `bun fmt` opens every one-line function and makes the code 42 % longer
 - [ ] Test strength: coverage floors, nightly fuzzing, mutation tests for the security code, and a gate for tests that are skipped where they should run (D-225)
 - [ ] Nightly and weekly runs: soak, load, Linux against macOS, live evals; bounds measured with the Bun programs, engines included
 - [ ] An alert when a new Bun version is out, and Dependabot for the actions and development packages

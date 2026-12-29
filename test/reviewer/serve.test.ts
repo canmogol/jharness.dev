@@ -83,14 +83,14 @@ describe("the process", () => {
   const small = (...args: string[]) => start(WEIGHTS, SMALL, ...KNOWN(), ...args);
   const run = async (input: string, ...args: string[]): Promise<{ code: number; out: Fields[]; err: string }> => {
     const p = start(...args);
-    p.stdin.write(input);
+    void p.stdin.write(input);
     await p.stdin.end();
     const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
     return { code, err, out: out.split("\n").filter(Boolean).map(l => parse(l) as Fields) };
   };
   test("goesOnAfterABadLine", async () => {
     const p = small(THREADS, "2"), out: Fields[] = [];
-    p.stdin.write(`${request("{}", '"id":1,')}\n\nnot json\n{"op":"ping"}\n${request("{}", '"id":2,')}\n`);
+    void p.stdin.write(`${request("{}", '"id":1,')}\n\nnot json\n{"op":"ping"}\n${request("{}", '"id":2,')}\n`);
     for await (const line of lines(p.stdout)) if (out.push(parse(line!) as Fields) === 5) await p.stdin.end();
     expect([await p.exited, await new Response(p.stderr).text()]).toEqual([0, ""]);
     expect(out[0]).toEqual({ event: "load", status: "ok", model: "laya-q8_0", kernel: "wasm simd128", threads: 2, loadMs: expect.any(Number), rssMb: expect.any(Number) });
@@ -114,7 +114,7 @@ describe("the process", () => {
     const next = async (): Promise<Fields> => parse(Buffer.from((await out.read()).value!).toString()) as Fields;
     expect(await next()).toMatchObject({ status: "ok" });
     truncateSync(path, 40_000);
-    p.stdin.write(request("{}", '"id":1,') + "\n");
+    void p.stdin.write(request("{}", '"id":1,') + "\n");
     expect(await next()).toEqual({ id: 1, error: "the weights file changed after it was checked", ms: expect.any(Number) });
     expect(await p.exited).toBe(1);
     expect(await new Response(p.stderr).text()).toBe("jharness: the weights file changed after it was checked\n");
@@ -126,7 +126,7 @@ describe("the process", () => {
     const q = small(), out = q.stdout.getReader();
     await out.read();
     await out.cancel();
-    q.stdin.write(request("{}") + "\n");
+    void q.stdin.write(request("{}") + "\n");
     await q.stdin.flush();
     expect(await q.exited).toBe(0);
   });
@@ -135,7 +135,7 @@ describe("the process", () => {
     await out.read();
     const load = performance.now() - from;
     // Far longer than the load: 40 questions with about 1,900 tokens each, answered one after the other.
-    p.stdin.write(JSON.stringify({ state: "~".repeat(1750), questions: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`q${i}`, { type: "noul", instructions: FITS }])) }) + "\n");
+    void p.stdin.write(JSON.stringify({ state: "~".repeat(1750), questions: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`q${i}`, { type: "noul", instructions: FITS }])) }) + "\n");
     await Bun.sleep(100);
     const end = performance.now();
     await p.stdin.end();
@@ -144,9 +144,9 @@ describe("the process", () => {
     expect((await out.read()).done, "it said nothing more").toBe(true);
   });
   test("weights that answer the first question wrong are damaged, however sound they look", async () => {
-    const small = made(), wrong = (f: (m: ReturnType<typeof made>) => void): string => { const m = made(), p = join(temp(), "wrong.gguf"); f(m); writeFileSync(p, gguf(m)); return p; };
-    const put = (name: string, f: (b: Buffer) => void) => (m: typeof small): void => { const part = m.parts.get(name)!, b = Buffer.from(part.bytes); f(b); m.parts.set(name, { ...part, bytes: b }); };
-    const swap = (a: string, b: string) => (m: typeof small): void => { const [x, y] = [m.parts.get(a)!, m.parts.get(b)!]; m.parts.set(a, y); m.parts.set(b, x); };
+    const wrong = (f: (m: ReturnType<typeof made>) => void): string => { const m = made(), p = join(temp(), "wrong.gguf"); f(m); writeFileSync(p, gguf(m)); return p; };
+    const put = (name: string, f: (b: Buffer) => void) => (m: ReturnType<typeof made>): void => { const part = m.parts.get(name)!, b = Buffer.from(part.bytes); f(b); m.parts.set(name, { ...part, bytes: b }); };
+    const swap = (a: string, b: string) => (m: ReturnType<typeof made>): void => { const [x, y] = [m.parts.get(a)!, m.parts.get(b)!]; m.parts.set(a, y); m.parts.set(b, x); };
     for (const [what, f] of [["a scale of zero", put("blk.1.ffn_down.weight", b => { b.writeUInt16LE(0, 34); })], ["a negative scale", put("blk.1.ffn_down.weight", b => { b[35]! ^= 0x80; })],
       ["a huge scale", put("blk.3.attn_qkv.weight", b => { b.writeUInt16LE(0x7bff, 34); })], ["a matrix of zeros", put("blk.2.attn_output.weight", b => { b.fill(0); })],
       ["a scale vector of zeros", put("blk.2.ffn_norm.weight", b => { b.fill(0); })], ["two matrices swapped", swap("blk.0.attn_output.weight", "blk.1.attn_output.weight")],

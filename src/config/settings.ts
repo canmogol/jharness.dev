@@ -84,7 +84,7 @@ function parseLayer(root: Obj, source: string, complete: boolean): Settings {
 function read(f: string): Obj {
   let text: string;
   try { text = readText(f); }
-  catch (e) { return F.isNotFound(e) ? new Map() : fail(`cannot read ${f}: ${reason(e, f)}`); }
+  catch (e) { return F.isNotFound(e) ? new Map<string, Node>() : fail(`cannot read ${f}: ${reason(e, f)}`); }
   return object(text, f);
 }
 
@@ -117,7 +117,7 @@ export function layered(home: string, workspace: string, trusted: boolean, sessi
   const uf = userFile(home), pf = projectFile(workspace), user = read(uf), ignored: string[] = [];
   // With the home folder as the workspace this is the user's file, not a project's: read once, as theirs.
   const text = ProjectFolder.isUsers(home, workspace, "settings.json") ? null : ProjectFolder.read(pf);
-  let project: Obj = text === null ? new Map() : object(text, pf);
+  let project: Obj = text === null ? new Map<string, Node>() : object(text, pf);
   const { permissions: { mode }, files: { deny: mine } } = parseLayer(user, uf, false);
   for (const [name, key] of USER_ONLY) {
     const s = project.get(name), at = key === undefined ? project : isObject(s) ? s : null;

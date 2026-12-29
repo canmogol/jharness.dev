@@ -28,7 +28,6 @@ export interface Loaded {
   readonly missing: readonly string[];
   readonly refused: readonly Refused[];
 }
-export const NONE: Loaded = { listed: [], files: [], missing: [], refused: [] };
 
 /**
  * Reads the listed files and then JHARNESS.md from the workspace.

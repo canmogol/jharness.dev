@@ -1,6 +1,6 @@
 // What a session keeps and decides on: the prompt, plan mode and todo lists, mounts, saved states, checks, where a turn stood, hooks from rules, and the gates.
 // The turns, questions and events around them are the session's own tests.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { all, AFTER_EDIT_HEAD, BEFORE_DONE_HEAD, Checks, code, matches, seconds, summary, trim, type StepFeedback } from "../../src/agent/checks.ts";
@@ -495,8 +495,8 @@ describe("ChecksTest", () => {
     await c.beforeDone(who, async () => ran(1, "fatal: x"), false, 0, no);
     const d = c.describe().map(words);
     expect(d[0]).toBe("Checks are on; subagents leave them to the main agent; a failing beforeDone makes the agent go on up to 2 times a turn.");
-    expect(d[2]).toMatch(/^  gitv version \(\*\.txt\) · passed in 1\.3 s at \d\d:\d\d(:\d\d)?$/);
-    expect(d[4]).toMatch(/^  gitv bad · failed in 1\.3 s at \d\d:\d\d(:\d\d)?: fatal: x$/);
+    expect(d[2]).toMatch(/^ {2}gitv version \(\*\.txt\) · passed in 1\.3 s at \d\d:\d\d(:\d\d)?$/);
+    expect(d[4]).toMatch(/^ {2}gitv bad · failed in 1\.3 s at \d\d:\d\d(:\d\d)?: fatal: x$/);
   });
   test("aSubagentsChangesCountForMainUnlessSubagentsRunChecks", () => {
     const one = checks({}), each = checks({ subagents: true });
@@ -643,7 +643,7 @@ const CASES = `{"name": "no-push-main", "cases": [
 const reply = (hook: string, cases: string): string => `Here is a hook for the rule.\n\n\`\`\`hook\n${hook}\`\`\`\n\n\`\`\`json\n${cases}\n\`\`\`\n`;
 const drafted = async (r: string): Promise<Extract<FromRule.Reply,
   { cases: unknown }>> => { const x = await FromRule.parse(r); if (!("cases" in x)) throw new Error(JSON.stringify(x)); return x; };
-describe("HookFromRuleTest", async () => {
+describe("HookFromRuleTest", () => {
   test("rulesComeFromListItemsAndSentencesWithImperativeWords", async () => {
     const agents = ["# Project rules", "", "Read the docs first. Never commit on `master`; open a pull request.", "",
       "- **Always** run the tests before you finish.", "- Use tabs.", "- Don't edit files under generated/, they are",
@@ -696,7 +696,9 @@ describe("HookFromRuleTest", async () => {
     expect(p).toStartWith("[/hook-from-rule] Turn this rule");
     expect(await find(p), "the prompt itself has no block that would run").toBeNull();
   });
-  const { cases } = await drafted(reply(HOOK, CASES)), REFUSED = "a hook that is tested can't call the api";
+  let cases: Awaited<ReturnType<typeof drafted>>["cases"];
+  beforeAll(async () => { ({ cases } = await drafted(reply(HOOK, CASES))); });
+  const REFUSED = "a hook that is tested can't call the api";
   const run = (cpuMs?: number) => { const r = runs(() => JSON.stringify({ error: REFUSED }), cpuMs);
     return (js: string): Promise<RunResult> => r("hook", js, null); };
   const outcomes = (r: FromRule.CaseResult[]): string[] => r.map(x => x.outcome);

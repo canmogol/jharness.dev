@@ -70,11 +70,12 @@ jobs:
         run: ruff check scripts/*.py scripts/demo/*.py
 
       # Bun by its checksum and the packages by bun.lock.
-      - name: types
-        run: |
-          scripts/setup.sh --no-original
-          . ./env.sh
-          bun check
+      - name: Bun
+        run: scripts/setup.sh --no-original
+
+      # Spec 249: types, the rules of bunfig.toml without a warning left, unused exports, what each module may do and load, and the fields that the page reads.
+      - name: code checks
+        run: scripts/code-checks.sh
 
       # Spec 244, D-311: the local reviewer's WebAssembly module is checked in; its source, built again by the pinned Zig, gives
       # the same bytes. Zig's archive is kept by its checksum, so that its site is asked only for a new version.

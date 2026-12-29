@@ -79,7 +79,7 @@ export class LspConnection {
     this.#listener = listener;
     this.#folders = folders;
     this.#secrets = secrets;
-    this.#read(Input.of(from)).then(() => "the server's output ended", (e: Error) => e.message || "the server's output broke")
+    void this.#read(Input.of(from)).then(() => "the server's output ended", (e: Error) => e.message || "the server's output broke")
       .then(why => { if (this.#peer.end(why)) listener.closed(why); });
   }
   get open(): boolean { return this.#peer.closed === null; }

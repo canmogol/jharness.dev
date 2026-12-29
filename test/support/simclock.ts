@@ -7,7 +7,7 @@ export class Task<T = unknown> {
   /** Settles as the task's body does. */
   readonly done: Promise<T>;
   constructor(readonly name: string, start: (self: Task) => Promise<T>) {
-    this.done = start(this as Task).finally(() => { this.alive = false; });
+    this.done = start(this).finally(() => { this.alive = false; });
     // A test may look at `alive` only; a failure still reaches whoever awaits `done`.
     this.done.catch(() => {});
   }

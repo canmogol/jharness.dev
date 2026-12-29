@@ -4,7 +4,7 @@
 // not when a busy machine gets to it.
 export interface HostClock {
   /** A monotonic time in milliseconds, with fractions, for deadlines. */
-  now(): number;
+  now: () => number;
   /** The wall clock in milliseconds since the epoch. */
   millis(): number;
   /** Calls f once, `ms` from now; the answer cancels it. */

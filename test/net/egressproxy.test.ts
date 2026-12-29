@@ -32,6 +32,7 @@ describe("EgressProxyTest", () => {
   test("aContentLengthIsReadInOnePass", () => {
     expect(contentLength("1" + " ".repeat(16_000) + "1")).toBe(-1);
     expect(contentLength(" \t5\t ")).toBe(5);
+    // eslint-disable-next-line no-loss-of-precision -- as near as a number gets
     expect(contentLength("123456789012345678")).toBe(123456789012345678);
     for (const bad of ["", " ", "+3", "-3", "0x3", "3,3", "3 3", "1234567890123456789", "\u0663", "3\x0b"]) expect(contentLength(bad), bad).toBe(-1);
   });

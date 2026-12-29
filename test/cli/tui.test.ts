@@ -314,7 +314,7 @@ describe("TuiTest", () => {
   });
   test("thePromptStartsAtTheBottom", async () => {
     // The cursor is on row 5 of 50, so it moves down 43 rows to row 48, for the thin line, with the input on row 49; keys around the answer reach the prompt.
-    const u = new Ui({ keys: [() => u.term.text.includes("\x1b[6n"), "he\x1b[5;1Rllo\r"] }) as Ui, sc = await u.run({ replies: ["Hi."] });
+    const u = new Ui({ keys: [() => u.term.text.includes("\x1b[6n"), "he\x1b[5;1Rllo\r"] }), sc = await u.run({ replies: ["Hi."] });
     expect(/^\n*/.exec(sc.slice(sc.indexOf("\x1b[6n") + 4))![0].length, "moved to row 48").toBe(43);
     expect(prompts(u)).toEqual(["hello"]);
   });

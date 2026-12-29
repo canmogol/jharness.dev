@@ -99,7 +99,7 @@ describe("TuiTest", () => {
       { after: ({ session }) => expect(session.plans.list("main").map(t => `${t.status} ${t.text}`)).toEqual(["done read the code", "pending fix it"]) });
     all(sc, `Changed main's todo list: added "read the code". The agent is told.`, `Changed main's todo list: marked 1 "read the code" done.`,
       "/todos: no item 9; the list has 1 to 2. Usage: /todos [AGENT] [add TEXT | done N | remove N]", "/todos: no agent sub-9 in this session.");
-    expect(sc).toMatch(/  1\.  ✓ read the code\n  2\.  ☐ fix it/);
+    expect(sc).toMatch(/ {2}1\. {2}✓ read the code\n {2}2\. {2}☐ fix it/);
   });
   test("pluginsCommand", async () => {
     const u = new Ui({ input: "/plugins\n/plugins note\n/plugins note redo\n/plugins note ask\n\n/plugins off note\n/plugins nope\n/extensions " +
@@ -191,7 +191,7 @@ describe("TuiTest", () => {
   });
   const sub = (name: string, customAgent: string, status: string): SubagentInfo =>
     ({ name, task: "t", customAgent, model: "m", modelId: "m", background: true, status, steps: 1, durationMs: 5, open: true, mode: "ask", current: "",
-    replyLine: "" }) as unknown as SubagentInfo;
+    replyLine: "" });
   test("tabOffersOneNamePerSubagent", () => {
     const reviewer = sub("sub-1", "code-reviewer", "running");
     expect(subagentChoices([reviewer]), "not sub-1 too").toEqual(["code-reviewer"]);

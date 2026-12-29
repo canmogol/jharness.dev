@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { declaration, shipped } from "../../src/host/apidocs.ts";
-import { NOT_HERE } from "../../src/host/planning.ts";
 import { DOC, firstSentence, paramNames, parse, prose, render } from "../support/apireference.ts";
 
 const HELP_ONLY = [
@@ -58,11 +57,4 @@ describe("ApiReferenceTest", () => {
     expect(firstSentence("One. Two.")).toBe("One.");
     expect(prose("/**\n * a\n *  b\n */")).toBe("a b");
   });
-});
-
-test("a session without planning says what it doesn't have", () => {
-  expect(NOT_HERE.guide()).toBeNull();
-  expect(() => NOT_HERE.mode("main")).toThrow("mode is not available in this session");
-  expect(() => NOT_HERE.mountRequest("{}")).toThrow("requestMount is not available in this session");
-  expect(() => NOT_HERE.applySkillChange("{}", {})).toThrow("skills can't be changed in this session");
 });

@@ -171,7 +171,7 @@ async function save(base: string, real: string, add: boolean): Promise<boolean> 
     catch (e) { throw new Error(`${file} isn't valid JSON, so it wasn't changed: ${(e as Error).message}`); }
     if (!(root instanceof Map)) throw new Error(`${file} isn't valid JSON, so it wasn't changed: expected a JSON object`);
   }
-  const top = root as Map<string, Exact>, had = top.get("files"), files = had instanceof Map ? had : new Map<string, Exact>(), list = files.get("mounts"),
+  const top = root, had = top.get("files"), files = had instanceof Map ? had : new Map<string, Exact>(), list = files.get("mounts"),
     mounts = Array.isArray(list) ? list : [];
   const others = await inSlices((function* () {
     const out: Exact[] = [];
