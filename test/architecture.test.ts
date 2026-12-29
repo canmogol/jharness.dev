@@ -85,7 +85,7 @@ describe("ArchitectureTest", () => {
     expect(wrong).toEqual([]);
   });
   test("noPackageAtRunTime", () => {
-    const wrong = files.flatMap(f => [...code(f).matchAll(/(?<![.\w])(?:from|import)\s*\(?\s*"([\w@][\w@\/:.-]*)"/g)].map(m => m[1]!).filter(m =>
+    const wrong = files.flatMap(f => [...code(f).matchAll(/(?<![.\w])(?:from|import)\s*\(?\s*"([\w@][\w@/:.-]*)"/g)].map(m => m[1]!).filter(m =>
       !/^(node:|bun(:|$))/.test(m)).map(m => `${f}: ${m}`));
     expect(wrong).toEqual([]);
   });

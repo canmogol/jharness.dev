@@ -79,7 +79,7 @@ describe.if(LINUX)("a running engine", () => {
     afterAll(() => { rmSync(at, { recursive: true, force: true }); });
     /** What the first run gives, with no process started ahead of it, and how often the user is told. */
     async function first(options: string, env: Record<string, string> = {}): Promise<unknown> {
-      const session = Object.fromEntries(["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"].flatMap(k => process.env[k] ? [[k, process.env[k]!]] : []));
+      const session = Object.fromEntries(["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"].flatMap(k => process.env[k] ? [[k, process.env[k]]] : []));
       const host = Bun.spawn([process.execPath, "-e", `
         const { Engine, noScope, PROFILES } = await import(${JSON.stringify(import.meta.dir + "/../../src/engine/engine.ts")}), notices = [];
         const { limitNow } = await import(${JSON.stringify(import.meta.dir + "/../../src/events/memorylimit.ts")});

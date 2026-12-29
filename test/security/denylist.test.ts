@@ -425,9 +425,9 @@ describe("DenyListEntryTest", () => {
     const many = "{a,b}".repeat(9) + "c".repeat(20_000), stars = ".jharness/skills/" + "{*,**}".repeat(9) + "*".repeat(20_000);
     for (const [globs, path, workspace, is] of [[[many, "?*"], "mine", false, true], [[many, "?*"], "mine", true, true], [[...Array(20).fill(many) as string[], "x"], "x", true, true],
       [[stars], "release", true, true], [[stars], "release", false, false], [Array.from({ length: 300 }, (_, i) => `.jharness/skills/{a,b}${i}`), "a7", true, true]] as const) {
-      const { longest, took } = await longestWait(async () => { expect(await answer(list(...globs), path, workspace), globs[0]!.slice(0, 30)).toBe(is); });
-      expect(took, `${globs[0]!.slice(0, 30)} ${workspace}`).toBeLessThan(1500);
-      expect(longest, `${globs[0]!.slice(0, 30)} ${workspace}`).toBeLessThan(400);
+      const { longest, took } = await longestWait(async () => { expect(await answer(list(...globs), path, workspace), globs[0].slice(0, 30)).toBe(is); });
+      expect(took, `${globs[0].slice(0, 30)} ${workspace}`).toBeLessThan(1500);
+      expect(longest, `${globs[0].slice(0, 30)} ${workspace}`).toBeLessThan(400);
     }
   }, 60_000);
   // N4: each glob's choices were kept, compiled, for the whole session.

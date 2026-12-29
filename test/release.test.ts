@@ -110,7 +110,7 @@ describe("the notices", () => {
   // A copyright line to fill in says nobody's name. The appendix of a license says how to use it; what is in works.txt is as its
   // authors have it.
   const TEMPLATE = /copyright (\(c\) )?[<[{](year|yyyy|owner|copyright holders|fullname)/i,
-    template = (t: string): boolean => TEMPLATE.test(t.replace(/^ +Copyright (\[yyyy\] \[name of copyright owner\]|\(C\) <year>  <name of author>)$/gm, ""));
+    template = (t: string): boolean => TEMPLATE.test(t.replace(/^ +Copyright (\[yyyy\] \[name of copyright owner\]|\(C\) <year> {2}<name of author>)$/gm, ""));
   test("no text is a template", () => {
     for (const t of ["MIT License\n\nCopyright (c) <year> <copyright holders>\n", "Copyright (c) <year> <owner>.\n", "Copyright (c) [year] [copyright holders]\n"]) expect(template(t), t).toBe(true);
     for (const f of texts.filter(f => f !== "bun/works.txt")) expect(template(readFileSync(join(LICENSES, f), "utf8")), f).toBe(false);
@@ -134,7 +134,7 @@ describe("the notices", () => {
     expect(text("third-party-licenses/bun/RELINK.md")).toContain(`bun-v${pinned}`);
   });
   test("the texts for Bun are as the script wrote them", () => {
-    const sums = [...text("third-party-licenses/bun/VERSION").matchAll(/^([0-9a-f]{64})  (\S+)$/gm)].map(m => [m[2]!, m[1]!]), at = join(LICENSES, "bun");
+    const sums = [...text("third-party-licenses/bun/VERSION").matchAll(/^([0-9a-f]{64}) {2}(\S+)$/gm)].map(m => [m[2]!, m[1]!]), at = join(LICENSES, "bun");
     expect(sums.map(s => s[0]!)).toEqual(readdirSync(at).filter(f => f !== "VERSION" && f !== "RELINK.md").sort());
     expect(Object.fromEntries(sums.map(([f]) => [f, new Bun.CryptoHasher("sha256").update(readFileSync(join(at, f!))).digest("hex")]))).toEqual(Object.fromEntries(sums));
   });
@@ -260,7 +260,7 @@ describe("WorkflowSafetyTest", () => {
     expect(steps(image.jobs["pod"]!)).toContain("scripts/pod-check.py");
     // Nothing else may write to the registry, log in to it or push.
     const all = files.map(f => [f, read(f).replace(/^\s*#.*$/gm, "")] as const);
-    expect(all.flatMap(([f, t]) => [...t.matchAll(/^.*(\bpackages:|docker login|docker push|image-push|image-names|imagetools create|push-to-registry).*$/gm)].map(m => `${f}: ${m[0]!.trim().split(" ")[0]}`))).toEqual(
+    expect(all.flatMap(([f, t]) => [...t.matchAll(/^.*(\bpackages:|docker login|docker push|image-push|image-names|imagetools create|push-to-registry).*$/gm)].map(m => `${f}: ${m[0].trim().split(" ")[0]}`))).toEqual(
       ["packages:", "echo", "scripts/image-push.sh", "push-to-registry:", "push-to-registry:", "push-to-registry:", "run:"].map(w => "workflows/release.yml: " + w));
     expect(steps(y.jobs["publish-image"]!), "what is pushed was built elsewhere").not.toMatch(/docker build|build\.sh|image\.sh /);
     // The names that move come last: after the push, each attestation and the check of it.

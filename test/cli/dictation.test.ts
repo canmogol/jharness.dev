@@ -491,9 +491,9 @@ describe("BrowserDictationTest", () => {
     const id = start();
     expect(id).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(events).toEqual(['dictation.started {"source":"browser"}']);
-    for (const seq of [0, 1]) { await clock.advance(1000); d.chunk(id, seq, speech(1)); }
+    for (const seq of [0, 1]) { clock.advance(1000); d.chunk(id, seq, speech(1)); }
     await settle();
-    await clock.advance(100);
+    clock.advance(100);
     const now = d.chunk(id, 2, Buffer.alloc(0));
     expect(said(now)).toMatchObject({ draft: "said 2", final: "" });
     expect(now, "as the original writes it").toContain('"seconds":2.0');
@@ -515,7 +515,7 @@ describe("BrowserDictationTest", () => {
     expect(await chunk(0, 2, "nope")).toBe(404);
     expect(await chunk(0, 2, null)).toBe(404);
     expect(await chunk(1, 2), "a gap").toBe(409);
-    await clock.advance(1000);
+    clock.advance(1000);
     expect(await chunk(0, 3), "half a sample").toBe(400);
     expect(await chunk(0, 2), "what was refused didn't count").toBe(200);
     expect(await chunk(0, 2), "a repeat").toBe(409);
@@ -523,20 +523,20 @@ describe("BrowserDictationTest", () => {
     expect(await chunk(1, 6.1 * BYTES_PER_SECOND)).toBe(429);
     expect(await chunk(1, 5 * BYTES_PER_SECOND)).toBe(200);
     let seq = 2;
-    for (let left = MAX_BYTES - 5 * BYTES_PER_SECOND - 2; left > 0; left -= 3 * BYTES_PER_SECOND) { await clock.advance(3000);
+    for (let left = MAX_BYTES - 5 * BYTES_PER_SECOND - 2; left > 0; left -= 3 * BYTES_PER_SECOND) { clock.advance(3000);
       expect(await chunk(seq++, Math.min(left, 3 * BYTES_PER_SECOND))).toBe(200); }
     expect(await chunk(seq, 2)).toBe(413);
   });
   test("anAbandonedRecordingExpires", async () => {
     const id = start();
-    await clock.advance(IDLE_MS + 1);
+    clock.advance(IDLE_MS + 1);
     expect(events.at(-1), "also when nobody asks any more").toContain('"reason":"expired"');
     expect(await status(() => d.chunk(id, 0, new Uint8Array(2)))).toBe(404);
     start();
   });
   test("a recording ends with the viewer, and one that stops takes no more audio", async () => {
     const id = start();
-    await clock.advance(1000);
+    clock.advance(1000);
     d.chunk(id, 0, speech(1));
     const stopped = d.stop(id).then(() => 200, (e: Refused) => e.status);
     expect(await status(() => d.chunk(id, 1, speech(1)))).toBe(409);
@@ -569,7 +569,7 @@ describe("BrowserDictationTest", () => {
   });
   test("silenceIsSaidAtTheStop", async () => {
     const id = start();
-    await clock.advance(2000);
+    clock.advance(2000);
     d.chunk(id, 0, quiet(2));
     await expect(d.stop(id)).rejects.toThrow(/^only silence/);
     expect(events.at(-1)).toContain('"reason":"silence"');
@@ -717,7 +717,7 @@ describe("the recorders", () => {
   /** ALSA's own stand-in for a device: a file is what the microphone hears. */
   test.skipIf(!hasAlsa)("ALSA's default device is read as it is, up to five minutes", () => {
     const tmp = temp(), heard = tone(20, 9000), raw = join(tmp, "heard.raw");
-    Bun.write(raw, heard);
+    writeFileSync(raw, heard);
     const config = file(join(tmp, "asound.conf"), `<${ALSA}>\npcm.!default { type file slave.pcm "null" file "/dev/null" infile "${raw}" format "raw" }\n`),
       { out, err } = record(config);
     expect(err).toBe("");
@@ -782,7 +782,7 @@ describe("the microphone's process", () => {
     const m = new Microphone(stand("piece(1, Buffer.alloc(0));"));
     await m.start();
     await until("its end", () => m.ended);
-    await expect(async () => m.stop()).toThrow("the microphone stopped");
+    await expect(m.stop()).rejects.toThrow("the microphone stopped");
     const huge = new Microphone(stand(`piece(1, Buffer.alloc(0)); const h = Buffer.from([2, 255, 255, 255, 255]); process.stdout.write(h); ${HANG}`));
     await huge.start();
     await until("its end", () => huge.ended);

@@ -356,7 +356,7 @@ echo left > /tmp/left-behind; echo left > /dev/shm/left-behind; (echo left > /va
       expect(reached).toBe(0);
     } finally {
       service.close();
-      net.close();
+      await net.close();
     }
     expect(["/tmp", "/dev/shm", "/var/tmp", b.home].filter(d => existsSync(d + "/left-behind"))).toEqual([]);
     expect(Math.abs(readdirSync("/tmp").length - before)).toBeLessThan(50);

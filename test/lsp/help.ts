@@ -1,6 +1,6 @@
 import { copyFileSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { from, type Obj } from "../../src/config/jsonread.ts";
+import { from } from "../../src/config/jsonread.ts";
 import { parse as languageServers, type LanguageServerSettings } from "../../src/config/languageserversettings.ts";
 import { EventBus, type Event, type Origin } from "../../src/events/bus.ts";
 import { parse, type Fields } from "../../src/events/json.ts";
@@ -14,7 +14,7 @@ import { box, main, policyOf, processesWith, sandbox, type Box } from "../suppor
 import { TestProxy } from "../support/testproxy.ts";
 
 export { main };
-export const settings = (servers: Fields): LanguageServerSettings => languageServers(from(servers) as Obj, "test");
+export const settings = (servers: Fields): LanguageServerSettings => languageServers(from(servers), "test");
 
 /** What the host's search gives a rename, by walking a small workspace; hidden folders and node_modules are left out. */
 export const wordSearch = (root: string): Project => word => {

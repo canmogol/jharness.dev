@@ -403,7 +403,7 @@ describe("StartAgentTest", () => {
     expect(s.agents.list()[0]!.mode, "its own mode applies").toBe("plan");
     expect(s.agents.deliveryPending).toBeFalse();
     expect(s.agents.drainFinished(), "never delivered").toBe("");
-    expect(s.agents.startForUser("nobody", "x")).rejects.toThrow("nobody");
+    await expect(s.agents.startForUser("nobody", "x")).rejects.toThrow("nobody");
     expect(s.of("subagent.started")[0]).toMatchObject({ by: "user", customAgent: "jack" });
     expect(s.of("subagent.delivered")).toEqual([]);
   });

@@ -48,7 +48,7 @@ describe("agents side by side", () => {
       fx.write("b.txt", "b");
       const all = await Promise.all([a("moveFile", "a.txt", `to-${i}.txt`), b("moveFile", "b.txt", `to-${i}.txt`)]);
       expect(all.filter(r => r.error === undefined).length).toBe(1);
-      const lost = all[0]!.error === undefined ? "b" : "a";
+      const lost = all[0].error === undefined ? "b" : "a";
       expect([text(fx.path(`to-${i}.txt`)), text(fx.path(lost + ".txt"))]).toEqual([lost === "b" ? "a" : "b", lost]);
     }
   });

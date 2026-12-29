@@ -87,7 +87,7 @@ describe("PromptBlocksTest", () => {
 });
 
 describe("PromptBlocksReadersTest", () => {
-  const whole = (s: Opened): string => (s.loop.system as readonly string[]).join("");
+  const whole = (s: Opened): string => s.loop.system.join("");
   test("theEstimateCountsEveryBlock", async () => {
     for (const name of [null, "reviewer"]) {
       const at = join(temp(), "a"), home = join(at, "home"), root = join(at, "ws");

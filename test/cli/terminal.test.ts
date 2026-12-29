@@ -7,7 +7,6 @@ import { Display } from "../../src/cli/display.ts";
 import { DRAIN_MAX_MS, DRAIN_MS, EscWatcher, keep } from "../../src/cli/escwatcher.ts";
 import { KeyInput } from "../../src/cli/keys.ts";
 import { LIMIT, Outbox } from "../../src/cli/terminal.ts";
-import type { Fields } from "../../src/events/json.ts";
 import type { Operation } from "../../src/security/operation.ts";
 import type { Reply } from "../../src/security/permissions.ts";
 import { js } from "../agent/opened.ts";
@@ -436,7 +435,7 @@ describe("TuiReaderTest", () => {
 
 /** Every answer claims its question once, from the terminal or the browser; the first wins, and a later one is told who answered and how. */
 describe("AnswerOnceTest", () => {
-  const write = (path: string): Operation => ({ api: "writeFile", kind: "write", summary: path, detail: {} as Fields });
+  const write = (path: string): Operation => ({ api: "writeFile", kind: "write", summary: path, detail: {} });
   const asking = (path: string): { u: Ui; asked: Promise<Reply> } => { const u = new Ui({ input: "", open: true }); u.tui.prompter.enter();
     return { u, asked: u.tui.prompter.ask(write(path)) }; };
   const inTerminal = async (u: Ui): Promise<number> => { await until("a question asked in the terminal", () => u.tui.prompter.waiting().some(w => w.asking) &&

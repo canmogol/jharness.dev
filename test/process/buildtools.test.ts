@@ -46,7 +46,7 @@ beforeEach(async () => {
   net = await TestProxy.open(await boxOf(ws, home), temp(), bus);
   ops = await make();
 });
-afterEach(() => { net.close(); userHomeForTests(null); cleanUp(); });
+afterEach(async () => { await net.close(); userHomeForTests(null); cleanUp(); });
 
 const put = (path: string, text: string | object): string => file(`${ws}/${path}`, typeof text === "string" ? text : JSON.stringify(text)),
   has = (path: string): boolean => existsSync(`${ws}/${path}`), text = (path: string): string => readFileSync(`${ws}/${path}`, "utf8");

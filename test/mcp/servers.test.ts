@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { copyFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as settings } from "../../src/config/mcpsettings.ts";
-import { from, type Obj } from "../../src/config/jsonread.ts";
+import { from } from "../../src/config/jsonread.ts";
 import { EventBus, toLine, type Event } from "../../src/events/bus.ts";
 import { plain, write, type Exact, type Fields } from "../../src/events/json.ts";
 import { memoryLimitForTests } from "../../src/events/memorylimit.ts";
@@ -50,7 +50,7 @@ describe("servers in the sandbox", () => {
     expect(events.filter(e => e.type === "process.completed").length).toBe(events.filter(e => e.type === "process.started").length);
     for (const e of events) for (const secret of [SECRET, proxy.password]) expect(toLine(e)).not.toContain(secret);
   }
-  const parse = (servers: Fields): ReturnType<typeof settings> => settings(from({ servers }) as Obj, "test");
+  const parse = (servers: Fields): ReturnType<typeof settings> => settings(from({ servers }), "test");
   const python = (ws: string, more: Fields = {}): Fields => ({ command: "python3", args: ["-I", ws + "/server.py"], ...more });
   const connected = (events: Event[]): Fields[] => events.filter(e => e.type === "mcp.connected").map(e => e.body);
 

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Fields } from "../../src/events/json.ts";
 import { inSlices } from "../../src/events/slices.ts";
 import { charset, lenient, leniently } from "../../src/host/charsets.ts";
 import * as Plain from "../../src/host/plainfiles.ts";
@@ -17,8 +18,8 @@ async function reading<T>(content: string | Uint8Array, f: (o: ReturnType<typeof
   using o = Plain.openForReading(top, path);
   return await f(o);
 }
-const text = (content: string | Uint8Array, options: object): Promise<string> => reading(content, f => { Reads.checkTextOptions(options as {}); return Reads.text(f, "f.txt", options as {}); });
-const bytes = (content: string | Uint8Array, options: object = {}): Promise<Reads.BytesResult> => reading(content, f => { Reads.checkByteOptions(options as {}); return Reads.bytes(f, "f.bin", options as {}); });
+const text = (content: string | Uint8Array, options: object): Promise<string> => reading(content, f => { Reads.checkTextOptions(options as Fields); return Reads.text(f, "f.txt", options as Fields); });
+const bytes = (content: string | Uint8Array, options: object = {}): Promise<Reads.BytesResult> => reading(content, f => { Reads.checkByteOptions(options as Fields); return Reads.bytes(f, "f.bin", options as Fields); });
 
 // Spec 061. The original asks these of api.readFile and api.readBytes; whoever ports HostApi asks them again there.
 describe("reads", () => {

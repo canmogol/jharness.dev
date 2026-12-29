@@ -59,9 +59,9 @@ let expected = 0, unexpected = 0, calls = 0, differ = 0, refused = 0, changes = 
 const kinds = new Map<string, number>();
 /** An intended difference: the question about an edit whose old text is half an emoji shows no change in the original. */
 const withoutDiff = (l: string): string => l.replace(/^(asked \S+ editFile write .*"diff":").*"\}$/, "$1\"}");
-for (let [i, a] of own.entries()) {
+for (const [i, ours] of own.entries()) {
   const q = questions[i];
-  let b = java[i]!;
+  let a = ours, b = java[i]!;
   if (q.calls.some((c: unknown[]) => c[0] === "editFile" && typeof c[2] === "string" && !c[2].isWellFormed())) [a, b] = [a.map(withoutDiff), b.map(withoutDiff)];
   calls += q.calls.length;
   refused += a.filter((l: string) => l.startsWith('= {"error"')).length;

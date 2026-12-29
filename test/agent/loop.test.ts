@@ -383,6 +383,7 @@ describe("PriceTierCompactionTest", () => {
     expect(isSummary(s, 3), "it waits for a tenth of the window").toBeFalse();
   });
   test("aModelSwitchClearsTheTiersTry", async () => {
+    // eslint-disable-next-line prefer-const -- the class below uses it before it is there
     let loop: AgentLoop;
     class Switching extends ReplayProvider {
       override async stream(r: ChatRequest, onDelta: OnDelta): Promise<ChatReply> {

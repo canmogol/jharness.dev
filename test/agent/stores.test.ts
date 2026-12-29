@@ -736,6 +736,7 @@ test("a skill's helpers.js that is a link isn't removed", async () => {
 test("who asks while the files are read gets what they are after that", async () => {
   let now = 1;
   const begun = Promise.withResolvers<void>();
+  // eslint-disable-next-line require-yield -- a stamp that takes one step
   const w = new Watched<number>(function* () { return String(now); }, function* () {
     const was = now;
     begun.resolve();

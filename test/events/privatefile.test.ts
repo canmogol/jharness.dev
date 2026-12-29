@@ -15,7 +15,7 @@ test("sessions that change the user's files at the same moment lose nothing", as
   const home = temp(), ws = dir(home, "ws"), n = 15, all = [0, 1, 2, 3].map(i => Bun.spawn([process.execPath, join(import.meta.dir, "answers.probe.ts"), home, ws,
     String(i)], { stdin: "pipe", stdout: "pipe", stderr: "inherit" }));
   for (const p of all) expect(new TextDecoder().decode((await p.stdout.getReader().read()).value)).toBe("open\n");
-  for (const p of all) { p.stdin.write("go"); await p.stdin.end(); }
+  for (const p of all) { void p.stdin.write("go"); await p.stdin.end(); }
   expect(await Promise.all(all.map(p => p.exited))).toEqual([0, 0, 0, 0]);
   for (let i = 0; i < 60; i++)
     expect(readFileSync(`${home}/.jharness/projects/p${i}/a/b/history`, "utf8").match(/line \d/g)?.sort()).toEqual(["line 0", "line 1", "line 2", "line 3"]);

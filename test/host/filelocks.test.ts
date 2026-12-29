@@ -11,7 +11,7 @@ describe("the lock of files", () => {
     expect(order.length).toBe(8);
     // Whoever has a file has it alone.
     const with12 = order.filter(n => n === "1" || n === "2");
-    expect(with12[0]).toBe(with12[1]!);
+    expect(with12[0]).toBe(with12[1]);
   }, 5000);
   test("a wait ends with its run, and its turn goes to the next one", async () => {
     const first = await lock(["/b"], on), stop = new AbortController(), given = lock(["/a", "/b", "/c"], stop.signal), next = lock(["/a", "/b"], on);

@@ -199,7 +199,7 @@ describe("TuiLiveTest", () => {
       return true;
     }, exit]);
     await u.run({ replies: ["Read."] });
-    expect(shown[0]).toBe(shown[1]!);
+    expect(shown[0]).toBe(shown[1]);
   });
   test("a notice above the prompt breaks between words", async () => {
     const u = live((u, settled) => ["first\r", running(u), "please also look at the tests\r", u.shows("▸ queued"), lets(u), u.shows("Second done."), settled,

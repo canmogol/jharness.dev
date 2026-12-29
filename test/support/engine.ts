@@ -12,7 +12,7 @@ export function engine(limits: Partial<Limits> = {}, values: Record<string, stri
   const events: Event[] = [], bus = new EventBus("s-test");
   bus.subscribe(x => { events.push(x); });
   const profile: EngineProfile = { name: "main", values, limits: { ...PROFILES.main, ...limits } };
-  return { e: new AgentEngine("main", profile, bus, () => ({ agent: "main", turn: 1 }), { program: ENGINE, cgroup: "none", ...o } as Options), events, types: () => events.map(x => x.type) };
+  return { e: new AgentEngine("main", profile, bus, () => ({ agent: "main", turn: 1 }), { program: ENGINE, cgroup: "none", ...o }), events, types: () => events.map(x => x.type) };
 }
 /** Answers stat and readFile from a few made-up files, and refuses the rest. */
 export const files: Host = (method, [path]) => JSON.stringify(

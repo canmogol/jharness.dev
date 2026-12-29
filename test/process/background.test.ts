@@ -31,14 +31,14 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   for (const o of open) await o.close();
-  net.close();
+  await net.close();
 });
 async function make(o: ToolSetup): Promise<BuildOperations> {
   const { ops } = await tools({ ws, home, sandbox: net.sandbox, events, ...o });
   open.push(ops);
   return ops;
 }
-const bodies = (type: string): Fields[] => events.filter(e => e.type === type).map(e => e.body as Fields);
+const bodies = (type: string): Fields[] => events.filter(e => e.type === type).map(e => e.body);
 
 describe("BackgroundProcessesTest", () => {
   let ops: BuildOperations, port: number, exited: string[];

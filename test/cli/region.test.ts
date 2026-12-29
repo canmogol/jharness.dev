@@ -180,6 +180,7 @@ describe("the whole UI", () => {
   const AGENT = '{"description":"Reviews code"}';
   /** The screen as the terminal plays it while it runs, with what `at` does to it once. */
   const played = async (keys: (u: Ui, vt: () => Vt, settled: () => boolean) => Key[], replies: readonly string[]): Promise<Vt> => {
+    // eslint-disable-next-line prefer-const -- the keys ask for it before it is there
     let vt!: Vt;
     const u: Ui = new Ui({ columns: 80, rows: 20, keys: keys(new Proxy({} as Ui, { get: (_, k) => Reflect.get(u, k, u) as unknown }), () => vt,
       () => settled()) }), settled = u.settled();

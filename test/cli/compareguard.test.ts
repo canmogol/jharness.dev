@@ -31,7 +31,7 @@ describe("compare/tui", () => {
     chmodSync(program, 0o700);
     for (const [what, c] of Object.entries(bad)) {
       expect(refusal(c), what).not.toBeNull();
-      for (const name of ["o", "p"] as const) expect(runs.run(c, "guard" + process.pid, { name, program }), `${what}, ${name}`).rejects.toThrow(
+      for (const name of ["o", "p"] as const) await expect(runs.run(c, "guard" + process.pid, { name, program }), `${what}, ${name}`).rejects.toThrow(
         "this case may not run");
     }
     expect(existsSync(ran)).toBe(false);

@@ -198,9 +198,9 @@ function acts(): Session[] {
 interface Ran { code: number; out: string; err: string }
 type Side = (args: readonly string[]) => Promise<Ran>;
 const java = Bun.spawn(["java", OWN_HOME, "--enable-native-access=ALL-UNNAMED", "-Dpolyglot.engine.WarnInterpreterOnly=false", "-cp", classes, "dev.jharness.cli.Runner"],
-  { stdin: "pipe", stdout: "pipe", stderr: Bun.file(join(out, "java.err")), env: process.env as Record<string, string> });
+  { stdin: "pipe", stdout: "pipe", stderr: Bun.file(join(out, "java.err")), env: process.env });
 const lines = (async function* () { let kept = ""; const d = new TextDecoder(); for await (const c of java.stdout) { kept += d.decode(c, { stream: true }); const all = kept.split("\n"); kept = all.pop()!; yield* all; } })();
-const original: Side = async args => { java.stdin.write(JSON.stringify(args) + "\n"); await java.stdin.flush(); const { value, done } = await lines.next(); if (done) throw new Error("the original ended; see java.err"); return JSON.parse(value) as Ran; };
+const original: Side = async args => { void java.stdin.write(JSON.stringify(args) + "\n"); await java.stdin.flush(); const { value, done } = await lines.next(); if (done) throw new Error("the original ended; see java.err"); return JSON.parse(value) as Ran; };
 const port: Side = async args => {
   let o = "", e = "";
   forgetReported();
@@ -251,7 +251,7 @@ const inTree = (d: string): string[] => fs.existsSync(d) ? (fs.readdirSync(d, { 
 /** A body log with neighbouring answers in the order of their requests: the questions for a model's context go out at once, and their answers come as they come. */
 function inOrder(log: string): string {
   const body = (l: string): number => l.startsWith('{"kind":"response"') ? Number(/"id":"<body (\d+)>"/.exec(l)?.[1] ?? 0) : 0, all = log.split("\n");
-  for (let i = 0, j = 0; i < all.length; i = Math.max(j, i + 1)) {
+  for (let i = 0, j: number; i < all.length; i = Math.max(j, i + 1)) {
     for (j = i; j < all.length && body(all[j]!) > 0; j++);
     all.splice(i, j - i, ...all.slice(i, j).sort((x, y) => body(x) - body(y)));
   }
@@ -365,7 +365,7 @@ for (const [i, s] of sessions.entries()) {
   compared++;
   if (s.steps.length > 1) { crossed++; show("cross", differences(a, await play(s, g.below(2) === 0 ? [original, port] : [port, original]))); }
 }
-java.stdin.end();
+await java.stdin.end();
 await java.exited;
 await server.stop(true);
 fs.rmSync(tree, { recursive: true, force: true });

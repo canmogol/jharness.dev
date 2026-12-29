@@ -217,7 +217,7 @@ for (let i = 0; i < 1500 * k; i++) {
   const [name] = g.of(ALL), at = join(tmp, String(i)), d = JSON.parse(T.defaultText(name)) as { operations: Record<string, unknown>; fields: Record<string,
     unknown> };
   for (const part of [d.operations, d.fields]) for (const x of Object.keys(part ?? {})) if (chance(5)) delete part[x];
-  for (let n = g.below(3); n > 0; n--) changed(d as Node as Record<string, unknown>);
+  for (let n = g.below(3); n > 0; n--) changed(d);
   const text = chance(8) ? T.defaultText(name) : chance(20) ? damaged(JSON.stringify(d)) : JSON.stringify(d, null, chance(2) ? 2 : 0), missing = chance(20);
   mkdirSync(join(at, ".jharness/tools"), { recursive: true });
   const file = join(at, ".jharness/tools", name + ".json");
