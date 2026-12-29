@@ -1,0 +1,13 @@
+# Tasks 249 — Code checks for TypeScript
+
+Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-29
+
+- [ ] T001 The rules, and the findings in `src` fixed or answered (AC-01, AC-02, AC-05)
+- [ ] T002 The findings in `test`, `compare` and `scripts` (AC-01, AC-05)
+- [ ] T003 What each module may do, as lint rules, with the 22 planted ways (AC-03, AC-04)
+- [ ] T004 Unused exports: the script, its list, and what it finds taken out (AC-06)
+- [ ] T005 The page's fields against the contract (AC-07)
+- [ ] T006 CI, one local command, testing docs, roadmap (AC-01, AC-09)
+- [ ] T007 The whole suite on Linux and macOS, and the benchmarks (AC-08)
+- [ ] T008 Independent review, its findings answered in `spec.md`
+- [ ] T009 CI on all systems
