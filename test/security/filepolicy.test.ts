@@ -1,13 +1,14 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { closeSync, openSync, readFileSync, statSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { closeSync, linkSync, openSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { userInfo } from "node:os";
-import { dirname } from "node:path";
+import { dirname, relative } from "node:path";
 import { BUILT_IN, DenyList, IGNORE_CASE } from "../../src/security/denylist.ts";
 import { FilePolicy, saveHint, type PolicyOptions } from "../../src/security/filepolicy.ts";
 import { envHidden, PATHS as HIDDEN } from "../../src/security/hiddenhome.ts";
+import { diskForTests } from "../../src/events/files.ts";
 import * as P from "../../src/events/paths.ts";
 import { TrustStore } from "../../src/security/truststore.ts";
-import { Workspace } from "../../src/security/workspace.ts";
+import { checkLength, Workspace } from "../../src/security/workspace.ts";
 import { CALLS, ask, cleanUp, dir, everyCallRefused, exists, file, forAll, type Gen, link, MAC, refusal, refused, SecondPath, temp } from "../support/help.ts";
 
 afterEach(cleanUp);
@@ -845,4 +846,182 @@ describe("rules that no other test would miss", () => {
     for (const x of ["node_modules/p/.git", "node_modules/p/.git/config"]) refused(() => p.delete(x), x, "git's own data");
   });
   test("a NUL never reaches the disk", () => refused(() => new Workspace(temp()).resolve("a\0b"), "NUL", "NUL character"));
+});
+
+describe("rules that only these tests ask about", () => {
+  let t: string, ws: string, docs: string, home: string;
+  beforeEach(() => {
+    t = temp();
+    [ws, docs, home] = [dir(t, "ws"), dir(t, "docs"), dir(t, "home")];
+    file(ws + "/App.java");
+    file(docs + "/guide.md");
+  });
+  test("a workspace is a folder that is there", () => {
+    expect(() => new Workspace(ws + "/App.java")).toThrow(`workspace ${ws}/App.java is not a folder`);
+    expect(() => new Workspace(ws + "/none")).toThrow(`workspace ${ws}/none does not exist`);
+  });
+  test("a path longer than any system takes is refused by its bytes, before anything is made of it", () => {
+    const w = new Workspace(ws);
+    for (const x of ["a".repeat(4096), "\u00e9".repeat(2048)]) checkLength(x);
+    for (const x of ["a".repeat(4097), "\u00e9".repeat(2048) + "a"]) {
+      refused(() => w.resolve(x), "long", "the path has 4097 bytes; the longest path there is has 4096");
+      everyCallRefused(policyOf(ws), x, "4097 bytes");
+    }
+  });
+  test("a refusal says what is wrong with the path", () => {
+    const w = new Workspace(ws);
+    link(t + "/alias", ws);
+    link(ws + "/out", docs);
+    link(ws + "/dangling", t + "/nope");
+    for (const [x, says] of [["../docs/guide.md", "../docs/guide.md is outside the workspace"],
+      ["out/guide.md", "out/guide.md leads outside the workspace through a symlink"],
+      ["dangling", "dangling goes through a broken symlink"],
+      // A link from outside that leads in is no path of the workspace either.
+      [t + "/alias/App.java", t + "/alias/App.java is outside the workspace"]] as const) expect(refusal(() => w.resolve(x), x), x).toBe(says);
+    const p = policyOf(ws, { home });
+    expect(refusal(() => p.delete("."), "delete .")).toBe(". is the workspace itself, which the agent can't delete");
+  });
+  test("only a read of an absolute path outside says how to get its folder mounted", () => {
+    link(ws + "/out", docs);
+    const p = policyOf(ws, { home }), hint = "api.requestMount(", says = (x: string): string => refusal(() => p.read(x), x);
+    expect(says(docs + "/guide.md")).toStartWith(docs + "/guide.md is outside the workspace and every mount; if the task needs that folder, " + hint);
+    for (const x of ["../docs/guide.md", ws + "/out/guide.md", ws + "/a\0"]) expect(says(x), x).not.toContain(hint);
+    expect(refusal(() => p.write(docs + "/guide.md"), "write")).not.toContain(hint);
+  });
+  test("a relative path is the workspace's, also when the program runs in a mounted folder that has such a file", () => {
+    const here = realpathSync(process.cwd()), x = relative(here, realpathSync(import.meta.path)), p = policyOf(ws, { mounts: [here], home });
+    expect(p.read(here + "/" + x).mounted).toBe(true);
+    expect(p.read(x)).toEqual({ path: ws + "/" + x, display: x, relative: x, mounted: false });
+    expect(p.write(x)).toEqual({ path: ws + "/" + x, display: x, relative: x, mounted: false });
+  });
+  test("a folder that holds what is hidden is itself listed and shown", () => {
+    file(home + "/.jharness/secrets");
+    file(home + "/.config/gh/hosts.yml");
+    const mounted = policyOf(ws, { mounts: [home], home }), above = policyOf(t, { home });
+    for (const x of [home, home + "/.config"]) {
+      expect(mounted.read(x).path).toBe(x);
+      hidden(mounted, x, false);
+    }
+    for (const x of ["home", "home/.config"]) {
+      expect(above.read(x).display).toBe(x);
+      hidden(above, x, false);
+    }
+    expect(above.keepsFolder("home/.config"), "what is in it is asked by itself").toBe(false);
+    expect(above.keepsFolder("home/.config/gh"), "the hidden folder").toBe(true);
+  });
+  test("a second name for a credential file is an ordinary file", () => {
+    linkSync(file(home + "/.netrc"), ws + "/netrc.txt");
+    const p = policyOf(ws, { home });
+    expect(p.read("netrc.txt").display).toBe("netrc.txt");
+    hidden(p, "netrc.txt", false);
+  });
+  test("a credential folder whose real path the disk won't say is hidden by its name", () => {
+    file(home + "/.aws/credentials");
+    diskForTests(p => p, p => { if (p.startsWith(home + "/.aws")) throw new Error("no answer"); return realpathSync.native(p); });
+    try {
+      const p = policyOf(home, { home });
+      hidden(p, ".aws/credentials", true);
+      hidden(p, "notes.txt", false);
+      refused(() => p.read(".aws/credentials"), "read");
+    } finally { diskForTests(null); }
+  });
+  test("the places that are hidden in a workspace are those below it", () => {
+    const names = (at: string): string[] => policyOf(at, { home, envHidden: [t + "/keys", ws + "/keys"] }).hiddenPlaces().sort();
+    expect(names(home)).toEqual(HIDDEN.map(x => P.resolve(home, x)).sort());
+    expect(names(ws)).toEqual([ws + "/keys"]);
+    expect(names(docs)).toEqual([]);
+    // A workspace that is such a place: its files are refused one by one.
+    const ssh = dir(home, ".ssh");
+    expect(names(ssh)).toEqual([]);
+    refused(() => policyOf(ssh, { home }).read("config"), "config", CREDENTIAL);
+  });
+  test("an absolute path is hidden as the workspace's, a mount's or anybody's", () => {
+    file(ws + "/target/classes/.env");
+    const p = policyOf(ws, { mounts: [docs], deny: ["/guide.md"], home });
+    for (const [x, is] of [[ws + "/target/classes/.env", false], [ws + "/.env", true], [ws + "/guide.md", true], [ws + "/src/guide.md", false],
+      [ws, false], [docs + "/guide.md", true], [docs + "/sub/guide.md", false], [docs + "/.env", true], [t + "/other/.env", true],
+      [t + "/other/guide.md", false], ["/", false]] as const)
+      expect(p.hiddenAt(x), x).toBe(is);
+    // An absolute one gets no exemption for a build folder, nor one with an empty name in it.
+    for (const x of [ws + "/target/classes/.env", "target//classes/.env", t + "/other/.env"]) hidden(p, x, true);
+    hidden(p, "/", false);
+  });
+  test("only what is in the workspace is followed on the disk, and only its real form there counts", () => {
+    link(t + "/loop", t + "/loop");
+    link(ws + "/loop", ws + "/loop");
+    dir(t, "secrets/d");
+    link(ws + "/lnk", t + "/secrets");
+    link(ws + "/self", ws);
+    const p = policyOf(ws, { deny: ["secrets/**"], home });
+    hidden(p, "loop", true);
+    for (const x of [t + "/loop", t + "/plain.txt", ws, ".", "self", "lnk/d", "lnk"]) hidden(p, x, false);
+    for (const x of ["lnk/d", "lnk"]) refused(() => p.read(x), x, "leads outside");
+  });
+  test("a name that no disk holds keeps the build folder it would be in", () => {
+    dir(ws, "target");
+    const p = policyOf(ws, { home });
+    for (const x of ["target/a\ud800", "target/a\0"]) expect(p.keepsFolder(x), JSON.stringify(x)).toBe(true);
+    expect(p.keepsFolder("target/a.key")).toBe(false);
+  });
+  test("a file named as a build folder opens nothing", () => {
+    file(ws + "/app/target");
+    const p = policyOf(ws, { home });
+    refused(() => p.write("app/target/x.key"), "write", "deny list");
+    expect(p.givenInBuildFolder("app/target")).toBe(false);
+  });
+  // A path that starts as the root does, or is as long, isn't in it for that.
+  test("a path given by another way than the root's name is in no build folder", () => {
+    for (const x of ["target/s.txt", "2/target/s.txt"]) file(ws + "/" + x);
+    dir(t, "wz/target");
+    dir(t, "ws2/target");
+    const p = policyOf(ws, { deny: ["/target/s.txt"], home });
+    expect(p.read(ws + "/target/s.txt").display).toBe("target/s.txt");
+    for (const x of ["target", "2/target"]) expect(p.givenInBuildFolder(ws + "/" + x), x).toBe(true);
+    for (const x of ["wz/target", "ws2/target", "ws2/../ws/target", "zz/../ws/target"]) expect(p.givenInBuildFolder(t + "/" + x), x).toBe(false);
+    refused(() => p.read(t + "/zz/../ws/target/s.txt"), "..", "deny list");
+  });
+  // A search asks for each of its results.
+  test("the disk is asked about the folders above a result once for each folder, and about the homes once a second", () => {
+    const x = Array.from({ length: 30 }, (_, i) => "d" + i).join("/"), p = policyOf(ws, { home });
+    for (const last of ["a", "b"]) dir(ws, x, last);
+    let looks = 0;
+    const count = (path: string): number => { looks = 0; hidden(p, path, false); return looks; }, clock = spyOn(performance, "now").mockReturnValue(5000);
+    diskForTests(at => { looks++; return at; });
+    try {
+      const homes = count(x + "/a/1"), folder = count(x + "/b/1"), again = count(x + "/b/2");
+      expect(homes - folder, "each hidden place").toBeGreaterThan(HIDDEN.length);
+      expect(folder - again, "each folder on the way").toBeGreaterThanOrEqual(30);
+      clock.mockReturnValue(5999);
+      expect(count(x + "/b/3")).toBe(again);
+      clock.mockReturnValue(6001);
+      expect(count(x + "/b/4"), "a second later").toBe(homes);
+    } finally {
+      diskForTests(null);
+      clock.mockRestore();
+    }
+  });
+  describe("where the disk shows a folder at two paths", () => {
+    let top: string, second: SecondPath;
+    const start = (known: boolean): void => { top = temp(); second = new SecondPath(top, known); };
+    afterEach(() => second.close());
+    test("a hidden folder that lies nowhere near a home is known by what the disk says it is", () => {
+      start(false);
+      file(top + "/keys/token");
+      second.show();
+      const at = second.of(top + "/keys"), p = policyOf(ws, { mounts: [at], home, envHidden: [top + "/keys"] });
+      refused(() => p.read(at + "/token"), "read", CREDENTIAL);
+      hidden(p, at + "/token", true);
+    });
+    test("a path that starts with a name macOS keeps for itself says so, and is compared with nothing", () => {
+      start(true);
+      const p = policyOf(ws, { home }), says = "starts with a name macOS keeps for itself";
+      for (const x of ["/.nofollow" + ws + "/App.java", "/.VOL/1/2"]) {
+        expect(refusal(() => new Workspace(ws).resolve(x), x)).toBe(`${x} ${says}; use the plain path`);
+        refused(() => p.jharnessFolder(x, false), x, says);
+        refused(() => p.credential(x, true), x, says);
+        hidden(p, x, true);
+      }
+      expect(() => policyOf(ws, { home: "/.nofollow" + home })).toThrow(`the home folder /.nofollow${home} ${says}; use the plain path`);
+    });
+  });
 });
