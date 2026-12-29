@@ -9,6 +9,7 @@ fails, so that it isn't forgotten: a fix in Bun reaches our users only with a bu
 Exit code: 0, or 1 when a newer one has been out for that long.
 """
 import datetime
+import http.client
 import json
 import os
 import re
@@ -42,6 +43,10 @@ def newer(releases, own):
 
 def told(own, releases, today):
     """What to say, as (Markdown, a warning or None, whether it fails)."""
+    if all(number(r.get("tag_name")) != number(own) for r in releases):
+        # The list goes back 100 releases. Without ours in it nothing was compared: other tags, or a very old Bun.
+        text = f"Bun's releases don't name {own}, which the programs are built with, so nobody knows whether a newer one is out."
+        return f"## Bun\n\n{text}\n", text, False
     after = newer(releases, own)
     if not after:
         return f"## Bun\n\nThe programs are built with Bun {own}, the newest.\n", None, False
@@ -72,7 +77,7 @@ def main():
     try:
         releases = ask()
         text, warning, late = told(own, releases, datetime.date.today())
-    except (OSError, ValueError, AttributeError, TypeError) as e:
+    except (OSError, http.client.HTTPException, ValueError, AttributeError, TypeError) as e:
         text, warning, late = f"## Bun\n\nThe programs are built with Bun {own}. Its releases couldn't be read: {e}\n", f"Bun's releases couldn't be read: {e}", False
     print(text)
     if warning:

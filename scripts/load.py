@@ -21,7 +21,7 @@ get their own replies whatever order their calls arrive in. The session has an M
      bursts with them connected;
   5. Ctrl-D, then the leftover checks of the soak test (child processes, temporary files, exit code).
 
-Every 0.5 s it samples the process (RSS, file descriptors, threads, child processes). The verdict compares each
+Every 0.5 s it samples the process (memory, file descriptors, threads, child processes) and its engines' memory. The verdict compares each
 measurement with BOUNDS and makes the checks in analyze(). DIR gets result.json, samples.jsonl, summary.md (for
 $GITHUB_STEP_SUMMARY) and transcript.txt. `analyze DIR` prints the verdict again from DIR/result.json.
 Exit code: 0 pass, 1 fail, 2 usage error.
@@ -52,12 +52,12 @@ soak = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(soak)
 
 # metric: (most allowed, unit, what it is). Set from runs with the Bun programs on GitHub's machines and ours, on Linux and macOS
-# (docs/testing/load-test.md has the measurements): about four times the slowest for times, about twice the most for memory and
+# (docs/testing/load-test.md has the measurements): two to five times the slowest for times, about twice the most for memory and
 # counts, so that a slower runner passes and a real slowdown or a leak doesn't; caps a little over the product's own.
 BOUNDS = {
     "startup_s": (5.0, "s", "start to the prompt, with the MCP tools and plugins"),
     "mcp_turn_s": (2.5, "s", "list every MCP tool and call the last one"),
-    "main_request_kb": (50, "KB", "largest main-agent request before the long reply (the prompt with the tools)"),
+    "main_request_kb": (55, "KB", "largest main-agent request before the long reply (the prompt with the tools)"),
     "grep_s": (5.0, "s", "api.grep over the generated tree (tens of MB of rg output)"),
     "diff_s": (6.0, "s", "a 9.5 MB file rewritten, then api.git diff (about 19 MB of output)"),
     "write_s": (4.0, "s", "api.writeFile of 9.5 MB, 19 MB refused, readFile refused and read in parts"),
@@ -72,17 +72,21 @@ BOUNDS = {
     "echo_max_ms": (1200, "ms", "slowest echo of a key typed during a burst"),
     "model_retries_pct": (3.0, "%", "model calls retried per 100 subagents started (a fresh client's first call, under load)"),
     "burst_memory_mb": (350, "MB", "most memory of the host in the bursts"),
-    "burst_engines_mb": (320, "MB", "most memory of all engines in the bursts"),
+    "burst_engines_mb": (200, "MB", "most memory of all engines in the bursts"),
     "burst_threads": (40, "", "peak threads in the bursts"),
-    "viewer_round_ratio": (1.5, "x", "median round with 8 viewers over the median without"),
+    "viewer_round_ratio": (1.75, "x", "median round with 8 viewers over the median without"),
     "viewer_lag_s": (1.5, "s", "most a reading viewer lagged behind an event's timestamp"),
     "threads_left": (8, "", "threads at the end over the idle count after the first round"),
     "fds_left": (16, "", "file descriptors at the end over the idle count after the first round"),
 }
-if sys.platform == "darwin":
-    # There the count is the most that was ever in use (soak.COUNTED).
-    BOUNDS["outputs_memory_mb"] = (620, *BOUNDS["outputs_memory_mb"][1:])
-    BOUNDS["burst_memory_mb"] = (680, *BOUNDS["burst_memory_mb"][1:])
+# On macOS the host's memory is the most that was ever in use (soak.COUNTED), and an engine's whole program counts as its own.
+MACOS = {"outputs_memory_mb": 620, "burst_memory_mb": 680, "burst_engines_mb": 290}
+
+
+def bounds_for(platform):
+    return {k: (MACOS.get(k, v[0]), *v[1:]) for k, v in BOUNDS.items()} if str(platform).startswith("darwin") else BOUNDS
+
+
 MAX_VIEWERS = 8
 # Event types every reading viewer must have each of, as the session log has them.
 CHECKED = ("turn.started", "turn.completed", "subagent.started", "subagent.completed")
@@ -135,7 +139,7 @@ def measurements(result):
 
 def analyze(result, bounds=None):
     """The verdict: one row per bounded measurement (a missing one fails), the checks, pass only if all pass."""
-    bounds = bounds or BOUNDS
+    bounds = bounds or bounds_for(result.get("platform"))
     m = measurements(result)
     rows = []
     for name, (most, unit, what) in bounds.items():

@@ -2183,6 +2183,18 @@ async function withSafari(url, shot, timeout, existing) {
   }
 }
 
+/**
+ * Removes a folder. A killed `jharness view` or session may still be writing its last file: that must not fail a passed run. Each try is from the start, as
+ * Node's own retries only try the folder again, and not what has come into it since.
+ */
+async function removed(folder) {
+  for (let left = 50; ; left--) {
+    try { fs.rmSync(folder, { recursive: true, force: true }); return; }
+    catch (e) { if (left === 0 || e.code !== "ENOTEMPTY") throw e; }
+    await new Promise(r => setTimeout(r, 200));
+  }
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const want = check => !args.only || args.only.includes(check);
@@ -2544,8 +2556,7 @@ async function main() {
     failed = true;
   } finally {
     if (view) view.child.kill();
-    // A killed `jharness view` or session may still be writing its last file; retry rather than fail a passed run.
-    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removed(tmp);
   }
   process.exit(failed ? 1 : 0);
 }

@@ -6,7 +6,7 @@ Usage:
   soak.py analyze DIR
 
 `run` starts the TUI in a pseudo-terminal with recorded model replies (--replay) and sends turn
-after turn until M minutes (default 3) or N turns have passed. The turns cycle through JS runs, file writes and reads,
+after turn until M minutes (default 5) or N turns have passed; a run by minutes goes on until 600 turns, for twice its time at most. The turns cycle through JS runs, file writes and reads,
 listFiles and grep (rg), git (add, commit, status, log), api.http to a local server through the egress proxy, a
 foreground subagent, an MCP server's tool, and a reply with no code; every K turns (default 25) /clear empties the
 conversation, so its expected growth doesn't hide a leak. Every S seconds (default 5) it samples the process's
@@ -14,7 +14,7 @@ own memory, open file descriptors, threads and child processes (Linux: /proc; ma
 log's size and the size of JHarness's temporary folder. Then it quits with Ctrl-D.
 
 The verdict: over the second half of the run (the first is warm-up) a least-squares slope per 100 turns is fitted to
-each metric; a metric fails when its slope is over the bound in BOUNDS *and* it grew by more than the bound's floor
+each metric; a metric fails when its slope is over its bound in BOUNDS *and* it grew by more than the bound's floor
 over that half, so noise in a short run doesn't fail it. The run also fails on a turn that didn't finish, a JS step or
 model call that failed, a non-zero exit, a child process left running or a file left in the temporary folder.
 
@@ -43,23 +43,35 @@ import time
 # from runs with the Bun programs on Linux and macOS, healthy ones and one that keeps 32 KB a turn (docs/testing/soak-test.md).
 BOUNDS = {
     "live_kb": (2048, 4096, "KB"),
-    # On macOS this is the most that was ever in use, which goes on growing for longer (COUNTED).
-    "memory_kb": (16384, 32768, "KB") if sys.platform == "darwin" else (6144, 16384, "KB"),
+    "memory_kb": (6144, 16384, "KB"),
+    "engines_kb": (1024, 16384, "KB"),
     "fds": (2.0, 10, ""),
     "threads": (1.0, 8, ""),
     "children": (0.5, 2, ""),
     "tmp_bytes": (65536, 1048576, "B"),
     "tmp_entries": (1.0, 4, ""),
 }
+
+
+def bounds_for(platform):
+    """On macOS memory_kb is the most that was ever in use, which goes on growing for longer (COUNTED)."""
+    return {**BOUNDS, "memory_kb": (16384, 32768, "KB")} if str(platform).startswith("darwin") else BOUNDS
+
+
 # The session log grows by design; it fails when the last quarter of the turns writes more per turn than this many
 # times the third quarter (and more than LOG_RATE_FLOOR bytes a turn).
 LOG_RATE_RATIO = 1.5
 LOG_RATE_FLOOR = 4096
 # Memory is judged by its lowest value in so many turns.
 LOWEST_OF = 25
-# Below this many samples or turns in the second half the run says nothing, and fails.
+# So many turns at least are warm-up: until then what is in use grows in a healthy session too.
+WARM_UP = 300
+# Below this many samples, turns or full collections after the warm-up the run says nothing, and fails.
 MIN_WINDOW_SAMPLES = 6
-MIN_WINDOW_TURNS = 30
+MIN_WINDOW_TURNS = 200
+MIN_COLLECTIONS = 8
+# What such a verdict needs: a run by minutes goes on until then, for at most twice its time.
+ENOUGH_TURNS = 600
 KINDS = ["files", "git", "http", "subagent", "mcp", "compute", "text"]
 TURN_TIMEOUT = 120.0
 MAX_TURNS_PER_SECOND = 10
@@ -81,10 +93,10 @@ def slope(xs, ys):
 
 
 def second_half(samples):
-    """The samples taken once half the run's turns had passed: the warm-up is the first half."""
+    """The samples taken after the warm-up: the first half of the run's turns, and WARM_UP at least."""
     if not samples:
         return []
-    mid = samples[-1]["turns"] / 2.0
+    mid = max(samples[-1]["turns"] / 2.0, WARM_UP)
     return [s for s in samples if s["turns"] >= mid]
 
 
@@ -99,6 +111,7 @@ def lowest(window, name):
 
 
 def check_metric(name, window, bound, floor):
+    window = [s for s in window if s[name] is not None]
     points = lowest(window, name) if name in ("live_kb", "memory_kb") else [(s["turns"], s[name]) for s in window]
     xs = [p[0] for p in points]
     ys = [p[1] for p in points]
@@ -139,18 +152,19 @@ def log_rate(samples):
 
 def analyze(samples, result, bounds=None):
     """The verdict: one row per metric, the exit checks, and pass only if every row and check passes."""
-    bounds = bounds or BOUNDS
+    bounds = bounds or bounds_for(result.get("platform"))
     window = second_half(samples)
     rows = []
     enough = len(window) >= MIN_WINDOW_SAMPLES and window and window[-1]["turns"] - window[0]["turns"] >= MIN_WINDOW_TURNS
     if enough:
         for name, (bound, floor, _) in bounds.items():
-            if all(s.get(name) is not None for s in window):
+            if all(name in s for s in window) and any(s[name] is not None for s in window):
                 rows.append(check_metric(name, window, bound, floor))
         rows.append(log_rate(samples))
     checks = {
-        "enough samples": bool(enough),
-        "every metric measured": all(s.get(name) is not None for s in window for name in bounds),
+        f"enough samples, and {MIN_WINDOW_TURNS} turns after the first {WARM_UP}": bool(enough),
+        "every metric measured": all(name in s and (s[name] is not None or name == "live_kb") for s in window for name in bounds),
+        "enough full collections": "live_kb" not in bounds or sum(s.get("live_kb") is not None for s in window) >= MIN_COLLECTIONS,
         "every turn finished": result.get("turns_done", 0) >= result.get("turns_sent", 1) and not result.get("stuck"),
         "no failed step or model call": result.get("step_errors", 0) == 0 and result.get("model_errors", 0) == 0,
         "every http turn reached the server": result.get("http_hits", 0) >= result.get("http_turns", 0),
@@ -175,7 +189,7 @@ def summary(verdict, result, samples):
     lines = [f"## Soak test ({result.get('platform', '?')}): {'pass' if verdict['pass'] else 'FAIL'}", ""]
     last = samples[-1] if samples else {}
     lines.append(f"{result.get('turns_done', 0)} turns in {fmt(round(last.get('t', 0) / 60.0, 1))} min, "
-                 f"{len(samples)} samples; slopes fitted over the second half (turn {fmt(second_half(samples)[0]['turns']) if samples else '-'} on).")
+                 f"{len(samples)} samples; slopes fitted after the warm-up (turn {fmt(second_half(samples)[0]['turns']) if second_half(samples) else '-'} on).")
     lines += ["", "| Metric | Start of window | End | Slope per 100 turns | Bound (floor) | Result |", "| --- | --- | --- | --- | --- | --- |"]
     for r in verdict["rows"]:
         if r["metric"] == "log_bytes":
@@ -262,35 +276,37 @@ def temp_left(jtmp, session_tmp):
 
 
 class Collections:
-    """What the collector leaves in use, from the log that BUN_JSC_logGC has the program write to its standard error: JavaScript's objects and
-    texts, and the buffers they hold. Exact, and the same on every system, where the memory of a process moves by megabytes for other reasons.
-    A process that the program starts, its guard, may write there too: the one that collects first and most is the program."""
+    """What full collections leave in use, from the log that BUN_JSC_logGC has the program write to its standard error: JavaScript's objects and
+    texts, and the buffers they hold. The same on every system, where the memory of a process moves by megabytes for other reasons. The many
+    collections of young objects only don't count: dead old ones are still in what they leave.
+    A collection that runs beside the program has its result some lines after its start. Should another process write there too, the one that
+    collects most is the program."""
 
-    LINE = re.compile(rb"\[GC<(0x[0-9a-f]+)>: START .*?=> (\d+)kb,")
+    LINE = re.compile(rb"\[GC<(0x[0-9a-f]+)>: (?:START .*?=> (Full|Eden)Collection|M )(?:.*=> (\d+)kb, p=)?")
 
     def __init__(self, path):
-        self.path, self.at, self.rest, self.seen, self.last = path, 0, b"", {}, None
+        self.path, self.at, self.rest, self.kind, self.seen = path, 0, b"", {}, {}
 
     def lowest(self):
-        """The least that a collection left since the last call, in KB; without one, what the last left; None before the first."""
+        """The least that a full collection left since the last call, in KB, or None when there was none."""
         with open(self.path, "rb") as f:
             f.seek(self.at)
             new = f.read()
         self.at += len(new)
         whole, _, self.rest = (self.rest + new).rpartition(b"\n")
         now = {}
-        for heap, left in self.LINE.findall(whole):
-            self.seen[heap] = self.seen.get(heap, 0) + 1
-            now.setdefault(heap, []).append(int(left))
-        main = max(self.seen, key=self.seen.get, default=None)
-        if now.get(main):
-            self.last = min(now[main])
-        return self.last
+        for heap, kind, left in self.LINE.findall(whole):
+            if kind:
+                self.kind[heap] = kind
+                self.seen[heap] = self.seen.get(heap, 0) + 1
+            if left and self.kind.get(heap) == b"Full":
+                now.setdefault(heap, []).append(int(left))
+        return min(now.get(max(self.seen, key=self.seen.get, default=None), []), default=None)
 
     def others(self):
         """What the program wrote there besides."""
         with open(self.path, "rb") as f:
-            return b"\n".join(x for x in f.read().split(b"\n") if x.strip() and b"GC" not in x).decode("utf-8", "replace")
+            return b"\n".join(x for x in f.read().split(b"\n") if x.strip() and not re.match(rb"\[GC<0x|GC END!", x)).decode("utf-8", "replace")
 
 
 def linux_status(pid):
@@ -645,7 +661,7 @@ def run(args):
         threading.Thread(target=sampler, daemon=True).start()
         deadline = start + args.minutes * 60
         turn = 0
-        while turn < max_turns and (args.turns or time.time() < deadline):
+        while turn < max_turns and (args.turns or time.time() < deadline or turn < ENOUGH_TURNS and time.time() < deadline + args.minutes * 60):
             if turn and turn % args.clear_every == 0:
                 cleared = log.cleared
                 if not send("/clear", lambda c=cleared: log.cleared > c):
@@ -694,8 +710,10 @@ def run(args):
         said = collections.others()
         if said:
             f.write("\n\n--- on its standard error ---\n" + said[-200000:] + "\n")
-    os.remove(gc_log)
-    return report(out, samples, result)
+    code = report(out, samples, result)
+    if code == 0:
+        os.remove(gc_log)
+    return code
 
 
 def report(out, samples, result):
@@ -716,7 +734,7 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="run the soak test")
     r.add_argument("binary")
-    r.add_argument("--minutes", type=float, default=3.0, help="how long to send turns (default 3)")
+    r.add_argument("--minutes", type=float, default=5.0, help="how long to send turns (default 5); longer, up to twice that, until there are enough for a verdict")
     r.add_argument("--turns", type=int, default=0, help="send this many turns instead of a time")
     r.add_argument("--out", help="an empty or new folder for the results (default: a new temporary one)")
     r.add_argument("--sample-every", type=float, default=5.0, help="seconds between samples (default 5)")

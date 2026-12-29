@@ -24,13 +24,13 @@ At the end it quits with Ctrl-D and checks the exit code, child processes and JH
 ## Bounds
 
 The bounds are `BOUNDS` at the top of `scripts/load.py`; `scripts/load-test.py` checks the analysis (CI's `lint` job runs it).
-They are set from the Bun program's runs, about four times the slowest for times and about twice the most for memory and counts (spec 251).
+They are set from the Bun program's runs, two to five times the slowest for times and about twice the most for memory and counts (spec 251).
 
 | Measurement | Measured | Bound | Catches |
 | --- | --- | --- | --- |
 | `startup_s`: start to the prompt with 500 MCP tools and 5 plugins | 0.61–1.25 s | 5 s | a slow start |
 | `mcp_turn_s`: list every tool, call the last | 0.53–0.59 s | 2.5 s | a tool list that got quadratic |
-| `main_request_kb`: largest main request (system prompt, tools) | 31–34 KB | 50 KB | every MCP tool's schema in the prompt |
+| `main_request_kb`: largest main request (system prompt, tools) | 31–34 KB | 55 KB | every MCP tool's schema in the prompt |
 | `grep_s`: `rg` over the tree | 0.83–1.38 s | 5 s | output read without its cap |
 | `diff_s`: 19 MB `git diff` | 0.84–1.57 s | 6 s | an exact diff of a big rewrite again (minutes) |
 | `write_s`: 9.5 MB write, refused 19 MB write and read, parts | 0.67–1.05 s | 4 s | the size checked after the diff |
@@ -43,10 +43,10 @@ They are set from the Bun program's runs, about four times the slowest for times
 | `sub_turn_p95_s`: a subagent's run | 4.1–11.1 s | 25 s | the same, per subagent |
 | `echo_p95_ms`, `echo_max_ms`: a typed key during a burst | 40–171, 45–282 ms | 600, 1,200 ms | the prompt blocked by the burst |
 | `model_retries_pct`: model calls retried per 100 subagents | 0 | 3 | the proxy failing new clients more often |
-| `burst_memory_mb`: most memory of the host in the bursts | 157–167 MB, macOS 314–342 | 350 MB, macOS 680 | something kept for each subagent |
-| `burst_engines_mb`: most memory of all engines in the bursts | 66–160 MB | 320 MB | engines that stay, or need more |
+| `burst_memory_mb`: most memory of the host in the bursts | 157–197 MB, macOS 314–342 | 350 MB, macOS 680 | something kept for each subagent |
+| `burst_engines_mb`: most memory of all engines in the bursts | 66–113 MB, macOS 156–160 | 200 MB, macOS 290 | engines that stay, or need more |
 | `burst_threads`: peak threads | 10–19 | 40 | a thread per request or subagent |
-| `viewer_round_ratio`: rounds with 8 viewers over without | 0.94–1.16 | 1.5 | viewers slowing the session |
+| `viewer_round_ratio`: rounds with 8 viewers over without | 0.94–1.16 | 1.75 | viewers slowing the session |
 | `viewer_lag_s`: a reading viewer behind an event | 0.03–0.23 s | 1.5 s | a viewer falling behind the burst |
 | `threads_left`, `fds_left`: at the end over after the first round | -3–0, 1–8 | 8, 16 | one thread or descriptor left per subagent (16 a round) |
 

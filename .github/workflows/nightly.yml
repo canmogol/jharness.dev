@@ -92,6 +92,7 @@ jobs:
             ${{ runner.temp }}/soak/result.json
             ${{ runner.temp }}/soak/summary.md
             ${{ runner.temp }}/soak/transcript.txt
+            ${{ runner.temp }}/soak/gc.log
           retention-days: 30
           if-no-files-found: ignore
 

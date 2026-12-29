@@ -29,7 +29,7 @@ The nightly soak and load tests still have the Java version's bounds. The Bun pr
 
 ## Design
 
-- **What is in use.** The soak test reads the collector's own log (`BUN_JSC_logGC`): what each collection leaves in use. A slow leak in JavaScript shows there exactly, on every system, while the memory of a process moves by megabytes for other reasons.
+- **What is in use.** The soak test reads the collector's own log (`BUN_JSC_logGC`): what each full collection leaves in use. A slow leak in JavaScript shows there on every system, while the memory of a process moves by megabytes for other reasons.
 - **Memory.** `scripts/soak.py` samples `memory_kb` for the host and for the engines: on Linux `RssAnon`, `RssShmem` and `VmSwap` from `/proc/PID/status`, as the engine's own watcher counts, on macOS `ri_phys_footprint`. That one hardly counts memory that Bun's allocator gave back and uses again (200 MB as 24), so on macOS both tests start the program with an allocator that gives nothing back (`MIMALLOC_PURGE_DELAY=-1`): the count is then the most that was ever in use, which a leak raises and a healthy session doesn't. Resident memory stays in the samples, to read, without a bound. The load test uses the same.
 - **The recorded model.** `--replay` keeps no requests. Unit tests that look at them make the provider themselves.
 - **Bounds.** Set from runs on GitHub's machines and ours, on both systems, written down in `docs/testing/soak-test.md` and `load-test.md` with the runs they come from.
@@ -41,9 +41,9 @@ The nightly soak and load tests still have the Java version's bounds. The Bun pr
 | --- | --- |
 | AC-01 | A five-minute soak run of a program that keeps 32 KB more each turn fails, on Linux and on macOS; the same run of the program as it is passes |
 | AC-02 | On macOS memory that the program takes again after giving it back is counted |
-| AC-03 | An engine that stays, or one whose memory doubles, fails the soak or the load test |
+| AC-03 | Engines that hold more from turn to turn fail the soak test; twice the most that they were measured to hold at once fails the load test |
 | AC-04 | Each new bound is at least half as much again as the most that was measured on either system, and each fails in a test when it is passed |
-| AC-05 | With the pinned version the latest one, the Bun check says so and passes; with a newer one it warns; 30 days after the first newer release it fails; without an answer from GitHub it warns. Tests show all four without the network |
+| AC-05 | With the pinned version the latest one, the Bun check says so and passes; when the list doesn't have the pinned one it warns; with a newer one it warns; 30 days after the first newer release it fails; without an answer from GitHub it warns. Tests show all four without the network |
 | AC-06 | Nothing changes for users: `--replay` plays as before, and no other code of `src` changes |
 
 ## Out of scope

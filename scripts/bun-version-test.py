@@ -28,14 +28,14 @@ class ToldTest(unittest.TestCase):
 
     def test_a_newer_one_warns_and_fails_after_thirty_days(self):
         for day, late in (("2027-03-31", False), ("2027-03-02", False), ("2027-03-01", True), ("2026-12-31", True)):
-            text, warning, failed = bun.told("1.5.0", [release("1.5.1", day)], TODAY)
+            text, warning, failed = bun.told("1.5.0", [release("1.5.1", day), release("1.5.0", "2026-12-20")], TODAY)
             self.assertIn("Bun 1.5.1 is out; the programs are built with 1.5.0", warning)
             self.assertIn(f"1.5.1 ({day})", text)
             self.assertEqual(late, failed, day)
 
     def test_the_first_newer_one_counts_however_often_there_is_another(self):
         often = [release("1.5.3", "2027-03-30"), release("1.5.2", "2027-03-15"), release("1.5.1", "2027-02-20"), release("1.5.0", "2026-12-20")]
-        text, warning, late = bun.told("1.5.0", often, TODAY)
+        _, warning, late = bun.told("1.5.0", often, TODAY)
         self.assertIn("Bun 1.5.3 is out", warning)
         self.assertIn("out for 39 days", warning)
         self.assertTrue(late)
@@ -47,6 +47,14 @@ class ToldTest(unittest.TestCase):
         no = [release("2.0.0", "2027-01-01", prerelease=True), release("2.0.1", "2027-01-01", draft=True), {"tag_name": "canary", "published_at": "2027-01-01T00:00:00Z"},
               {"tag_name": "bun-v3.0.0", "published_at": None}, {}]
         self.assertEqual([], bun.newer(no, "1.5.0"))
+
+
+    def test_a_list_without_ours_says_nothing_of_the_newest(self):
+        for releases in ([], [release("1.6.0", "2027-03-30")], [{"tag_name": "v1.5.0", "published_at": "2026-12-20T00:00:00Z"}]):
+            text, warning, late = bun.told("1.5.0", releases, TODAY)
+            self.assertNotIn("the newest", text)
+            self.assertIn("nobody knows", warning)
+            self.assertFalse(late)
 
 
 class RunTest(unittest.TestCase):
@@ -66,10 +74,10 @@ class RunTest(unittest.TestCase):
         r = self.run_with(json.dumps([release(own, "2026-01-01")]))
         self.assertEqual((0, ""), (r.returncode, r.stderr))
         today = datetime.date.today().isoformat()
-        r = self.run_with(json.dumps([release("99.0.0", today)]))
+        r = self.run_with(json.dumps([release("99.0.0", today), release(own, "2026-01-01")]))
         self.assertEqual(0, r.returncode)
         self.assertTrue(r.stderr.startswith("::warning::Bun 99.0.0 is out"), r.stderr)
-        r = self.run_with(json.dumps([release("99.0.0", "2026-01-01")]))
+        r = self.run_with(json.dumps([release("99.0.0", "2026-01-01"), release(own, "2025-12-01")]))
         self.assertEqual(1, r.returncode)
         self.assertTrue(r.stderr.startswith("::error::Bun 99.0.0 is out"), r.stderr)
 
@@ -79,6 +87,15 @@ class RunTest(unittest.TestCase):
             self.assertEqual(0, r.returncode, text)
             self.assertTrue(r.stderr.startswith("::warning::Bun's releases couldn't be read"), r.stderr)
             self.assertIn("couldn't be read", r.stdout)
+
+
+    def test_a_broken_answer_is_a_warning(self):
+        import http.client
+        from unittest import mock
+        for e in (http.client.IncompleteRead(b"["), http.client.BadStatusLine("x"), TimeoutError("late"), ConnectionResetError("gone")):
+            with mock.patch.object(bun, "ask", side_effect=e), mock.patch("sys.stdout"), mock.patch("sys.stderr") as err:
+                self.assertEqual(0, bun.main())
+                self.assertIn("::warning::Bun's releases couldn't be read", "".join(str(c.args[0]) for c in err.write.call_args_list))
 
 
 if __name__ == "__main__":
