@@ -2,6 +2,7 @@
 # Debian's part of the image (spec 247): the packages of one moment of Debian's archive, and the base brought up to it. containers/Dockerfile runs it, as root.
 #   packages.sh SNAPSHOT                        SNAPSHOT such as 20261228T000000Z
 #   packages.sh check SNAPSHOT LISTS RELEASE    only whether the lists in this folder are those of the moment, for a base of this Debian release, such as 13.8
+#   packages.sh said FILE                       only what a failed `apt-get update` with these words means: 75 or 1
 # It ends with 75 when something couldn't be fetched, and with 1 when what came isn't right: the first may be tried again, the second is a finding.
 set -eu
 fail() { echo "packages.sh: $*" >&2; exit 1; }
@@ -29,6 +30,13 @@ check() {
 }
 if [ "$1" = check ]; then check "$2" "$3" "$4"; exit; fi
 
+# apt also says "is not signed" where a server answered with an error, so only words on a signature that it has read count, or on a list that isn't one.
+said() {
+  if grep -Eqi 'signature|NO_PUBKEY|clearsigned' "$1"; then fail "a list isn't signed by Debian"; fi
+  exit 75
+}
+if [ "$1" = said ]; then said "$2"; fi
+
 key=/usr/share/keyrings/debian-archive-keyring.pgp at=http://snapshot.debian.org/archive
 # Signed, so plain HTTP is enough, and the base has no CA certificates yet.
 {
@@ -42,8 +50,7 @@ export DEBIAN_FRONTEND=noninteractive
 packages='bubblewrap ca-certificates git ripgrep tini'
 if ! pinned -o APT::Update::Error-Mode=any update > /tmp/said 2>&1; then
   cat /tmp/said
-  if grep -Eqi 'signature|not signed|NO_PUBKEY' /tmp/said; then fail "a list isn't signed by Debian"; fi
-  exit 75
+  said /tmp/said
 fi
 cat /tmp/said
 check "$1" /var/lib/apt/lists "$(cat /etc/debian_version)"

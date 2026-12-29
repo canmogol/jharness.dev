@@ -18,5 +18,5 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-28
 - [x] T014 The release workflow: image, scan, bill of materials, a trial; publishing and attesting after Q-1 (AC-19)
 - [x] T015 `docs/containers.md`, user guide, `SECURITY.md`, threat model, testing docs, notices, release test (AC-21)
 - [x] T016 The decision, Article III's sentence and the questions' rows, after the user's answers (AC-21)
-- [ ] T017 Independent review with a design attack list first: the covers, the profiles, the watch (AC-04, AC-06, AC-12)
-- [ ] T018 `containers/check.yaml` on the user's cluster, with its nodes as answered in Q-3 (AC-01, AC-05)
+- [x] T017 Independent review with a design attack list first: the covers, the profiles, the watch (AC-04, AC-06, AC-12)
+- [ ] T018 `containers/check.yaml` on the user's cluster, with its nodes as answered in Q-3 (AC-01, AC-05); it needs the first image that a release has published

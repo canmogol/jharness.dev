@@ -26,7 +26,7 @@ The node must also allow user namespaces: `user.max_user_namespaces` above 0, as
 The script and the two files are in the image, of the same version, and in [`containers/`](../containers) at the version's tag:
 
 ```sh
-docker create --name jh ghcr.io/canmogol/jharness:X.Y.Z && docker cp jh:/usr/local/share/jharness ~/jharness-profiles && docker rm jh
+docker create --name jh ghcr.io/canmogol/jharness:X.Y.Z && docker cp jh:/usr/local/share/jharness/. ~/jharness-profiles && docker rm jh
 sudo ~/jharness-profiles/install-node.sh            # install, or bring up to date
 sudo ~/jharness-profiles/install-node.sh --check    # says what is missing, and ends with 1 then
 sudo ~/jharness-profiles/install-node.sh --remove   # takes both away
@@ -93,7 +93,7 @@ kubectl delete job jharness                                                     
 ```
 
 - **A Job can't be changed or started again.** The next one needs the first deleted, or a name of its own; else kubectl says "field is immutable".
-- **`Init:Error`** means that the init container failed, mostly the clone: `kubectl logs job/jharness -c prepare` has git's words. A private repository needs credentials there.
+- **`Init:Error`** means that the init container failed, mostly the clone: `kubectl logs job/jharness -c prepare` has git's words. `kubectl wait` says nothing of it for its whole 5 minutes, so look at `kubectl get pods` when it takes long. A private repository needs credentials there.
 - **Its pod ends with JHarness's code:** 0 done, 1 failed or stopped early, 2 a wrong setup (no model was asked), 143 ended from outside.
 - `kubectl logs job/jharness` has the result as one JSON object. The cluster keeps such logs: what the agent says is in them.
 - What it changed goes away with the `emptyDir`. Use a claim, or let the task end in something that leaves the pod.
@@ -122,7 +122,7 @@ kubectl exec -it jharness -- env TERM="$TERM" jharness --cwd /work/project
 
 ```sh
 docker create --name jh ghcr.io/canmogol/jharness:X.Y.Z
-docker cp jh:/usr/local/share/jharness ~/jharness-profiles
+docker cp jh:/usr/local/share/jharness/. ~/jharness-profiles
 docker rm jh
 sudo ~/jharness-profiles/install-node.sh
 ```
@@ -200,7 +200,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
 USER 1000:1000
 ```
 
-- **An image of your own from scratch** needs glibc (Debian or Ubuntu, not Alpine), both programs side by side, `bubblewrap`, `git`, `ripgrep`, `ca-certificates`, and an init such as `tini` (or `docker run --init`), which collects ended processes. The profiles are tested with the bubblewrap versions named [below](#tried-and-not-tried); another may need more than they allow.
+- **An image of your own from scratch** needs glibc (Debian or Ubuntu, not Alpine), both programs side by side, `bubblewrap`, `git`, `ripgrep`, `ca-certificates`, and an init such as `tini` (or `docker run --init`), which collects ended processes. Set `LANG=C.UTF-8` in it, or the terminal shows a question mark for each letter outside ASCII. The profiles are tested with the bubblewrap versions named [below](#tried-and-not-tried); another may need more than they allow.
 
 ## Memory
 
