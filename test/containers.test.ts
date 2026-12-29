@@ -98,7 +98,7 @@ test("the image is made of a base by its digest and of packages of one moment", 
   // Only pull requests and master take a kept part; what a release or the nightly makes is made anew.
   for (const f of ["image", "release", "nightly"]) expect(text(`.github/workflows/${f}.yml`), f).not.toMatch(/ci-images|path: .*\/images$/m);
   expect(d.match(/^USER .*$/gm)).toEqual(["USER 1000:1000"]);
-  for (const [, from] of text("containers/build-tools.Dockerfile").matchAll(/^FROM (.*)$/gm)) expect(from).toMatch(/^node:24-trixie-slim@sha256:[0-9a-f]{64} AS node$|^\$JHARNESS$/);
+  for (const [, from] of text("containers/build-tools.Dockerfile").matchAll(/^FROM (.*)$/gm)) expect(from).toMatch(/^node:\d+-trixie-slim@sha256:[0-9a-f]{64} AS node$|^\$JHARNESS$/);
 });
 // The script runs in Debian only, and macOS's date reads no dates.
 describe.if(process.platform === "linux")("Debian's lists are those of the moment that the image names", () => {

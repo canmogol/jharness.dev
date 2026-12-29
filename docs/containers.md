@@ -190,10 +190,10 @@ gh attestation verify oci://ghcr.io/canmogol/jharness:X.Y.Z-amd64 --repo canmogo
 Build on the image: with `apt-get` as root, or by copying a toolchain from its own image. [`containers/build-tools.Dockerfile`](../containers/build-tools.Dockerfile) shows both:
 
 ```dockerfile
-FROM node:24-trixie-slim AS node
+FROM node:26-trixie-slim AS node
 FROM ghcr.io/canmogol/jharness:X.Y.Z
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends python3 libatomic1 && rm -rf /var/lib/apt/lists/*
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
