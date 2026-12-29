@@ -24,7 +24,7 @@ def family_cpu(top, seen):
     stat = {}
     for pid in filter(str.isdigit, os.listdir("/proc")):
         try:
-            with open(f"/proc/{pid}/stat") as f:
+            with open(f"/proc/{pid}/stat", errors="replace") as f:  # a name is cut at 15 bytes, also inside a character
                 v = f.read().rpartition(")")[2].split()
             stat[int(pid)] = (int(v[1]), (int(v[11]) + int(v[12])) * 1000 / os.sysconf("SC_CLK_TCK"))
         except (OSError, IndexError):
@@ -135,6 +135,7 @@ for name, js, want, flags, at in CASES:
     late = None if at is None or got in ("ok", "") else used - 1000 * at
     peak = o.get("hostPeakMB", 1e9) + o.get("peakMB", 1e9)
     checks = {"stopped as expected": got in want, "next run works": o.get("next") == "alive:42", "at most 500 ms late": late is None or late <= 500,
+              "the system counted the engine's CPU time": got != CPU or counted >= 0.8 * (o.get("cpuMs") or 1e9),
               "at most three times the limit by the clock": late is None or got != CPU or o.get("ms", 1e9) <= 3000 * at + 500,
               "memory in bounds": peak <= o.get("idleRssMB", 0) + hard + OVER}
     if "--stop" in flags:
