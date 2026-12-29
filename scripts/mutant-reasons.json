@@ -48,6 +48,84 @@
     "reason": "With no bit left the shift by 8 gives the same mask, 0"
   },
   {
+    "file": "src/net/conn.ts",
+    "within": "if («(this.#size += b.length) >= HELD») s.pause();",
+    "fault": "(((this.#size += b.length) >= HELD), true)",
+    "reason": "The stream is stopped after each piece and goes on with the next read: slower, nothing else"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "within": "if («(this.#size += b.length) >= HELD») s.pause();",
+    "fault": "((this.#size += b.length) > (HELD))",
+    "reason": "One piece more is held, when a piece ends exactly at the limit"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "within": "if («performance.now() - this.#turn» > TURN_MS) {",
+    "fault": "((performance.now()) + (this.#turn))",
+    "reason": "A turn is given at each read, or a moment earlier or later: slower at most"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "within": "if («performance.now() - this.#turn > TURN_MS») {",
+    "fault": "((performance.now() - this.#turn > TURN_MS), true)",
+    "reason": "A turn is given at each read, or a moment earlier or later: slower at most"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "within": "if («performance.now() - this.#turn > TURN_MS») {",
+    "fault": "((performance.now() - this.#turn) >= (TURN_MS))",
+    "reason": "A turn is given at each read, or a moment earlier or later: slower at most"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "within": "const b = this.#held.shift()!, out = «b.length <= max» ? b : b.subarray(0, max);",
+    "fault": "((b.length) < (max))",
+    "reason": "A piece cut at its own length is the same piece"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "within": "end(): void { if («!this.#s.destroyed && !this.#s.writableEnded») this.#s.end(); }",
+    "fault": "((!this.#s.destroyed && !this.#s.writableEnded), true)",
+    "reason": "To end a stream that was ended or destroyed does nothing"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "within": "while («from < to» && (v[from] === \" \" || v[from] === \"\\t\")) from++;",
+    "fault": "((from) <= (to))",
+    "reason": "Past the last character there is no blank, so the loop ends there too"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "within": "while («to > from» && (v[to - 1] === \" \" || v[to - 1] === \"\\t\")) to--;",
+    "fault": "((to) >= (from))",
+    "reason": "Only blanks are left then, and the text between is empty either way"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "within": "if («size + b.length > MAX_HEAD») throw new ConnError(`head over ${MAX_HEAD} bytes`);",
+    "fault": "((size + b.length) >= (MAX_HEAD))",
+    "reason": "A head that fills the room without its end can't end in it any more, so it is refused one read earlier"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "within": "if («l === \"\"») continue;",
+    "fault": "((l === \"\"), false)",
+    "reason": "A head ends at its first empty line, so none is inside"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "within": "if («left <= 0») throw new ConnError(\"Read timed out\", \"timeout\");",
+    "fault": "((left) < (0))",
+    "reason": "With no time left at all it waits for a timer of 0 ms, and then says the same"
+  },
+  {
+    "file": "src/net/conn.ts",
+    "within": "if («this.#size < HELD» && !this.#s.destroyed) this.#s.resume();",
+    "fault": "((this.#size) <= (HELD))",
+    "reason": "The stream goes on one read earlier, when what is held is exactly the limit"
+  },
+  {
     "file": "src/net/networkrules.ts",
     "within": "if («known») return known;",
     "fault": "((known), false)",
