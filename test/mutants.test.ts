@@ -67,8 +67,8 @@ test("the tests of a file are those that load it, through others too", () => {
   const root = repo({ "src/a.ts": "export const a = 1;\n", "src/b.ts": 'export * from "./a.ts";\n', "test/help.ts": 'import { a } from "../src/b.ts"; export const h = a;\n',
     "test/far.test.ts": 'import { h } from "./help.ts"; h;\n', "test/late.test.ts": 'await import("../src/a.ts");\n', "test/other.test.ts": "export {};\n" });
   const of = testsOf(modules(root, ["src", "test"]));
-  expect([...of.get("src/a.ts")!].sort()).toEqual(["test/far.test.ts", "test/late.test.ts"]);
-  expect([...of.get("src/b.ts")!]).toEqual(["test/far.test.ts"]);
+  expect([...of.get("src/a.ts")!].sort()).toEqual([["test/far.test.ts", 3], ["test/late.test.ts", 1]]);
+  expect([...of.get("src/b.ts")!]).toEqual([["test/far.test.ts", 2]]);
 });
 
 describe.if(LINUX)("planted faults", () => {
@@ -79,12 +79,13 @@ describe.if(LINUX)("planted faults", () => {
     const inner = `${head}import { small } from "../src/a.ts";\ntest("far from the edge", () => { expect([small(1), small(99)]).toEqual([true, false]); });\n`,
       edge = `${head}import { small } from "../src/a.ts";\ntest("at the edge", () => { expect(small(10)).toBe(false); });\n`;
     expect(left(await plant(repo({ "src/a.ts": SMALL, "test/inner.test.ts": inner, "test/edge.test.ts": edge })))).toEqual([]);
-    const hole = { "src/a.ts": SMALL, "test/inner.test.ts": inner }, reason = (code: string, why: string): Record<string, string> =>
-      ({ "scripts/mutant-reasons.json": JSON.stringify([{ file: "src/a.ts", code, fault: "((n) <= (10))", reason: why }]) });
+    const hole = { "src/a.ts": SMALL, "test/inner.test.ts": inner }, reason = (within: string, why: string): Record<string, string> =>
+      ({ "scripts/mutant-reasons.json": JSON.stringify([{ file: "src/a.ts", within, fault: "((n) <= (10))", reason: why }]) });
+    const at = "export const small = (n: number): boolean => «n < 10»;";
     expect(left(await plant(repo(hole)))).toEqual(["((n) <= (10))"]);
-    const [r] = await plant(repo({ ...hole, ...reason("n < 10", "nobody asks for 10") }));
+    const [r] = await plant(repo({ ...hole, ...reason(at, "nobody asks for 10") }));
     expect(r!.faults.map(f => f.reason)).toEqual(["nobody asks for 10"]);
-    for (const old of [reason("n < 11", "gone"), reason("n < 10", " ")]) await expect(plant(repo({ ...hole, ...old }))).rejects.toThrow("no such place any more: src/a.ts");
+    for (const old of [reason(at.replace("10", "11"), "gone"), reason(at, " ")]) await expect(plant(repo({ ...hole, ...old }))).rejects.toThrow("no such place any more: src/a.ts");
     expect(left(await plant(repo({ "src/a.ts": SMALL, "test/other.test.ts": `${head}test("x", () => { expect(1).toBe(1); });\n` })))).toEqual(["((n) <= (10))"]);
   }, 60_000);
   test("one that never ends counts as noticed, and a test that fails without a fault is left out by name", async () => {

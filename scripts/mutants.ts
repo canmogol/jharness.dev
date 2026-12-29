@@ -33,9 +33,18 @@ export function where(file: string, ends: boolean, m: Machine = HERE): Where {
 
 // ---- The places of a file
 
-export interface Place { readonly line: number; readonly column: number; readonly start: number; readonly end: number; readonly code: string; readonly fault: string }
+export interface Place {
+  readonly line: number;
+  readonly column: number;
+  readonly start: number;
+  readonly end: number;
+  readonly code: string;
+  readonly fault: string;
+  /** Its first line with the code between « and », as reasons name it. */
+  readonly within: string;
+}
 /** What the plugin says of a file: its places, and whether it names a way to start or end a process. */
-interface Told { readonly places: readonly Omit<Place, "code">[]; readonly ends: boolean }
+interface Told { readonly places: readonly Omit<Place, "code" | "within">[]; readonly ends: boolean }
 
 const TURNED: Readonly<Record<string, string>> = { "<": "<=", "<=": "<", ">": ">=", ">=": ">", "===": "!==", "!==": "===", "==": "!=", "!=": "==", "+": "-", "-": "+",
   "&&": "||", "||": "&&", "??": "&&" };
@@ -44,7 +53,7 @@ const ENDS = /^(kill|killpg|spawn|spawnSync|dlopen)$/, LIBRARIES = /^(node:)?(ch
 const named = (n: Tree | null): string => n === null ? "" : `${(n["name"] ?? n["value"] ?? "") as string}`;
 
 function create(c: Context & { readonly sourceCode: { readonly text: string } }): Record<string, (n: Tree) => void> {
-  const { text } = c.sourceCode, places: Omit<Place, "code">[] = [];
+  const { text } = c.sourceCode, places: Omit<Place, "code" | "within">[] = [];
   let ends = false;
   const of = (n: Tree): string => text.slice(n.start, n.end);
   const add = (n: Tree, fault: string): void => { places.push({ line: n.loc.start.line, column: n.start - text.lastIndexOf("\n", n.start - 1), start: n.start, end: n.end, fault }); };
@@ -68,6 +77,11 @@ function create(c: Context & { readonly sourceCode: { readonly text: string } })
 }
 export default { meta: { name: "mutants" }, rules: { list: { create } } };
 
+/** The line that a place begins in, with its code marked. */
+function marked(text: string, start: number, end: number): string {
+  const from = text.lastIndexOf("\n", start - 1) + 1, nl = text.indexOf("\n", start), to = nl < 0 ? text.length : nl;
+  return `${text.slice(from, start)}«${text.slice(start, Math.min(end, to))}${end > to ? "…»" : "»" + text.slice(end, to)}`.trim();
+}
 /** The places of these files, by path from `root`; it throws when faults may not be planted in one of them. */
 export function places(root: string, files: readonly string[], m: Machine = HERE): Map<string, { readonly places: Place[]; readonly where: Where }> {
   // Links and `..` are gone before a path is looked at. The first look is at the name alone, before anything reads the file.
@@ -76,24 +90,26 @@ export function places(root: string, files: readonly string[], m: Machine = HERE
   const all = told({ name: "mutants", path: import.meta.path }, top, real) as Map<string, Told>;
   return new Map(real.map(f => {
     const t = all.get(f)!, text = readFileSync(join(top, f), "utf8");
-    return [f, { where: where(f, t.ends, m), places: t.places.map(p => ({ ...p, code: text.slice(p.start, p.end) })).sort((a, b) => a.start - b.start || a.end - b.end) }];
+    return [f, { where: where(f, t.ends, m), places: t.places.map(p => ({ ...p, code: text.slice(p.start, p.end), within: marked(text, p.start, p.end) })).sort((a, b) => a.start - b.start || a.end - b.end) }];
   }));
 }
 
 // ---- The tests of a file
 
-/** The test files that load each file of src, themselves or through others. */
-export function testsOf(files: ReadonlyMap<string, Module>): Map<string, Set<string>> {
-  const out = new Map<string, Set<string>>();
+/** The test files that load each file of src, and over how many imports: 1 for one that names it itself. */
+export function testsOf(files: ReadonlyMap<string, Module>): Map<string, Map<string, number>> {
+  const out = new Map<string, Map<string, number>>();
   for (const test of files.keys()) if (test.endsWith(".test.ts")) {
-    const seen = new Set<string>(), next = [test];
-    for (let f = next.pop(); f !== undefined; f = next.pop()) {
+    const far = new Map([[test, 0]]);
+    // A map goes on with what is added to it meanwhile, so the nearest come first.
+    for (const [f, n] of far) {
       const m = files.get(f);
-      if (seen.has(f) || m === undefined) continue;
-      seen.add(f);
-      for (const { from } of [...m.imports, ...m.passes]) if (from.startsWith(".")) next.push(normalize(join(dirname(f), from)));
+      for (const { from } of m === undefined ? [] : [...m.imports, ...m.passes]) {
+        const to = normalize(join(dirname(f), from));
+        if (from.startsWith(".") && !far.has(to)) far.set(to, n + 1);
+      }
+      if (f.startsWith("src/") && m !== undefined) out.set(f, (out.get(f) ?? new Map<string, number>()).set(test, n));
     }
-    for (const f of seen) if (f.startsWith("src/")) out.set(f, (out.get(f) ?? new Set()).add(test));
   }
   return out;
 }
@@ -196,7 +212,7 @@ export interface FileResult {
 }
 export interface Options {
   readonly jobs?: number;
-  /** How long the tests may take that a fault is tried with, in milliseconds, by their time without one; the slowest are left. */
+  /** How long the tests may take that a fault is tried with, in milliseconds, by their time without one. The nearest to the file are taken first. */
   readonly withinMs?: number;
   readonly only?: (p: Place) => boolean;
   /** Behind the wall on CI too. */
@@ -205,8 +221,8 @@ export interface Options {
 }
 const WITHIN_MS = 60_000;
 
-/** Why faults that no test can notice change nothing (scripts/mutant-reasons.json). They are named by their code, as lines move. */
-interface Reason { readonly file: string; readonly code: string; readonly fault: string; readonly reason: string }
+/** Why faults that no test can notice change nothing (scripts/mutant-reasons.json). A place is named by its line's text, as lines move. */
+interface Reason { readonly file: string; readonly within: string; readonly fault: string; readonly reason: string }
 const oneLine = (s: string): string => s.replace(/\s+/g, " ");
 function reasonsOf(root: string): Reason[] {
   const f = join(root, "scripts/mutant-reasons.json");
@@ -214,9 +230,9 @@ function reasonsOf(root: string): Reason[] {
 }
 /** Entries that name no place of these files any more, or give no reason. */
 export function stale(reasons: readonly Reason[], found: ReadonlyMap<string, { readonly places: readonly Place[] }>): string[] {
-  return reasons.filter(r => found.has(r.file) && (r.reason.trim() === "" || !found.get(r.file)!.places.some(p => isOf(r, r.file, p)))).map(r => `${r.file}: ${r.code} → ${r.fault}`);
+  return reasons.filter(r => found.has(r.file) && (r.reason.trim() === "" || !found.get(r.file)!.places.some(p => isOf(r, r.file, p)))).map(r => `${r.file}: ${r.within} → ${r.fault}`);
 }
-const isOf = (r: Reason, file: string, p: Place): boolean => r.file === file && r.code === oneLine(p.code) && r.fault === oneLine(p.fault);
+const isOf = (r: Reason, file: string, p: Place): boolean => r.file === file && r.within === p.within && r.fault === oneLine(p.fault);
 
 /** Work that `n` do side by side, each with what is its own. */
 async function shared<T, W>(workers: readonly W[], work: readonly T[], one: (w: W, t: T) => Promise<void>): Promise<void> {
@@ -235,7 +251,7 @@ export async function mutants(root: string, files: readonly string[], o: Options
   const plain = new Map<string, Promise<Run>>();
   try {
     for (const [file, { places: all, where: at }] of found) {
-      const names = [...tests.get(file) ?? []].sort((a, b) => (known.get(a) ?? 0) - (known.get(b) ?? 0)), leftOut: string[] = [], ready: Ready[] = [];
+      const far = tests.get(file) ?? new Map<string, number>(), names = [...far.keys()].sort((a, b) => far.get(a)! - far.get(b)! || (known.get(a) ?? 0) - (known.get(b) ?? 0)), leftOut: string[] = [], ready: Ready[] = [];
       let sum = 0;
       const chosen = names.filter(t => (sum += known.get(t) ?? 0) <= withinMs), notRun = names.filter(t => !chosen.includes(t));
       await shared(copies, chosen, async (copy, test) => {
