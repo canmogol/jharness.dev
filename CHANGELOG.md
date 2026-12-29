@@ -1,6 +1,14 @@
 # Changelog
 
-<!-- last-commit: 4ca39c01d89bbd5ab7fc1caa2644ef843eacc42e -->
+<!-- last-commit: a182753802825af0b38ed743fa73204b680d1346 -->
+
+## 2026-12-29 · 249 Code checks for TypeScript
+
+- Fix: Enter pressed in the moment before JHarness takes over the terminal sends now. It came to the prompt as a line end, and nothing was sent until Enter was pressed again.
+- For work on JHarness: `scripts/code-checks.sh` runs types, the linter, a search for unused exports and the rules on what each module may do, in some seconds; CI runs it too. The rules read the syntax tree, name what is harmless and refuse the rest: a module that may start processes, open connections, read the environment or call native code is listed with its reason in `bunfig.toml`.
+- The browser page is checked again against the events' contract: it reads only fields that an event has.
+- In the program the new checks found no fault, only dead code. In the tests they found nine checks that nobody waited for; all of them pass.
+- For JHarness's own tests: a limit of CPU time is judged by CPU time and not by the clock, and tests that need a port where nobody answers get one that nobody else can be given.
 
 ## 2026-12-29 · Ctrl-Z below another program
 
