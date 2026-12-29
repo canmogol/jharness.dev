@@ -28,5 +28,8 @@ export function standIn(script: string): StandIn {
   writeFileSync(program, `#!${process.execPath}\n${PRELUDE.replace("LOG", JSON.stringify(log))}const ready = () => send("R", ${JSON.stringify("not locked " + VERSION)});\nlog(process.pid);\n${script}\n`, { mode: 0o755 });
   return { program, pids: () => existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).map(Number) : [] };
 }
-/** Whether no such process is there any more. Signal 0 only asks. */
-export const gone = (pid: number): boolean => { try { process.kill(pid, 0); return false; } catch { return true; } };
+/** Whether no such process runs any more. Signal 0 only asks. One that has ended and that nobody has asked about yet stays in Linux's list, as Z. */
+export function gone(pid: number): boolean {
+  try { process.kill(pid, 0); } catch { return true; }
+  try { return process.platform === "linux" && readFileSync(`/proc/${pid}/stat`, "utf8").replace(/^.*\) /s, "").startsWith("Z"); } catch { return true; }
+}

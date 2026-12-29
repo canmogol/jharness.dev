@@ -21,16 +21,24 @@ const make = (s: StandIn, limits: Partial<Limits> = {}, o: Options = {}): Engine
 /** One run of a stand-in that is ready, has read the job and then does this. */
 const run = (script: string, limits: Partial<Limits> = {}, host = NO, o: Options = {}): Promise<Result> => make(standIn(`ready(); const j = job(); ${script}`), limits, o).run("the code", host);
 
-// The first one here: once an engine couldn't be started that way, this program doesn't try it again.
-test("systemd is asked only for an engine that is to have a limit from it", async () => {
-  const asked = join(temp(), "asked"), scopeProgram = join(temp(), "systemd-run");
+test("systemd is asked only for an engine that is to have a limit from it", () => {
+  const folder = temp(), asked = join(folder, "asked"), scopeProgram = join(folder, "systemd-run");
   writeFileSync(scopeProgram, `#!/bin/sh\necho asked >> ${asked}\nexit 1\n`, { mode: 0o755 });
-  expect((await make(standIn('ready(); job(); done("1");'), {}, { scopeProgram }).run("", NO)).status).toBe("ok");
-  const e = new Engine(PROFILES.main, { program: ENGINE, cgroup: "none", spare: false, scopeProgram });
-  open.push(e);
-  expect((await e.run("1 + 1", NO)).value).toBe("2");
-  expect(readdirSync(join(asked, "..")), "it was never started").toEqual([]);
-});
+  // In a program of its own: once no engine could be started that way, a program doesn't try it again.
+  const code = `import { existsSync } from "node:fs";
+    import { Engine, PROFILES } from ${JSON.stringify(join(import.meta.dir, "../../src/engine/engine.ts"))};
+    const said = [], real = ${JSON.stringify(ENGINE)};
+    for (const o of [{ program: ${JSON.stringify(standIn('ready(); job(); done("2");').program)}, bare: true }, { program: real, cgroup: "none" }, { program: real }]) {
+      const e = new Engine(PROFILES.main, { spare: false, scopeProgram: ${JSON.stringify(scopeProgram)}, ...o });
+      said.push((await e.run("1 + 1", () => "{}")).status, existsSync(${JSON.stringify(asked)}));
+      e.close();
+    }
+    console.log(JSON.stringify(said));
+    process.exit();`;
+  const r = Bun.spawnSync([process.execPath, "-e", code], { env: { PATH: "/usr/bin:/bin" }, stderr: "inherit" }), said = JSON.parse(r.stdout.toString()) as unknown[];
+  expect(said.slice(0, 4), "a stand-in, and the real one without a group").toEqual(["ok", false, "ok", false]);
+  expect(said[5], "the last is one that asks, but on macOS, which has no systemd").toBe(!MAC);
+}, 20_000);
 
 describe("what the engine's process sends", () => {
   test("a result, output and a call's answer arrive as they are", async () => {
@@ -128,7 +136,8 @@ describe("how a run ends", () => {
   test("memory that it held before the run isn't the run's", async () => {
     const s = standIn("const held = Buffer.alloc(100 * 1048576, 1); ready(); job(); Bun.sleepSync(300); done(String(held[5]));"), { idleMB } = await make(s).idle();
     expect(idleMB).toBeGreaterThan(100);
-    expect(await make(s, { heap: Math.round(idleMB) * MB, memory: 1000 * MB }).run("", NO)).toMatchObject({ status: "ok", value: "1" });
+    // It holds twice as much from the start.
+    expect(await make(s, { heap: 50 * MB }).run("", NO)).toMatchObject({ status: "ok", value: "1" });
   }, 20_000);
 });
 
@@ -319,7 +328,7 @@ describe("the engine's file", () => {
 });
 
 test("a list of texts is read as JSON reads it, and everything else is refused", () => {
-  // Every text of up to six of these, in brackets.
+  // Every text of up to five of these, in brackets.
   const parts = ["[", "]", "{", "}", '"', "\\", ",", ":", "1", "null"], right = (s: string): unknown[] | null => {
     let v: unknown;
     try { v = JSON.parse(s); } catch { return null; }
@@ -359,7 +368,7 @@ describe("what the loop and the log get of a run", () => {
     expect(forModel({ ...r, line: 0 })).toBe("Error: Maximum CPU time limit of 9s, he said");
   });
   test("a CPU limit is named as the user wrote it, and is an event of its own", async () => {
-    const m = agent("ready(); job(); for (;;);", { cpuMs: 200 }, { "sandbox.MaxCPUTime": "0.2 of a second" }), r = await m.e.run("", NO);
+    const m = agent("ready(); job(); for (const t = performance.now(); performance.now() - t < 15_000;);", { cpuMs: 200 }, { "sandbox.MaxCPUTime": "0.2 of a second" }), r = await m.e.run("", NO);
     expect(r).toMatchObject({ status: "limit", limit: "sandbox.MaxCPUTime", error: "Maximum CPU time limit of 0.2 of a second exceeded." });
     expect(m.types()).toEqual(["sandbox.run_started", "sandbox.limit_exceeded", "sandbox.run_completed"]);
   });

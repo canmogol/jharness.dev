@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { realpathSync } from "node:fs";
 import { forModel, type AgentEngine } from "../../src/engine/agentengine.ts";
 import { Clock, Engine, noScope, PROFILES, type Host, type Options } from "../../src/engine/engine.ts";
 import { MB, texts } from "../../src/engine/wire.ts";
@@ -180,8 +181,14 @@ describe("what a block starts with", () => {
   });
 });
 
-/** The engines that this program started, and not those of a test that runs beside it: on Linux by the mark that each gets, on macOS, which has none, by their path. */
-const running = (): string[] => Bun.spawnSync(["pgrep", "-f", process.platform === "linux" ? MARK : ENGINE.split("/").slice(-4).join("/").replace("../", "")], { env: {} }).stdout.toString().trim().split("\n").filter(Boolean);
+/**
+ * The engines that are there: on Linux those that this program started, by the mark that bubblewrap gets for each, on macOS all that run this file. Not by
+ * pgrep, which finds the pgrep of a test that runs beside it.
+ */
+const running = (): string[] => {
+  const own = realpathSync(ENGINE), engine = (args: string): boolean => process.platform === "linux" ? args.includes(MARK) : args.startsWith(own);
+  return Bun.spawnSync(["/bin/ps", "-axww", "-o", "pid=,args="], { env: {} }).stdout.toString().split("\n").map(l => /^\s*(\d+) (.*)$/.exec(l)).filter(m => m && engine(m[2]!)).map(m => m![1]!);
+};
 /** Runs a script that owns the whole worker. */
 const owned = async (code: string, limits = {}, o: Options = {}, host: Host = files): Promise<Awaited<ReturnType<Engine["run"]>>> => {
   const e = new Engine({ ...PROFILES.main, ...limits }, { program: ENGINE, cgroup: "none", owned: true, ...o });
@@ -205,6 +212,9 @@ describe("the host's side", () => {
   });
   test("nothing is left of engines closed or cancelled while they start", async () => {
     const before = new Set(running());
+    const there = new Engine(PROFILES.main, { program: ENGINE, cgroup: "none" }), { pids } = await there.idle();
+    expect(running().filter(p => !before.has(p)), "one that is there is found").toContain(String(pids[0]));
+    there.close();
     for (let i = 0; i < 25; i++) {
       const { e } = make(), r = e.run("for (;;);", files);
       await Bun.sleep(i);
