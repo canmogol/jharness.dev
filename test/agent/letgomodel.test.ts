@@ -2,7 +2,8 @@
 // two of them. Each seed plays one random order against a model of a few lines, which keeps every message as it was and says what each request must hold.
 // `LETGO_SEEDS=5000` tries more of them.
 import { expect, test } from "bun:test";
-import { AgentLoop, RESULT_PREFIX, SUMMARY_ACK, SUMMARY_PREFIX, type Snapshot } from "../../src/agent/agentloop.ts";
+import { AgentLoop, SUMMARY_ACK, SUMMARY_PREFIX, type Snapshot } from "../../src/agent/agentloop.ts";
+import { RESULT_PREFIX } from "../../src/agent/oldresults.ts";
 import { parse as parseState } from "../../src/agent/sessionstate.ts";
 import { TurnCounter } from "../../src/agent/turncounter.ts";
 import type { CacheTtl } from "../../src/config/modelprofiles.ts";
@@ -78,13 +79,13 @@ class World {
     if (from) this.loop.restore(from.snapshot, from.at);
   }
   provider(): ModelProvider {
-    const w = this, { kind } = w;
+    const { kind } = this, answer = (q: ChatRequest, onDelta: OnDelta): Promise<ChatReply> => this.#answer(q, onDelta, kind.counts);
     return new class extends ModelProvider {
       readonly provider = kind.provider;
       readonly model = "m";
       override get contextWindow(): number { return kind.window; }
       override get cacheTtl(): CacheTtl | null { return kind.ttl; }
-      stream(q: ChatRequest, onDelta: OnDelta): Promise<ChatReply> { return w.#answer(q, onDelta, kind.counts); }
+      stream(q: ChatRequest, onDelta: OnDelta): Promise<ChatReply> { return answer(q, onDelta); }
     }();
   }
 
@@ -204,14 +205,14 @@ class World {
     }
     let r: RunResult;
     if (what === "old") {
-      const n = Number(arg), a = JSON.parse(await host("oldResult", [arg!], new Clock(), new AbortController().signal) as string) as { value?: string; error?: string };
+      const n = Number(arg), a = JSON.parse(await host("oldResult", [arg!], new Clock(), new AbortController().signal)) as { value?: string; error?: string };
       const want = this.msgs.some(m => m.note === n) ? this.given.get(n) : undefined;
       expect(a.value).toBe(want as string);
       this.saw(want === undefined ? "no copy" : "copy");
       r = ok(a.value ?? a.error!);
     } else r = ok(this.text(Number(arg)));
     // An old result may take a little more, so that one that was cut isn't cut again.
-    const said = "Result: " + r.value!, most = what === "old" && this.given.get(Number(arg)) === r.value ? Math.min(Math.max(30_000, r.value!.length + 100), 31_000) : 30_000;
+    const said = "Result: " + r.value, most = what === "old" && this.given.get(Number(arg)) === r.value ? Math.min(Math.max(30_000, r.value.length + 100), 31_000) : 30_000;
     const printed = said.length <= most ? said : `[${said.length - most} characters cut]\n${said.slice(-most)}`;
     const more = this.msgs.at(-1)!.full.includes("\n```js\nmore") ? "\n\nNote: your reply had 1 more js block(s) after the first; they did not run. Send the next one in your next reply." : "";
     this.push("user", RESULT_PREFIX + printed + more + rest, printed.length);

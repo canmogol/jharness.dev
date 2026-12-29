@@ -34,7 +34,6 @@ import { GitSteps } from "./gitsteps.ts";
 import { cacheAt, estimate, OldResults, RESULT_PREFIX, type SavedResults } from "./oldresults.ts";
 import { fields, TurnStop, type TurnResult } from "./turnstop.ts";
 
-export { estimate, RESULT_PREFIX };
 /** Spec 083: the reminder for code that didn't run because it wasn't in a js block. */
 export const UNRUN_PREFIX = "Your last reply had code that didn't run (";
 const UNRUN_NOTE = "). Only a fenced block marked js runs:\n\n```js\n// your code\n```\n\nIf you meant to run it, send it again in one js block. If you meant " +

@@ -1,7 +1,8 @@
 // The agent loop: turns and steps, compaction, what a stop leaves and says.
 import { afterEach, describe, expect, test } from "bun:test";
-import { COMPACT_INSTRUCTIONS, COMPACT_SYSTEM, estimate, RESULT_PREFIX, SUMMARY_ACK, SUMMARY_PREFIX, threshold, thresholdReason, UNRUN_PREFIX, windowThreshold,
+import { COMPACT_INSTRUCTIONS, COMPACT_SYSTEM, SUMMARY_ACK, SUMMARY_PREFIX, threshold, thresholdReason, UNRUN_PREFIX, windowThreshold,
   type AgentLoop, type ContextUsage } from "../../src/agent/agentloop.ts";
+import { estimate, RESULT_PREFIX } from "../../src/agent/oldresults.ts";
 import { find } from "../../src/agent/jsblocks.ts";
 import { KEPT } from "../../src/agent/turnstop.ts";
 import { WRITE_1H, type ModelPrice } from "../../src/config/modelprice.ts";

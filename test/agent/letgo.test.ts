@@ -3,7 +3,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { estimate, RESULT_PREFIX, SUMMARY_PREFIX } from "../../src/agent/agentloop.ts";
+import { SUMMARY_PREFIX } from "../../src/agent/agentloop.ts";
+import { estimate, RESULT_PREFIX } from "../../src/agent/oldresults.ts";
 import * as State from "../../src/agent/sessionstate.ts";
 import type { CacheTtl } from "../../src/config/modelprofiles.ts";
 import { ModelException, ModelProvider, reply, type ChatReply, type ChatRequest, type OnDelta } from "../../src/llm/modelprovider.ts";
@@ -19,7 +20,7 @@ afterEach(cleanUp);
 const MINUTE = 60_000, SECOND = 1000;
 interface Kind { readonly provider?: string; readonly ttl?: CacheTtl | null; readonly window?: number }
 /** A model that plays its replies in order, as a provider with this cache; one may be a function that runs when it is asked. */
-export class Player extends ModelProvider {
+class Player extends ModelProvider {
   readonly model = "m";
   readonly requests: ChatRequest[] = [];
   readonly provider: string;
@@ -68,10 +69,9 @@ describe("after a pause", () => {
     }
   });
   test("a pause within a turn counts, from the last reply's end", async () => {
-    let s!: Playing;
     const late = (what: string, ms: number) => (): string => { s.clock.advance(ms); return what; };
     // The reply itself takes six minutes, so the cache is new when it ends.
-    s = await play([...EIGHT.map(n => gives(n)), late(gives("i"), 6 * MINUTE), js("api.emit({type: 'agent.slow'})"), "done"]);
+    const s: Playing = await play([...EIGHT.map(n => gives(n)), late(gives("i"), 6 * MINUTE), js("api.emit({type: 'agent.slow'})"), "done"]);
     await using _ = s;
     s.bus.subscribe(e => { if (e.type === "agent.slow") s.clock.advance(5 * MINUTE + 1); });
     await s.turn("go");
@@ -324,8 +324,7 @@ describe("the rest of the message, and the calls", () => {
   });
   test("a compaction is written from the results as they were, not from their notes", async () => {
     const fact = (n: string): string => js(`'${n} '.padEnd(2500, '${n}, ') + 'FACT-${n} ' + 'x'.repeat(9000)`), facts = (t: string): number => new Set(t.match(/FACT-\w/g)).size;
-    let s!: Playing;
-    s = await play([...EIGHT.map(fact), "done", "again", () => "Summary.", js("api.oldResult(1)"), "last"]);
+    const s = await play([...EIGHT.map(fact), "done", "again", () => "Summary.", js("api.oldResult(1)"), "last"]);
     await using _ = s;
     await s.turn("go");
     s.clock.advance(6 * MINUTE);
@@ -343,9 +342,8 @@ describe("the rest of the message, and the calls", () => {
   });
   test("a compaction that keeps the turn keeps its notes working, and drops the others", async () => {
     const names = Array.from({ length: 9 }, (_, i) => "n" + i);
-    let s!: Playing;
     const wide = (q: ChatRequest): string => { void q; s.loop.compactAt = 0.0001; return gives("last", 100); };
-    s = await play([...EIGHT.slice(0, 2).map(n => gives(n)), "one", ...names.map(n => gives(n)), wide, "Summary.", js("api.oldResult(3)"), "done"], { settings: '{"agent": {"letGoAt": 20000}}', kind: { window: 200_000 } });
+    const s: Playing = await play([...EIGHT.slice(0, 2).map(n => gives(n)), "one", ...names.map(n => gives(n)), wide, "Summary.", js("api.oldResult(3)"), "done"], { settings: '{"agent": {"letGoAt": 20000}}', kind: { window: 200_000 } });
     await using _ = s;
     await s.turn("1");
     s.loop.system = ["short"];
@@ -389,7 +387,7 @@ describe("saved sessions", () => {
     const { s, places } = await first(), state = await find(places);
     await using f = await play([js("api.oldResult(3)"), "done"], { ...places, clock: s.clock, resume: { state, fork: true } });
     expect(f.session.id).not.toBe(s.session.id);
-    expect((await State.find(f.home, f.root, f.session.id)).oldResults, "saved at once").toEqual(state.oldResults!);
+    expect((await State.find(f.home, f.root, f.session.id)).oldResults, "saved at once").toEqual(state.oldResults);
     await f.turn("go on");
     expect(sent(f).at(-1)).toBe(RESULT_PREFIX + "Result: " + text("c"));
     await f.loop.clear();
