@@ -116,6 +116,21 @@ describe.if(process.platform === "linux")("Debian's lists are those of the momen
     expect(checked({}, "13.8", undefined, "13.7"), "the base is older").toBe("right");
     expect(checked({}, "13.10", undefined, "13.9"), "by number, not by letter").toBe("right");
   });
+  // apt's own words, from a server that did each of these.
+  test("a server that fails may be asked again, and a list that isn't Debian's is a finding", () => {
+    const AT = "http://127.0.0.1:1/debian", NOT_SIGNED = `E: The repository '${AT} trixie InRelease' is not signed.`;
+    const said = (...lines: string[]): number | null => {
+      const f = join(temp(), "said");
+      file(f, lines.join("\n") + "\n");
+      return Bun.spawnSync(["sh", join(ROOT, "containers/packages.sh"), "said", f]).exitCode;
+    };
+    expect(said(`E: Failed to fetch ${AT}/dists/trixie/InRelease  503  Service Unavailable [IP: 127.0.0.1 1]`, NOT_SIGNED), "503").toBe(75);
+    expect(said(`E: The repository '${AT} trixie Release' does not have a Release file.`), "404").toBe(75);
+    expect(said(`E: Failed to fetch ${AT}/dists/trixie/InRelease  Could not connect to 127.0.0.1:1 (127.0.0.1). - connect (111: Connection refused)`), "nobody there").toBe(75);
+    expect(said(`E: Failed to fetch ${AT}/dists/trixie/InRelease  Clearsigned file isn't valid, got 'NOSPLIT' (does the network require authentication?)`, NOT_SIGNED), "a page").toBe(1);
+    expect(said("  The following signatures couldn't be verified because the public key is not available: NO_PUBKEY 5612B36462313325", NOT_SIGNED), "another's key").toBe(1);
+    expect(said("  The following signatures were invalid: BADSIG 5612B36462313325 X", NOT_SIGNED), "changed").toBe(1);
+  });
   test("signed ones of another time aren't", () => {
     expect(checked({ "trixie-security": ["Sun, 13 Dec 2026 17:16:14 UTC", "Sun, 20 Dec 2026 17:16:14 UTC"] })).toContain("1: packages.sh: the list of trixie-security had run out by 20261228T000000Z");
     expect(checked({ "trixie-updates": ["Tue, 29 Dec 2026 20:25:17 UTC", "Tue, 05 Jan 2027 20:25:17 UTC"] })).toContain("trixie-updates is newer than");

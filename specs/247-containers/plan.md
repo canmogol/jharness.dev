@@ -1,6 +1,6 @@
 # Plan 247 — JHarness in containers and Kubernetes pods, with its full sandbox
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-28
+Spec: `spec.md` · Status: Done but for T018 · Created: 2026-12-28
 
 ## Constitution check
 
@@ -150,7 +150,7 @@ Written in the runtime's own format, without Docker's `archMap` and `includes`, 
 
 `containers/Dockerfile`; `scripts/image.sh ARCHIVE TAG` builds it, `scripts/image-check.sh IMAGE ARCHIVE` tests it.
 
-- **Two pins decide Debian's part.** The base by its digest, moved by Dependabot; and `SNAPSHOT`, a moment of snapshot.debian.org, from which the packages come and to which the base's own are brought up. So both processors get the same versions, a build can be repeated, and a security fix doesn't wait for a new base. The archive's signatures are checked by apt. Their age is checked against `SNAPSHOT` by `containers/packages.sh`: no list may be newer than it, or have run out by then, and the main one, which has no end, may not be of an older Debian release than the base. So a server can give a list that is a few days older than the moment's, not one of months ago.
+- **Two pins decide Debian's part.** The base by its digest, moved by Dependabot; and `SNAPSHOT`, a moment of snapshot.debian.org, from which the packages come and to which the base's own are brought up. So both processors get the same versions, a build can be repeated, and a security fix doesn't wait for a new base. The archive's signatures are checked by apt. Their age is checked against `SNAPSHOT` by `containers/packages.sh`: no list may be newer than it, or have run out by then, and the main one, which has no end, may not be of an older Debian release than the base. So a server can give a list that is a few days older than the moment's. The main one may be older than that, as long as Debian's release in it isn't older than the base's: it changes only with a point release, which can be months apart. Security fixes come through the other list, which holds for a week.
 - **Whoever builds on the image** gets Debian's usual, current package sources.
 - **No program keeps its set-user-ID bit;** none would work without capabilities.
 - **A download isn't a check.** Debian's part is a build of its own and an image of its own, `jharness-packages:KEY`. When it can't be fetched, three times over, the script ends with 75 and says that nothing was checked; what came and isn't right ends it with 1 at once. Both are red. CI keeps that image, and the one of `in-container.sh`, by their pins (`scripts/ci-images.sh`), so that an outage of snapshot.debian.org or Docker Hub holds up only a change of the pins, or a day on which the cache lost them. All checks run on a kept image as on a new one. The nightly and a release always make it anew. The nightly warns when `SNAPSHOT` is older than 30 days.

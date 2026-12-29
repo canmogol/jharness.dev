@@ -1,6 +1,6 @@
 # Spec 247 — JHarness in containers and Kubernetes pods, with its full sandbox
 
-Status: In progress; the user accepted Q-1 to Q-4 on 2026-12-28 · Phase: Bun · Created: 2026-12-28
+Status: Done but for the check on the user's own cluster (T018), after the first release with an image; the user accepted Q-1 to Q-4 on 2026-12-28 · Phase: Bun · Created: 2026-12-28
 
 ## Summary
 

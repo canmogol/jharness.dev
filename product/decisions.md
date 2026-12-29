@@ -5318,7 +5318,7 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 **Changes:** D-078's one mark on the system prompt becomes three, one after each of the first three blocks.
 
 ## D-313 — JHarness in containers and Kubernetes pods
-**Status: Accepted by the user, 2026-12-28.** Spec 247, which is being built.
+**Status: Accepted by the user, 2026-12-28.** Spec 247, built.
 
 **Decision:**
 
