@@ -1,0 +1,92 @@
+[
+  {
+    "file": "src/net/address.ts",
+    "within": "const digit = (c: string, radix: number): number => { const d = \"0123456789abcdef\".indexOf(c.toLowerCase()); return c !== \"\" && «d < radix» ? d : -1; };",
+    "fault": "((d) <= (radix))",
+    "reason": "The radix is always 16, and the text it looks in has 16 digits, so d is never more than 15"
+  },
+  {
+    "file": "src/net/address.ts",
+    "within": "const s = «text.length > 2» && text.startsWith(\"[\") && text.endsWith(\"]\") ? text.slice(1, -1) : text, at = s.indexOf(\"%\");",
+    "fault": "((text.length) >= (2))",
+    "reason": "Of two characters only \"[]\" would be taken apart, and neither it nor what is left spells an address"
+  },
+  {
+    "file": "src/net/address.ts",
+    "within": "const six = v6(«at < 0» ? s : s.slice(0, at)), bytes = six && unmapped(six);",
+    "fault": "((at) <= (0))",
+    "reason": "A text that starts with % has no address before it, and is refused with it and without"
+  },
+  {
+    "file": "src/net/address.ts",
+    "within": "if (!bytes || «at < 0») return bytes && { bytes };",
+    "fault": "((at) <= (0))",
+    "reason": "A text that starts with % has no address before it, so the same null was given already"
+  },
+  {
+    "file": "src/net/address.ts",
+    "within": "const slash = text.indexOf(\"/\"), a = literal(«slash < 0» ? text : text.slice(0, slash)), bits = text.slice(slash + 1);",
+    "fault": "((slash) <= (0))",
+    "reason": "An address never starts with a slash, so such a range is refused either way"
+  },
+  {
+    "file": "src/net/address.ts",
+    "within": "if («slash < 0») return rangeOf(a, a.bytes.length * 8);",
+    "fault": "((slash) <= (0))",
+    "reason": "An address never starts with a slash, so such a range was refused already"
+  },
+  {
+    "file": "src/net/address.ts",
+    "within": "&& base.every((b, i) => { const left = bits - 8 * i, mask = «left >= 8» ? 0xff : left <= 0 ? 0",
+    "fault": "((left) > (8))",
+    "reason": "With 8 bits left the shift by 0 gives the same mask"
+  },
+  {
+    "file": "src/net/address.ts",
+    "within": "&& base.every((b, i) => { const left = bits - 8 * i, mask = left >= 8 ? 0xff : «left <= 0» ? 0",
+    "fault": "((left) < (0))",
+    "reason": "With no bit left the shift by 8 gives the same mask, 0"
+  },
+  {
+    "file": "src/net/networkrules.ts",
+    "within": "if («known») return known;",
+    "fault": "((known), false)",
+    "reason": "The index that was kept is built again, and is the same one: slower, nothing else"
+  },
+  {
+    "file": "src/net/networkrules.ts",
+    "within": "export function firstMatch(rules: readonly Rule[], action: Action, host: string, port: number, { bytes }: A.Address, explicit = «false»): Rule | undefined {",
+    "fault": "true",
+    "reason": "Every caller says whether it wants exact names only, so the default is never used"
+  },
+  {
+    "file": "src/net/networkrules.ts",
+    "within": "if («rules.length === 0») return undefined;",
+    "fault": "((rules.length === 0), false)",
+    "reason": "A short cut: an empty list has no rule to find either"
+  },
+  {
+    "file": "src/net/networkrules.ts",
+    "within": "catch (e) { if («e instanceof RangeError») fail(`${where}: ${e.message}`); throw e; }",
+    "fault": "((e instanceof RangeError), true)",
+    "reason": "rule() throws nothing but a RangeError"
+  },
+  {
+    "file": "src/net/networkrules.ts",
+    "within": "if («close < 0») no(\"missing ] in \" + text);",
+    "fault": "((close) <= (0))",
+    "reason": "The text starts with \"[\" here, so \"]\" is never its first character"
+  },
+  {
+    "file": "src/net/rulechecks.ts",
+    "within": "if («d === null») return null;",
+    "fault": "((d === null), false)",
+    "reason": "A short cut: each field of a missing detail reads as missing, and then no check matches"
+  },
+  {
+    "file": "src/net/rulechecks.ts",
+    "within": "while («parts.length > 1» && parts.at(-1) === \"\") parts.pop();",
+    "fault": "((parts.length) >= (1))",
+    "reason": "An empty path gives no part instead of an empty one, and neither is a test's"
+  }
+]

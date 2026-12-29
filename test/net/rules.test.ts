@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { ConfigError } from "../../src/config/check.ts";
 import * as A from "../../src/net/address.ts";
-import { decide, isLocal, line, load, loadProject, parse, rule, type Action, type NetworkRules } from "../../src/net/networkrules.ts";
+import { decide, isLocal, line, load, loadProject, MAX_PROJECT_CHARS, parse, rule, type Action, type NetworkRules } from "../../src/net/networkrules.ts";
 import * as Editor from "../../src/net/ruleseditor.ts";
 import { refusal } from "../config/help.ts";
-import { cleanUp, file, Gen, link, temp } from "../support/help.ts";
+import { cleanUp, dir, file, Gen, link, temp } from "../support/help.ts";
 
 afterEach(cleanUp);
 
@@ -47,6 +47,21 @@ describe("RulesFileTest", () => {
       expect(m).toStartWith(F);
       expect(m).toContain(part);
     }
+  });
+  test("a port is a whole number from 1 to 65535, and stands behind a colon", () => {
+    for (const port of [1, 80, 65535]) for (const target of ["a.com", "10.0.0.0/8", "[::1]"]) expect(rule("allow", `${target}:${port}`, "f"), target).toMatchObject({ port });
+    // One that was read as 0 would stand for every port.
+    for (const port of ["0", "00000", "65536", "99999", "1e3", "0x50", "+80", "80.0", "-1", ""])
+      for (const target of ["a.com", "10.0.0.0/8", "[::1]"]) expect(() => rule("allow", `${target}:${port}`, "f"), `${target}:${port}`).toThrow(`bad port in ${target}:${port}`);
+    for (const rest of ["443", "x", " :443"]) expect(() => rule("allow", `[::1]${rest}`, "f"), rest).toThrow(`expected :port after ] in [::1]${rest}`);
+  });
+  test("a line is written as it is read, a range of IPv4 without brackets", () => {
+    for (const l of ["allow 10.0.0.0/8:80", "deny 1.2.3.4:443", "allow [fc00::/7]:80", "deny ::1", "allow *.a.com:8080"]) expect(line(parse(l, F).rules[0]!)).toBe(l);
+  });
+  test("a project's file may be as long as the limit, and no longer", () => {
+    const f = join(temp(), "network.rules"), of = (n: number): string => { writeFileSync(f, "deny a.com\n".padEnd(n, "#")); return f; };
+    expect(loadProject(of(MAX_PROJECT_CHARS)).rules).toHaveLength(1);
+    expect(refusal(() => loadProject(of(MAX_PROJECT_CHARS + 1)))).toBe(f + ": is larger than 128 KB");
   });
   test("missingFileIsEmpty", () => {
     const t = temp();
@@ -119,6 +134,32 @@ describe("addresses (new here)", () => {
     for (const s of ["", "0x7f.1", "0x7f000001", "256.1.1.1", "1.2.3.4.5", "1..2", ".1", "1.", ":::", "1::2::3", "12345::", "1:2:3:4:5:6:7", "1:2:3:4:5:6:7:8:9", "::1%nope", "::ffff:1.2.3.4%1", "fe80::1%", "::1.2.3", " 1.2.3.4", "１.2.3.4"])
       expect(A.parse(s), s).toBeNull();
   });
+  test("a part that is one too large, a group too many or half a bracket spells none", () => {
+    for (const [s, is] of [["1.2.3.255", "1.2.3.255"], ["1.2.65535", "1.2.255.255"], ["1.16777215", "1.255.255.255"], ["4294967295", "255.255.255.255"], ["1:2:3:4:5:6:1.2.3.4", "1:2:3:4:5:6:102:304"]] as const)
+      expect(A.text(ip(s)), s).toBe(is);
+    for (const s of ["1.2.3.256", "1.2.65536", "1.16777216", "4294967296", ":1:2:3:4:5:6:7:8", "1:2:3:4:5:6:7:8:", "1::2:3:4:5:6:7:8:9", "1:2:3:4::5:6:7:8", "1:2:3:4:5:6:7:1.2.3.4",
+      "1::2:3:4:5:6:7:1.2.3.4", "[::1", "1::1]"]) expect(A.parse(s), s).toBeNull();
+    expect(() => ip("nope")).toThrow(new RangeError("Invalid IP address literal: nope"));
+  });
+  test("a range's length is digits, and never left out", () => {
+    // Read as a number, an empty one would be 0, and the range every address.
+    for (const bits of ["", "x", "1e1", "+8", "-1", " 8", "0008"]) for (const base of ["10.0.0.0", "fc00::"])
+      expect(() => A.range(`${base}/${bits}`), `${base}/${bits}`).toThrow(new RangeError("bad prefix length " + bits));
+  });
+  test("a zone that is a number is one of 31 bits", () => {
+    expect(A.text(ip("fe80::1%2147483647"))).toBe("fe80:0:0:0:0:0:0:1%2147483647");
+    for (const zone of ["2147483648", "0x2", "1e1", " 2", "-1"]) expect(A.parse("fe80::1%" + zone), zone).toBeNull();
+  });
+  test("a zone that is a name is an interface's that has such an address", async () => {
+    // In a process of its own, as it puts other interfaces in the place of this machine's.
+    const four = { family: "IPv4", address: "10.0.0.2" }, six = (...all: string[]): object[] => all.map(address => ({ family: "IPv6", address }));
+    const links = { eth0: [four, ...six("fe80::2%eth0", "2001:db8::1")], lo: [four, ...six("::1")], old: six("fec0::1"), v4: [four] };
+    const code = `const os = require("node:os"); os.networkInterfaces = () => (${JSON.stringify(links)}); require("node:module").syncBuiltinESMExports?.();
+      const { parse } = await import(${JSON.stringify(join(import.meta.dir, "../../src/net/address.ts"))});
+      console.log(JSON.stringify(["fe80::1", "fec0::1", "::1", "fe00::1"].map(a => ${JSON.stringify([...Object.keys(links), "none"])}.filter(z => parse(a + "%" + z)?.zone === z))));`;
+    const p = Bun.spawn([process.execPath, "-e", code], { env: { PATH: process.env["PATH"]! }, stdout: "pipe", stderr: "pipe" });
+    expect(await new Response(p.stdout).text() || await new Response(p.stderr).text()).toBe('[["eth0"],["old"],["eth0","lo","old"],["eth0","lo","old"]]\n');
+  });
   test("a zone may be an interface's name", () => {
     const at = Object.entries(networkInterfaces()).find(([, as]) => as?.some(a => a.family === "IPv6" && a.address.startsWith("fe80")));
     if (at) expect(A.text(ip("fe80::1%" + at[0]))).toBe("fe80:0:0:0:0:0:0:1%" + at[0]);
@@ -139,6 +180,27 @@ describe("RulesEditorTest", () => {
     expect(load(f).rules, "still loads").toHaveLength(1);
     expect(() => Editor.add(f, "allow", "bad host!")).toThrow(RangeError);
     expect(Editor.remove(join(t, "missing.rules"), "x.example.com")).toBe(0);
+    expect(existsSync(join(t, "missing.rules")), "what removes nothing writes nothing").toBe(false);
+  });
+  test("a line that isn't an allow or a deny of one thing stays, whatever is removed", () => {
+    const other = "default deny\npermit a.com\nallow a.com b.com\nallow bad_host\nallow\n", f = file(join(temp(), "x.rules"), other + "allow a.com\n");
+    expect(Editor.remove(f, "a.com")).toBe(1);
+    expect(Editor.remove(f, "deny")).toBe(0);
+    expect(readFileSync(f, "utf8")).toBe(other);
+  });
+  test("a file that can't be read is left as it is, and its reason told", () => {
+    const f = join(temp(), "x.rules"), bytes = Buffer.from([0x23, 0xff, 0x0a]);
+    writeFileSync(f, bytes);
+    for (const change of [() => Editor.add(f, "deny", "a.com"), () => Editor.remove(f, "a.com")]) expect(change).toThrow("it isn't valid UTF-8");
+    expect(readFileSync(f).equals(bytes)).toBe(true);
+  });
+  test("a project's rules aren't written through a link, its folder's neither", () => {
+    const t = temp(), real = file(join(t, "a/.jharness/network.rules"), ""), linked = link(join(dir(t, "b/.jharness"), "network.rules"), real);
+    link(join(dir(t, "c"), ".jharness"), join(t, "a/.jharness"));
+    expect(() => Editor.refuseLink(real)).not.toThrow();
+    expect(() => Editor.refuseLink(join(t, "b/.jharness/none"))).not.toThrow();
+    expect(() => Editor.refuseLink(linked)).toThrow(new Error(linked + " is a link; JHarness doesn't write through it"));
+    expect(() => Editor.refuseLink(join(t, "c/.jharness/network.rules"))).toThrow(new Error(join(t, "c/.jharness") + " is a link; JHarness doesn't write through it"));
   });
 });
 
@@ -190,12 +252,37 @@ describe("NetworkRulesTest", () => {
   test("localHosts", () => {
     for (const h of ["localhost", "LOCALHOST", "ollama.localhost", "127.0.0.1", "192.168.68.140", "10.0.0.5", "[::1]", "fd00::1"]) expect(isLocal(h), h).toBe(true);
     for (const h of ["api.anthropic.com", "93.184.216.34", "localhost.example.com", "[2001:db8::1]", "10.example"]) expect(isLocal(h), h).toBe(false);
+    // What stands in one bracket only is no address, and nothing is cut off it to make one.
+    for (const h of ["[127.0.0.12", "127.0.0.1]", "x127.0.0.1]", "[localhostx", "xlocalhost]"]) expect(isLocal(h), h).toBe(false);
   });
   test("trustedProjectComesFirstAndCanOverride", () => {
     const r = rules("default deny\ndeny npm.example.com", "default allow\nallow npm.example.com\ndeny tracker.example.com", true);
     is("allow", r, "npm.example.com", 443, PUBLIC, "project allow overrides a general deny");
     is("deny", r, "tracker.example.com", 443);
     is("allow", r, "other.example.com", 443, PUBLIC, "the project default wins when trusted");
+  });
+  test("a project's wildcards count as its other lines do, and open no internal address", () => {
+    const lines = "deny *.ads.com\nallow *.lan.example.com", inside = ip("10.0.0.1");
+    for (const trusted of [true, false]) is("deny", rules("default allow", lines, trusted), "x.ads.com", 443, PUBLIC, `trusted: ${trusted}`);
+    is("allow", rules("default deny", lines, true), "a.lan.example.com", 443);
+    is("deny", rules("default deny", lines, false), "a.lan.example.com", 443);
+    is("deny", rules("default allow", lines, true), "a.lan.example.com", 443, inside, "a wildcard doesn't name an internal address");
+    is("allow", rules("default deny", lines + "\nallow a.lan.example.com", true), "a.lan.example.com", 443, inside, "its exact name does");
+  });
+  test("the default of a project that isn't trusted counts when it is the stricter one, and only then", () => {
+    const by = (users: string, own: string, stricterDefault = true): string => {
+      const d = decide({ ...rules(users && "default " + users, own && "default " + own, false), stricterDefault }, "example.com", 443, PUBLIC);
+      return `${d.action} ${/ \((\w+)\)$/.exec(d.reason)?.[1] ?? ""}`.trim();
+    };
+    expect(["", "allow", "ask", "deny"].map(users => ["", "allow", "ask", "deny"].map(own => by(users, own)))).toEqual([
+      ["ask", "ask", "ask", "deny project"], ["allow general", "allow general", "ask project", "deny project"], ["ask general", "ask general", "ask general", "deny project"],
+      ["deny general", "deny general", "deny general", "deny general"]]);
+    expect(by("allow", "deny", false), "where that isn't asked for, it never counts").toBe("allow general");
+  });
+  test("the first of two equal lines is named, and a host that starts with a dot is still denied", () => {
+    const r = rules("deny a.com\ndeny a.com\ndeny *.b.com", "", true);
+    expect(decide(r, "a.com", 443, PUBLIC).reason).toBe("deny a.com (general:1)");
+    is("deny", r, ".b.com", 443);
   });
   test("untrustedProjectOnlyTightens", () => {
     const r = rules("default deny\nallow ok.example.com", "default allow\nallow evil.example.com\nallow 10.0.0.1\ndeny ok.example.com", false);
