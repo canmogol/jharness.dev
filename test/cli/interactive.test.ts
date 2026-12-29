@@ -420,21 +420,91 @@ describe("the built program on a terminal", () => {
     expect(p.restored).toBe(true);
     await until("the server's end", () => !children.some(stillRuns));
   }, 30_000);
-  test("Ctrl-Z gives the shell its terminal, and fg brings the prompt back with what was typed", async () => {
-    const { argv } = made("Hello again.");
-    await using p = new Pty(["/bin/bash", "--norc", "--noprofile", "-i"], { PS1: "shell$ ", BASH_SILENCE_DEPRECATION_WARNING: "1" });
+  const SHELL = { PS1: "shell$ ", BASH_SILENCE_DEPRECATION_WARNING: "1" };
+  // The shell takes its terminal back as soon as the program it started stands still, so one that stays above JHarness must not stop before JHarness is ready.
+  for (const [name, above] of [["", ""], [", also below a script", `/bin/sh -c '"$@"; exit $?' sh `]] as const) {
+    test(`Ctrl-Z gives the shell its terminal, and one fg brings the prompt back with what was typed${name}`, async () => {
+      const { argv } = made("Hello again.");
+      await using p = new Pty(["/bin/bash", "--norc", "--noprofile", "-i"], SHELL);
+      await p.shows("shell$ ");
+      p.type(above + argv.join(" ") + "\r");
+      await p.shows("/help for commands");
+      await until("the prompt", () => p.raw && p.vt.text.includes("\n>"));
+      p.type("hal");
+      await p.shows("> hal");
+      const from = p.text.length;
+      p.type("\x1a");
+      await until("the shell's prompt", () => plain(p.text.slice(from)).includes("shell$ "));
+      expect(p.text.slice(from), "the keys mean again what a shell expects").toContain("\x1b[?2004l");
+      p.type("echo $((40+2))\r");
+      await until("42 and the shell's next prompt", () => /42\s+shell\$ $/.test(plain(p.text)));
+      const back = p.text.length;
+      p.type("fg\r");
+      await until("the prompt again", () => plain(p.text.slice(back)).includes("> hal"));
+      await until("raw mode", () => p.raw);
+      p.type("lo\r");
+      await p.shows("Hello again.");
+      await until("the status line", () => p.vt.lines.at(-1)!.includes("turn 1"));
+      const end = p.text.length;
+      p.type("\x04");
+      // Its next prompt: the one from before fg may have come after `back`.
+      await until("the shell again", () => plain(p.text.slice(end)).includes("shell$ "));
+      p.type("exit\r");
+      expect(await p.code()).toBe(0);
+    }, 40_000);
+  }
+  test("a question that opens just as Ctrl-Z stops the program can be answered after fg", async () => {
+    const { c, argv } = made(js(runsUntilLetGo() + "\napi.writeFile('n.txt', 'x');"), "Done.");
+    await using p = new Pty(["/bin/bash", "--norc", "--noprofile", "-i"], SHELL);
     await p.shows("shell$ ");
     p.type(argv.join(" ") + "\r");
+    await p.shows("/help for commands");
+    await until("the prompt", () => p.raw && p.vt.text.includes("\n>"));
+    p.type("write\r");
+    await until("agent code", () => looks(c.logged().map(e => ({ type: e["type"], body: e }) as never)) > 0);
+    const from = p.text.length;
+    p.type("\x1a");
+    await Bun.sleep(5);
+    letGo(c.ws);
+    await until("the shell's prompt", () => plain(p.text.slice(from)).includes("shell$ "));
+    p.type("fg\r");
+    await p.shows("[y] once");
+    await until("raw mode", () => p.raw);
+    // Keys typed as it opens don't answer it.
+    await Bun.sleep(200);
+    p.type("y\r");
+    await p.shows("Done.");
+    expect(existsSync(join(c.ws, "n.txt"))).toBe(true);
+  }, 40_000);
+  test("keys typed before a question that opened during a stop was shown don't answer it", async () => {
+    const said = join(new Cli().tmp, "result.txt");
+    await using p = new Pty([process.execPath, join(import.meta.dir, "terminal-child.ts"), said, "asking"]);
+    await until("the stop", () => p.text.includes("<stopped>"));
+    expect(p.text).not.toContain("Sure?");
+    p.type("y\r");
+    writeFileSync(said + ".go", "");
+    await p.shows("Sure? ");
+    // Keys typed as it opens don't answer it.
+    await Bun.sleep(300);
+    p.type("n\r");
+    expect(await p.code()).toBe(0);
+    expect(readFileSync(said, "utf8")).toEndWith("answer: n\n");
+  }, 30_000);
+  test("a stop from outside takes one fg too, below a script", async () => {
+    const { argv } = made("Hello again.");
+    await using p = new Pty(["/bin/bash", "--norc", "--noprofile", "-i"], SHELL);
+    await p.shows("shell$ ");
+    // The script says its number, which is its group's.
+    p.type(`/bin/sh -c 'echo "group $$."; "$@"; exit $?' sh ${argv.join(" ")}\r`);
     await p.shows("/help for commands");
     await until("the prompt", () => p.raw && p.vt.text.includes("\n>"));
     p.type("hal");
     await p.shows("> hal");
     const from = p.text.length;
-    p.type("\x1a");
+    process.kill(-Number(/group (\d+)\./.exec(plain(p.text))![1]), "SIGTSTP");
     await until("the shell's prompt", () => plain(p.text.slice(from)).includes("shell$ "));
-    expect(p.text.slice(from), "the keys mean again what a shell expects").toContain("\x1b[?2004l");
-    p.type("echo $((40+2))\r");
-    await until("42 and the shell's next prompt", () => /42\s+shell\$ $/.test(plain(p.text)));
+    // Long enough for JHarness to come to its own stop.
+    await Bun.sleep(700);
     const back = p.text.length;
     p.type("fg\r");
     await until("the prompt again", () => plain(p.text.slice(back)).includes("> hal"));
@@ -444,7 +514,6 @@ describe("the built program on a terminal", () => {
     await until("the status line", () => p.vt.lines.at(-1)!.includes("turn 1"));
     const end = p.text.length;
     p.type("\x04");
-    // Its next prompt: the one from before fg may have come after `back`.
     await until("the shell again", () => plain(p.text.slice(end)).includes("shell$ "));
     p.type("exit\r");
     expect(await p.code()).toBe(0);

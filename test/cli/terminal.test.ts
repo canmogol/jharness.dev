@@ -336,6 +336,16 @@ describe("BufferedTerminalTest", () => {
     expect(text).toContain("a row");
     expect(text).not.toContain("after the end");
   }, 30_000);
+  test("whileTheProgramStopsNothingReachesTheShellsTerminal", async () => {
+    await using c = child("stopping");
+    const text = await new Response(c.output).text(), before = text.slice(0, text.indexOf("<stopped>"));
+    expect(before, "it stopped").not.toBe("");
+    expect(before.slice(before.lastIndexOf("\x1b[>4m")), "nothing after the terminal was given back").toBe("\x1b[>4m");
+    const { wrote, ...said } = Object.fromEntries(c.note().trim().split("\n").map(l => l.split(/: | (?=\d|live)/)));
+    expect(said).toEqual({ terminal: "live", "raw while it stops": "false", "shown while it stops": "false", "raw afterwards": "true", "shown afterwards": "true" });
+    expect([...text.matchAll(/tick (\d+);/g)].map(m => Number(m[1])), "all of it comes later, in order").toEqual([...Array(Number(wrote)).keys()]);
+    expect(text, "also when the program ends while it stops").toContain("last words");
+  }, 30_000);
   test("writesReturnWhileTheTerminalIsStalledAndArriveInOrderAfter", async () => {
     const s = new Stalled(), out = new Outbox(s.put, LIMIT), start = performance.now(), want = Array.from({ length: 1000 }, (_, i) => `line ${i}\n`);
     for (const l of want) out.write(l);
