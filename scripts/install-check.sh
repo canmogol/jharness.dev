@@ -319,7 +319,7 @@ if openssl genpkey -algorithm ed25519 -out "$work/k1.pem" 2>/dev/null && echo x 
   # A release of 0.0.7 or earlier: no signature.
   install pass "$work/gh"
   installed || fail "a release without a signature didn't install: $err"
-  says "a release without a signature" "$unsigned_line (this release has none"
+  says "a release without a signature" "$unsigned_line (there is no release.json.sig in file://$dist that can be read)"
   install pass "$work/gh" --require-signature
   refused || fail "--require-signature installed a release without a signature"
   export JHARNESS_SIGNATURE=require
@@ -451,7 +451,7 @@ EOF
   FAILS=release.json.sig HTTP=404 EXIT=22
   net
   installed || fail "a server without a signature didn't install: $err"
-  says "a server without a signature" "$unsigned_line"
+  says "a server without a signature" "$unsigned_line (this release has none"
   for f in "403 22" "500 22" "000 6" "000 35" "200 18"; do
     HTTP=${f% *} EXIT=${f#* }
     net
@@ -469,6 +469,15 @@ EOF
     install pass "$work/gh"
     chmod 644 "$dist/release.json.sig"
     refused || fail "a signature that can't be read was passed over"
+  fi
+  # In an address with %20 the installer can't tell a file that is missing from one that can't be read, and doesn't claim to.
+  if [ "$(id -u)" != 0 ]; then
+    cp -R "$dist" "$work/a b"
+    chmod 000 "$work/a b/release.json.sig"
+    was=$dist dist="$work/a%20b"
+    install pass "$work/gh"
+    dist=$was
+    says "a signature that can't be read, in a folder with a blank" "(there is no release.json.sig in file://$work/a%20b that can be read)"
   fi
   # The installer that is released trusts none of these keys.
   script="$root/scripts/install.sh"

@@ -10,7 +10,7 @@ How a JHarness release is made (spec 062, D-095; spec 240). `version` in `packag
 
 Without the secret a release still publishes; the workflow warns that the tap wasn't updated.
 
-**Signing** (spec 218, D-253) has its secrets in the environment `release`, which admits `master` and tags `v*` alone. Each goes to one step of `release.yml`:
+**Signing** (spec 218, D-253) has its secrets in the environment `release`, which admits `master` and every tag that begins with `v`, on whatever commit. `release.yml` itself refuses a tag whose commit isn't on `master`. That holds back a mistake, not somebody who may push tags: a tag brings its own `release.yml` along, which could leave the check out and use the secrets. Before anybody but the owner may push to the repository, add a rule for `v*` tags (Settings → Rules → Rulesets → New tag ruleset) that lets the owner alone create, move and delete them. Each goes to one step of `release.yml`:
 
 | Secret | What | Used by |
 | --- | --- | --- |
@@ -42,14 +42,14 @@ Where none of a job's secrets is set, the release goes out without that signatur
    git push origin vX.Y.Z
    ```
 5. `.github/workflows/release.yml` then:
-   1. refuses the tag unless it matches `package.json` and the notes exist;
+   1. refuses the tag unless it matches `package.json`, the notes exist and its commit is on `master`;
    2. builds, tests and checks the programs on linux-amd64, linux-aarch64 and macos-aarch64, with the same jobs as CI (`build.yml`), and packs them;
    3. signs the two programs in the macOS archive with the Developer ID and has Apple notarize them; anything but `Accepted` ends the release, with the notary's log;
    4. makes `SHA256SUMS`, `release.json` and the Homebrew formula from the signed archive and the other two, and checks each archive's bill of materials against the commit and the version;
    5. signs `release.json` and checks the signature with the key in the repository;
    6. installs the files over 0.0.6 on each system, on Linux with `--require-signature`;
    7. makes the container image for both processors from the same archives, checks it in a container and in pods on k3s, and looks for known vulnerabilities (`image.yml`);
-   8. attests the archives, `release.json` and its signature, the bills of materials, `SHA256SUMS` and `install.sh` for the tag;
+   8. attests the archives, `release.json` and its signature, the bills of materials, `SHA256SUMS`, `install.sh` and the notices for the tag;
    9. pushes the image to `ghcr.io/canmogol/jharness` as `X.Y.Z`, attests it, checks the attestation, and then gives it the names `X.Y` and `latest` when no higher version is tagged;
    10. publishes the release;
    11. commits `Formula/jharness.rb` to the tap.

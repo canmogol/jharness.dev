@@ -346,7 +346,8 @@ for k in release backup; do
   echo "$k $(openssl pkey -in "$work/keys/$k.pem" -pubout -outform DER | base64)" >> "$work/keys/public.txt"
 done
 sig=$rel/release.json.sig
-signs() { rm -f "$sig"; ran RELEASE_SIGNING_KEY="$1" "$root/scripts/release-sign.sh" "$rel" "$work/keys/public.txt"; }
+# As in a run for a pushed tag, which alone signs a manifest with the channel stable.
+signs() { rm -f "$sig"; ran GITHUB_EVENT_NAME=push GITHUB_REF=refs/tags/v1.2.3 RELEASE_SIGNING_KEY="$1" "$root/scripts/release-sign.sh" "$rel" "$work/keys/public.txt"; }
 signs "$(cat "$work/keys/release.pem")"
 [ "$status" = 0 ] || fail "release.json wasn't signed: $err"
 [ "$(wc -c < "$sig" | tr -d ' ')" = 64 ] || fail "the signature isn't 64 bytes"
@@ -363,6 +364,30 @@ for k in backup other rsa none; do
   [ "$k" = none ] || [[ "$out$err" != *"$(sed -n 2p <<< "$text")"* ]] || fail "the key '$k' was printed"
   [ -z "$(ls -A "$work/tmp")" ] || fail "the key '$k' stayed on the disk"
 done
+
+# A trial has the same key, and its signature must never make a release: whatever the workflow wrote into the file, this step looks at the run.
+key=$(cat "$work/keys/release.pem")
+while read -r event ref; do
+  rm -f "$sig"
+  ran ${event:+GITHUB_EVENT_NAME="$event"} ${ref:+GITHUB_REF="$ref"} RELEASE_SIGNING_KEY="$key" "$root/scripts/release-sign.sh" "$rel" "$work/keys/public.txt"
+  [ "$status" != 0 ] && [ ! -e "$sig" ] && [[ "$err" == *"only a pushed version tag"* ]] || fail "a release's manifest was signed in a run for '$event $ref': $err"
+done <<'EOT'
+
+workflow_dispatch refs/heads/master
+workflow_dispatch refs/tags/v1.2.3
+push refs/heads/master
+push refs/heads/v1.2.3
+push refs/tags/x1.2.3
+EOT
+for channel in nightly trial; do
+  sed "s/\"stable\"/\"$channel\"/" "$work/good.json" > "$rel/release.json"
+  ran GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/master RELEASE_SIGNING_KEY="$key" "$root/scripts/release-sign.sh" "$rel" "$work/keys/public.txt"
+  if [ $channel = trial ]; then [ "$status" = 0 ]; else [ "$status" != 0 ]; fi || fail "a manifest of the channel $channel: exit code $status: $err"
+done
+sed 's/"channel": "stable"/"channel": "stable", "channel": "trial"/' "$work/good.json" > "$rel/release.json"
+ran RELEASE_SIGNING_KEY="$key" "$root/scripts/release-sign.sh" "$rel" "$work/keys/public.txt"
+[ "$status" != 0 ] || fail "a manifest with two channels was signed"
+cp "$work/good.json" "$rel/release.json"
 
 # --- The two public keys are the same in all three places ---
 keys=$(cut -d' ' -f1,2 "$root/assets/release-keys.txt")

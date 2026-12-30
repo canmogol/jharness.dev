@@ -142,7 +142,11 @@ if ! command -v openssl >/dev/null 2>&1; then
 elif ! openssl_can; then
   not_signed "this openssl can't check an Ed25519 signature; OpenSSL 3.0 or later can, macOS's own can't"
 elif ! found release.json.sig; then
-  not_signed "this release has none, like every one up to 0.0.7"
+  # In a folder it may be there all the same: its address may be written so that curl finds the file and the shell doesn't.
+  case "$base" in
+    file://*) not_signed "there is no release.json.sig in $base that can be read" ;;
+    *) not_signed "this release has none, like every one up to 0.0.7" ;;
+  esac
 else
   fetch release.json
   signed_by "$key_release" "$tmp/release.json" "$tmp/release.json.sig" || signed_by "$key_backup" "$tmp/release.json" "$tmp/release.json.sig" ||

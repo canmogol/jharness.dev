@@ -3,6 +3,7 @@
 
   release-manifest.py write VERSION CHANNEL FOLDER   writes FOLDER/release.json for the archives in FOLDER
   release-manifest.py check VERSION CHANNEL FOLDER   fails unless FOLDER/release.json is this version's and fits the archives
+  release-manifest.py channel FOLDER                 prints the channel that FOLDER/release.json has, or fails when it is neither
 
 CHANNEL is stable for a release, which has all three archives, or trial. scripts/install.sh reads the file with sed, and `jharness update` as JSON: a field that is
 added must come after "files", and none of those that are there may go.
@@ -45,12 +46,19 @@ def once(pairs):
     return dict(pairs)
 
 
-def check(version, channel, folder):
-    with open(os.path.join(folder, "release.json"), encoding="utf-8") as f:
-        try:
+def load(folder):
+    try:
+        with open(os.path.join(folder, "release.json"), encoding="utf-8") as f:
             found = json.load(f, object_pairs_hook=once)
-        except ValueError as e:
-            raise SystemExit("release-manifest: release.json can't be read: %s" % e)
+    except (OSError, ValueError) as e:
+        raise SystemExit("release-manifest: release.json can't be read: %s" % e)
+    if not isinstance(found, dict):
+        raise SystemExit("release-manifest: release.json isn't an object")
+    return found
+
+
+def check(version, channel, folder):
+    found = load(folder)
     for field, want in (("name", "jharness"), ("version", version), ("channel", channel)):
         if found.get(field) != want:
             raise SystemExit("release-manifest: release.json's %s is %r, not %r" % (field, found.get(field), want))
@@ -64,8 +72,14 @@ def check(version, channel, folder):
 
 
 def main(argv):
+    if len(argv) == 2 and argv[0] == "channel":
+        channel = load(argv[1]).get("channel")
+        if channel not in ("stable", "trial"):
+            raise SystemExit("release-manifest: %r is no channel" % (channel,))
+        print(channel)
+        return 0
     if len(argv) != 4 or argv[0] not in ("write", "check") or argv[2] not in ("stable", "trial") or not re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?", argv[1]):
-        print("usage: release-manifest.py write|check VERSION stable|trial FOLDER", file=sys.stderr)
+        print("usage: release-manifest.py write|check VERSION stable|trial FOLDER, or channel FOLDER", file=sys.stderr)
         return 2
     command, version, channel, folder = argv
     path = os.path.join(folder, "release.json")

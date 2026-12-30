@@ -65,7 +65,10 @@ They share `assets/release-keys.txt` and the form of `release.json`, both settle
 | The archive is changed between hashing and unpacking | One descriptor for both |
 | The archive names files outside, or is a bomb | Only expected names; sizes are counted while unpacking, with a limit from the entry's own header and one for the whole |
 | `.jharness.new` or `.previous` is planted as a link in a folder others can write | Files are made new and never followed; a `.previous` that isn't a regular file of the user is refused at `--rollback` |
-| A pull request or another branch asks for the secrets | The environment admits `master` and `v*` tags alone |
+| A pull request or another branch asks for the secrets | The environment admits `master` and any tag that begins with `v`, on whatever commit, and nothing else |
+| A tag on a commit that was never merged is signed and published | `release.yml` ends before it builds anything unless `master` has the commit |
+| Somebody who may push a tag pushes one whose own workflow leaves that check out and uses the secrets | Nothing here stops it: the tag brings its workflow along. Today the owner's account alone may push. A rule for `v*` tags is recommended before anybody else may (`docs/releasing.md`) |
+| The workflow writes `stable` into a trial's manifest | `release-sign.sh` signs that channel for a pushed version tag alone |
 | A test's build changes what a later job signs | Signing starts from the artifact of the `programs` job, as publishing does today |
 | A secret reaches the log or an artifact | It is given in the environment of one step, piped, never printed; no `set -x` |
 | The keychain stays on the machine | Deleted in a step that always runs |

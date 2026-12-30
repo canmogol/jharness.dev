@@ -41,9 +41,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # All of it, to tell whether master has the commit.
+          fetch-depth: 0
 
       - id: v
-        name: The tag matches package.json, and the release notes exist
+        name: The tag matches package.json, the release notes exist, and master has the commit
         env:
           SYSTEMS: ${{ inputs.systems }}
         # An assignment, so a refused tag fails the step (bash -e); inside echo its exit status was lost.
@@ -60,9 +62,12 @@ jobs:
             if [ "$SYSTEMS" = linux ]; then targets="[$linux]"; fi
             echo "## A trial of $version: nothing is published" >> "$GITHUB_STEP_SUMMARY"
           fi
-          # The environment `release`, which has the signing keys, admits these alone: a job that asks for it from another branch would fail.
+          # The environment `release`, which has the signing keys, admits these alone: a job that asks for it from another branch would fail. It admits a tag on
+          # any commit, so that the commit must be on master is checked here, for a trial of a tag too, before anything is built.
           case "$GITHUB_REF" in
-            refs/heads/master | refs/tags/v*) sign=true ;;
+            refs/heads/master | refs/tags/v*)
+              scripts/release-on-master.sh
+              sign=true ;;
             *)
               sign=false
               echo "::warning::nothing is signed in this trial: only master and version tags may use the keys"
@@ -275,6 +280,7 @@ jobs:
           sparse-checkout: |
             /scripts/release-secrets.sh
             /scripts/release-sign.sh
+            /scripts/release-manifest.py
             /assets/release-keys.txt
           sparse-checkout-cone-mode: false
 
@@ -417,6 +423,7 @@ jobs:
             dist/sbom-*.cdx.json
             dist/SHA256SUMS
             dist/install.sh
+            dist/THIRD-PARTY-NOTICES.md
 
   # The one job that may write to the registry. It builds nothing: what the jobs above have tested is pushed, byte for byte, one tag for each processor and one for
   # both. The image is public once its page on GitHub was set so, by hand after the first push (docs/releasing.md).
