@@ -1,6 +1,6 @@
 # Spec 258 — Protected files that the user can edit
 
-Status: In progress · Phase: Bun · Created: 2026-12-30
+Status: Done · Phase: Bun · Created: 2026-12-30
 
 ## Summary
 

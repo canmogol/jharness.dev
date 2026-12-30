@@ -1,6 +1,6 @@
 # Plan 258 — Protected files that the user can edit
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-30
+Spec: `spec.md` · Status: Done · Created: 2026-12-30
 
 ## Constitution check
 
@@ -48,11 +48,15 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-30
 
 Linux server, 20,000 files in 400 folders, `files.deny` with two globs, medians of 15 to 25 runs in ms, three runs each:
 
-| What | Before |
-| --- | --- |
-| Walk before a process | 65, 69, 67 |
-| Search for links | 23, 30, 24 |
-| 2,000 file calls' check by name | 271, 294, 271 |
-| 2,000 results asked about | 244, 245, 250 |
-| The list alone, 20,000 paths | 51, 51, 49 |
-| The list alone, 20,000 entries | 31, 35, 32 |
+| What | Before | After |
+| --- | --- | --- |
+| Walk before a process | 64 to 71 | 62 to 74 |
+| Search for links | 23 to 30 | 23 to 27 |
+| 2,000 file calls' check by name, fastest of 35 in three runs each | 254, 253, 270 | 268, 267, 262 (+3 %) |
+| 2,000 results asked about, the same way | 204, 200, 217 | 215, 211, 206 (+2 %) |
+| The list alone, 20,000 paths | 47 to 55 | 49 to 55 |
+| The list alone, 20,000 entries | 30 to 46 | 31 to 35 |
+
+- Old and new code ran in turns, on a machine with other work at times.
+- **A denied path of 2,000 folders** took 215 ms in the first version, which asked every line about each folder, and 1.3 ms before. Now only the lines that name something in the path are asked: 2 to 5 ms, and 45 ms for one that an exception opens.
+- **Against 0.0.6** (`compare/security`, `agent`, `process`): of 192,910 and 84,872 answers about lists, paths and definitions none differs from the code before this spec but for the words that a refusal gained; searches (6,164) and tools (186,099) are the same as 0.0.6's.
