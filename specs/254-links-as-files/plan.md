@@ -37,6 +37,7 @@ The walk, median of 8 runs after the first, and its longest stretch without a pa
 | 20,000 | 163 ms, 2 ms | 133 ms, 2 ms | 75 ms |
 | 100,000 | 880 ms, 9 ms | 665 ms, 2 ms | 290 ms |
 
+- **After T003 and T004:** 20,000 files 58 ms, on the Linux server. The kinds come from the listing, and the deny list no longer builds a set for a name with one form. A session in them opens 67 ms later than before.
 - For 20,000 files `lstat` takes 48 ms (macOS 32) and the deny list 46 (39). Listing with the entries' kinds costs no more than listing names, so the walk takes the kind from the listing and asks `lstat` only where the listing doesn't know it. That comes first in T003, as AC-09 allows 100 ms.
 - **Certificates.** With a denied link to `/etc/ssl/certs/ca-certificates.crt` a build on Linux loads 0 of 112 certificates. On macOS `/etc/ssl/cert.pem` and Homebrew's `ca-certificates/cert.pem` can't be opened. Without the link's rule all load, so sparing them by place mends it. Homebrew's `openssl@3/cert.pem` is a link to `ca-certificates/cert.pem`: the places are compared by their real paths.
 - **A chain** `.env` → `middle` → `config/dev.env`: while `.env` is there, all three are refused to a process. Once it is gone, `middle` and `config/dev.env` both show the secret. The file's real path on the list covers both names; the middle one is listed too, for when something else is put in its place.

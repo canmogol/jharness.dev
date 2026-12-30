@@ -8,5 +8,5 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-30
 - [x] T004 When it is renewed and who waits (AC-03, AC-09)
 - [x] T005 Instruction files, skills, commands, agents, functions, tool folders, the search without rg (AC-01)
 - [x] T006 Notices, `/diff`, the canary (AC-06)
-- [ ] T007 The agreement table's rows, guide, threat model, roadmap (AC-08, AC-11)
+- [x] T007 The agreement table's rows, guide, threat model, roadmap (AC-08, AC-11)
 - [ ] T008 Whole suite on Linux and macOS, security suites, benchmarks, deep review, changelog (AC-10)

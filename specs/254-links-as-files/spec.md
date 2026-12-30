@@ -48,7 +48,7 @@ Status: Draft · Phase: Bun · Created: 2026-12-30
 
 **What the user hears**, as a notice in the terminal, the browser, `-p` and the log, and never the agent:
 
-- The first time a link makes a call fail or a result go missing: `config/dev.env is hidden from the agent and from processes: the deny-listed link .env leads to it.` Once for each link.
+- The first time a link makes a call fail or a result go missing: `config/dev.env is hidden from the agent and from processes: the deny-listed link .env leads to it.` Once for each link; after five links one sentence stands for the rest, as a listing may leave out thousands.
 - When the link is gone and the file stays hidden: `… until you start JHarness again. To keep it hidden, add config/dev.env to files.deny.`
 
 **What the agent hears.** That the path is hidden, as for any other; not by which link.
