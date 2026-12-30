@@ -503,15 +503,14 @@ EOF
   done
   from=https://example.invalid/r
   for v in 0.0.8 0.0.10 0.0.70 0.0.07 0.1.0 0.1.7 1.0.0 10.0.7 00.0.7 0.0.7-rc.1 0.0.7.1 0.0 0.0.x; do
-    holding $v
     export JHARNESS_VERSION=$v
     net
     unset JHARNESS_VERSION
     taken_away "the version $v"
   done
   # The last release before there were signatures, when it is asked for by its name.
+  holding 0.0.7
   for v in 0.0.7 v0.0.7; do
-    holding "${v#v}"
     export JHARNESS_VERSION=$v
     for from in "" https://example.invalid/r; do
       net
@@ -523,10 +522,10 @@ EOF
     unset JHARNESS_VERSION
   done
   # Those before it don't say their version, so this installer can't take them, whatever openssl there is: it names theirs and fetches nothing.
+  holding 0.0.6
   for how in yes old none; do
     case $how in yes) net_path="$work/net:$all_path" ;; old) net_path="$work/net:$work/ssl-old:$all_path" ;; none) net_path="$work/net:$work/ssl-none" ;; esac
     for v in 0.0.1 0.0.2 0.0.3 0.0.4 0.0.5 0.0.6 v0.0.6; do
-      holding "${v#v}"
       export JHARNESS_VERSION=$v
       for from in "" https://example.invalid/r; do
         net
@@ -539,7 +538,6 @@ EOF
   done
   net_path="$work/net:$all_path"
   # What comes back must still be the version that was named.
-  holding 0.0.6
   export JHARNESS_VERSION=0.0.7
   net
   unset JHARNESS_VERSION
