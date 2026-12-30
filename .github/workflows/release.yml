@@ -220,7 +220,8 @@ jobs:
         run: |
           if [ "$SIGNED" = true ]; then
             mv signed/jharness-macos-aarch64.tar.gz dist/jharness-macos-aarch64.tar.gz
-            echo "$SIGNED_SHA256  dist/jharness-macos-aarch64.tar.gz" | sha256sum -c -
+            # Compared here, as macOS's `sha256sum -c` takes a line without a checksum for a good one.
+            test "$(sha256sum < dist/jharness-macos-aarch64.tar.gz | cut -d ' ' -f 1)" = "$SIGNED_SHA256"
           elif [ -f dist/jharness-macos-aarch64.tar.gz ]; then
             echo "::warning::the macOS programs aren't signed in this run"
           fi
