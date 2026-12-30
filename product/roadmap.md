@@ -143,8 +143,8 @@ The local-model run is recorded in `../docs/testing/p1-gate.md`; the live Claude
 - [x] macOS CI in its own run with a 5-minute queue limit on pull requests; merging after a local macOS run when no runner came (D-149, spec 116)
 - [x] Browser view: a collapsible menu on the left, a full-width message box with Send and Stop inside, and a header with the current model and status (D-150, spec 115)
 - [x] More build tools: shipped pnpm, Yarn, uv, pip, pytest and Cargo definitions; make and Docker left out (D-152, spec 118)
-- [ ] macOS code signing and notarization (waits for an Apple Developer account)
-- [ ] `jharness update` with signature verification
+- [ ] macOS code signing and notarization (D-253, spec 218)
+- [x] `jharness update` with signature verification (D-253, spec 218)
 - [x] Live Claude run of the P1 gate scenario (D-045, `docs/testing/p1-gate.md`)
 - [x] User guide, `api` reference, extension authoring guide (D-098, spec 065)
 - [x] Compaction for thinking models; the context window from the server (D-099, spec 066)

@@ -318,5 +318,14 @@
     "tests": [
       "test/host/unreadablefolder.test.ts: a hidden file that goes while its folder is looked at isn't named"
     ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
+    "reason": "The test finds the download, which has no name, through /proc, and macOS has none. That the checksum is made once more is the same code",
+    "tests": [
+      "test/cli/updatecommand.test.ts: UpdateCommandTest > aDownloadThatChangesAfterItsChecksumIsRefused"
+    ]
   }
 ]

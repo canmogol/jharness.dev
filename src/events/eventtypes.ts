@@ -96,6 +96,12 @@ export const HOST_TYPES = {
   "model.download.completed": ["model", "path", "bytes", "sha256", "durationMs"],
   "model.download.failed": ["model", "error"],
   "model.removed": ["model", "path"],
+  // Spec 218 (D-253): jharness update.
+  "update.checked": ["current", "latest", "key"],
+  "update.downloaded": ["file", "bytes", "sha256"],
+  "update.installed": ["from", "to", "path"],
+  "update.rolled_back": ["from", "path"],
+  "update.refused": ["reason"],
   "network.rule_added": ["file", "line", "reason"],
   "todo.updated": ["items", "by"],
   "plan.mode": ["plan", "mode"],

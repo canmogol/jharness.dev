@@ -18,7 +18,7 @@ On Linux (x86-64, ARM64) or an Apple silicon Mac:
 curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh
 ```
 
-or `brew install canmogol/jharness/jharness`. `install.sh` checks the SHA-256 and, when the GitHub CLI is installed and logged in, the build attestation; add `sh -s -- --require-attestation` to install nothing without it. On Linux JHarness needs bubblewrap, and on Ubuntu 24.04 [an AppArmor profile](docs/user-guide.md#install); the [user guide](docs/user-guide.md#install) says more.
+or `brew install canmogol/jharness/jharness`. `install.sh` checks the SHA-256, the signature of a release after 0.0.7 where OpenSSL 3 is installed, and, when the GitHub CLI is installed and logged in, the build attestation; add `sh -s -- --require-attestation` to install nothing without the attestation. After 0.0.7, `jharness update` installs the newest release and always checks its signature. On Linux JHarness needs bubblewrap, and on Ubuntu 24.04 [an AppArmor profile](docs/user-guide.md#install); the [user guide](docs/user-guide.md#install) says more.
 
 ## Documentation
 

@@ -48,6 +48,7 @@ import * as Safe from "./terminalsafe.ts";
 import { tools } from "./toolscommand.ts";
 import { askProjectTools, askTrust } from "./trustquestions.ts";
 import { historyFile, Tui, type TuiOptions } from "./tui.ts";
+import { update } from "./updatecommand.ts";
 import { usage } from "./usagecommand.ts";
 import { view } from "./viewcommand.ts";
 import { wrapText } from "./wrap.ts";
@@ -95,14 +96,14 @@ export async function run(args: readonly string[], p: Program): Promise<number> 
   return new Main(c.run, p, say).call();
 }
 
-const SUBCOMMANDS: Readonly<Record<Extract<Command, { sub: string }>["sub"], Run>> = { log, models, tools, usage, view };
+const SUBCOMMANDS: Readonly<Record<Extract<Command, { sub: string }>["sub"], Run>> = { log, models, tools, update, usage, view };
 async function subcommand({ sub, given, options }: Extract<Command, { sub: string }>, p: Program, color: boolean, say: (line: string) =>
   void): Promise<number> {
-  const { home, workspace } = places(given, options), unnamed = unnamedFolder(sub === "models" ? [home, userHome()] : [home, workspace, userHome()]);
+  const { home, workspace } = places(given, options), unnamed = unnamedFolder(sub === "models" || sub === "update" ? [home, userHome()] : [home, workspace, userHome()]);
   if (unnamed !== null) { say(Safe.escape(unnamed)); return 2; }
   const end = new AbortController();
   let code = 0;
-  const signals = sub === "view" || sub === "models" ? (Object.keys(SIGNALS) as (keyof typeof SIGNALS)[]) : [];
+  const signals = sub === "view" || sub === "models" || sub === "update" ? (Object.keys(SIGNALS) as (keyof typeof SIGNALS)[]) : [];
   const ended = (): AbortSignal => {
     // Only once each: a second Ctrl-C ends the program as it is.
     for (const n of p.signals ? signals.splice(0) : []) if (!ignored(SIGNALS[n])) process.once(`SIG${n}`, () => { code ||= 128 + SIGNALS[n]; end.abort(); });

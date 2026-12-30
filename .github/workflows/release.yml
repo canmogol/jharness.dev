@@ -1,7 +1,10 @@
 # Releases (spec 062, D-095): a pushed tag vX.Y.Z that matches package.json's version builds and tests the programs on every
-# target as CI does, tries the archives, makes the container image of them and tries it in pods (spec 247), attests all for the tag,
-# publishes the image and a GitHub release with SHA256SUMS and install.sh, and updates the Homebrew tap. Started by hand it is a
-# trial: everything up to installing from the archives and running the image, and nothing is attested, published or pushed (docs/releasing.md).
+# target as CI does, signs the macOS programs and the release as a whole (spec 218, D-253), tries the archives, makes the container image of them and tries it in
+# pods (spec 247), attests all for the tag, publishes the image and a GitHub release with SHA256SUMS and install.sh, and updates the Homebrew tap. Started by hand
+# it is a trial: everything up to installing from the archives and running the image, and nothing is attested, published or pushed (docs/releasing.md).
+#
+# A job that is skipped skips every job after it, however far, unless that one's `if` has a status function such as cancelled(). In a trial the signing jobs may be
+# skipped, so the jobs up to `image` say which results they go on with; those that publish don't, and need every job before them to have succeeded.
 name: release
 
 on:
@@ -33,13 +36,16 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       publish: ${{ steps.v.outputs.publish }}
       targets: ${{ steps.v.outputs.targets }}
+      sign: ${{ steps.v.outputs.sign }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # All of it, to tell whether master has the commit.
+          fetch-depth: 0
 
       - id: v
-        name: The tag matches package.json, and the release notes exist
+        name: The tag matches package.json, the release notes exist, and master has the commit
         env:
           SYSTEMS: ${{ inputs.systems }}
         # An assignment, so a refused tag fails the step (bash -e); inside echo its exit status was lost.
@@ -56,7 +62,19 @@ jobs:
             if [ "$SYSTEMS" = linux ]; then targets="[$linux]"; fi
             echo "## A trial of $version: nothing is published" >> "$GITHUB_STEP_SUMMARY"
           fi
+          # The environment `release`, which has the signing keys, admits these alone: a job that asks for it from another branch would fail. It admits a tag on
+          # any commit, so that the commit must be on master is checked here, for a trial of a tag too, before anything is built.
+          case "$GITHUB_REF" in
+            refs/heads/master | refs/tags/v*)
+              scripts/release-on-master.sh
+              sign=true ;;
+            *)
+              sign=false
+              echo "::warning::nothing is signed in this trial: only master and version tags may use the keys"
+              echo "- Nothing is signed: only \`master\` and version tags may use the keys" >> "$GITHUB_STEP_SUMMARY" ;;
+          esac
           {
+            echo "sign=$sign"
             echo "version=$version"
             echo "publish=$publish"
             echo "targets=$targets"
@@ -78,9 +96,93 @@ jobs:
       target: ${{ matrix.target }}
       runner: ${{ matrix.runner }}
 
+  # Spec 218: the finished macOS archive with its two programs signed and notarized. Its keys are only here and in `sign-release`, each in the one step that needs it.
+  # The job builds nothing, starts neither program and checks out nothing but its scripts.
+  sign-macos:
+    name: sign the macOS programs
+    needs: [check, build]
+    if: needs.check.outputs.sign == 'true' && contains(needs.check.outputs.targets, 'macos-aarch64')
+    runs-on: macos-26
+    timeout-minutes: 60
+    environment: release
+    outputs:
+      signed: ${{ steps.has.outputs.sign }}
+      sha256: ${{ steps.signed.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /scripts/release-secrets.sh
+            /scripts/archive-headers.py
+            /scripts/macos-*.sh
+            /scripts/macos/
+          sparse-checkout-cone-mode: false
+
+      - id: has
+        name: Which secrets there are
+        env:
+          REQUIRE_SIGNING: ${{ vars.REQUIRE_SIGNING }}
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 != '' }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD != '' }}
+          NOTARY_API_KEY_P8: ${{ secrets.NOTARY_API_KEY_P8 != '' }}
+          NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID != '' }}
+          NOTARY_API_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID != '' }}
+        run: |
+          scripts/release-secrets.sh "The macOS programs" MACOS_CERTIFICATE_P12 MACOS_CERTIFICATE_PASSWORD NOTARY_API_KEY_P8 \
+            NOTARY_API_KEY_ID NOTARY_API_ISSUER_ID >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.has.outputs.sign == 'true'
+        with:
+          name: candidate-macos-aarch64
+          path: unsigned
+
+      - name: Sign
+        if: steps.has.outputs.sign == 'true'
+        env:
+          KEYCHAIN: ${{ runner.temp }}/release.keychain-db
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          identity=$(scripts/macos-keychain.sh create "$KEYCHAIN")
+          scripts/macos-sign.sh unsigned/jharness-macos-aarch64.tar.gz "$identity" signed
+
+      - name: Delete the keychain
+        if: always()
+        env:
+          KEYCHAIN: ${{ runner.temp }}/release.keychain-db
+        run: scripts/macos-keychain.sh delete "$KEYCHAIN"
+
+      - name: Notarize
+        if: steps.has.outputs.sign == 'true'
+        env:
+          NOTARY_API_KEY_P8: ${{ secrets.NOTARY_API_KEY_P8 }}
+          NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
+          NOTARY_API_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
+        run: scripts/macos-notarize.sh signed/jharness-macos-aarch64.tar.gz
+
+      - id: signed
+        name: The signed archive
+        if: steps.has.outputs.sign == 'true'
+        run: |
+          python3 -I scripts/archive-headers.py signed/jharness-macos-aarch64.tar.gz macos-aarch64
+          echo "sha256=$(shasum -a 256 signed/jharness-macos-aarch64.tar.gz | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          echo "- The macOS programs: signed with a Developer ID and notarized" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.has.outputs.sign == 'true'
+        with:
+          name: signed-macos-aarch64
+          path: signed/jharness-macos-aarch64.tar.gz
+          if-no-files-found: error
+
   files:
     name: the release's files
-    needs: [check, build]
+    needs: [check, build, sign-macos]
+    if: >-
+      !cancelled() && needs.check.result == 'success' && needs.build.result == 'success' &&
+      (needs.sign-macos.result == 'success' || (needs.sign-macos.result == 'skipped' && needs.check.outputs.publish == 'false'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -91,14 +193,43 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: What was signed
+        env:
+          PUBLISH: ${{ needs.check.outputs.publish }}
+          MACOS_RESULT: ${{ needs.sign-macos.result }}
+          MACOS: ${{ needs.sign-macos.outputs.signed }}
+        run: scripts/release-signed.sh "The macOS programs" "$PUBLISH" "$MACOS_RESULT" "$MACOS"
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: candidate-*
           path: dist
           merge-multiple: true
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.sign-macos.outputs.signed == 'true'
+        with:
+          name: signed-macos-aarch64
+          path: signed
+
+      # From here on there is one macOS archive: whatever is made below, the checksums, the formula, release.json, is of the same bytes.
+      - name: The macOS archive is the signed one, where there is one
+        env:
+          SIGNED: ${{ needs.sign-macos.outputs.signed }}
+          SIGNED_SHA256: ${{ needs.sign-macos.outputs.sha256 }}
+        run: |
+          if [ "$SIGNED" = true ]; then
+            mv signed/jharness-macos-aarch64.tar.gz dist/jharness-macos-aarch64.tar.gz
+            # Compared here, as macOS's `sha256sum -c` takes a line without a checksum for a good one.
+            test "$(sha256sum < dist/jharness-macos-aarch64.tar.gz | cut -d ' ' -f 1)" = "$SIGNED_SHA256"
+          elif [ -f dist/jharness-macos-aarch64.tar.gz ]; then
+            echo "::warning::the macOS programs aren't signed in this run"
+          fi
+
       # Before anything is attested or published: each archive's bill of materials is what this commit gives, version included.
-      - name: Checksums, bills of materials, the install script and the notices
+      - name: Checksums, bills of materials, release.json, the install script and the notices
+        env:
+          CHANNEL: ${{ needs.check.outputs.publish == 'true' && 'stable' || 'trial' }}
         run: |
           cd dist
           for t in linux-amd64 linux-aarch64 macos-aarch64; do
@@ -108,6 +239,7 @@ jobs:
             grep -qF "\"purl\": \"pkg:github/canmogol/jharness.dev@v$VERSION\"" "sbom-$t.cdx.json"
           done
           sha256sum jharness-*.tar.gz | tee SHA256SUMS
+          python3 -I ../scripts/release-manifest.py write "$VERSION" "$CHANNEL" .
           cp ../scripts/install.sh ../THIRD-PARTY-NOTICES.md .
           ls -l
 
@@ -132,10 +264,72 @@ jobs:
           path: formula/
           if-no-files-found: ignore
 
+      # By itself, so that the job with the key gets nothing else.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-manifest
+          path: dist/release.json
+          if-no-files-found: error
+
+  # Spec 218: the signature over release.json, which names every archive's SHA-256. The key is in one step, and nothing that was built is on this machine.
+  sign-release:
+    name: sign the release
+    needs: [check, files]
+    if: "!cancelled() && needs.files.result == 'success' && needs.check.outputs.sign == 'true'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    outputs:
+      signed: ${{ steps.has.outputs.sign }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /scripts/release-secrets.sh
+            /scripts/release-sign.sh
+            /scripts/release-manifest.py
+            /assets/release-keys.txt
+          sparse-checkout-cone-mode: false
+
+      - id: has
+        name: Which secrets there are
+        env:
+          REQUIRE_SIGNING: ${{ vars.REQUIRE_SIGNING }}
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY != '' }}
+        run: scripts/release-secrets.sh "release.json" RELEASE_SIGNING_KEY >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.has.outputs.sign == 'true'
+        with:
+          name: release-manifest
+          path: manifest
+
+      - name: Sign
+        if: steps.has.outputs.sign == 'true'
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: scripts/release-sign.sh manifest
+
+      - name: Say so
+        if: steps.has.outputs.sign == 'true'
+        run: |
+          echo "- release.json: signed with the release key" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.has.outputs.sign == 'true'
+        with:
+          name: release-signature
+          path: manifest/release.json.sig
+          if-no-files-found: error
+
   # The very files, installed on each system the way a user does, over 0.0.6, the last Java version.
   install:
     name: install (${{ matrix.target }})
-    needs: [check, files]
+    needs: [check, sign-macos, files, sign-release]
+    if: >-
+      !cancelled() && needs.files.result == 'success' &&
+      (needs.sign-release.result == 'success' || (needs.sign-release.result == 'skipped' && needs.check.outputs.publish == 'false'))
     strategy:
       fail-fast: false
       matrix:
@@ -149,6 +343,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: What was signed
+        env:
+          PUBLISH: ${{ needs.check.outputs.publish }}
+          RELEASE_RESULT: ${{ needs.sign-release.result }}
+          RELEASE: ${{ needs.sign-release.outputs.signed }}
+        run: scripts/release-signed.sh "release.json" "$PUBLISH" "$RELEASE_RESULT" "$RELEASE"
+
       - uses: ./.github/actions/host-setup
         with:
           bun: "false"
@@ -158,7 +359,16 @@ jobs:
           name: release-files
           path: files
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.sign-release.outputs.signed == 'true'
+        with:
+          name: release-signature
+          path: files
+
       - name: Install over 0.0.6
+        env:
+          SIGNED: ${{ needs.sign-release.outputs.signed }}
+          SIGNED_MACOS: ${{ needs.sign-macos.outputs.signed }}
         run: |
           export JHARNESS_INSTALL_DIR="$RUNNER_TEMP/bin" JHARNESS_GH=/nonexistent/gh
           curl -fsSL -o old-install.sh https://github.com/canmogol/jharness.dev/releases/download/v0.0.6/install.sh
@@ -166,8 +376,12 @@ jobs:
           test "$("$RUNNER_TEMP/bin/jharness" --version)" = "jharness 0.0.6"
           test ! -e "$RUNNER_TEMP/bin/jharness-engine"
           test -x "$RUNNER_TEMP/bin/jharness-model-helper"
-          JHARNESS_DOWNLOAD_BASE="file://$PWD/files" JHARNESS_VERSION="$VERSION" sh files/install.sh
+          # A Mac may have no openssl that can check the signature.
+          require=""
+          if [ "$SIGNED" = true ] && [ "$RUNNER_OS" = Linux ]; then require=--require-signature; fi
+          JHARNESS_DOWNLOAD_BASE="file://$PWD/files" JHARNESS_VERSION="$VERSION" sh files/install.sh ${require:+"$require"}
           ls -l "$RUNNER_TEMP/bin"
+          if [ "$SIGNED_MACOS" = true ] && [ "$RUNNER_OS" = macOS ]; then scripts/macos-sign.sh --check "$RUNNER_TEMP/bin"; fi
           # The local reviewer's old program, which nothing uses any more, is known by its checksum.
           test ! -e "$RUNNER_TEMP/bin/jharness-model-helper"
           test "$("$RUNNER_TEMP/bin/jharness" --version)" = "jharness $VERSION"
@@ -177,6 +391,7 @@ jobs:
   image:
     name: image (${{ matrix.target }})
     needs: [check, files]
+    if: "!cancelled() && needs.files.result == 'success'"
     strategy:
       fail-fast: false
       matrix:
@@ -194,7 +409,7 @@ jobs:
   # Nothing below runs in a trial.
   attest:
     name: attest the files
-    needs: [check, install]
+    needs: [check, sign-release, install]
     if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -208,13 +423,22 @@ jobs:
           name: release-files
           path: dist
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.sign-release.outputs.signed == 'true'
+        with:
+          name: release-signature
+          path: dist
+
+      # release.json and, when it is signed, release.json.sig.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             dist/jharness-*.tar.gz
+            dist/release.json*
             dist/sbom-*.cdx.json
             dist/SHA256SUMS
             dist/install.sh
+            dist/THIRD-PARTY-NOTICES.md
 
   # The one job that may write to the registry. It builds nothing: what the jobs above have tested is pushed, byte for byte, one tag for each processor and one for
   # both. The image is public once its page on GitHub was set so, by hand after the first push (docs/releasing.md).
@@ -291,7 +515,7 @@ jobs:
 
   release:
     name: publish the release
-    needs: [check, attest, publish-image]
+    needs: [check, sign-macos, sign-release, attest, publish-image]
     if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -309,11 +533,31 @@ jobs:
           name: release-files
           path: dist
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.sign-release.outputs.signed == 'true'
+        with:
+          name: release-signature
+          path: dist
+
+      # Once more, and that the signature is among what goes out.
+      - name: What was signed
+        env:
+          PUBLISH: ${{ needs.check.outputs.publish }}
+          MACOS_RESULT: ${{ needs.sign-macos.result }}
+          MACOS: ${{ needs.sign-macos.outputs.signed }}
+          RELEASE_RESULT: ${{ needs.sign-release.result }}
+          RELEASE: ${{ needs.sign-release.outputs.signed }}
+        run: |
+          scripts/release-signed.sh "The macOS programs" "$PUBLISH" "$MACOS_RESULT" "$MACOS"
+          scripts/release-signed.sh "release.json" "$PUBLISH" "$RELEASE_RESULT" "$RELEASE"
+          if [ "$RELEASE" = true ]; then test -s dist/release.json.sig; fi
+
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd dist && sha256sum -c SHA256SUMS)
+          python3 -I scripts/release-manifest.py check "$VERSION" stable dist
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "JHarness $VERSION" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
 
   homebrew:
