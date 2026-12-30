@@ -41,7 +41,7 @@ describe("where a name starts and ends", () => {
       "path: config/.env:1", ".env;x", "(.env)"]);
   });
   test("another name that has one in it is no hidden one", async () => {
-    await shows(["my-.envrc x", "x.env", "server.pem.txt", ".environment", "notes.keys", "a.keyb", "x_id_rsa", "\u00e9id_rsa"]);
+    await shows(["my-.envrc x", "x.env", "server.pem.txt", ".environment", "notes.keys", "a.keyb", "x_id_rsa", "\u00e9id_rsa", "\u{1f512}a.txt\u{1f512} is fine"]);
   });
   test("with spaces, in quotes, with git's escapes, with many words", async () => {
     const many = "a ".repeat(40) + "b.txt", o = { deny: ["my secret.txt", "clé.txt", many] };
@@ -49,7 +49,7 @@ describe("where a name starts and ends", () => {
       "\"cl\\303\\251.txt\" is odd", "it \"is\" 5\" of \"cl\\303\\251.txt\"", `'${many}' is odd`, `it's '${many}'`], o, label);
   });
   test("in color codes and between carriage returns", async () => {
-    await hides(["\x1b[31m.env\x1b[0m is not allowed", "\x1b[1;31mvault/x\x1b[m", ".\x1b[1men\x1b[mv", "see .env        \rremote: done", "done\rremote: see .env"], { deny: ["vault"] });
+    await hides(["\x1b[31m.env\x1b[0m is not allowed", "\x1b[1;31mvault/x\x1b[m", ".\x1b[1men\x1b[mv", "see\x1b[31m.env\x1b[0m", "see .env        \rremote: done", "done\rremote: see .env"], { deny: ["vault"] });
   });
   test("a denied path behind what a diff, a host or a link puts before it", async () => {
     const o = { deny: ["config/prod.yaml", "secrets"] };
@@ -64,6 +64,15 @@ describe("the folders a path names", () => {
   test("one that .. leaves again counts", async () => {
     await hides(["vault/../x.cfg: bad", "sub/vault/../../x.cfg: bad", "bad config line 1 in file .git/../vault/../x", "vault/a/b/../../../x"], o, "error: ");
     await shows(["seen/../x.cfg: bad", "bad config line 1 in file .git/../seen/../x"], o, "error: ");
+  });
+  // git names a path from its top folder, from the workspace below it, or as an absolute one.
+  test("a path counts from the repository's top and from the workspace", async () => {
+    const below = dir(ws, "sub"), f = new GitOutputFilter(git, policyFor(below, home, ["conf/x.yaml", "sub/y.yaml"]), below, 30_000);
+    for (const [path, hidden] of [["sub/conf/x.yaml", true], ["conf/x.yaml", true], ["sub/y.yaml", true], [below + "/conf/x.yaml", true], ["other/conf/x.yaml", false], ["sub/x.yaml", false]] as const) {
+      const text = `error: open(${path}): denied\n`;
+      const r = await f.withoutHiddenNames({ exitCode: 1, output: text, truncated: false, full: text, fullTruncated: false, timedOut: false, durationMs: 1, unlisted: [] });
+      expect(r.output, path).toBe(hidden ? `error: ${STANDS}\n` : text);
+    }
   });
   test("a repository or working tree in git's own folder counts by its name", async () => {
     const at = (p: string): string => `Unable to create '${ws}/.git/${p}': File exists.`;
@@ -80,7 +89,7 @@ describe("whose line it is", () => {
     for (const form of FORMS) for (const before of ["remote: ", "remote:", "remote: \rremote: ", "remote: ok\r", "\r", "remote: \x1b[K", "fatal: remote error: ", "error: remote unpack failed: ",
       // Only the first line of such an answer has a mark of git's.
       "fatal: remote error: sorry\n", "fatal: remote error: sorry\n\n", "fatal: protocol error: x\n", "error: remote unpack failed: x\n", " ! [remote rejected] main -> main (sorry\n",
-      " ! [remote rejected] main (sorry\n"]) {
+      " ! [remote rejected] main (sorry)\n"]) {
       const out = await said(`${before}${form}\n`);
       expect(out, before + form).not.toMatch(/\.env|x\.key/);
       expect(out, before + form).toContain("hidden from the agent");
@@ -100,8 +109,7 @@ describe("what isn't a file's name", () => {
  - [deleted]         (none) -> origin/vault
  * branch            vault -> FETCH_HEAD
  ! [rejected]        vault -> vault (non-fast-forward)
- ! [remote rejected] main -> main (pre-receive hook declined)
- ! [remote rejected] vault -> vault (cannot lock ref 'refs/heads/vault': 'refs/heads/vault/x' exists)
+ ! [rejected]        vault      -> origin/vault  (unable to update local ref)
 error: some odd ref refs/heads/vault is there
 error: cannot lock ref 'refs/remotes/origin/vault/x': 'refs/remotes/origin/vault' exists
 branch 'vault' set up to track 'origin/vault'.
@@ -111,6 +119,8 @@ From https://git.test/a/vault
 error: failed to push some refs to 'https://git.test/a/vault.git'
 remote:      https://git.test/a/vault/pull/new/feature
 remote: Repository not found.
+ ! [remote rejected] vault -> vault (cannot lock ref 'refs/heads/vault': 'refs/heads/vault/x' exists)
+error: failed to push some refs to 'https://git.test/a/vault.git'
 fatal: Authentication failed for 'https://git.test/a/vault.git/'
 fatal: repository 'https://git.test/a/vault.git/' not found
 fatal: unable to access 'https://git.test/a/vault.git/': The requested URL returned error: 403

@@ -1,16 +1,16 @@
 // Asks this port and JHarness's own Java classes the same random questions about git: the arguments a request becomes or why it is refused, what the
 // output filter makes of git's real and damaged answers, what whole operations say and leave on copies of random repositories in the real sandbox, and
-// the small rules for messages. compare/process/run.sh runs both sides and compares them.
+// the small rules for messages. What becomes of git's own words is left out: since spec 255 one check of ours does that, which knows more than 0.0.6 did
+// (test/process/gitwords.test.ts). compare/process/run.sh runs both sides and compares them.
 import { cpSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { text as targetText } from "../../src/config/gitcredentials.ts";
 import type { Fields } from "../../src/events/json.ts";
-import { atOnce } from "../../src/events/slices.ts";
 import { unmapped } from "../../src/process/forge.ts";
 import { colon, GitOutputFilter, quote } from "../../src/process/gitoutputfilter.ts";
-import { filesNamed, mentions, sides, type Git } from "../../src/process/gitwords.ts";
+import { sides, type Git } from "../../src/process/gitwords.ts";
 import { AUTH_FAILED, kind, withoutUserInfo } from "../../src/process/gitoperations.ts";
-import { clean, GitWorkFiles, names } from "../../src/process/gitworkfiles.ts";
+import { clean, names } from "../../src/process/gitworkfiles.ts";
 import { OperationException } from "../../src/process/operationexception.ts";
 import type { ProcessResult, Separate } from "../../src/process/runner.ts";
 import { sessionPolicy } from "../../src/process/policy.ts";
@@ -92,23 +92,22 @@ function recorded(at: string, calls: Call[], damage: number): Git {
     deadline: Infinity,
     run: async (literal, args): Promise<Separate> => {
       const r = tryGit(at, ["-c", "color.ui=false", ...literal ? ["--literal-pathspecs"] : [], ...args]);
-      let b = Buffer.from(r.out), exit = r.code, cut = false, late = false, err = r.text.slice(r.out.toString().length);
+      let b = Buffer.from(r.out), exit = r.code, cut = false, late = false;
       if (damage > 0 && chance(damage)) for (let n = 1 + g.below(3); n > 0; n--) {
         const i = g.below(b.length + 1);
-        switch (g.below(9)) {
+        switch (g.below(8)) {
           case 0: b = b.subarray(0, i); cut = chance(2); break;
           case 1: b = Buffer.concat([b.subarray(0, i), Buffer.from([g.of([0, 0xff, 0x0a, 0x20, 0x22, 0xc3])]), b.subarray(i)]); break;
           case 2: b = Buffer.concat([b.subarray(0, i), Buffer.from(g.of([".env\0", "vault/x\0", "a.key", "/", "R  ", "\0"])), b.subarray(i)]); break;
-          case 3: exit = g.of([1, 128, 0]); err = g.of(["fatal: x", "error: '.env' is odd", "warning: a.txt", "fatal: bad vault/x: no", ""]); break;
+          case 3: exit = g.of([1, 128, 0]); break;
           case 4: late = true; break;
           case 5: cut = true; break;
           case 6: b = Buffer.alloc(0); break;
-          case 7: b = Buffer.from(b.toString("latin1").split("\0").reverse().join("\0"), "latin1"); break;
-          default: err = text(["error: ", "'.env'", "a.txt", "\n", ".env", ": ", "vault/x", " "], 5);
+          default: b = Buffer.from(b.toString("latin1").split("\0").reverse().join("\0"), "latin1");
         }
       }
-      calls.push({ literal, args, exit, out: b.toString("base64"), cut, err, late });
-      return { exitCode: exit, stdout: b, stdoutCut: cut, stderr: err, timedOut: late, durationMs: 1 };
+      calls.push({ literal, args, exit, out: b.toString("base64"), cut, err: "", late });
+      return { exitCode: exit, stdout: b, stdoutCut: cut, stderr: "", timedOut: late, durationMs: 1 };
     },
   };
 }
@@ -121,7 +120,7 @@ for (let n = 0; n < 60 * k; n++) {
   if (chance(2)) tryGit(at, ["tag", "-a", "-m", "t", "v1"]);
   const root = inside === "" ? at : at + "/ws";
   for (let i = 0; i < 60; i++) {
-    const calls: Call[] = [], op = g.of(["status", "diff", "diff", "show", "show", "count", "messages"]), chars = g.of([30_000, 200, 20]);
+    const calls: Call[] = [], op = g.of(["status", "diff", "diff", "show", "show", "count"]), chars = g.of([30_000, 200, 20]);
     const rev = op === "show" || op === "diff" && chance(2)
       ? g.of(["HEAD", "main", "v1", "HEAD~1", "HEAD~1..HEAD", "HEAD..", "side...main", "HEAD:", "HEAD:d", "HEAD:.env", "HEAD:./", "HEAD:a.txt", "HEAD:../x",
       "HEAD^!", "HEAD^{tree}", ":a", ":0:.env", "nope", ":/x", "HEAD:vault", "HEAD:d/../.env"]) : null;
@@ -129,19 +128,14 @@ for (let n = 0; n < 60 * k; n++) {
     const args = op === "count" ? g.of([["diff", "--cached", "--name-only", "-z", "--no-renames"], ["ls-files", "-z"]])
       : [op, ...op === "status" ? ["--porcelain=v1", "--branch"] : ["--no-color", ...chance(3) ? ["--stat=4096,4096"] : []], ...rev === null ? [] : [rev],
       ...paths];
-    const messages = times(g.below(8), () =>
-      g.of([...LINES(), g.of(LINES()) + g.of(LINES()), text(["a", " ", "|", ".env", "'", "\"", "\\", " => ", "{", "}", ": ", "\u0085", "\r", "7", "+"], 14)])
-      + (chance(12) ? "" : "\n")).join("");
-    const q = { kind: "filter", op, root, args, rev, chars, text: messages, from: chance(3) ? Math.max(0, messages.length - 30) : 0, cut: chance(6) };
+    const q = { kind: "filter", op, root, args, rev, chars };
     const f = new GitOutputFilter(recorded(root, calls, g.of([0, 2, 6])), hidden, root, chars);
     ask({ ...q, calls }, await awaited(async () => {
       if (op === "status") return result(await f.status(args));
       if (op === "diff") return result(await f.diff(args, rev));
       if (op === "show") return result(await f.show(args, rev!));
-      if (op === "count") { const c = await f.count(args); return c === null ? "none" : [c.all, c.hidden]; }
-      const output = messages.slice(q.from);
-      return result(await f.withoutHiddenNames({ exitCode: 1, output, truncated: output !== messages, full: messages, fullTruncated: q.cut, timedOut: false,
-        durationMs: 1, unlisted: [] }));
+      const c = await f.count(args);
+      return c === null ? "none" : [c.all, c.hidden];
     }));
   }
 }
@@ -208,14 +202,6 @@ for (let n = 0; n < 45 * k; n++) {
 
 // ---- Messages ----
 
-/** What a refusal repeats of git's words: their end, whole lines, none that names a hidden file. */
-for (let i = 0; i < 1500 * k; i++) {
-  const said = times(g.below(8), () => g.of([...LINES(), "d/.jharness/x\0vault/y\0", "\r", "warning: a line about nothing", "x.key ".repeat(700)]) + (chance(8) ? "" : "\n")).join("").repeat(g.of([1, 1, 1, 400])),
-    cutStart = chance(4), prefix = g.of(["", "d/", null]), root = work + "/none";
-  const git: Git = { deadline: Infinity, run: async () => ({ exitCode: prefix === null ? 128 : 0, stdout: Buffer.from(prefix === null ? "" : prefix + "\n"), stdoutCut: false, stderr: "", timedOut: false, durationMs: 1 }) };
-  ask({ kind: "message", said, cutStart, prefix, root }, await awaited(() => new GitWorkFiles(git, hidden, root).message(said, cutStart)));
-}
-
 for (let i = 0; i < 8000 * k; i++) {
   const s = text([...LINES(), "\"\\056env\"", "\"v\\141ult/x\"", "\"\\303\\251.k\\145y\"", "\"\\056envs\"", "\"\\", "\n", "\n", "\r", "\u0085", "\"", "\\",
     "\\\"", "\u202e", "\ud83d", "\u{e0001}", "=>", "{", "}", ":", "@{", " ", "x".repeat(60),
@@ -225,7 +211,7 @@ for (let i = 0; i < 8000 * k; i++) {
       bytes = Buffer.from(times(g.below(9), () => g.of([0x61, 0x20, 7, 13, 0x22, 0x5c, 0xc3, 0xa9, 0xff, 0x7f, 0x2f])));
   const q = { kind: "words", text: s, bytes: bytes.toString("base64"), max: g.of([5, 100, 200]) },
     u = unmapped(s);
-  ask(q, [quote(bytes), sides(s), filesNamed(s), colon(s), atOnce(mentions(s, hidden)), clean(s, q.max), names([s, "x"]), u === null ? "null"
+  ask(q, [quote(bytes), sides(s), colon(s), clean(s, q.max), names([s, "x"]), u === null ? "null"
     : `Unmapped[noun=${u.noun}, product=${u.product}, target=${u.target}]`, AUTH_FAILED.test(s)]);
 }
 

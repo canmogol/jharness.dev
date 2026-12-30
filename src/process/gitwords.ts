@@ -198,8 +198,8 @@ function* withoutBrokenNames(text: string, hides: HidesPath, names: Names, given
 const SERVERS = /^remote: ?/;
 /** What a server says of a file that is too large, as GitHub does: the only words in which it's certain where the name ends. */
 const TOO_LARGE_FILE = /^((?:error|warning): File )((?:(?!\n(?:error|warning): )[^]){1,4096}?)( is [\d.]+ MB; this (?:exceeds|is larger than) GitHub's [^\n]*)$/gm;
-/** A branch that wasn't pushed or fetched, up to the reason, which a server words; the bracket at its end is missing when that goes on in the next line. */
-const REJECTED = /^( ! \[[^\]]+\] +[^ ]+(?: +-> +[^ ]+)? +\()(.*?)(\)?)$/;
+/** A branch that wasn't pushed or fetched, up to the reason, which a server words. */
+const REJECTED = /^( ! \[[^\]]+\] +[^ ]+(?: +-> +[^ ]+)? +\()([^]*)$/;
 /** The text with what a server says freed of hidden names that go on over several of its lines, and with the reason kept where only the name has to go. */
 function* withoutServersNames(text: string, hides: HidesPath, names: Names, given: Given): Generator<void, string> {
   const lines = text.split("\n"), out: string[] = [];
@@ -390,11 +390,11 @@ const NOT_ABOUT_FILES = new RegExp(`^(?:\\[${ANY}+ [0-9a-f]{4,64}\\] |HEAD is no
 /** Where a server's own words go on without git's mark: git repeats an answer of several lines as it came. */
 const SERVERS_FIRST = /^(?:fatal: remote error: |error: remote )/;
 /**
- * The line from which on all may be a server's, so that none passes for one of git's own: behind a `fatal:`, git's last word, or a reason that goes on in
- * the next line.
+ * The line from which on all may be a server's, so that none passes for one of git's own: behind a `fatal:`, git's last word, or a server's reason for
+ * refusing the one branch that a push sends.
  */
 function serversFrom(lines: readonly string[]): number {
-  const at = lines.findIndex(l => SERVERS_FIRST.test(l) || l.startsWith("fatal: ") || REJECTED.exec(l)?.[3] === "");
+  const at = lines.findIndex(l => SERVERS_FIRST.test(l) || l.startsWith("fatal: ") || l.startsWith(" ! [remote "));
   return at < 0 ? Infinity : SERVERS_FIRST.test(lines[at]!) ? at : at + 1;
 }
 /** A file git lists under "would be overwritten by checkout:", or in the status a commit of nothing prints. */

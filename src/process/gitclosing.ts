@@ -119,7 +119,8 @@ function firstLine(text: string): string {
   return "";
 }
 
-const lockLine = (lock: string, reader: Reader, hidden: boolean): string => `${reader === "agent" && hidden ? "A lock of git's in " + SOMEWHERE_HIDDEN : clean(lock, 4096)} is there: another git is running, or one that was stopped left it. Git can't`
+const lockLine = (lock: string, reader: Reader, hidden: boolean): string =>
+  `${reader === "agent" && hidden ? "A lock of git's in " + SOMEWHERE_HIDDEN : clean(lock, 4096)} is there: another git is running, or one that was stopped left it. Git can't`
   + ` change files or commit until it is gone. JHarness doesn't delete it; ${reader === "user" ? "you" : "the user"} may, once no git runs.`;
 
 const CLONED: Readonly<Record<Clone, string>> = {

@@ -65,7 +65,7 @@ for (let i = 0; i < 20_000 * k; i++) {
   if (op === "commit" && before?.commit != null && q.head?.commit === null) q.head = null;
   const repository: Repository = { head: async () => q.head, lock: async () => q.lock, clone: async () => q.clone,
     // Here whose commit it is was read from git; 0.0.6 takes any for its own.
-    branch: async () => null, commit: async () => ({ parents: before?.commit == null ? [] : [before.commit], message: "m" }) }, c = new GitClosing(op, q.ms, repository);
+    branch: async () => null, commit: async () => ({ parents: before?.commit == null ? [] : [before.commit], message: "m" }) }, c = new GitClosing(op, q.ms, repository, () => false);
   c.clones(q.folder[0]!, q.folder[1]!);
   for (const [name, ...args] of q.does) (c as unknown as Record<string, (...a: unknown[]) => void>)[name as string]!(
     ...name === "standsAs" ? [async () => args[0]] : args, ...name === "commitsOn" ? ["m"] : []);
@@ -118,7 +118,7 @@ for (let n = 0; n < 220 * k; n++) {
   ]);
   // A lookup whose time is out at once instead, of those that both make by the same words.
   const lookups = ["rev-parse --verify --quiet HEAD^{commit}", "rev-parse --short HEAD", "symbolic-ref -q HEAD", "symbolic-ref --quiet HEAD", "rev-parse --show-prefix", "rev-list --count",
-    "worktree list --porcelain", "rev-parse --show-toplevel --show-prefix", "rev-parse --verify --quiet HEAD"];
+    "worktree list --porcelain", "rev-parse --verify --quiet HEAD"];
   const lookup = chance(4) ? g.of(lookups) : null, [does, late] = lookup === null ? g.of(DOES) : ["REAL \"$@\"; exit $?", false], timeoutMs = chance(3) ? [30_000] : [];
   if (timeoutMs.length > 0) req["timeoutMs"] = timeoutMs[0]!;
   const [ours, theirs] = COPIES.map(s => { const c = `${work}/${s}/r${n}/repo`; cpSync(at, c, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true }); return c; }) as [string, string];

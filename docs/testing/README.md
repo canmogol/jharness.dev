@@ -249,7 +249,6 @@ test writes its doc into `docs/testing/` and its rows into the tables above.
 | --- | --- |
 | Test strength | Built with spec 250. Open: planted faults in the other folders of `src`, and in what runs only in a built program |
 | The file rules agree everywhere | A test that all places agree on what is hidden |
-| One check for every word of git's that may name a hidden file | The word tables of spec 235's tests |
 
 
 ## Related

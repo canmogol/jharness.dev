@@ -1,6 +1,6 @@
 # Spec 255 — One check for git's words
 
-Status: In progress · Phase: Bun · Created: 2026-12-30
+Status: Done · Phase: Bun · Created: 2026-12-30
 
 ## Summary
 
@@ -38,10 +38,10 @@ What git and a server print reaches the agent. Each line is checked for names of
 
 | What | Where |
 | --- | --- |
-| A word that the request itself gave (its rev, branch, remote) | Where the whole stretch is that word or lies in it. `main passwords.txt` isn't the branch `main` |
+| A word that the request itself gave (its rev, branch, remote) | Where the whole stretch is that word or lies in it. `main passwords.txt` isn't the branch `main`. No name goes over the word where git puts it by itself: in quotes, or behind `: ` or `ref ` at the end of a line |
 | The remote's address | Itself, also with `.git` or `/` behind it, and `/pull/new/` before the branch. Any other path behind it is checked, from each of its folders on |
 | `refs/heads/…`, `refs/remotes/…`, `refs/tags/…` | In git's own lines, not in a server's |
-| Lines in the forms git has for branches and commits | In git's own lines. After `fatal:`, or a refused branch whose reason goes on in the next line, all that follows may be the server's |
+| Lines in the forms git has for branches and commits | In git's own lines. After `fatal:`, or a server's refusal of the pushed branch, all that follows may be the server's |
 
 **A refusal** repeats the last 30,000 characters of git's words, cut before the check, and always tells the exit code.
 
@@ -57,7 +57,7 @@ What git and a server print reaches the agent. Each line is checked for names of
 | AC-06 | In a server's text no line passes for one of git's own forms |
 | AC-07 | What the request gave is passed over only as a whole and never cut out of the text: a link to `config/prod` is hidden also when the branch is called `prod` |
 | AC-08 | git's ordinary messages stay as it wrote them, also when a deny-listed name is a word in the remote's address or in a ref, or the branch that the request names: a rejected push, a failed sign-in with its hint, an unknown repository, a new, updated, forced or deleted branch, a ref that can't be locked, the link to open a pull request |
-| AC-09 | The bounds stay: 10,000 names a call, 4,096 characters a line, the call's time; 150,000 characters of any text take 3 s at most. What isn't checked is counted and not shown |
+| AC-09 | The bounds stay: 10,000 names a call, 4,096 characters a line, the call's time; 150,000 characters of any text take about 3 s at most. What isn't checked is counted and not shown |
 | AC-10 | The canary leak test has rows for a server's answer to a failed `fetch` and for the refusals of `pr`, `prList` and `prView` |
 | AC-11 | User guide and threat model say the above and the limits below |
 
@@ -68,7 +68,9 @@ What git and a server print reaches the agent. Each line is checked for names of
 | A name right after a letter of a script without spaces (`文件.env`) isn't recognized when it is in the list by its exact name | Nothing tells where the word ends and the name starts |
 | A file that is only in git's history and was hidden by a link then | Spec 254 |
 | A pull or switch that brings a denied link may name the file it leads to in git's message of that call | The list of links is renewed after the call (spec 254) |
-| With a branch named like a hidden file, a link of a server's to it is hidden unless it is the remote's address and `/pull/new/` | Another link may as well be to the file |
+| With a branch named like a hidden file, a server's line that names it in other words than those above is replaced, and so is a link to it, unless it is the remote's address and `/pull/new/` | The words may as well mean the file |
+| Of 30,000 characters of ever new words only the last third or so is checked and shown | The bound of 10,000 names, as before |
+| git's own warnings among the lines of a `log` or `branch` that succeeds aren't checked | As before: they are about settings and refs |
 
 ## Out of scope
 

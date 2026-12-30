@@ -1,6 +1,6 @@
 # Plan 255 — One check for git's words
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-30
+Spec: `spec.md` · Status: Done · Created: 2026-12-30
 
 ## Constitution check
 
@@ -45,16 +45,18 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-30
 | Text to slow the check down | One pass for the places; 24 ends a start, as before; the bounds of `namechecks.ts` |
 | The remote is `file://`, relative, `ext::…`, or has `%`-escapes | Read as a path, as it is and with the escapes undone |
 
-## Measured first (T001, 2026-12-30)
+## Measured (T001 and T010, 2026-12-30)
 
-What is shown of a server's text with nothing hidden in it, the default deny list, this Linux server, median of 3:
+What is shown of a server's text with nothing hidden in it, the default deny list, a Linux server, median of 3, before and after:
 
-| Text | 30,000 characters | 150,000 characters |
-| --- | --- | --- |
-| Prose of ever new words | 2.4 s, 24% of the lines | 2.3 s, 5% |
-| Prose of 300 words | 2.3 s, 31% | 2.2 s, 6% |
-| JSON | 2.4 s, 7% | 2.2 s, 1% |
-| Numbers with commas | 2.2 s, 20% | 2.3 s, 4% |
-| `git log --stat` | 1.8 s, 100% | 2.8 s, 55% |
+| Text | 30,000 characters, before | After | 150,000 characters, before | After |
+| --- | --- | --- | --- | --- |
+| Prose of ever new words | 2.4 s, 24% of the lines | 2.4 s, 31% | 2.3 s, 5% | 2.7 s, 6% |
+| Prose of 300 words | 2.3 s, 31% | 2.5 s, 39% | 2.2 s, 6% | 2.6 s, 8% |
+| JSON | 2.4 s, 7% | 2.7 s, 6% | 2.2 s, 1% | 2.5 s, 1% |
+| Numbers with commas | 2.2 s, 20% | 2.4 s, 25% | 2.3 s, 4% | 2.7 s, 5% |
+| `git log --stat` | 1.8 s, 100% | 0.7 s, 100% | 2.8 s, 55% | 2.9 s, 100% |
 
-The last lines are checked first, so git's own reason at the end is always among those shown.
+- The last lines are checked first, so git's own reason at the end is always among those shown.
+- No name starts at a blank or in git's label any more; that makes up for the new places where one may end.
+- Texts made to slow the check down, 150,000 characters each: at most 3.3 s (`k1/../ k2/../ …`), the others under 0.6 s. Before, 3.4 s (quotes alone).

@@ -115,6 +115,9 @@ describe("GitOutputFilterTest", () => {
     expect(long.length).toBeLessThan(30_100);
     expect(long).toStartWith("git status failed (exit 128): ");
     expect(long).toEndWith("(a line about a file hidden from the agent)\nfatal: the disk is full");
+    // Cut first, and then checked: only what is left counts, and the line that lost its start isn't shown.
+    const cut = await refused(() => f("warning: no\n".repeat(9000) + `error: ${"y ".repeat(300)}open(z)\n` + "x\n".repeat(14_900)).status(["status"]));
+    expect(cut).toStartWith("git status failed (exit 128): (1 line not shown: too much text to check for names of hidden files)\nx\n");
     expect(await refused(() => f("fatal: something").status(["status", "--porcelain=v1"]))).toBe("git status failed (exit 128): fatal: something");
   });
 

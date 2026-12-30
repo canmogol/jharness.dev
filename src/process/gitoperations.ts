@@ -19,7 +19,7 @@ import { setup, shownRepo, suggestedSecret } from "./forge.ts";
 import { GitClosing, killed, type Ended, type Head, type Left, type Repository } from "./gitclosing.ts";
 import { checkRemote, copied, known, ofRemote, refused } from "./gitconfig.ts";
 import { COMMITTED, GitOutputFilter, onlyCommits, STAGED } from "./gitoutputfilter.ts";
-import { GitWords, HIDDEN, SOMEWHERE_HIDDEN, hidesAddress, namesHidden, type HidesPath } from "./gitwords.ts";
+import { GitWords, HIDDEN, hidesAddress, namesHidden, SOMEWHERE_HIDDEN, type HidesPath } from "./gitwords.ts";
 import * as Request from "./gitrequest.ts";
 import { HARDENING, KEEP_IGNORED, NETWORK, STATUS } from "./gitrequest.ts";
 import { answered, ENV, GitRuns, LOCAL, saidNo } from "./gitruns.ts";
