@@ -146,12 +146,13 @@ class Walk {
   /** What `#needed` asks about, and the certificates' places, made when the first link needs them. */
   #need: readonly string[] | null = null;
   #certificates: readonly string[] | null = null;
-  /** DenyList.each, made when the first link needs it. */
+  /** DenyList.each, and the list with case kept, made when the first link needs them. */
   #each: DenyList[] | null = null;
+  #caseKept: DenyList | null = null;
 
   readonly #names: (dir: string) => readonly Listed[];
   /** The project's globs in a search for links, and what is left of PROJECT_MS; null without any, or when they have had it. */
-  #projects: { readonly deny: DenyList; each: DenyList[] | null; left: number } | null = null;
+  #projects: { readonly deny: DenyList; each: DenyList[] | null; caseKept: DenyList | null; left: number } | null = null;
   /** How many of the session's list are hidden though no link was found that leads there now. */
   #remembered = 0;
   /** Whether one question to the deny list may take some milliseconds, as a project's globs may. Then there is a pause after each. */
@@ -168,7 +169,7 @@ class Walk {
     if (linksOnly && p.deny.bounded) {
       const { own, projects } = p.deny.apart();
       this.#deny = own;
-      this.#projects = { deny: projects, each: null, left: PROJECT_MS };
+      this.#projects = { deny: projects, each: null, caseKept: null, left: PROJECT_MS };
     } else this.#deny = p.deny;
     this.#slow = p.deny.bounded;
     this.#asWritten = p.deny.asWritten();
@@ -229,7 +230,7 @@ class Walk {
   }
 
   /** What the project's globs say in a search for links; `otherwise` when there are none, or when they have had their time. The others are always asked. */
-  #project(ask: (p: { readonly deny: DenyList; each: DenyList[] | null }) => boolean, otherwise: boolean): boolean {
+  #project(ask: (p: { readonly deny: DenyList; each: DenyList[] | null; caseKept: DenyList | null }) => boolean, otherwise: boolean): boolean {
     const p = this.#projects;
     if (p === null) return otherwise;
     const began = performance.now(), answer = ask(p);
@@ -306,8 +307,7 @@ class Walk {
       this.#refuse(e);
       return;
     }
-    const whole = this.#whole;
-    if (this.#spared(at) || whole !== null && (P.startsWith(at, whole) || P.startsWith(whole, at))) return;
+    if (this.#spared(at) || this.#whole !== null && this.#hidesItself(at, this.#whole, rel)) return;
     this.#leadsTo(at, null, rel);
   }
   /**
@@ -372,11 +372,19 @@ class Walk {
     }
     if (link ? !F.exists(real) || this.#spared(real) : real !== f && this.#outOfSight(real)) return;
     if (this.#whole !== null) {
-      // Not a folder that holds this one, up to the workspace: denying a folder would hide all of it.
-      if (!P.startsWith(real, this.#whole) && !P.startsWith(this.#whole, real) && this.#deniedByItself(rel)) this.#leadsTo(real, f, rel);
+      if (!this.#hidesItself(real, this.#whole, rel) && this.#deniedByItself(rel)) this.#leadsTo(real, f, rel);
     } else if (this.#givenBack(f)) this.#add(this.#readOnly, f);
     else if (link) this.#leadsTo(real, f, rel);
     else this.#add(this.#hide, real);
+  }
+  /**
+   * Whether a link in a hidden folder leads into it, or to a folder that holds it: denying a folder would hide all of that. The second not where the globs, with
+   * case kept, name the link and none of its folders, as it was before they ignored case.
+   */
+  #hidesItself(real: string, whole: string, link: string): boolean {
+    const named = (ask: (caseKept: DenyList) => boolean): boolean =>
+      ask(this.#caseKept ??= this.#deny.caseKept()) || this.#project(p => ask(p.caseKept ??= p.deny.caseKept()), false);
+    return P.startsWith(real, whole) || P.startsWith(whole, real) && (!named(d => d.deniedEntry(link)) || named(d => d.denied(P.parent(link) ?? "")));
   }
   /** Whether it is the workspace, the home, the run's temp folder or a folder of the system's programs, or holds one, by both paths macOS shows a folder at. */
   #needed(real: string): boolean {

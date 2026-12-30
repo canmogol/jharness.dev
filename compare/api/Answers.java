@@ -26,6 +26,7 @@ import dev.jharness.process.Search;
 import dev.jharness.process.ToolDefinitions;
 import dev.jharness.security.Caller;
 import dev.jharness.security.Decision;
+import dev.jharness.security.AnyCase;
 import dev.jharness.security.FilePolicy;
 import dev.jharness.security.Operation;
 import dev.jharness.security.PermissionGate;
@@ -355,7 +356,7 @@ public final class Answers {
         List<String> deny = new ArrayList<>();
         q.get("deny").forEach(m -> deny.add(m.asText()));
         Workspace w = new Workspace(ws);
-        FilePolicy files = new FilePolicy(w, mounts, deny, home);
+        FilePolicy files = AnyCase.policy(w, mounts, deny, home);
         ChildSandbox box = BOXES.computeIfAbsent(home, h -> ChildSandbox.detect(ChildSandbox.Policy.forSession(ws, base.resolve("tmp"), h)));
         if (net == null) {
             net = new Net();

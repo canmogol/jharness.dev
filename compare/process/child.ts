@@ -94,7 +94,7 @@ function sockets(paths: string[]): string[] {
 }
 
 const GLOB = (t: Tree): string => {
-  const p = g.of(t.all).slice(join(t.top, "home/me/ws/").length), body = chance(4)
+  const own = g.of(t.all).slice(join(t.top, "home/me/ws/").length), p = chance(3) ? own.toUpperCase() : own, body = chance(4)
     ? g.of(["*", "**", "a/*", "*.key", "{a,b}/x.key", "*/vault", "*.xml", "home/me"]) : chance(2) ? p : p.split("/").at(-1)!;
   return g.of(["", "", "/", "./", "**/"]) + body.replace(/["\\]/g, "?") + g.of(["", "", "/", "/**", "/*"]);
 };

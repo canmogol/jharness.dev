@@ -69,6 +69,7 @@ const KINDS: readonly Kind[] = [
   { what: "name with a quote", file: "q\"%.txt", denied: "USER", glob: "q\"*.txt" },
   { what: "name with a backslash", file: "prod\\%.env", denied: "USER", glob: "prod*.env" },
   { what: "name with a line break", file: "l\n%.odd", denied: "USER", glob: "l*.odd" },
+  { what: "name in another case", file: "Upper-%.VLT", denied: "USER", glob: "upper-*.vlt" },
 ];
 /** Whether a file's name can stand in a prompt's mention or in one of a glob's choices. */
 export const isPlain = (path: string): boolean => !/["\\\n]/.test(path);

@@ -63,7 +63,9 @@ const PATTERNS = ["TODO", "todo", "a", "b$", "^a", "^$", ".", "\\d+", "\\w+\\s\\
 const SAME = ["TODO", "todo", "foo|bar", "[A-Z]{2,}", "a", "^a", "b$", "x{3}", "42", "(foo|bar) ?1", "\\(", "é", "ab+", "[0-9]"];
 const GLOBS = [null, null, null, "*.txt", "*.java", "!*.txt", "*", "**/*", "src/**", "{a,b}", "*.{txt,md}", "a/*", "**/a", "[ab]", "?", "\\[x\\]", "[", "{a",
   "!", "", "node_modules/**", "*.key", "é*", ".env", "/a"];
-const DENY = ["vault", "secrets/**", "*.md", "/a", "d/", "**/src", "b/*", "node_modules/d"];
+const DENY = ["vault", "secrets/**", "*.md", "/b", "d/", "**/src", "b/*", "node_modules/d"],
+  /** In another case than the names, or than one of them. The original's rg gets them as -g and still finds such files, which its file policy then drops; so only the searches without rg are asked with them. */
+  OTHER_CASE = ["C.TXT", "*.Java", "/a", "A/**", "/D"];
 
 for (let n = 0; n < 60 * k; n++) {
   const root = join(work, "t" + n), at = join(root, "ws"), mount = join(root, "mnt"), folders = [at, mount], odd = !chance(3), names = chance(4)
@@ -85,18 +87,18 @@ for (let n = 0; n < 60 * k; n++) {
     folders.push(P.parent(p)!);
   } catch { /* a file has the folder's name, or it is there already */ }
   if (chance(4)) writeFileSync(join(at, ".gitignore"), g.of(["*.txt\n", "d/\n", "/a\n!b\n"]));
-  const ignored = existsSync(join(at, ".gitignore")), deny = times(g.below(3), () => g.of(DENY)), ws = new Workspace(at), list = new DenyList(deny),
+  const ignored = existsSync(join(at, ".gitignore")), plain = times(g.below(3), () => g.of(DENY)), deny = chance(2) ? [...plain, g.of(OTHER_CASE)] : plain, ws = new Workspace(at), list = new DenyList(deny),
     walk = new WalkSearch(ws, 60_000, list, () => [mount]);
   const locked = odd && chance(2) && folders.some(d => d.startsWith(at + "/")) ? g.of(folders.filter(d => d.startsWith(at + "/"))) : null;
-  const box = await ChildSandbox.detect(sessionPolicy(at, join(work, "tmp"), join(work, "home"), deny)),
-    rg = new RipgrepSearch(new ProcessRunner(new EventBus("s"), () => ({ agent: "main", turn: 1 }), 30_000, box), resolve("rg", at)!, ws, 60_000, list);
+  const box = await ChildSandbox.detect(sessionPolicy(at, join(work, "tmp"), join(work, "home"), plain)),
+    rg = new RipgrepSearch(new ProcessRunner(new EventBus("s"), () => ({ agent: "main", turn: 1 }), 30_000, box), resolve("rg", at)!, ws, 60_000, new DenyList(plain));
   if (locked) chmodSync(locked, 0);
   // Here ** goes on past a line break, as in rg and unlike in the JDK.
   const globs = names === NAMES ? GLOBS : GLOBS.filter(x => !x?.includes("**"));
   const one = async (kind: string, s: Search, dirs: readonly string[], patterns: readonly string[], globs: readonly (string | null)[]): Promise<void> => {
     const dir = g.of(dirs), pattern = g.of(patterns), glob = g.of(globs), max = kind === "cross" ? 1000 : g.of([1, 3, 1000, 1000]), ignoreCase = chance(4),
       givenInBuildFolder = chance(2), o: GrepOptions = { glob, max, ignoreCase, givenInBuildFolder };
-    const q = { kind, root: at, mount, deny, dir, pattern, glob, max, ignoreCase, given: givenInBuildFolder }, folder = folders.includes(dir);
+    const q = { kind, root: at, mount, deny: kind === "walk" ? deny : plain, dir, pattern, glob, max, ignoreCase, given: givenInBuildFolder }, folder = folders.includes(dir);
     const what = g.below(5);
     if (kind !== "cross" && what === 0) { const skip = times(g.below(3), () => g.of(NAMES));
       await ask({ ...q, call: "outside", folders: skip } as { kind: string }, () => s.grepOutside(pattern, skip, max)); }
@@ -116,7 +118,7 @@ for (let n = 0; n < 60 * k; n++) {
     files = ["c.txt", "a", "App.java"].map(f => join(at, f)).filter(f => existsSync(f) && !lstatSync(f).isSymbolicLink() && !folders.includes(f));
   for (let i = 0; i < 60; i++) await one("walk", walk, [...folders, ...files], PATTERNS, globs);
   for (let i = 0; i < 8; i++) await one("rg", rg, [at, ...inWs], PATTERNS, globs);
-  if (!odd && !ignored) for (let i = 0; i < 6; i++) await one("cross", new WalkSearch(ws, 60_000, new DenyList(deny.filter(d => !d.includes("/")))), [at], SAME,
+  if (!odd && !ignored) for (let i = 0; i < 6; i++) await one("cross", new WalkSearch(ws, 60_000, new DenyList(plain.filter(d => !d.includes("/")))), [at], SAME,
     [null, null, "*.txt", "*.java"]);
 }
 for (let i = 0; i < 2000; i++) { const s = times(g.below(6), () => g.of(["\r", "\n", "x", "y".repeat(498), "😀"])).join("");

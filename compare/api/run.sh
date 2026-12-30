@@ -13,7 +13,7 @@ out=$(cd "$out" && pwd)
 main="$out/classes/dev/jharness/sandbox/Answers.class"
 if [ ! -e "$main" ] || [ -n "$(find "$here" -name '*.java' -newer "$main")" ]; then
   roots=$(printf "$src/jharness-%s/src/main/java:" events config security net process mcp lsp sandbox)
-  javac -nowarn -proc:none -implicit:class -cp "$cp" -sourcepath "$roots" -d "$out/classes" "$here"/standins/*.java "$here/../host/standins/AgentIsolate.java" "$here/Answers.java"
+  javac -nowarn -proc:none -implicit:class -cp "$cp" -sourcepath "$roots" -d "$out/classes" "$here"/standins/*.java "$here/../host/standins/AgentIsolate.java" "$here/../security/AnyCase.java" "$here/Answers.java"
   cp -r "$src"/jharness-{config,events,process,sandbox}/src/main/resources/. "$out/classes"
   mkdir -p "$out/classes/dev/jharness/process/tools"
   cp "$src"/examples/.jharness/tools/*.json "$out/classes/dev/jharness/process/tools/"

@@ -189,7 +189,7 @@ for (let n = 0; n < 45 * k; n++) {
         { op: "show", rev: g.of(["HEAD", "other", "HEAD:", "HEAD:.env", "HEAD:d"]) }, { op: "log", max: 3, oneline: chance(2) }, { op: "branch" },
         { op: "switch", branch: g.of(["other", "far", "main", "nope"]) },
       { op: "switch", branch: "other" }, { op: "switch", branch: g.of(["main", "other"]), update: true }, { op: "switch", branch: "new", create: true }]);
-    const deny = chance(3) ? [g.of(["vault/**", "*.txt", "d/", "a"])] : [],
+    const deny = chance(3) ? [g.of(["vault/**", "*.txt", "d/", "a", "D/", "*.Txt"])] : [],
       [ours, theirs] = ["one", "two"].map(s =>
       { const c = `${work}/${s}/r${n}-${i}/repo`; cpSync(at, c, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true }); return c; }) as [string,
       string];

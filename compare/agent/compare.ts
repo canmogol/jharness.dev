@@ -392,7 +392,9 @@ const files = (): Entry[] => some(16, () => { const p = "ws/" + g.of(MARKDOWN), 
 const PATHS = [...MARKDOWN, ".", "docs", "../elsewhere/x", "~/x", "BASE/elsewhere/x", "", "web\\AGENTS.md", "a\0b", "docs/../AGENTS.md", "none.md",
   "BASE/ws/AGENTS.md", "web/", "WEB/x.txt"];
 const MENTIONED = ["@", " @", ' @"', '"', " ", ...PATHS.filter(p => p !== "" && !p.includes("\0")).map(p => " @" + p), ".", ",", "!)", " @BASE/mount",
-  " @BASE/mount/m.md", " @x"], DENY = [[], [], ["web/**"], ["*.txt"]];
+  " @BASE/mount/m.md", " @x"], DENY = [[], [], ["web/**"], ["*.txt"]],
+  /** In another case too, where the original can be given a policy that ignores it: for instruction files it makes its own. */
+  ANY_CASE = [...DENY, ["WEB/**"], ["*.Txt", "claude.md"]];
 const settings = (): string => json({ ...maybe(2, () => ({ agent: { maxSteps: 5, z: [1, {}, [], "é"] } })),
   ...maybe(2, () => ({ files: { deny: ["x"], ...maybe(2, () =>
   ({ mounts: some(2, () => g.of(["BASE/mount", "BASE/other", "BASE/none", "BASE/lnk"])) })) } })) }, 30);
@@ -408,7 +410,7 @@ function scene(): object {
         restored: g.of(["", "# Instructions for web/ (web/AGENTS.md)\n\nx",
           "# Instructions for a/ (b)/ (docs/a.md)\r\n# Instructions for / (x)\n# Instructions for q/ ()"]) }] };
     case 5: return { ws: "ws", trusted, tree: tidy([...files(), ...ELSEWHERE, { p: "mount/m.md", t: "mounted\n" }, { p: "mount/sub/.env", t: "K" },
-      { p: "ws/logo", data: "AAA=" }]), steps: [{ do: "mentions", deny: g.of(DENY), arg: pick(MENTIONED, 14), budget: g.of([100, 41_000, 100_000]),
+      { p: "ws/logo", data: "AAA=" }]), steps: [{ do: "mentions", deny: g.of(ANY_CASE), arg: pick(MENTIONED, 14), budget: g.of([100, 41_000, 100_000]),
       words: some(4, () => "@" + g.of(["", "w", "web/", "web/s", ".", "../", "BASE/mount/", "none/", "docs/a", "web/.", "d"])) },
         { do: "mentions", deny: [], arg: "@. @web @BASE/mount/sub", budget: 1000, words: ["x", '@"a'] }] };
     default: return { ws, trusted, after: true, tree: tidy([...g.below(3) ? [{ p: "ws/.jharness/settings.json", t: settings() }] : [],

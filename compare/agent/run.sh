@@ -12,7 +12,7 @@ out=$(cd "$out" && pwd)
 main="$out/classes/dev/jharness/agent/Answers.class"
 if [ ! "$main" -nt "$here/Answers.java" ]; then
   rm -f "$main"
-  javac -nowarn -proc:none -cp "$cp" -d "$out/classes" $(find "$src"/jharness-{events,config,security,net,process,llm,mcp,lsp,sandbox,agent}/src/main/java -name '*.java' ! -name module-info.java) "$here/Answers.java"
+  javac -nowarn -proc:none -cp "$cp" -d "$out/classes" $(find "$src"/jharness-{events,config,security,net,process,llm,mcp,lsp,sandbox,agent}/src/main/java -name '*.java' ! -name module-info.java) "$here/Answers.java" "$here/../security/AnyCase.java"
   for m in events config process sandbox agent; do cp -r "$src/jharness-$m/src/main/resources/." "$out/classes"; done
 fi
 # Both sides make their trees at the same place, one after the other, so that the paths in their answers are the same.

@@ -398,11 +398,11 @@ describe("GitWorkFilesTest", () => {
     expect(groups([])).toEqual([]);
   });
 
-  test.if(MAC)("anotherSpellingIsHiddenOnMacOs", async () => {
+  test("anotherSpellingIsHidden", async () => {
     write("sub/.ENV", "SECRET\n");
     write("sub/Server.PEM", "SECRET\n");
     write("sub/b.txt", "b\n");
-    expect(await run({ op: "add", paths: ["SUB"] })).toContain("2 files hidden");
+    expect(await run({ op: "add", paths: [MAC ? "SUB" : "sub"] })).toContain("2 files hidden");
     expect(sh(repo, "ls-files")).toBe("sub/b.txt");
   });
 });

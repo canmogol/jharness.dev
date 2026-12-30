@@ -62,11 +62,15 @@ const ROWS: readonly Row[] = [
 ];
 /** Names that differ only in case from one above: files of their own where the disk keeps case. */
 const KEEPS_CASE: readonly Row[] = [
-  [".ENV", "crps", DOTFILE],
-  ["SERVER.KEY", EVERYWHERE],
+  [".ENV", NOWHERE],
+  ["B/x/f.txt", "g", DIALECT],
+  ["DONN\u00c9ES/f.txt", "g", "rg folds the case of ASCII letters only; the filter of the results drops it (spec 256)"],
+  ["SERVER.KEY", NOWHERE],
   ["TARGET/s.key", NOWHERE],
+  ["Target/plainb.txt", EVERYWHERE],
   ["Target/s.key", NOWHERE],
-  ["Vault/f.txt", EVERYWHERE],
+  ["Vault/f.txt", NOWHERE],
+  ["X/f.txt", NOWHERE],
 ];
 const IGNORES_CASE: readonly Row[] = [["TARGET/s.key", "p", "another spelling counts as outside the build folder (D-251)"]];
 
@@ -78,7 +82,7 @@ beforeEach(async () => {
   rows = [...ROWS, ...keepsCase ? KEEPS_CASE : IGNORES_CASE];
   for (const f of ["plain.txt", ".env", "sub/.env", "server.key", "a/vault/f.txt", "b/a/vault2/f.txt", "x/f.txt", "b/x/f.txt", "vault/f.txt", "store/v3.txt", "README.md",
     "keysdir/in.txt", "target/s.key", "target/plainb.txt", "target/classes/app.key", "node_modules/p/k.pem", "node_modules/p/.env", "sub/target/z.key",
-    "donne\u0301es/f.txt", "nested/.git/config", "nested/src.txt", "certs/readme.txt", "cfg/dev.txt", ...keepsCase ? [".ENV", "SERVER.KEY", "Target/s.key", "Vault/f.txt"] : []]) plant(f);
+    "donne\u0301es/f.txt", "nested/.git/config", "nested/src.txt", "certs/readme.txt", "cfg/dev.txt", ...keepsCase ? [".ENV", "B/x/f.txt", "DONN\u00c9ES/f.txt", "SERVER.KEY", "Target/plainb.txt", "Target/s.key", "Vault/f.txt", "X/f.txt"] : []]) plant(f);
   // A second name of a hidden file is a file of its own.
   linkSync(fx.path("server.key"), fx.path("hard.txt"));
   link("store/current", "v3.txt");

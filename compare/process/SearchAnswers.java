@@ -5,7 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Origin;
-import dev.jharness.security.DenyList;
+import dev.jharness.security.AnyCase;
 import dev.jharness.security.Workspace;
 import java.io.BufferedWriter;
 import java.nio.charset.StandardCharsets;
@@ -34,9 +34,10 @@ public final class SearchAnswers {
     static Search rg(Path root, List<String> deny) {
         return RG.computeIfAbsent(root + " " + deny, x -> {
             Workspace ws = new Workspace(root);
-            ChildSandbox box = ChildSandbox.detect(ChildSandbox.Policy.forSession(root, tmp, home, deny));
+            ChildSandbox.Policy p = ChildSandbox.Policy.forSession(root, tmp, home, deny);
+            ChildSandbox box = ChildSandbox.detect(new ChildSandbox.Policy(root, tmp, p.hidden(), AnyCase.deny(deny), p.state()));
             return new RipgrepSearch(
-                    new ProcessRunner(new EventBus("s"), () -> Origin.main(1), 30_000, box), Executables.resolve("rg", root).orElseThrow(), ws, Duration.ofSeconds(60), new DenyList(deny));
+                    new ProcessRunner(new EventBus("s"), () -> Origin.main(1), 30_000, box), Executables.resolve("rg", root).orElseThrow(), ws, Duration.ofSeconds(60), AnyCase.deny(deny));
         });
     }
 
@@ -50,7 +51,7 @@ public final class SearchAnswers {
         if (kind.equals("cross")) {
             deny.removeIf(d -> d.contains("/"));
         }
-        Search s = kind.equals("walk") ? new JavaSearch(new Workspace(root), new DenyList(deny), () -> List.of(Path.of(q.get("mount").asText()))) : rg(root, deny);
+        Search s = kind.equals("walk") ? new JavaSearch(new Workspace(root), AnyCase.deny(deny), () -> List.of(Path.of(q.get("mount").asText()))) : rg(root, deny);
         Path dir = Path.of(q.get("dir").asText());
         String glob = q.get("glob").isNull() ? null : q.get("glob").asText();
         String pattern = q.get("pattern").asText();

@@ -97,7 +97,7 @@ public final class Answers {
             }
             for (JsonNode q : in.get("policies")) {
                 List<Path> mounts = strings(q.get("mounts")).stream().map(Path::of).toList();
-                FilePolicy p = new FilePolicy(
+                FilePolicy p = AnyCase.policy(
                         new Workspace(Path.of(q.get("workspace").asText())),
                         mounts,
                         strings(q.get("deny")),

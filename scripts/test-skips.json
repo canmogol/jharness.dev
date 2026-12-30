@@ -84,7 +84,6 @@
     "tests": [
       "test/process/childsandbox.test.ts: ChildSandboxTest > aLinkReachedInAnotherCaseIsFound",
       "test/process/gitoutput.test.ts: HiddenGitOutputTest > anotherSpellingOfAHiddenFileStaysOutOnMacOs",
-      "test/process/gitwork.test.ts: GitWorkFilesTest > anotherSpellingIsHiddenOnMacOs",
       "test/process/outside.test.ts: VolumeProjectFolderTest"
     ]
   },
@@ -262,7 +261,8 @@
     ],
     "reason": "macOS's disk takes two names that differ in case only for one file",
     "tests": [
-      "test/host/lettercase.test.ts: two files whose names differ in letter case only"
+      "test/host/lettercase.test.ts: two files whose names differ in letter case only",
+      "test/process/childsandbox.test.ts: ChildSandboxTest > readsGiveBackOnlyTheCaseTheySay"
     ]
   },
   {
