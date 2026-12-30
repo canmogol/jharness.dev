@@ -111,6 +111,8 @@ export class ModelHelper {
   get args(): readonly string[] { return this.#o.args; }
   /** Whether the model is loaded and answering. */
   get ready(): boolean { return this.#state === "ready"; }
+  /** Whether it stopped or didn't load: its process is gone, and only a review would start it again. */
+  get failed(): boolean { return this.#state === "failed"; }
   /** The request text that fits the target on this machine, as the last calibration found; the floor before it. */
   get budget(): ReviewBudget { return this.#budget; }
   /** Reviews inside `ask` now, waiting or being answered; calibration waits while there are any. */

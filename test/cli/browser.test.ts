@@ -99,7 +99,7 @@ describe("TuiBrowserControlTest", () => {
       expect(await b.post("mode", { mode: "plan" })).toEqual(ok("The mode is already plan."));
       expect(await b.post("mode", { mode: "auto" })).toEqual(ok("The mode is auto."));
       expect(await b.post("mode", { mode: "turbo" })).toEqual(no(400, "The mode is one of ask, accept-edits, plan, auto."));
-      expect(await b.post("send", { text: "/exit" })).toEqual(no(400,
+      for (const text of ["/exit", "/reviewer off", " /reviewer off"]) expect(await b.post("send", { text })).toEqual(no(400,
         "Slash commands aren't messages: run your /c- commands from the Commands panel, the rest in the terminal."));
       expect(await b.post("send", { text: "  " })).toEqual(no(400, "Write a message first."));
       expect((await b.state())["mode"]).toBe("auto");

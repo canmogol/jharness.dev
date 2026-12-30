@@ -26,6 +26,7 @@ import type { ModelProvider } from "../llm/modelprovider.ts";
 import { create } from "../llm/modelproviders.ts";
 import { LanguageServers } from "../lsp/languageservers.ts";
 import { McpServers } from "../mcp/mcpservers.ts";
+import { requestsOf } from "../net/decisionreviewer.ts";
 import { stopProxy } from "../net/httpclient.ts";
 import { HttpOperations } from "../net/httpoperations.ts";
 import { selfBridgeCommand } from "../process/bridge.ts";
@@ -63,7 +64,7 @@ import { plugins } from "./pluginrunner.ts";
 import { cantWork, instructionsEvent, Session } from "./session.ts";
 import { forges, gitTokens, mcpSecrets, reviewerKey, startProxy, tellShortSecrets } from "./sessionnetwork.ts";
 import type { PluginsFactory, SubagentsFactory } from "./sessionparts.ts";
-import { reviewing as makeReviewing } from "./sessionreviewer.ts";
+import { ReviewerSwitch, reviewing as makeReviewing } from "./sessionreviewer.ts";
 import { readState, save, type Resume } from "./sessionstate.ts";
 import * as SessionTemp from "./sessiontemp.ts";
 import { SkillLibrary } from "./skilllibrary.ts";
@@ -172,7 +173,8 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   bodies.secrets([...Object.values(tokens), key]);
 
   // ---- The network and the model
-  const proxy = await startProxy(at, settings, prompter, bus, origin);
+  let { reviewer } = settings;
+  const proxy = await startProxy(at, settings, prompter, bus, origin, () => reviewer), requests = requestsOf(bus);
   opening.keep(() => { stopProxy(proxy.address); return proxy.close(); });
   const provider = o.provider?.(bus, origin) ?? create(first!, bus, origin, lookup, { bodies, clock, offline: settings.offline });
   opening.keep(() => { provider.cancel(); provider.close(); });
@@ -282,11 +284,18 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   const permissions = o.gate ? null : new PermissionEngine(startMode, ProjectRules.load(home, workspace), Unattended.guard(prompter ?? noPrompter), bus,
     origin);
   const gate = o.gate ?? permissions!;
-  const reviewing = permissions && settings.reviewer.enabled ? makeReviewing(at, { settings, key, runner, bodies, bus, origin, locate: o.modelHelper }) : null;
-  if (reviewing) {
-    permissions!.reviewer = reviewing.reviewer;
-    opening.keep(() => reviewing.helper?.close());
-  }
+  const reviewing = new ReviewerSwitch({ permissions, settings: settings.reviewer, publish, start: () => {
+    const now = { reviewer: { ...settings.reviewer, enabled: true }, models: settings.models },
+      token = reviewerKey(now, secrets, "and start again with jharness --resume");
+    // Spec 257: a server's that the settings disable and /reviewer on starts. It is allowed first.
+    if (!reviewer.enabled && reviewer.url !== null) {
+      bodies.secrets([token]);
+      reviewer = now.reviewer;
+      try { proxy.reload(); } catch (e) { reviewer = settings.reviewer; throw e; }
+    }
+    return makeReviewing(at, { settings: now, key: token, runner, bodies, bus, origin, requests, locate: o.modelHelper });
+  } });
+  opening.keep(() => reviewing.now?.helper?.close());
   const plans = new PlanState(bus, permissions, prompter, agent?.mode != null);
   const checkpoints = new Checkpoints.Checkpoints(Checkpoints.rootFor(home, workspace, id), workspace, bus, origin), days = settings.files.checkpointDays;
   checkpoints.hides = p => files.hiddenAt(p);

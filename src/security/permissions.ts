@@ -3,13 +3,15 @@
 // before the gate, so no mode can reach a denied or read-only path. An optional reviewer (spec 038, D-031) is asked after the
 // plan check and before the mode: it can deny, or make an allowed operation ask, but never allows. Spec 132 (D-166): with a
 // reviewer on, an operation a saved project rule covers runs only the reviewer's rule checks (D-110), not its model; the rule
-// is the user's own answer for this project.
+// is the user's own answer for this project. Spec 257: with the scores switched off the rule checks are all that is left of the
+// reviewer, for every change; the mode, the saved rules and the user decide the rest as if there were none.
 //
 // Unlike in Java, one thread serves every agent, so a decision is a promise, and what Java keeps per thread (the caller, the
 // unattended mark) follows each chain of calls through AsyncLocalStorage.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Cancel } from "../events/cancel.ts";
 import type { EventBus, Origin } from "../events/bus.ts";
+import { SWITCHED_OFF } from "../events/eventlevel.ts";
 import type { HostType } from "../events/eventtypes.ts";
 import { changesState, yesNoOnly, type Operation } from "./operation.ts";
 import { ruleFor, ruleJson, type ProjectRules } from "./projectrules.ts";
@@ -124,6 +126,8 @@ export class PermissionEngine implements PermissionGate {
   mode: Mode;
   /** The action reviewer (spec 038), or null when off. */
   reviewer: ActionReviewer | null = null;
+  /** Whether the reviewer's model scores changes; false after /reviewer off, which leaves only its rule checks. */
+  scores = true;
   readonly #rules: ProjectRules;
   readonly #prompter: Prompter;
   readonly #bus: EventBus;
@@ -154,14 +158,12 @@ export class PermissionEngine implements PermissionGate {
     if (r) {
       // Spec 132 (D-166): a saved rule answers instead of the model, never instead of the rule checks. A config change has no
       // saved rules (spec 069); the check keeps that true even for a hand-edited rules file.
-      const saved = op.kind !== "config" && this.#rules.allows(op);
-      const v = saved ? r.checks?.(op, caller) ?? null : await r.review(op, caller);
+      const saved = op.kind !== "config" && this.#rules.allows(op), skipped = saved ? "saved project rule" : this.scores ? null : SWITCHED_OFF;
+      const v = skipped !== null ? r.checks?.(op, caller) ?? null : await r.review(op, caller);
       if (v?.outcome === "deny") return deny(`${v.reason}: ${op.summary}`);
       if (v?.outcome === "ask") return this.#ask({ ...op, detail: { ...op.detail, review: { reason: v.reason, confidence: v.confidence } } }, v);
-      if (saved) {
-        this.#publish("review.skipped", { api: op.api, kind: op.kind, reason: "saved project rule" });
-        return allow("saved project rule");
-      }
+      if (skipped !== null) this.#publish("review.skipped", { api: op.api, kind: op.kind, reason: skipped });
+      if (saved) return allow("saved project rule");
     }
     // Spec 069: the user reads every change to their setup; no mode or saved rule answers for them.
     if (op.kind === "config") return this.#ask(op);

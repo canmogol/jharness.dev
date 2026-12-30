@@ -12,8 +12,10 @@ import type { Scope } from "../agent/mountstore.ts";
 import { letGoLine } from "../agent/oldresults.ts";
 import type { PluginInfo, SubagentInfo } from "../agent/sessionparts.ts";
 import type { Session } from "../agent/session.ts";
+import type { Switched } from "../agent/sessionreviewer.ts";
 import { cacheTtl, type ModelProfile } from "../config/modelprofiles.ts";
 import { link } from "../config/projectfolder.ts";
+import { isNamed } from "../config/reviewersettings.ts";
 import { setUserValue } from "../config/settings.ts";
 import { AA, type Theme } from "../config/theme.ts";
 import * as Themes from "../config/themes.ts";
@@ -43,6 +45,7 @@ import { Usage, usageNotes, usageTable } from "./usage.ts";
 const COPY_MAX_BYTES = 1_000_000;
 const NO_CHECKS = 'No checks are set. Add "checks" to ~/.jharness/settings.json, such as "checks": {"beforeDone": [{"tool": "maven", "op": "test"}]} (user ' +
   'guide: Checks).';
+const A_REVIEWER = '"reviewer": {"enabled": true, "model": "local"}';
 /** Spec 081: how each kind of extension is used, its table's headers, and what to do when there is none. */
 const KINDS: Readonly<Record<string, { title: string; one: string; use: string; headers: readonly string[]; none: string }>> = {
   agents: { title: "Custom agents", one: "custom agent", use: "start one with jharness --agent NAME, or /a-NAME TASK",
@@ -191,7 +194,7 @@ export class Commands {
       case "/theme": this.#theme(s, arg); break;
       case "/view": await this.#view(s); break;
       case "/usage": await this.#usage(s); break;
-      case "/reviewer": await this.#reviewer(s); break;
+      case "/reviewer": await this.#reviewer(s, arg); break;
       case "/checks": this.#checks(s, arg); break;
       case "/lsp":
         if (arg === "") for (const l of s.lsp.describe()) this.#line(...l);
@@ -333,17 +336,39 @@ export class Commands {
     if (u.total.requests === 0) { tui.say("No model requests yet."); return; }
     tui.say(["Usage this session:", ...usageTable("AGENT", u.agents, u.total), ...usageNotes(u.total)].join("\n"));
   }
-  /** Spec 143: it only reads the log, so it runs during a turn too. */
-  async #reviewer(s: Session): Promise<void> {
+  /** It only reads the log (spec 143) or switches the scores (spec 257), so it runs during a turn too. */
+  async #reviewer(s: Session, arg: string): Promise<void> {
     const { tui } = this;
+    if (arg === "on" || arg === "off") { this.#switchReviewer(s, arg === "on"); return; }
+    if (arg !== "") { tui.warn("Usage: /reviewer [on|off]"); return; }
     if (s.reviewerLine === null) {
-      tui.dim('The action reviewer is off. Turn it on in ~/.jharness/settings.json, such as "reviewer": {"enabled": true, "model": "local"} (user guide: ' +
-        'MCP servers and the reviewer).');
+      tui.dim(isNamed(s.settings.reviewer) ? "The action reviewer is off in the settings; /reviewer on starts it for this session." :
+        `The action reviewer is off. Turn it on in ~/.jharness/settings.json, such as ${A_REVIEWER} (user guide: MCP servers and the reviewer).`);
       return;
     }
     let status = new ReviewerStatus();
     try { await eachEvent(s.logPath, e => { status = status.after(e); }); } catch (e) { this.#error("Can't read the session log: " + message(e)); return; }
     for (const l of status.lines()) this.#line(...l);
+  }
+  #switchReviewer(s: Session, on: boolean): void {
+    const { tui } = this;
+    let did: Switched;
+    try { did = s.switchReviewer(on); } catch (e) { this.#error("The action reviewer can't start: " + message(e)); return; }
+    switch (did) {
+      case "unchanged": tui.dim(`The action reviewer is already ${on ? "on" : "off"}.`); break;
+      case "none": tui.dim(`The settings name no action reviewer. Add one to ~/.jharness/settings.json, such as ${A_REVIEWER}, and start JHarness again; ` +
+        "jharness --resume goes on with this session."); break;
+      case "on": tui.step("The reviewer scores changes again, from the next one on."); break;
+      // Why it can't score, and what each change gets then.
+      case "missing": this.#warn(s.reviewerLine!); break;
+      // What a server gets.
+      case "started": tui.step("The action reviewer is on for this session, from the next change on."); this.#one(s.reviewerLine!); break;
+      case "off":
+        tui.step("The reviewer's scores are off for this session, and a resumed one follows the settings; /reviewer on turns them on again.");
+        if (s.mode === "auto") tui.warn("In auto mode changes now run without a question.");
+        tui.dim(s.settings.reviewer.checks ? "The rule checks still ask, such as about CI files, setup scripts, deleted tests and pushes."
+          : 'No rule checks run either ("checks": false).');
+    }
   }
   #checks(s: Session, arg: string): void {
     const { tui } = this;

@@ -35,6 +35,7 @@ export class ReviewerStatus {
   #slowest = -1;
   #slowestChars = -1;
   #longestWait = 0;
+  #off = false;
 
   /** The status after these events; the counts start again at each start of the reviewer, as in a resumed session. */
   static of(events: Iterable<Fields>): ReviewerStatus {
@@ -50,6 +51,7 @@ export class ReviewerStatus {
         if (asText(e["model"]) === "local") s.#helper = has(e["missing"]) ? "missing" : "loading";
         return s;
       }
+      case "reviewer.toggled": this.#off = !asBool(e["on"], true); break;
       case "reviewer.helper.started": this.#helper = "ready"; this.#started = e; break;
       case "reviewer.helper.failed": this.#helper = "failed"; this.#lastStop = this.#helperError = asText(e["error"]); break;
       case "reviewer.helper.restarted": this.#restarts++; this.#helper = "loading"; break;
@@ -93,6 +95,7 @@ export class ReviewerStatus {
     const timeout = number(r["timeoutMs"]), out: Line[] = [[["heading", "Action reviewer:"], " ", ...this.#which(r)],
       ["  ", ...thresholds(r), " · rule checks ", asBool(r["checks"], true) ? ["step", "on"] : ["dim", "off"]],
       ["  timeoutMs ", ["code", String(timeout)], " · onError ", ["code", asText(r["onError"], "ask")]]];
+    if (this.#off) out.splice(1, 0, ["  ", ["warning", "Scores off for this session"], ["dim", "; /reviewer on turns them on again"]]);
     if (this.#helper !== null && this.#helper !== "missing") out.push(["  ", ["heading", "Input:"], " " + this.#input()]);
     if (this.#lastStop !== null && this.#helper === "ready") out.push(["  ", ["heading", "Last stop:"], " ", ["warning", this.#lastStop],
       ["dim", "; it started again"]]);

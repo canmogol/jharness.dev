@@ -405,6 +405,83 @@ describe("SavedRuleOverReviewerTest", () => {
   });
 });
 
+describe("a reviewer that is switched off (spec 257)", () => {
+  let models: string[], checks: string[];
+  beforeEach(() => { models = []; checks = []; });
+  const CI = ".github/workflows/ci.yml", edit = (path: string): Operation => op("editFile", "write", "edit " + path, { path });
+  /** Its model would give `outcome` or, without one, fails; its rule check asks about anything under .github/. */
+  const with_ = (m: string, a: Answer | Prompter, outcome: Verdict["outcome"] | null, on: boolean): PermissionEngine => {
+    const e = engine(m, a), rule = (o: Operation): Verdict => {
+      checks.push(o.summary);
+      return String(o.detail?.["path"]).startsWith(".github/") ? { outcome: "ask", confidence: -1, reason: "rule check ci", ruleCheck: true }
+        : { outcome: "keep", confidence: -1, reason: "none matched" };
+    };
+    e.reviewer = { checks: rule, review: async o => {
+      const c = rule(o);
+      if (c.outcome !== "keep") return c;
+      models.push(o.summary);
+      if (outcome === null) throw new Error("model down");
+      return { outcome, confidence: 0.1, reason: "the model says " + outcome };
+    } };
+    e.scores = on;
+    return e;
+  };
+  test("its model isn't asked, whatever it would say, and each change that it didn't score is told", async () => {
+    for (const outcome of ["ask", "deny", null] as const)
+      expect((await allowed(with_("auto", "deny", outcome, false).decide(edit("a.txt")), true, String(outcome))).reason).toBe("auto mode");
+    expect([models, asked]).toEqual([[], []]);
+    expect(ofType("review.skipped").map(e => e.body)).toEqual(Array(3).fill({ api: "editFile", kind: "write", reason: "switched off" }));
+    await Caller.as("sub-1", () => with_("auto", "deny", "ask", false).decide(edit("a.txt")));
+    expect(ofType("review.skipped").at(-1)!.agent).toBe("sub-1");
+    expect(models).toEqual([]);
+  });
+  test("its rule checks still ask, and what they ask about counts as no skipped change", async () => {
+    await allowed(with_("auto", "deny", "keep", false).decide(edit(CI)), false);
+    expect(asked.map(o => (o.detail!["review"] as Verdict).reason)).toEqual(["rule check ci"]);
+    await save("write", CI);
+    await allowed(with_("auto", "deny", "keep", false).decide(edit(CI)), false, "a saved rule doesn't answer them");
+    expect([asked.length, ofType("review.skipped")]).toEqual([2, []]);
+  });
+  test("a saved rule keeps its reason in the log", async () => {
+    await save("write", "a.txt");
+    await allowed(with_("ask", "deny", "ask", false).decide(edit("a.txt")), true);
+    expect(ofType("review.skipped").map(e => e.body["reason"])).toEqual(["saved project rule"]);
+  });
+  test("every mode and kind is decided as without a reviewer, with and without a saved rule", async () => {
+    let compared = 0;
+    for (const saved of [false, true]) {
+      if (saved) for (const k of KINDS) if (changesState(k) && k !== "config") await save(k, k === "write" || k === "delete" ? "a.txt" : "x");
+      for (const m of MODES) for (const k of KINDS) for (const a of ["deny", "once", "nobody"] as const) {
+        const of = op("api-" + k, k, k + " something", { path: "a.txt", op: "x" });
+        asked = [];
+        const plain = await engine(m, a).decide(of), questions = asked;
+        asked = [];
+        const got = await with_(m, a, "keep", false).decide(of);
+        // With a reviewer a saved rule is named first, also where the mode alone would do.
+        expect(got, `${m} ${k} ${a} ${saved}`).toEqual(got.reason === "saved project rule" ? { ...plain, reason: got.reason } : plain);
+        expect(asked, `${m} ${k} ${a} ${saved}`).toEqual(questions);
+        compared++;
+      }
+    }
+    expect(compared).toBe(2 * MODES.length * KINDS.length * 3);
+    expect(models).toEqual([]);
+  });
+  test("a switch counts from the next change on, and a review under way ends as it would have", async () => {
+    const e = with_("auto", "deny", "keep", true), { promise, resolve } = Promise.withResolvers<Verdict>(), first = e.reviewer!.review.bind(e.reviewer);
+    e.reviewer = { ...e.reviewer!, review: () => promise };
+    const underWay = e.decide(edit("a.txt"));
+    e.scores = false;
+    await allowed(e.decide(edit("b.txt")), true);
+    resolve({ outcome: "ask", confidence: 0.1, reason: "not sure" });
+    await allowed(underWay, false);
+    expect(summaries()).toEqual(["edit a.txt"]);
+    e.reviewer = { ...e.reviewer, review: first };
+    e.scores = true;
+    await allowed(e.decide(edit("c.txt")), true);
+    expect(models).toEqual(["edit c.txt"]);
+  });
+});
+
 describe("UnattendedDecisionsTest", () => {
   const user: Prompter = async o => { throw new Error("an unattended agent's question reached the user: " + o.summary); };
   const guarded = (m: Mode): PermissionEngine => engine(m, Unattended.guard(user));

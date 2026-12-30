@@ -16,17 +16,19 @@ export const shows = (choice: string | null, level: string | null): boolean =>
 const truthy = (v: unknown): boolean => v === true || Number.isInteger(v) && v !== 0 && Math.abs(v as number) < 1e21 || typeof v === "string" && v.trim() === "true";
 const has = (v: unknown): boolean => v !== undefined && v !== null;
 
+/** Why review.skipped says that a change wasn't scored after /reviewer off (spec 257). */
+export const SWITCHED_OFF = "switched off";
 type Rule = Level | ((b: Fields) => Level);
 const either = (yes: Level, no: Level, when: (b: Fields) => boolean): Rule => b => when(b) ? yes : no;
 const RULES = new Map<string, Rule>(Object.entries({
   // Spec 180: a refused api.code edit needs the user to see it. Spec 164: so do checks still failing when the turn ends.
   none: ["model.delta", "model.thinking_delta", "model.completed", "model.error", "model.retry", "cost.limit_reached", "turn.started",
     "question.waiting", "permission.asked", "subagent.waiting", "file.changed", "folder.deleted", "todo.updated", "plan.proposed", "plan.mode",
-    "permission.mode", "instructions.changed", "prompt.attached", "git.credentials_needed", "review.failed", "review.check",
+    "permission.mode", "instructions.changed", "prompt.attached", "git.credentials_needed", "review.failed", "review.check", "reviewer.toggled",
     "context.compact_failed", "context.let_go", "session.log_notice", "session.state_failed", "session.crashed", "secrets.short", "process.unlisted", "result",
     "code.refused", "checks.still_failing"],
   steps: ["subagent.started", "subagent.continued", "subagent.completed", "subagent.closed", "loop.code", "loop.result", "loop.nudged",
-    "review.skipped", "session.model_changed", "session.resumed", "ui.theme", "git.branch", "lsp.diagnostics", "lsp.started", "code.applied",
+    "session.model_changed", "session.resumed", "ui.theme", "git.branch", "lsp.diagnostics", "lsp.started", "code.applied",
     "code.command", "hook.proposed", "hook.tested", "hook.saved", "hook.declined", "check.started", "check.finished", "checks.toggled"],
   details: ["api.call", "permission.decided"],
 } satisfies Partial<Record<Level, string[]>>).flatMap(([level, types]) => types.map((t): [string, Rule] => [t, level as Level])));
@@ -35,6 +37,8 @@ for (const [type, rule] of Object.entries<Rule>({
   "subagent.wait_ended": WAIT_ENDED,
   "question.wait_ended": either("none", "all", b => b["outcome"] === "stopped"),
   "hook.ran": either("all", "none", b => b["outcome"] === "ok"),
+  // A line for each change is what the user turned off.
+  "review.skipped": either("all", "steps", b => b["reason"] === SWITCHED_OFF),
   "review.verdict": either("none", "all", b => b["outcome"] === "deny"),
   "context.compacted": either("none", "steps", b => b["by"] === "auto"),
   "process.completed": either("none", "details", b => has(b["process"])),

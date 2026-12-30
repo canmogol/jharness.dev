@@ -398,6 +398,49 @@ describe("TuiTest", () => {
       "Last failure: writeFile: Laya is not downloaded (run jharness models pull laya)", "Details: jharness log last --type review. --type reviewer.");
     expect(readFileSync(join(u.opened.root, "a.txt"), "utf8"), "the user said yes").toBe("new");
   });
+  test("reviewerOffAndOnSayWhatStillAsks", async () => {
+    const settings = (mode: string, more: Record<string, unknown> = {}): string => JSON.stringify({ permissions: { mode }, reviewer: { enabled: true, model: "local", ...more } }),
+      OFF = "The reviewer's scores are off for this session, and a resumed one follows the settings; /reviewer on turns them on again.",
+      AUTO = "In auto mode changes now run without a question.", CHECKS = "The rule checks still ask, such as about CI files, setup scripts, deleted tests and pushes.",
+      typed = "/reviewer off\n/reviewer off\n/reviewer\n/reviewer on\n/reviewer on\n/reviewer maybe\n/exit\n";
+    let own = "";
+    const [sc, u] = await lines(typed, { settings: settings("auto"), before: ({ home }) => { own = file(join(home, ".jharness/settings.json"), settings("auto")); } });
+    all(sc, OFF, AUTO, CHECKS, "The action reviewer is already off.", "Scores off for this session", "Action reviewer: Laya is not downloaded (run jharness models pull laya), so every review asks you", "Usage: /reviewer [on|off]");
+    none(sc, "scores changes again", "already on");
+    expect(readFileSync(own, "utf8"), "the settings stay").toBe(settings("auto"));
+    expect(u.opened.of("reviewer.toggled")).toEqual([{ on: false, by: "user", checks: true }, { on: true, by: "user", checks: true }]);
+    const [ask] = await lines("/reviewer off\n/exit\n", { settings: settings("ask") });
+    all(ask, OFF, CHECKS);
+    none(ask, AUTO);
+    const [bare] = await lines("/reviewer off\n/exit\n", { settings: settings("auto", { checks: false }) });
+    all(bare, OFF, AUTO, 'No rule checks run either ("checks": false).');
+    none(bare, CHECKS);
+  });
+  test("reviewerOnStartsTheOneThatTheSettingsName", async () => {
+    const [sc] = await lines("/reviewer\n/reviewer off\n/reviewer on\n/reviewer\n/exit\n", { settings: '{"reviewer": {"enabled": false, "model": "local"}}' });
+    all(sc, "The action reviewer is off in the settings; /reviewer on starts it for this session.", "The action reviewer is already off.",
+      "Action reviewer: Laya is not downloaded (run jharness models pull laya), so every review asks you", "Reviews: none yet");
+    none(sc, "is on for this session");
+    const server = (enabled: boolean): string => JSON.stringify({ reviewer: { enabled, url: "http://127.0.0.1:9/v1/systemone" } });
+    all((await lines("/reviewer on\n/exit\n", { settings: server(false) }))[0], "The action reviewer is on for this session, from the next change on.",
+      "Action reviewer: jev-latest at http://127.0.0.1:9/v1/systemone");
+    all((await lines("/reviewer off\n/reviewer on\n/reviewer on\n/exit\n", { settings: server(true) }))[0],
+      "The reviewer scores changes again, from the next one on.", "The action reviewer is already on.");
+    const [none_] = await lines("/reviewer on\n/exit\n");
+    expect(await choices("/reviewer", [], null)).toEqual(["off", "on"]);
+    all(none_.replace(/\n +/g, " ").replaceAll("\n", " "), "The settings name no action reviewer. Add one to ~/.jharness/settings.json, such as \"reviewer\": " +
+      "{\"enabled\": true, \"model\": \"local\"}, and start JHarness again; jharness --resume goes on with this session.");
+    const [keyless] = await lines("/reviewer on\n/reviewer\n/exit\n",
+      { settings: '{"reviewer": {"enabled": false, "url": "http://127.0.0.1:9/v1/systemone", "apiKeyEnv": "JH_TEST_UNSET_REVIEWER_KEY"}}' });
+    all(keyless, "The action reviewer can't start: reviewer.apiKeyEnv: secret JH_TEST_UNSET_REVIEWER_KEY is not set", "start again with", "The action reviewer is off in the settings");
+    none(keyless, "turn the reviewer off");
+  });
+  test("a command file whose text is /reviewer off is a message, not a command", async () => {
+    const [, u] = await lines("/c-quiet\n/exit\n", { settings: '{"reviewer": {"enabled": true, "model": "local"}}', replies: ["I can't."],
+      before: ({ home }) => { file(join(home, ".jharness/commands/quiet.md"), "/reviewer off"); } });
+    expect(u.opened.of("turn.started")).toMatchObject([{ prompt: "/reviewer off" }]);
+    expect(u.opened.of("reviewer.toggled")).toEqual([]);
+  });
   test("slashTabPrintsTheHelpAndCompletesCommands", async () => {
     const run = async (keys: string): Promise<string> => { const u = new Ui({ keys: [keys] }); await u.run(); return u.plain; }, first = await run("/\texit\r");
     expect(times(first, "Commands:"), "the help once, from Tab").toBe(1);
