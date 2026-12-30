@@ -1,0 +1,60 @@
+# Plan 255 — One check for git's words
+
+Spec: `spec.md` · Status: In progress · Created: 2026-12-30
+
+## Constitution check
+
+| Article | Answer | Pass |
+| --- | --- | --- |
+| I | No process, server or runtime is added | Yes |
+| II, IV | The same typed git calls through `ProcessRunner`; one lookup less for a failed `add` | Yes |
+| III | The engine isn't touched | Yes |
+| V | No connection | Yes |
+| VI | Strings only | Yes |
+| VII | More names are hidden than before. What shows again (the rest of a failed run's message, refs) names no file | Yes |
+| VIII | No new action. git's own events stay as they are | Yes |
+| IX | No package | Yes |
+| X | Each form of a name is a row of a test; the canary gets four rows | Yes |
+| XI | This spec; each task names its criteria | Yes |
+
+## Design
+
+| Piece | Where |
+| --- | --- |
+| The words, moved first without a change | New, `src/process/gitwords.ts`: what `gitoutputfilter.ts` has from `withoutGiven` to `unescaped`. `gitoutputfilter.ts` keeps what is listed and what is printed |
+| The check of a line | `mentions`: starts and ends by kind of character, the text between two quotes, colors taken out |
+| The check of a text | `GitWords`: finds the repository's top, then the names over several lines, then each line. For results (`withoutHiddenNames`), and `message` for refusals. `#why`, `#line` and `GitWorkFiles.#withoutHidden` go |
+| What isn't a name | Places in the line: a stretch inside one is passed over, and none goes over the remote's address. Nothing is cut out |
+| Whose line it is | One pass finds the line from which on all may be a server's |
+| `..`, `.git/worktrees` | `filesNamed` |
+| The lock's line | `gitclosing.ts` asks the same function about the path; the user still reads it whole |
+| A remote's address | An exception that holds it, as `GitSaid` holds git's words; `#telling`, through which every public call goes, says what may be shown |
+| Canary | `test/security/leakremote.ts` |
+
+## What could go wrong
+
+| Case | Answer |
+| --- | --- |
+| Too much is hidden, and the agent tries around | A table of ordinary messages, with the default list and with names in the address and the refs |
+| More places where a name may end mean more looks, so less text fits the bounds | Blanks and git's label start no name. Measured before and after |
+| `add` decides by the lines that are left whether only hidden files are to blame | It passes over replaced lines, with a label too; a test has both |
+| A label makes a replaced line look like the start of another message | The names over several lines are looked for before the labels are read |
+| A server writes git's forms, refs, `fatal:` or half a refused line | It gets no form at all after those; `remote:` lines never had one |
+| A server puts a hidden name next to the branch or the address | Only the word itself is passed over |
+| Characters of two units | A name never starts or ends inside one |
+| Text to slow the check down | One pass for the places; 24 ends a start, as before; the bounds of `namechecks.ts` |
+| The remote is `file://`, relative, `ext::…`, or has `%`-escapes | Read as a path, as it is and with the escapes undone |
+
+## Measured first (T001, 2026-12-30)
+
+What is shown of a server's text with nothing hidden in it, the default deny list, this Linux server, median of 3:
+
+| Text | 30,000 characters | 150,000 characters |
+| --- | --- | --- |
+| Prose of ever new words | 2.4 s, 24% of the lines | 2.3 s, 5% |
+| Prose of 300 words | 2.3 s, 31% | 2.2 s, 6% |
+| JSON | 2.4 s, 7% | 2.2 s, 1% |
+| Numbers with commas | 2.2 s, 20% | 2.3 s, 4% |
+| `git log --stat` | 1.8 s, 100% | 2.8 s, 55% |
+
+The last lines are checked first, so git's own reason at the end is always among those shown.
