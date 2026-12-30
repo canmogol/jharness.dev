@@ -77,6 +77,18 @@ describe("the limits of a session", () => {
     expect(bodies).not.toContain(TOKEN);
     expect(bodies).not.toContain(KEY);
   });
+  test("so is the key of a reviewer that /reviewer on starts later (spec 257)", async () => {
+    const KEY = "made-up-reviewer-key-2571234";
+    using stub = new StubModel().enqueue(sse(Streams.openAiReply("Seen.")));
+    await using s = await open({ provider: null, prompter: once, settings: write({ model: "m", models: { m: { provider: "openai-compatible", baseUrl: stub.baseUrl + "/v1", model: "q", logBodies: true } },
+      reviewer: { enabled: false, url: "http://127.0.0.1:9/v1/systemone", apiKeyEnv: "REVIEW_KEY" } }),
+    before: p => { chmod(file(jh(p.home, "secrets"), `REVIEW_KEY=${KEY}\n`), 0o600); } });
+    expect(s.session.switchReviewer(true)).toBe("started");
+    await s.turn("pasted: " + KEY);
+    const bodies = readFileSync(s.session.bodyLogPath!, "utf8");
+    expect(bodies).toContain("pasted: ");
+    expect(bodies).not.toContain(KEY);
+  });
 });
 
 describe("the end of a session, and what it cuts off", () => {

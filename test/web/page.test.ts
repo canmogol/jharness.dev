@@ -160,6 +160,7 @@ describe("ViewerEventsTest", () => {
       expect(letGoLine({ results, tokensBefore: 82000, tokensAfter: 31000 }), "as the terminal says it").toBe(says);
     }
     has(app, 'case "context.let_go":\n        step(ev, jharnessLetGoLine(ev));');
+    has(app, 'case "reviewer.toggled":\n        onMain(step(ev, "reviewer " + (ev.on ? "on" : "off for this session, only its rule checks ask")));');
   });
   test("checkLines", () => {
     for (const [e, says] of [[{ check: "maven test", outcome: "failed", exitCode: 1, durationMs: 2100, summary: "[ERROR] boom" },
