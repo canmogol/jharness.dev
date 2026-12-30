@@ -42,7 +42,7 @@ Spec 243 painted the states of seven commands and left `/agents`, `/copy` and `/
 | Notes, `No model requests yet.` | dim |
 
 - **The layout stays:** columns as wide as they were, the same words and order. The table of `/processes` has bars and other widths, so it would change the text.
-- **TASK** takes what the row leaves of the window, one column less than the window is wide, and at least 8 columns. It counts columns as the terminal draws them, so a task in Chinese fits too. Without a window's width it is cut at 60 columns, as before.
+- **TASK** takes what the row leaves of the window, one column less than the window is wide, and at least 8 columns. It counts columns as the terminal draws them, so a task in Chinese fits too. Without a window's width it is cut at 60 columns. In a window under 97 columns the other cells leave less than 8, so rows wrap, as they did before.
 - **`jharness usage`** prints as before.
 
 ## Acceptance criteria
@@ -50,9 +50,9 @@ Spec 243 painted the states of seven commands and left `/agents`, `/copy` and `/
 | ID | Criterion |
 | --- | --- |
 | AC-01 | Each part of both commands has the role of the tables, for every status that a subagent can have |
-| AC-02 | Without color, and without a window's width, both print what they printed before, byte for byte |
+| AC-02 | Without color, and without a window's width, both print what they printed before, byte for byte, when the tasks are ASCII. One with wide characters is cut at 60 columns, not at 60 characters |
 | AC-03 | Colored and plain output have the same words and line breaks, in a wide and a narrow window |
-| AC-04 | A row fills the window at most, whatever is in its task and however long its other cells are; a task that fits isn't cut |
+| AC-04 | In a window of 97 columns or more a row fills the window at most, whatever is in its task and however long its other cells are, as long as they leave the task 8 columns; a task that fits isn't cut |
 | AC-05 | A task, a model's or an agent's name is escaped and can't take a state's color |
 | AC-06 | The guide says which role colors what |
 

@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { symlinkSync } from "node:fs";
 import { join } from "node:path";
+import type { Session } from "../../src/agent/session.ts";
 import type { PluginInfo, SessionPlugins, SubagentInfo } from "../../src/agent/sessionparts.ts";
 import { pieces } from "../../src/cli/commandstyle.ts";
 import { ReviewerStatus } from "../../src/cli/reviewerstatus.ts";
@@ -27,14 +28,17 @@ const painted = (sc: string, all: Partial<Record<Role, readonly string[]>>): voi
 };
 const SETTINGS = { ui: { theme: "dracula" }, permissions: { mode: "auto" } };
 interface How extends Setup, Pick<UiOptions, "columns" | "viewer"> { readonly plugged?: Partial<SessionPlugins>;
-  readonly agents?: readonly SubagentInfo[]; readonly more?: Fields }
+  readonly agents?: readonly SubagentInfo[]; readonly more?: Fields;
+  /** Before anything is typed. */
+  readonly first?: (s: Session) => void }
 /** What a live terminal gets for these inputs, each typed once the one before is done. */
-async function run(input: readonly string[], { columns = 600, viewer, plugged, agents, more = {}, color = true, ...setup }: How & { readonly color?: boolean } = {}):
+async function run(input: readonly string[], { columns = 600, viewer, plugged, agents, first, more = {}, color = true, ...setup }: How & { readonly color?: boolean } = {}):
   Promise<string> {
   const keys: Key[] = input.flatMap((i): Key[] => [i + "\r", () => settled()]), env: Record<string, string> = { COLORTERM: "truecolor",
     ...color ? {} : { NO_COLOR: "1" } };
   const u: Ui = new Ui({ keys: [...keys, "/exit\r"], columns, env: n => env[n], ...viewer && { viewer } }), settled = u.settled();
   return u.run({ settings: JSON.stringify({ ...SETTINGS, ...more }), ...setup }, { before: ({ session }) => {
+    first?.(session);
     if (agents) session.subagents!.list = () => [...agents];
     if (plugged) session.plugins = { list: () => [], errors: new Map(), pending: async () => [], reload: async () => [], pick: () => null, toggle: () => {},
       awaitIdle: async () => true, close: async () => {}, held: () => [], owns: () => false, ...plugged } as SessionPlugins;
@@ -100,6 +104,12 @@ describe("/agents", () => {
       expect(short!.slice(at)).toBe("task 3");
     }
   }, 30_000);
+  test("a wide model's name takes from the task's room, and a narrow window leaves the task 8 columns", async () => {
+    const agents = [{ ...AGENTS[4]!, model: "\u6a21\u578b".repeat(6) }, AGENTS[4]!], [wide, plain] = agentRows(await run(["/agents"], { agents, columns: 200 })).map(withoutColors);
+    expect([wide, plain].map(r => width(r!, GROUPED))).toEqual([199, 199]);
+    const narrow = said(await run(["/agents"], { agents: [AGENTS[4]!], columns: 80 }), "sub-5", "Read").join(" ");
+    expect(narrow, "wrapped at a word").toEndWith(" " + LONG.slice(0, 7) + "…");
+  });
 });
 
 describe("/usage", () => {
@@ -113,6 +123,12 @@ describe("/usage", () => {
       expect(shown(sc)).toContain(shown(row));
     expect(said(sc, "total")).toEqual(["total  3         1,000  100     0           0            -"]);
     for (const code of Object.values(C)) if (typeof code === "string") expect(sc).not.toContain(code + "total");
+  });
+  test("an agent's name is escaped, and in one color to its end", async () => {
+    const sc = await run(["/usage"], { first: s => { s.bus.publish({ agent: HOSTILE, turn: 1 }, "model.completed",
+      { provider: "replay", model: "m", text: "", stopReason: "end", inputTokens: 5, outputTokens: 1 }); } });
+    painted(sc, { code: ["\\e[31m\\u202e error"] });
+    expect(sc).not.toContain("\u202e");
   });
 });
 
