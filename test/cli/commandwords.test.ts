@@ -1,4 +1,4 @@
-// The words of /checks, /lsp, /network, /plugins, /processes, /reviewer and /view, each output once and whole, on a terminal without colors. The golden files
+// The words of /agents, /checks, /lsp, /network, /plugins, /processes, /reviewer, /usage and /view, each output once and whole, on a terminal without colors. The golden files
 // were written by the code before these commands had colors (spec 243). commandcolors.test.ts compares colored output with plain, so a word or a space that
 // changes in both shows only here.
 import { afterEach, test } from "bun:test";
@@ -9,6 +9,7 @@ import type { Fields } from "../../src/events/json.ts";
 import { js, type Setup } from "../agent/opened.ts";
 import * as Golden from "../support/golden.ts";
 import { cleanUp, file } from "../support/help.ts";
+import { AGENTS } from "./agentrows.ts";
 import { Ui, type UiOptions } from "./ui.ts";
 
 afterEach(cleanUp);
@@ -16,10 +17,11 @@ afterEach(cleanUp);
 const same = (name: string, ...outputs: readonly string[]): void =>
   Golden.check(join(import.meta.dir, "golden/commands"), name.slice(1) + ".txt", outputs.join("\n---\n") + "\n");
 /** What each of these inputs printed, not wrapped, as a folder's length differs too, and without what differs from run to run: folders and times. */
-async function printed(input: readonly string[], { viewer, plugins, more = {}, ...setup }: Omit<Setup, "plugins"> & Pick<UiOptions, "viewer"> &
-  { readonly plugins?: Partial<SessionPlugins>; readonly more?: Fields } = {}): Promise<string[]> {
+async function printed(input: readonly string[], { viewer, plugins, agents, more = {}, ...setup }: Omit<Setup, "plugins"> & Pick<UiOptions, "viewer"> &
+  { readonly plugins?: Partial<SessionPlugins>; readonly more?: Fields; readonly agents?: typeof AGENTS } = {}): Promise<string[]> {
   const u = new Ui({ input: [...input, "/exit", ""].join("\n"), columns: 0, ...viewer && { viewer } });
   const sc = await u.run({ trusted: true, ...setup, settings: JSON.stringify({ permissions: { mode: "auto" }, ...more }) }, { before: ({ session }) => {
+    if (agents) session.subagents!.list = () => [...agents];
     if (plugins) session.plugins = { list: () => [], errors: new Map(), pending: async () => [], held: () => [], owns: () => false, awaitIdle: async () => true,
       close: async () => {}, ...plugins } as SessionPlugins;
   } });
@@ -70,6 +72,16 @@ test("/reviewer", async () => {
     // Since spec 257.
     ...await printed(["/reviewer off", "/reviewer", "/reviewer off", "/reviewer on", "/reviewer no"], { more: local(true) }),
     ...await printed(["/reviewer", "/reviewer on"], { more: local(false) }), ...await printed(["/reviewer on"]));
+});
+/** These two were written by the code from before spec 259. */
+test("/agents", async () => {
+  same("/agents", ...await printed(["/agents", "/agents sub-1", "/agents sub-99"], { agents: AGENTS }), ...await printed(["/agents", "/agents sub-1"]));
+});
+test("/usage", async () => {
+  const price = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75, cacheWrite1h: 6, tiers: [] }, asked = { inputTokens: 1_000_000, outputTokens: 100_000 };
+  const [none, , one] = await printed(["/usage", "go", "/usage"], { claims: { price }, replies: [{ reply: "Hi.", ...asked, cacheReadTokens: 400_000 }] }),
+    [, two] = await printed(["go", "/usage"], { replies: [{ reply: js("api.spawnAgent('one')"), ...asked }, "One done.", "Done."] });
+  same("/usage", none!, one!, two!);
 });
 test("/view", async () => {
   const remote = { remote: { path: "/j", url: "https://box.example/j/?t=w", controlUrl: "https://box.example/j/?t=c" } };

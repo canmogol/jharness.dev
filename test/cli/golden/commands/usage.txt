@@ -1,0 +1,14 @@
+No model requests yet.
+---
+Usage this session:
+AGENT  REQUESTS  INPUT      OUTPUT   CACHE-READ  CACHE-WRITE  COST
+main   1         1,000,000  100,000  400,000     0            $3.42
+INPUT is the whole prompt, cached tokens included.
+---
+Usage this session:
+AGENT  REQUESTS  INPUT      OUTPUT   CACHE-READ  CACHE-WRITE  COST
+main   2         1,000,000  100,000  0           0            -
+sub-1  1         0          0        0           0            -
+total  3         1,000,000  100,000  0           0            -
+INPUT is the whole prompt, cached tokens included.
+3 requests have no price: set "price" in their model profiles, in US dollars per million tokens.
