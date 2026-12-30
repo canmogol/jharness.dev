@@ -1,6 +1,6 @@
 // Spec 258 (D-318): the user's files of protected files, what a line opens again, and what no line opens.
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, readdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, readdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import shipped from "../../assets/protected-files.txt" with { type: "text" };
 import sums from "../../assets/protected-files-shipped.txt" with { type: "text" };
@@ -83,13 +83,19 @@ describe("which line decides", () => {
     closed(d, "z/a/b.x", "z/docs/c.x", "top.x", "dot.x", "folder.x", "b.x");
     expect(d.denied("keep.x")).toBe(LINUX);
   });
+  test("a path of thousands of folders is asked about by the lines that name something in it alone", () => {
+    const d = new DenyList([]), path = "a/".repeat(2000), t = performance.now();
+    for (let i = 0; i < 30; i++) expect([d.denied(path + "x.key"), d.why(path + "x.key")!.by]).toEqual([true, "line"]);
+    expect(d.denied(path + ".env.example")).toBe(false);
+    expect(performance.now() - t).toBeLessThan(3000);
+  });
   test("a path that isn't a plain one gets no exception", () => {
     const d = new DenyList([]);
     for (const p of ["a/../.env.example", "./.env.example", "a//.env.example", ".env.example/..", ".env.example\0", ".env.example\ud800"]) expect(d.denied(p), JSON.stringify(p)).toBe(true);
   });
 });
 
-const GLOBS = ["*", "a", "b", "a*", "*b", "a/*", "a/b", "a/**", "**/a", "b/a/*", "?", "ab", "a/*/b", "*/a", "{a,b}/ab", "[!a]*", "a**b", "/a", "b/", "**/a/b"];
+const GLOBS = ["*", "a", "b", "a*", "*b", "a/*", "a/b", "a/**", "**/a", "b/a/*", "?", "ab", "a/*/b", "*/a", "{a,b}/ab", "[!a]*", "a**b", "/a", "b/", "**/a/b", "t*", "*/target"];
 /** An exception as its text says, without the list's own patterns. */
 function written(glob: string, path: string): boolean {
   const re = new RegExp("^" + glob.replace(/\*\*|[*?{},]|\[!a\]/g, m => ({ "**": "[^]*", "*": "[^/]*", "?": "[^/]", "{": "(?:", "}": ")", ",": "|", "[!a]": LINUX ? "[^a/]" : "[^aA/]" })[m]!) + "$");
@@ -105,10 +111,14 @@ test("the answers are those of a plain model of what decides", () => {
       singles = lines.map(l => one(l.glob)), always = hard.map(one), told = d.ripgrepGlobs().map(one);
     const entry = (p: string): boolean => always.some(x => x.deniedEntry(p)) || lines.findLast((l, i) => l.opens ? written(l.glob, p) : singles[i]!.deniedEntry(p))?.opens === false;
     for (let n = 0; n < 8; n++) {
-      const parts = Array.from({ length: 1 + g.below(4) }, () => g.of(["a", "b", "ab", "c"])), path = parts.join("/"), prefixes = parts.map((_, i) => parts.slice(0, i + 1).join("/")), is = prefixes.some(entry),
+      const parts = Array.from({ length: 1 + g.below(4) }, () => g.of(["a", "b", "ab", "c", "target"])), path = parts.join("/"), prefixes = parts.map((_, i) => parts.slice(0, i + 1).join("/")), is = prefixes.some(entry),
         what = `${JSON.stringify(lines.map(l => (l.opens ? "!" : "") + l.glob))} + ${hard.join()}: ${path}`;
       expect(d.denied(path), what).toBe(is);
       expect(d.deniedInWorkspace(path, () => false), what).toBe(is);
+      // What a real build folder holds is as open as the folder.
+      const at = parts.indexOf("target"), above = prefixes.slice(0, at + 1).some(entry);
+      expect(d.deniedInWorkspace(path, () => true), "build folder " + what).toBe(at >= 0 && at < parts.length - 1 ? above : is);
+      expect(d.inBuildFolder(path, () => true), "in a build folder " + what).toBe(at >= 0 && !above);
       expect(own.denied(path) || projects.denied(path), "apart " + what).toBe(is);
       expect(d.deniedEntry(path), "entry " + what).toBe(entry(path));
       expect(d.why(path) !== null, "why " + what).toBe(is);
@@ -176,6 +186,7 @@ describe("reading the files", () => {
   });
   test("a reload's line counts the patterns of both, and gives the project's path in any case", () => {
     const p = places(), shown = `~/.jharness/projects/${projectFolder(p.ws)}/protected-files`;
+    expect(load(p)).toEqual({ general: { shown: "~/.jharness/protected-files", there: false, edited: false, lines: Protected.SHIPPED }, project: { shown, there: false, edited: false, lines: [] } });
     expect(Protected.summary(load(p))).toBe(`Protected files: 10 patterns (3 with "!") that JHarness ships, as ~/.jharness/protected-files isn't there; for this project alone none, as ${shown} isn't there.`);
     file(p.general, "a\n");
     file(p.project, "b\n!c\n");
@@ -213,6 +224,11 @@ describe("the shipped file in the user's folder", () => {
     expect(more).toEqual([]);
     expect(readFileSync(p.general, "utf8")).toBe(shipped);
     expect(prepare(p, [], known)).toEqual([]);
+    // Behind a link it is a dotfile manager's.
+    const q = places(), theirs = file(join(q.home, "dotfiles/list"), old);
+    symlinkSync(theirs, q.general);
+    expect(prepare(q, [], known)).toEqual([]);
+    expect([readFileSync(theirs, "utf8"), lstatSync(q.general).isSymbolicLink()]).toEqual([old, true]);
   });
   test("an edited one stays, and what it lacks is told once for its text", () => {
     const p = places(), edited = shipped.replace("*.pem\n", "").replace("id_rsa*\n", "");
@@ -233,7 +249,8 @@ test("an exception that can open nothing is told, with the reason", () => {
   for (const x of ["!/x", "!./x", "!x/"]) expect(says(`x\n${x}\n`).join()).toContain("an exception is read as it is written");
   expect(says("!.git\n").join()).toContain("JHarness always protects that");
   expect(says("!x.md\n", ["*.md"]).join()).toContain("files.deny in a settings.json names it");
-  expect(says(".env.*\n!.env.example\nx\n!x\n!?/y\n")).toEqual([]);
+  // Only what comes before the first star or the like is looked at.
+  expect(says(".env.*\n!.env.example\nx\n!x\n!?/y\n*\n!*/y\n!*\n")).toEqual([]);
 });
 
 test("calls ask about the path as given and where it really is", () => {

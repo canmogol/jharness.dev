@@ -37,7 +37,7 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-30
 | `!vault/x` with `vault` protected | Each folder is asked first |
 | `!.ENV.example` on Linux, `!docs/**` meant for the top and matching `b/docs` | As written only; a reading of its own that is narrower than `reads` |
 | A project repeats a shipped glob in `files.deny`, and the exceptions after it no longer count, or the glob counts as the project's and gets fewer steps | Lines and `files.deny` are kept apart, also when they say the same |
-| A file edited with a mistake counts less than it says | Every doubt stops the start: an invalid glob, a comment behind a glob, a byte order mark, text that isn't UTF-8 |
+| A file edited with a mistake counts less than it says | Every doubt stops the start: an invalid glob, a comment behind a glob, text that isn't UTF-8, a file that others can write |
 | The file is swapped by another user | Owner and mode of file and folder, as for tool files |
 | A second JHarness, or the user's editor, writes while the start does | Written whole beside it and moved, under the folder's lock, only when there is none or an unedited one |
 | A reload during a walk or a call | Calls ask the list once each, a walk keeps the one it began with; what an old walk finds goes on the links' list only if the new list denies the link |

@@ -48,7 +48,7 @@ function parse(text: string, source: string, shown: string): Line[] {
     if (/\s#/.test(glob)) fail(`${where}: "${Glob.shown(glob)}" has a comment behind the glob; a comment needs a line of its own (write \\# for a # in a name)`);
     if (glob.includes("\0")) fail(where + ": glob contains a NUL character");
     try { Glob.check(glob); }
-    catch (e) { if (e instanceof Glob.GlobError) fail(`${where}: "${Glob.shown(glob)}" is not a valid glob: ${e.why}`); throw e; }
+    catch (e) { fail(`${where}: "${Glob.shown(glob)}" is not a valid glob: ${(e as Glob.GlobError).why}`); }
     return [{ glob, opens, file: shown, at: i + 1 }];
   });
 }
@@ -57,7 +57,7 @@ export const SHIPPED: readonly Line[] = parse(text, "the shipped list", GENERAL)
 
 const sum = (s: string): string => new Bun.CryptoHasher("sha256").update(s).digest("hex");
 /** Whether a JHarness shipped this text, so that nobody edited it. */
-const isShipped = (t: string): boolean => t === text || sums.split("\n").includes(sum(t));
+const isShipped = (t: string): boolean => sums.split("\n").includes(sum(t));
 
 /** The text of a file, or null when there is none. */
 function textOf(file: string): string | null {

@@ -6,8 +6,11 @@ import { extensionNames } from "../../src/agent/extensionlist.ts";
 import { reloadExtensions } from "../../src/agent/extensionreload.ts";
 import { Kept } from "../../src/cli/output.ts";
 import { run as program } from "../../src/cli/program.ts";
+import { write, type Fields } from "../../src/events/json.ts";
 import { projectFolder } from "../../src/events/sessionlog.ts";
+import { systemText } from "../../src/llm/modelprovider.ts";
 import { allowAll } from "../../src/security/permissions.ts";
+import { repository } from "../support/git.ts";
 import { until } from "../support/until.ts";
 import { cleanUp, file, temp } from "../support/help.ts";
 import { put } from "./help.ts";
@@ -43,21 +46,22 @@ test("an example file is open from the first start on, and .env is not", async (
 
 test("a reload puts both files in force for calls, searches and definitions, and tells the user and the agent", async () => {
   const PATHS = ["conf/dev.pem", "conf/x.pem", "notes.txt"], ask = js(`const o = [];
-    for (const p of ${JSON.stringify(PATHS)}) { try { api.readFile(p); o.push(p); } catch (e) { } }
-    o.push(...JSON.parse(api.listFiles('{}')).files, ...JSON.parse(api.grep('{"pattern": "MARK"}')).matches.map(m => m.path)); 'SEES ' + o.sort().join(' ')`);
+    const has = (all) => ${JSON.stringify(PATHS)}.filter(p => all.includes(p));
+    o.push(${JSON.stringify(PATHS)}.filter(p => { try { return api.readFile(p) !== ''; } catch (e) { return false; } }), has(JSON.parse(api.listFiles('{}')).files), has(JSON.parse(api.grep('{"pattern": "MARK"}')).matches.map(m => m.path)));
+    'SEES ' + o.map(x => x.join('+')).join(' ') + ' END'`);
   await using s = await open({ trusted: true, replies: [ask, "done", ask, "done", ask, "done"], before: p => {
     for (const f of PATHS) file(join(p.root, f), "MARK\n");
     put(p.root, "commands/notes.md", "one\n");
     put(p.home, "commands/mine.md", "one\n");
   } });
-  const sees = async (): Promise<string[]> => { await s.turn("go"); return [...new Set(/SEES ([^\n"\\]*)/.exec(s.replay.requests.at(-1)!.messages.at(-1)!.content)![1]!.trim().split(" "))].filter(p => PATHS.includes(p)); };
-  expect(await sees()).toEqual(["notes.txt"]);
+  const sees = async (): Promise<string[]> => { await s.turn("go"); return /SEES (.*) END/.exec(s.replay.requests.at(-1)!.messages.at(-1)!.content)![1]!.split(" "); };
+  expect(await sees()).toEqual(["notes.txt", "notes.txt", "notes.txt"]);
   expect(await extensionNames(s.session, "commands")).toEqual(["mine", "notes"]);
 
   list(s, "*.pem\nnotes*\nmine.md\n");
   const project = file(jh(s.home, "projects", projectFolder(s.root), "protected-files"), "!conf/dev.pem\n!vault/x\n");
   await reload(s);
-  expect(await sees()).toEqual(["conf/dev.pem"]);
+  expect(await sees()).toEqual(["conf/dev.pem", "conf/dev.pem", "conf/dev.pem"]);
   expect(await extensionNames(s.session, "commands")).toEqual([]);
   const last = notices(s).filter(n => n.startsWith("Protected files"));
   expect(last).toEqual([`Protected files: 3 patterns from ~/.jharness/protected-files; 2 patterns (2 with "!") from ~/.jharness/projects/${projectFolder(s.root)}/protected-files.`]);
@@ -71,10 +75,36 @@ test("a reload puts both files in force for calls, searches and definitions, and
   await reload(s);
   expect(notices(s).at(-1)).toStartWith(`The list of protected files stays as it was: ${project}: line 2: "[z" is not a valid glob`);
   expect(s.of("files.protected").at(-1)).toMatchObject({ patterns: 3, projectOpens: 2, error: expect.stringContaining("line 2") });
-  expect(await sees()).toEqual(["conf/dev.pem"]);
+  expect(await sees()).toEqual(["conf/dev.pem", "conf/dev.pem", "conf/dev.pem"]);
   file(project, "!conf/dev.pem\n!vault/x\n");
   await reload(s);
   expect(notices(s).at(-1)).toEndWith(" Nothing changed.");
+});
+
+test("a reload counts for programs, the folders they run in, git, mentions and instruction files too", async () => {
+  const tool = (executable: string, args: string[], more: Fields = {}): string => write({ description: "d", executable, proxy: "none", operations: { x: { args } }, ...more });
+  const ask = js(`const o = [], t = (n, f) => { try { o.push(n + ' ' + f()); } catch (e) { o.push(n + ' no'); } };
+    t('PROGRAM', () => JSON.parse(api.tool('show', {op: 'x'})).output); t('FOLDER', () => JSON.parse(api.tool('here', {op: 'x', folder: 'open.d'})).exitCode); t('SHUTFOLDER', () => JSON.parse(api.tool('here', {op: 'x', folder: 'shut.d'})).exitCode);
+    t('STATUS', () => JSON.parse(api.git({op: 'status'})).output); o.join('\\n')`);
+  await using s = await open({ trusted: true, gate: allowAll, replies: [ask, "done", ask, "done"], before: p => {
+    repository(p.root);
+    for (const f of ["open.d/a.txt", "shut.d/b.txt"]) file(join(p.root, f), f.toUpperCase() + "\n");
+    file(join(p.root, "AGENTS.md"), "OWN-WORDS\n");
+    file(jh(p.home, "tools/show.json"), tool("cat", ["open.d/a.txt", "shut.d/b.txt"]));
+    file(jh(p.home, "tools/here.json"), tool("pwd", ["-P"], { folder: { description: "where" } }));
+    list(p, "open.d\nAGENTS.md\n");
+  } });
+  const said = async (prompt: string): Promise<string> => { await s.turn(prompt); return s.replay.requests.at(-1)!.messages.at(-1)!.content; };
+  const before = await said("go @open.d/a.txt @shut.d/b.txt"), asked = (i: number): string => s.replay.requests[i]!.messages.findLast(m => m.role === "user" && m.content.includes("go "))!.content;
+  for (const x of ["SHUT.D/B.TXT", "FOLDER no", "SHUTFOLDER 0", "?? shut.d/"]) expect(before).toContain(x);
+  for (const x of ["OPEN.D/A.TXT", "?? open.d/"]) expect(before).not.toContain(x);
+  expect([asked(0).includes("OPEN.D/A.TXT"), asked(0).includes("SHUT.D/B.TXT"), systemText(s.replay.requests[0]!.system).includes("OWN-WORDS")]).toEqual([false, true, false]);
+  list(s, "shut.d\n");
+  await reload(s);
+  const after = await said("go @open.d/a.txt @shut.d/b.txt");
+  for (const x of ["OPEN.D/A.TXT", "\nFOLDER 0", "SHUTFOLDER no", "?? open.d/"]) expect(after).toContain(x);
+  for (const x of ["SHUT.D/B.TXT", "?? shut.d/"]) expect(after).not.toContain(x);
+  expect([asked(2).includes("OPEN.D/A.TXT"), asked(2).includes("SHUT.D/B.TXT"), systemText(s.replay.requests[2]!.system).includes("OWN-WORDS")]).toEqual([true, false, true]);
 });
 
 test("what a link hid opens when no link that led to it is denied any more", async () => {
@@ -97,6 +127,11 @@ test("what a link hid opens when no link that led to it is denied any more", asy
   await reload(s);
   await s.turn("go");
   expect(at(s)).toContain("ok\nok");
+  // And one that is protected again hides what it leads to at once.
+  expect(s.session.files.hidden("config/dev.env")).toBeFalse();
+  list(s, ".env\n");
+  await reload(s);
+  expect(s.session.files.hidden("config/dev.env")).toBeTrue();
 });
 
 test("a broken file stops the start before anything is made, also with a custom agent", async () => {

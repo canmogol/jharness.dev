@@ -166,7 +166,10 @@ export type Why = { readonly by: "fixed" | "settings" | "project" } | { readonly
 /** A list that may be replaced by another while a session runs. Who asks it more than once for one answer keeps the one it began with. */
 export interface Current { readonly now: DenyList }
 
-interface Parts { readonly hard: DenyList; readonly lines: readonly { readonly line: Line; readonly one: DenyList }[] }
+interface Alone { readonly line: Line; readonly one: DenyList }
+interface Parts { readonly hard: DenyList; readonly lines: readonly Alone[] }
+/** The last of the lines that names this entry, whatever its folders are. */
+type Last = (entry: string) => Line | null;
 
 export class DenyList implements Current {
   /** The globs that deny, as written. */
@@ -424,21 +427,31 @@ export class DenyList implements Current {
     return this.#parts ??= { hard: new DenyList(this.#hard, { ...one, bounded: [...this.#bounded], onSpent: this.#spent }),
       lines: this.#lines.map(line => ({ line, one: new DenyList([line.glob], line.opens ? { builtIn: false, reading: "exception" } : one) })) };
   }
-  /** The last line that names this entry, whatever its folders are. */
-  #lastLine(entry: string): Line | null { return this.#apart().lines.findLast(({ one }) => one.#entry(entry, null))?.line ?? null; }
   #opensEntry(entry: string, steps: Steps | null): boolean {
-    return this.#hasExceptions && !spent(steps) && !this.#apart().hard.#entry(entry, steps) && (this.#lastLine(entry)?.opens ?? false);
+    return this.#hasExceptions && !spent(steps) && !this.#apart().hard.#entry(entry, steps) && (last(this.#apart().lines)(entry)?.opens ?? false);
+  }
+  /** The lines that name a path or a folder above it. One match for each: a path may have thousands of folders, of which few lines name any. */
+  #linesOn(path: string): Alone[] {
+    const parts = path.split("/");
+    return this.#apart().lines.filter(({ one }) => one.#folderAboveDenied(parts, parts.length, null));
   }
   /** Whether lines open a path that the globs deny: some do, and no line protects it or a folder above it after all. */
   #opensPath(path: string, steps: Steps | null): boolean {
-    if (!this.#hasExceptions || spent(steps) || path.includes("\0") || !path.isWellFormed() || path.replace(/^\//, "").split("/").some(odd) || this.#apart().hard.#denies(path, steps)) return false;
+    if (!this.#hasExceptions || spent(steps) || path.includes("\0") || !path.isWellFormed() || path.replace(/^\//, "").split("/").some(odd)) return false;
+    const on = this.#linesOn(path), lastLine = last(on);
+    if (!on.some(({ line }) => line.opens) || this.#apart().hard.#denies(path, steps)) return false;
     let opened = false;
     for (let end = path.indexOf("/", 1); ; end = path.indexOf("/", end + 1)) {
-      const line = this.#lastLine(end < 0 ? path : path.slice(0, end));
+      const line = lastLine(end < 0 ? path : path.slice(0, end));
       if (line?.opens === false) return false;
       opened ||= line !== null;
       if (end < 0) return opened;
     }
+  }
+  /** Whether a list names an entry, whatever its folders are. */
+  static names(list: DenyList, entry: string): boolean {
+    // Most ask about the name alone, which spares looking at the whole path for each of its folders.
+    return list.#entry(list.#byPath.length + list.#named.length === 0 ? entry.slice(entry.lastIndexOf("/") + 1) : entry, null);
   }
   /** Whether it is only for an exception that a path isn't denied. */
   opens(path: string): boolean {
@@ -450,8 +463,9 @@ export class DenyList implements Current {
     const one = { builtIn: false, reading: this.#reading }, bounded = [...this.#bounded], own = this.#hard.filter(g => !this.#bounded.has(g));
     for (const [by, globs] of [["fixed", FIXED.filter(g => this.#hard.includes(g))], ["settings", own.filter(g => !FIXED.includes(g))], ["project", bounded]] as const)
       if (globs.length > 0 && new DenyList(globs, { ...one, bounded }).denied(path)) return { by };
+    const lastLine = last(this.#linesOn(path));
     for (let end = path.indexOf("/", 1); ; end = path.indexOf("/", end + 1)) {
-      const line = this.#lastLine(end < 0 ? path : path.slice(0, end));
+      const line = lastLine(end < 0 ? path : path.slice(0, end));
       if (line?.opens === false) return { by: "line", line };
       if (end < 0) return null;
     }
@@ -537,6 +551,8 @@ export class DenyList implements Current {
   }
 }
 
+/** Asks some lines, each alone. */
+const last = (lines: readonly Alone[]): Last => entry => lines.findLast(({ one }) => DenyList.names(one, entry))?.line ?? null;
 /**
  * Whether an exception may open an entry that the glob denies, as far as their last names tell; yes when that is hard to say. What lies in a folder that the
  * glob names no exception opens.

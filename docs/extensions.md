@@ -494,7 +494,7 @@ Some kinds pick up a change by themselves; the rest load at start, and a reload 
 | Hooks | Only at start: restart JHarness. They guard every call, so none appears or goes mid-session |
 
 - **`/plugins reload`.** Reads both plugin folders again. A new plugin starts (its `init` runs), a changed one (`plugin.json` or `plugin.js`) starts again with fresh state, and a removed or broken one stops; the others keep running with their state. It prints a line for each: `new plugin changes (project), loaded`. The browser's plugins pane has **Reload plugins** for the same; on the control link it shows even with no plugin loaded (`No plugins loaded. …`), so the first plugin loads from the browser too (spec 179).
-- **`/extensions reload`.** Plugins and the status line script reload at once, and changed hooks are named. MCP servers, tool definitions and instruction files reload once the main agent's turn and the steps that other agents run now have ended (`… reload when this turn ends and sub-1 ends its step`); the prompt stays live, and a line says what changed when it's done.
+- **`/extensions reload`.** Plugins and the status line script reload at once, and changed hooks are named. The lists of protected files, then MCP servers, tool definitions and instruction files reload once the main agent's turn and the steps that other agents run now have ended (`… reload when this turn ends and sub-1 ends its step`); the prompt stays live, and a line says what changed when it's done.
 - **Not loaded yet.** `/plugins NAME`, `/plugins`, `/extensions KIND` and `/extensions` say what differs from the files and what picks it up:
 
   ```
