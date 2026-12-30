@@ -46,7 +46,9 @@ The built-in deny list has `.env.*`, so the agent can't write `.env.example`, a 
 | `!docs/**` | What is in the top `docs`, unless a line names `docs` itself |
 | `!x/` | Nothing, as no path is written so; the user is told |
 
-**The way to open something.** Every text gives the same one, and none tells the user to change a line that protects: `.env/*` in the place of `.env` would open the file `.env`, and that folder further down. A path from the top belongs to one project, so its line goes into that project's file, which every message names; below the line that protects only when that stands there too. In the general file it would count in all projects.
+**The way to open something.** Every text gives the same one, and none tells the user to change a line that protects: `.env/*` in the place of `.env` would open the file `.env`, and that folder further down. A path from the top belongs to one project, so its line goes into that project's file, which every message names; below the line that protects only when that stands there too. In the general file it would count in all projects. In a mounted folder the path counts from the mount's top, and the same line counts in the project and in every mount.
+
+A line such as `secrets/**` or `*` names each entry in a folder too, so `!/secrets` alone opens nothing below it. A refusal by such a line says so and gives the two lines that open one file, `!/secrets` and `!/secrets/a`, and one for each folder between.
 
 | Lines in the project's own file | Open, in that project alone |
 | --- | --- |

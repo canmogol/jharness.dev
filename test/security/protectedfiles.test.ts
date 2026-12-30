@@ -366,6 +366,17 @@ describe("an exception that can open nothing", () => {
     // Only what comes before the first star or the like is looked at.
     expect(says(".env.*\n!.env.example\nx\n!x\n!?/y\n*\n!*/y\n!*\n!.env.example\n!x\n")).toEqual([]);
   });
+  test("for a folder alone is told where a line protects each file in it by itself, unless another opens one", () => {
+    const by = (glob: string, at: number, line: number): string => `!${glob} (line ${at} of ~/.jharness/protected-files) opens nothing: line ${line} of ~/.jharness/protected-files protects each file in that folder by itself. One opens with a line of its own beside this one, such as !/vault/a.`;
+    expect(says("vault/**\n!/vault\n")).toEqual([by("/vault", 2, 1)]);
+    expect(says("*.x\nvault/**\n!vault\n")).toEqual([by("vault", 3, 2)]);
+    // This one names the files of the folder at the top only through it, so the exception opens them.
+    expect([says("**/vault/**\n!vault\n"), list("**/vault/**\n!vault\n").denied("vault/a")]).toEqual([[], false]);
+    // A line like "*" protects a file as it does a folder, so what such an exception is for can't be told.
+    for (const text of ["vault/**\n!/vault\n!/vault/b\n", "vault/**\n!/vault\n!readme.md\n", "vault/**\n!/vault\n!/vault/*\n", "vault\n!/vault\n", "*\n!/vault\n", "*\n!a.md\n", "vault/*\n!/vault\n"]) expect(says(text), text).toEqual([]);
+    expect(says("vault/**\n!/vault/*/a\n")).toEqual(["!/vault/*/a (line 2 of ~/.jharness/protected-files) opens nothing: the folder vault is protected, and each file in it by itself. One opens only with a line for each protected folder down to it"
+      + ` and one for itself, such as !/vault then !/vault/a. In this project alone they go into ${own(last)}.`]);
+  });
   test("names who protects it where no line can open it, a folder too", () => {
     const why = (x: string, deny: string[] = [], theirs: string[] = []): string => says(`!${x}\n`, deny, null, theirs).join().replace(/^.*opens nothing: /, "");
     expect([why(".git"), why("/.git")]).toEqual(Array(2).fill("JHarness always protects .git."));
@@ -387,7 +398,7 @@ describe("an exception that can open nothing", () => {
 });
 
 describe("the way to open a folder", () => {
-  const SHUT = [".env.local", "app/.env", "app/py/.env", "app/secrets/x", "app/secrets", "py/.env.local"], user = shipped + "secrets\n";
+  const SHUT = ["each/x", ".env.local", "app/.env", "app/py/.env", "app/secrets/x", "app/secrets", "py/.env.local"], user = shipped + "secrets\neach/**\n";
   test("is one line for it, and opens nothing else", () => {
     for (const [folder, others] of [["py/.env", [".env", "secrets/x", "secrets"]], [".env", ["py/.env", "secrets/x"]], ["secrets", [".env", "py/.env"]]] as const) {
       const d = list(user + `!/${folder}\n`);
@@ -397,7 +408,7 @@ describe("the way to open a folder", () => {
   });
   test("is told in words that hold when they are followed one by one", () => {
     for (const [exception, opened, shut] of [["py/.env/cfg", ["py/.env/cfg"], ["py/.env/x", "py/.env/in/x", ".env", "secrets/x"]], ["py/.env/in/x", ["py/.env/in/x"], ["py/.env/cfg", "py/.env/in/y", ".env", "secrets/x"]],
-      ["secrets/a.*", ["secrets/a.md"], ["secrets/x", ".env", "py/.env/cfg"]], ["/.env/cfg", [".env/cfg"], [".env/x", "py/.env/cfg", "secrets/x"]], ["secrets/**", ["secrets/x", "secrets/in/x"], ["secrets/k.pem", ".env"]]] as const) {
+      ["secrets/a.*", ["secrets/a.md"], ["secrets/x", ".env", "py/.env/cfg"]], ["/.env/cfg", [".env/cfg"], [".env/x", "py/.env/cfg", "secrets/x"]], ["secrets/**", ["secrets/x", "secrets/in/x"], ["secrets/k.pem", ".env"]], ["each/one.md", ["each/one.md"], ["each/two.md", "a/each/one.md"]]] as const) {
       const p = places(), now = (ws = p.ws): { readonly files: Protected.Protected; readonly d: DenyList } => { const files = Protected.load(p.home, ws); return { files, d: new DenyList([], { lines: Protected.linesOf(files) }) }; },
         idle = (text: string): string[] => { file(p.general, text); const { files, d } = now(); return Protected.idle(files, d); };
       const [says, ...more] = idle(user + `!${exception}\n`), told = says!.slice(says!.lastIndexOf(": ") + 2).split(" then ").join("\n");
@@ -416,6 +427,8 @@ describe("the way to open a folder", () => {
       for (const line of ["!/secrets", "/secrets/*", "!/secrets/a"]) expect(text).toContain(line);
       expect(text).not.toMatch(/instead of|behind the name|write `vault/);
       expect(text).toContain("projects/PROJECT/protected-files");
+      expect(section).toContain("mounted folder");
+      expect(section).toContain("`secrets/**`");
       expect(text).toMatch(/counts? (?:in|for) (?:all projects|every project)/);
     }
     const d = list(user + "!/secrets\n/secrets/*\n!/secrets/a\n");

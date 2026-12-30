@@ -267,8 +267,13 @@ class Globs {
   }
 }
 
-/** What denies a path. `line`: the line of the user's files, which can open it again, unless what it names is a `folder` above the path. */
-export type Why = { readonly by: "fixed" | "settings" | "project" } | { readonly by: "line"; readonly line: Line; readonly folder: boolean };
+/**
+ * What denies a path. `line`: the line of the user's files, which can open it again, unless what it names is a `folder` above the path. `each`: it names whatever
+ * lies in what it names, too, as x/** and * do, so that opening the folder alone opens nothing.
+ */
+export type Why = { readonly by: "fixed" | "settings" | "project" } | { readonly by: "line"; readonly line: Line; readonly folder: boolean; readonly each: boolean };
+/** A name that no line means. */
+const ANY = "\u0001".repeat(9);
 /** A list that may be replaced by another while a session runs. Who asks it more than once for one answer keeps the one it began with. */
 export interface Current { readonly now: DenyList }
 
@@ -597,6 +602,14 @@ export class DenyList implements Current {
     }
     return false;
   }
+  /** The line x/** that keeps all in a folder protected though an exception opens the folder; null when there is none. */
+  keepsAllIn(folder: string): Line | null {
+    const line = last(this.#eachLine(), `${folder}/${ANY}`);
+    if (line === null || line.opens || !line.glob.endsWith("/**")) return null;
+    // It names the files in the folder as well, so what stands before the stars says which folder it means.
+    const m = meaningOf(line.glob);
+    return last([alone({ ...line, glob: withName(m, m.name) }, this.#how)], folder) !== null ? line : null;
+  }
   /** What denies a path, asked as `denied` is; null when nothing does. */
   why(path: string): Why | null {
     if (path.includes("\0") || !path.isWellFormed()) return null;
@@ -612,7 +625,7 @@ export class DenyList implements Current {
       const clean = P.of(p), on = naming(this.#eachLine(), "folders", clean).filter(l => !l.line.opens || !isOdd(p));
       for (const at of downTo(clean)) {
         const line = last(on, at);
-        if (line?.opens === false) return { by: "line", line, folder: at !== clean };
+        if (line?.opens === false) return { by: "line", line, folder: at !== clean, each: last([alone(line, this.#how)], `${at}/${ANY}`) !== null };
       }
     }
     return null;

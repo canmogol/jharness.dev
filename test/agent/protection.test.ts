@@ -30,8 +30,8 @@ const READ = (...paths: string[]): string => tries(...paths.map(p => `api.readFi
 
 /** The project's own file, as a message shows it. */
 const own = (root: string): string => `~/.jharness/projects/${projectFolder(root)}/protected-files`;
-const FILE_WAY = '"!/" and its path from the top of the project, such as !/conf/dev.pem. Then type /extensions reload.',
-  FOLDER_WAY = '"!/" and its path from the top of the project, such as !/app/secrets. What other lines protect in it stays protected.'
+const FILE_WAY = '"!/" and its path from the top of the project or of the mounted folder, such as !/conf/dev.pem. Then type /extensions reload.',
+  FOLDER_WAY = '"!/" and its path from the top of the project or of the mounted folder, such as !/app/secrets. What other lines protect in it stays protected.'
     + " For a part of it alone add three: !/app/secrets then /app/secrets/* then !/app/secrets/a. Then type /extensions reload.";
 const refusedFile = (n: number, root: string): string => `A file was refused because of line ${n} of ~/.jharness/protected-files. To open it in this project, add to ${own(root)}: ${FILE_WAY}`;
 const refusedFolder = (n: number, root: string): string => `A file was refused because of line ${n} of ~/.jharness/protected-files, which protects the whole folder that it is in. To open that folder in this project, add to ${own(root)}: ${FOLDER_WAY}`;
@@ -58,6 +58,23 @@ test("whoever follows the words of a refusal opens that folder, or its part, in 
   expect(readFileSync(jh(s.home, "protected-files"), "utf8")).toBe(user);
   // The model gets none of it.
   expect(JSON.stringify(s.replay.requests)).not.toContain("To open that folder");
+});
+
+test("a line that protects each file in a folder by itself gets words of its own, which hold", async () => {
+  const PATHS = ["app/secrets/a", "app/secrets/b", "app/secrets/k.pem", "app/secrets/in/x", "web/secrets/a", ".env"], user = SHIPPED_TEXT + "secrets/**\n",
+    ask = js(`const o = []; for (const p of ${JSON.stringify(PATHS)}) { try { api.readFile(p); o.push(p); } catch (e) { } } 'OPEN ' + o.join(' ') + ' END'`);
+  await using s = await open({ replies: [READ("app/secrets/a"), "done", ...Array.from({ length: 3 }, () => [ask, "done"]).flat()], before: p => { for (const f of PATHS) file(join(p.root, f)); list(p, user); } });
+  await s.turn("go");
+  await Bun.sleep(5);
+  expect(notices(s).at(-1)).toBe(`A file was refused because of line ${user.split("\n").indexOf("secrets/**") + 1} of ~/.jharness/protected-files, which protects each file in its folder by itself. To open one in this project, add to ${own(s.root)}`
+    + " a line for each protected folder down to it and one for the file: \"!/\" and its path from the top of the project or of the mounted folder, such as !/app/secrets then !/app/secrets/a. Then type /extensions reload.");
+  for (const [lines, opened] of [["!/app/secrets\n!/app/secrets/a", "app/secrets/a"], ["!/app/secrets\n!/app/secrets/in\n!/app/secrets/in/x", "app/secrets/in/x"], ["!/app/secrets", ""]] as const) {
+    file(join(s.home, own(s.root).slice(2)), lines + "\n");
+    await reload(s);
+    await s.turn("go");
+    expect(s.replay.requests.at(-1)!.messages.at(-1)!.content, lines).toContain(`OPEN ${opened} END`);
+  }
+  expect(notices(s).filter(n => n.includes("opens nothing")).at(-1)).toBe(`!/app/secrets (line 1 of ${own(s.root)}) opens nothing: line ${user.split("\n").indexOf("secrets/**") + 1} of ~/.jharness/protected-files protects each file in that folder by itself. One opens with a line of its own beside this one, such as !/app/secrets/a.`);
 });
 
 test("an example file is open from the first start on, and .env is not", async () => {
