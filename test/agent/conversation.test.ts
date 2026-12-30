@@ -73,6 +73,16 @@ describe("ResumeTest", () => {
     expect(f.conversation).toHaveLength(4);
     expect((await find(tmp, "last")).session, "the newest").toBe(forked);
   });
+  test("the newest is told by its time, also when one was saved on a full second", async () => {
+    const tmp = temp(), of = async (updated: string): Promise<string> => {
+      const id = await session(tmp, ["Base."], s => s.turn("base")), at = await find(tmp, id);
+      await State.save({ ...at, updated }, join(tmp, "home"), at.workspace);
+      return id;
+    };
+    const older = await of("2026-12-30T04:49:21Z"), newer = await of("2026-12-30T04:49:21.150Z");
+    expect(newer).not.toBe(older);
+    expect((await find(tmp, "last")).session).toBe(newer);
+  });
   test("aCompactedSessionResumesWithItsSummary", async () => {
     const tmp = temp();
     await session(tmp, ["Hi.", "Summary of the talk."], async s => { await s.turn("hello"); await s.loop.compact(); });
