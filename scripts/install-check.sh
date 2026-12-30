@@ -322,6 +322,10 @@ if openssl genpkey -algorithm ed25519 -out "$work/k1.pem" 2>/dev/null && echo x 
   says "a release without a signature" "$unsigned_line (there is no release.json.sig in file://$dist that can be read)"
   install pass "$work/gh" --require-signature
   refused || fail "--require-signature installed a release without a signature"
+  export JHARNESS_VERSION=9.9.9
+  install pass "$work/gh"
+  unset JHARNESS_VERSION
+  installed || fail "a folder without a signature didn't install by the version's name: $err"
   export JHARNESS_SIGNATURE=require
   install pass "$work/gh"
   refused || fail "JHARNESS_SIGNATURE=require installed a release without a signature"
@@ -426,11 +430,12 @@ cp "$DIST/$name" "$to" && printf 200
 EOF
   chmod 755 "$work/net/curl"
   export DIST="$dist" FAILS="" HTTP="" EXIT=""
-  # net: installs over https with the stand-in.
+  # net [ARGS...]: installs over https with the stand-in, from the address $from (GitHub's when that is empty) and with the PATH $net_path.
+  from=https://example.invalid/r net_path="$work/net:$all_path"
   net() {
     n=$((n + 1)) bin="$work/bin$n" status=0
-    PATH="$work/net:$all_path" GH_MODE=pass GH_ARGS="$work/args$n" JHARNESS_GH="$work/gh" JHARNESS_DOWNLOAD_BASE=https://example.invalid/r JHARNESS_INSTALL_DIR="$bin" \
-      sh "$script" > "$work/out" 2> "$work/err" || status=$?
+    PATH="$net_path" GH_MODE=pass GH_ARGS="$work/args$n" JHARNESS_GH="$work/gh" JHARNESS_DOWNLOAD_BASE="$from" JHARNESS_INSTALL_DIR="$bin" \
+      sh "$script" "$@" > "$work/out" 2> "$work/err" || status=$?
     out=$(cat "$work/out") err=$(cat "$work/err")
   }
   sign k1
@@ -448,10 +453,77 @@ EOF
   refused || fail "a trial was installed from a server"
   why "a trial" "is a trial"
   sign k1
+  # A release after 0.0.7 always has a signature. Whoever takes it away, or gives an old release as the newest, gets nothing installed.
   FAILS=release.json.sig HTTP=404 EXIT=22
+  # holding VERSION: a release whose archives say that they are this version, and that has no signature; the stand-in serves it.
+  holding() {
+    DIST="$work/holds"
+    rm -rf "$DIST" "$work/holds-pkg"
+    mkdir "$DIST"
+    cp -R "$work/pkg" "$work/holds-pkg"
+    for t in linux-amd64 linux-aarch64 macos-aarch64; do
+      sed "s/9\.9\.9/$1/" "$work/pkg/jharness-$t/sbom.cdx.json" > "$work/holds-pkg/jharness-$t/sbom.cdx.json"
+      tar -C "$work/holds-pkg" -czf "$DIST/jharness-$t.tar.gz" "jharness-$t"
+    done
+    (cd "$DIST" && if command -v sha256sum >/dev/null 2>&1; then sha256sum jharness-*.tar.gz; else shasum -a 256 jharness-*.tar.gz; fi) > "$DIST/SHA256SUMS"
+  }
+  # taken_away WHAT: the last install ended at the missing signature, before anything else was fetched.
+  taken_away() {
+    refused || fail "$1 was installed without its signature"
+    why "$1" "A release after 0.0.7 always has a signature"
+    why "$1" "nothing was installed"
+    [ "$(cat "$DIST/asked")" = release.json.sig ] || fail "$1: fetched though the signature is missing: $(cat "$DIST/asked")"
+    rm "$DIST/asked"
+  }
+  for v in 9.9.9 0.0.7; do
+    holding $v
+    for from in https://example.invalid/r ""; do
+      net
+      taken_away "the newest release, which holds $v"
+      export JHARNESS_VERSION=latest
+      net
+      unset JHARNESS_VERSION
+      taken_away "the version latest, which holds $v"
+    done
+  done
+  from=https://example.invalid/r
+  for v in 0.0.8 0.0.10 0.0.70 0.0.07 0.1.0 0.1.7 1.0.0 10.0.7 00.0.7 0.0.7-rc.1 0.0.7.1 0.0 0.0.x; do
+    holding $v
+    export JHARNESS_VERSION=$v
+    net
+    unset JHARNESS_VERSION
+    taken_away "the version $v"
+  done
+  # The releases before there were signatures, when one is asked for by its name.
+  for v in 0.0.7 v0.0.7 0.0.1; do
+    holding "${v#v}"
+    export JHARNESS_VERSION=$v
+    for from in "" https://example.invalid/r; do
+      net
+      installed || fail "$v didn't install by its name: $err"
+      says "$v by its name" "$unsigned_line (this release has none, like every one up to 0.0.7)"
+    done
+    net --require-signature
+    refused || fail "--require-signature installed $v, which has no signature"
+    unset JHARNESS_VERSION
+  done
+  # What comes back must still be the version that was named.
+  holding 0.0.6
+  export JHARNESS_VERSION=0.0.7
   net
-  installed || fail "a server without a signature didn't install: $err"
-  says "a server without a signature" "$unsigned_line (this release has none"
+  unset JHARNESS_VERSION
+  refused || fail "0.0.6 was installed for 0.0.7"
+  why "0.0.6 for 0.0.7" "holds version 0.0.6, not 0.0.7"
+  # An openssl that can't check, or none, asks for no signature: it says so, as a Mac as it comes does.
+  holding 9.9.9
+  for how in old none; do
+    if [ $how = none ]; then net_path="$work/net:$work/ssl-none"; else net_path="$work/net:$work/ssl-$how:$all_path"; fi
+    net
+    installed || fail "an openssl that can't check ($how) didn't install from a server: $err"
+    says "from a server, openssl: $how" "$unsigned_line"
+  done
+  net_path="$work/net:$all_path"
+  DIST=$dist
   for f in "403 22" "500 22" "000 6" "000 35" "200 18"; do
     HTTP=${f% *} EXIT=${f#* }
     net

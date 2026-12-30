@@ -18,7 +18,7 @@ Without the secret a release still publishes; the workflow warns that the tap wa
 | `NOTARY_API_KEY_P8`, `NOTARY_API_KEY_ID`, `NOTARY_API_ISSUER_ID` | An App Store Connect API key: the file's text, its ID and the issuer's | `sign-macos` |
 | `RELEASE_SIGNING_KEY` | The private half of the key `release` below, as PEM | `sign-release` |
 
-Where none of a job's secrets is set, the release goes out without that signature, and the run warns and says so in its summary. Some set and some not fails the release. With the repository variable `REQUIRE_SIGNING` = `true` a missing one fails it too.
+Where none of a job's secrets is set, the release goes out without that signature, and the run warns and says so in its summary. Some set and some not fails the release. With the repository variable `REQUIRE_SIGNING` = `true` a missing one fails it too; it is set since 2026-12-30.
 
 `release.yml` refuses a tag whose commit isn't on `master`. That holds back a mistake, not somebody who may push tags: a tag brings its own `release.yml` along, which could leave the check out and use the secrets. Before anybody but the owner may push to the repository, add a rule for `v*` tags (Settings → Rules → Rulesets → New tag ruleset) that lets the owner alone create, move and delete them.
 
@@ -118,7 +118,7 @@ On a Mac, for a program that was unpacked: `codesign --verify --strict --check-n
 
 The attestation shows that the file was built by this repository's release workflow from the tag. `install.sh` runs the same check when `gh` is installed and logged in, for the tag of the version that the archive's bill of materials names, and refuses a failing one (spec 178); `--require-attestation` also refuses a missing one. When a version is asked for, the archive must hold that one.
 
-`jharness update` always checks the signature, with the keys built into it. `install.sh` checks it when `openssl` can, and then takes only the archive that `release.json` names; `--require-signature` installs nothing without it. The two options can be given together.
+`jharness update` always checks the signature, with the keys built into it. `install.sh` checks it when `openssl` can, and then takes only the archive that `release.json` names. A release from the web without a signature it refuses, so one that went out without its signature could be installed only where `openssl` can't check: `REQUIRE_SIGNING` stays `true`. Two may lack it: 0.0.7 or earlier, when `JHARNESS_VERSION` names it, and a `file://` folder, such as a candidate's. `--require-signature` installs nothing without it, whatever the case. The two options can be given together.
 
 `install.sh` puts all programs in place or none: what an update replaces is kept until everything is there, and comes back if the update breaks off. It updates 0.0.6 in place. It doesn't install 0.0.6 or earlier: those releases have an installer of their own.
 

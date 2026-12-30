@@ -10,8 +10,9 @@
 # JHARNESS_DOC_DIR      where the license and third-party notices go (default: share/doc/jharness beside the
 #                       install folder, so ~/.local/share/doc/jharness)
 # JHARNESS_DOWNLOAD_BASE  a URL or file:// folder with the release files, instead of GitHub (for tests and mirrors)
-# JHARNESS_SIGNATURE    auto (default): check the release's signature when openssl can; require: install nothing unless it passes
-#                       (the same as --require-signature)
+# JHARNESS_SIGNATURE    auto (default): check the release's signature when openssl can, and install nothing when it is wrong or missing, but a
+#                       version up to 0.0.7 that JHARNESS_VERSION names, or a file:// folder, may have none; require: install nothing unless
+#                       it passes (the same as --require-signature)
 # JHARNESS_ATTESTATION  auto (default): check the attestation when gh can; require: install nothing unless it passes
 #                       (the same as --require-attestation)
 # JHARNESS_GH           the gh command (default: gh)
@@ -142,10 +143,15 @@ if ! command -v openssl >/dev/null 2>&1; then
 elif ! openssl_can; then
   not_signed "this openssl can't check an Ed25519 signature; OpenSSL 3.0 or later can, macOS's own can't"
 elif ! found release.json.sig; then
-  # In a folder it may be there all the same: its address may be written so that curl finds the file and the shell doesn't.
   case "$base" in
+    # A build or a candidate has none. It may be there all the same: the address may be written so that curl finds the file and the shell doesn't.
     file://*) not_signed "there is no release.json.sig in $base that can be read" ;;
-    *) not_signed "this release has none, like every one up to 0.0.7" ;;
+    *)
+      # These are all the versions up to 0.0.7. One must have been asked for by its name: whoever serves an old release as the newest gets nowhere.
+      case "${version#v}" in
+        0.0.[01234567]) not_signed "this release has none, like every one up to 0.0.7" ;;
+        *) die "there is no $base/release.json.sig. A release after 0.0.7 always has a signature: this one was changed, is incomplete or doesn't exist; nothing was installed" ;;
+      esac ;;
   esac
 else
   fetch release.json
