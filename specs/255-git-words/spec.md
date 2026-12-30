@@ -56,8 +56,8 @@ What git and a server print reaches the agent. Each line is checked for names of
 | AC-05 | A remote whose address is a path in a hidden folder isn't named by `fetch`, `push`, `pull`, `pr`, `prList` and `prView`; one with a host is |
 | AC-06 | In a server's text no line passes for one of git's own forms |
 | AC-07 | What the request gave is passed over only as a whole and never cut out of the text: a link to `config/prod` is hidden also when the branch is called `prod` |
-| AC-08 | git's ordinary messages stay as it wrote them, also when a deny-listed name is a word in the remote's address or in a ref, or the branch that the request names: a rejected push, a failed sign-in with its hint, an unknown repository, a new, updated, forced or deleted branch, a ref that can't be locked, the link to open a pull request |
-| AC-09 | The bounds stay: 10,000 names a call, 4,096 characters a line, the call's time; and every try counts towards 4,000,000 steps a call, by its length, so that 150,000 characters of any text take about 3 s at most. What isn't checked is counted and not shown |
+| AC-08 | git's ordinary messages stay as it wrote them, also when a deny-listed name is a word in the remote's address or in a ref, or the branch that the request names: a rejected push, a failed sign-in with its hint, an unknown repository, a new, updated, forced or deleted branch, `cannot lock ref`, the link to open a pull request |
+| AC-09 | The bounds stay: 10,000 names a call, 4,096 characters a line, the call's time; and every try counts towards 4,000,000 steps a call, by its length, so that 150,000 characters of any text take about 3 s at most, and 5 s in a workspace below the repository's top, where each name is two paths. Ordinary text shows as much as before there too. The last 8 lines are looked at before all else, so git's reason is shown however much a server says. What isn't checked is counted and not shown |
 | AC-10 | The canary leak test has rows for a server's answer to a failed `fetch` and for the refusals of `pr`, `prList` and `prView` |
 | AC-11 | User guide and threat model say the above and the limits below |
 
@@ -69,7 +69,7 @@ What git and a server print reaches the agent. Each line is checked for names of
 | A file that is only in git's history and was hidden by a link then | Spec 254 |
 | A pull or switch that brings a denied link may name the file it leads to in git's message of that call | The list of links is renewed after the call (spec 254) |
 | With a branch named like a hidden file, a server's line that names it in other words than those above is replaced, and so is a link to it, unless it is the remote's address and `/pull/new/` | The words may as well mean the file |
-| After an error of git's in a call to a remote, a line about a branch named like a hidden file is replaced | The line may be the server's |
+| In a call to a remote, an error of git's that isn't `cannot lock ref` or `failed to push some refs`, and what follows it, is replaced when it names a branch called like a hidden file. A newer git's `error: fetching ref refs/remotes/origin/vault failed: reference already exists` loses its reason so | The line may be the server's |
 | A path of the list in a link to the remote by another host name or `http:` is missed when the list has it with its folder | Only the address itself tells where the path starts |
 | Of 30,000 characters of ever new words only the last third or so is checked and shown | The bound of 10,000 names, as before |
 | git's own warnings among the lines of a `log` or `branch` that succeeds aren't checked | As before: they are about settings and refs |

@@ -50,6 +50,22 @@ describe("hidden names in what a git server says", () => {
     expect(said).toContain("(a line about a file hidden from the agent)");
     expect(said).not.toContain("customer");
   });
+  // A package of a larger repository: each name counts from the repository's top and from the workspace.
+  test("a hook that says much is read to its end, also below the repository's top", async () => {
+    const says = ["The subject is longer than 72 characters, so it can't be read in a list.", "Branches start with the number of the ticket they belong to, such as ABC-123.",
+      "Every commit needs a line that says who signed it off, with name and address.", "Put it under the heading Unreleased and say what a user has to do about it.",
+      "Write what the change does in a few words and leave the rest for the body.", "For older commits use git rebase and the branch that you started from."];
+    const words = says.join(" ").split(" "), text = Array.from({ length: 8 }, (_, i) =>
+      `error: check ${i} of the commit failed\n${[0, 1, 2].map(k => words.slice((i * 9 + k * 13) % 60).concat(words).slice(0, 13 + k).join(" ")).join("\n")}\n`).join("");
+    commitFile(ws, "sub/pkg/ok.txt", "x\n");
+    file(srv.root + "/repo.git/hooks/said", text);
+    chmodSync(file(srv.root + "/repo.git/hooks/pre-receive", "#!/bin/sh\ncat > /dev/null\ncat hooks/said >&2\nexit 1\n"), 0o755);
+    for (const at of [ws, ws + "/sub/pkg"]) {
+      const said = (await (await srv.ops(at)).run({ op: "push" }, policyFor(at, home))).full;
+      for (const line of text.trimEnd().split("\n")) expect(said, at).toContain(`remote: ${line}`);
+      expect(said, at).toContain(" ! [remote rejected] main -> main (pre-receive hook declined)\nerror: failed to push some refs to");
+    }
+  });
   test("a name over several of a server's lines comes out in no part", async () => {
     const said = await pushed("error: cannot take first\\ncustomer.odd\\nerror: ask the owner\\n", "first*.odd");
     expect(said).not.toMatch(/first|customer/);

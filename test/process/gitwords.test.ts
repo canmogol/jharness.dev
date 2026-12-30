@@ -25,6 +25,9 @@ async function said(text: string, { deny = [], given = [URL] }: { deny?: readonl
   const f = new GitOutputFilter(git, policyFor(ws, home, deny), ws, 30_000, given);
   return (await f.withoutHiddenNames({ exitCode: 1, output: text, truncated: false, full: text, fullTruncated: false, timedOut: false, durationMs: 1, unlisted: [] })).output;
 }
+/** What the agent gets when only the end of the text, from there on, is left for it; with `all`, when the rest is another part. */
+const cut = async (text: string, from: number, all = false): Promise<string> => (await new GitOutputFilter(git, policyFor(ws, home), ws, 30_000, [URL])
+  .withoutHiddenNames({ exitCode: 1, output: text.slice(from), truncated: true, full: all ? text.slice(0, from) : text, fullTruncated: all, timedOut: false, durationMs: 1, unlisted: [] })).output;
 /** Each line is replaced behind its label, and the next one stays. */
 async function hides(lines: readonly string[], o: Parameters<typeof said>[1] = {}, label = "remote: "): Promise<void> {
   for (const l of lines) expect(await said(`${label}${l}\n${label}after\n`, o), l).toBe(`${label}${STANDS}\n${label}after\n`);
@@ -102,9 +105,6 @@ describe("whose line it is", () => {
   const REPEATS = ["fatal: remote error: ", "error: unable to parse remote unpack status: ", "error: remote unpack failed: ", "error: invalid ref status from remote: ",
     "error: invalid status line from remote: ", "warning: remote reported status on unknown ref: ", "warning: remote reported status on unexpected ref: ", "fatal: protocol error: unexpected '",
     "fatal: git fetch-pack: expected ACK/NAK, got '", "fatal: invalid server response; got '", "error: expected ok/error, helper said '", "error: something that a later git says of it: "];
-  /** What the agent gets when only the end of the text is left for it. */
-  const cut = async (text: string, from: number, all = false): Promise<string> => (await new GitOutputFilter(git, policyFor(ws, home), ws, 30_000, [URL])
-    .withoutHiddenNames({ exitCode: 1, output: text.slice(from), truncated: true, full: all ? text.slice(0, from) : text, fullTruncated: all, timedOut: false, durationMs: 1, unlisted: [] })).output;
   test("a server's lines stay the server's behind any message that repeats it, when that is cut off or replaced", async () => {
     for (const form of FORMS) for (const first of REPEATS) {
       const text = `${first}x\n${"ok\n".repeat(20)}${form}\n`, seen = [await said(text), await said(text.replace("x\n", "'.env'\n")), await said(text.replace("x\n", "'a?b'\n"))];
@@ -118,9 +118,18 @@ describe("whose line it is", () => {
       }
     }
   });
+  test("a list of changed files in a server's lines is read by its names too", async () => {
+    const o = { deny: ["config/prod.yaml", "vault"], given: [URL] }, mark = "warning: unable to access 'x': Permission denied\n";
+    for (const line of [" rename config/{dev.yaml => prod.yaml} (100%)", " config/{old => }/prod.yaml | 0", " x/{y => vault}/z | 0", " create mode 100644 vault/x", "M\tvault/x"])
+      expect(await said(`${mark}${line}\n 1 file changed\n`, o), line).toBe(`${mark}${STANDS}\n 1 file changed\n`);
+    expect(await said(`${mark} rename config/{dev.yaml => test.yaml} (100%)\n`, o)).toBe(`${mark} rename config/{dev.yaml => test.yaml} (100%)\n`);
+  });
   test("nor do they in a refusal that repeats only the end of it", async () => {
     const text = "error: remote unpack failed: x\n" + "ok\n".repeat(12_000) + "On branch prod.key\n", words = new GitWords(git, policyFor(ws, home), ws, [URL]);
     for (const out of [await words.message(text), await words.message("lost\nOn branch prod.key\n", true)]) expect(out).toEndWith(STANDS + "\n");
+  });
+  test("the same line can be git's own and a server's", async () => {
+    expect(await said("On branch .env\nfatal: remote error: x\nOn branch .env\n")).toBe(`On branch .env\nfatal: remote error: x\n${STANDS}\n`);
   });
   test("the reason for a refused branch is checked, however it is laid out", async () => {
     for (const ref of [" ! [remote rejected] main -> main (", " ! [rejected]        main       -> origin/main  (", " ! [remote rejected] main ("])
@@ -198,6 +207,37 @@ describe("the work that a text can make", () => {
       expect(out).toEndWith("fatal: why\n");
       if (process.env["TIMES"]) console.log(`${(ms / 1000).toFixed(1)} s ${what}${as}`);
     });
+  // A server's many messages of several lines, each line with new words, use the bounds up before the lines are looked at one by one.
+  const MUCH = Array.from({ length: 400 }, (_, i) => `error: k${i} a${i} b${i} c${i}\nd${i} e${i} f${i} g${i}\nh${i} i${i} j${i} l${i}\n`).join("");
+  test("doesn't take git's own last lines away", async () => {
+    const last = `error: open(a.txt): it is odd\n ! [remote rejected] main -> main (pre-receive hook declined)\nerror: failed to push some refs to '${URL}'\n`;
+    // The second text has many short lists of files that aren't there.
+    for (const much of [MUCH, Array.from({ length: 1500 }, (_, i) => `\tk${i}\n\tl${i}\n\n${"Please go on.\n".repeat(6)}`).join("")]) {
+      const out = await said(much + last);
+      expect(out).toEndWith(last);
+      expect(out.length).toBeGreaterThan(last.length);
+    }
+    expect(await said(MUCH + "error: open(.env)\nfatal: why\n")).toEndWith(`error: ${STANDS}\nfatal: why\n`);
+    // One that was cut off isn't known, however short it is.
+    const stopped = await new GitWords(git, policyFor(ws, home), ws, [URL]).message(MUCH + "fatal: why\nerror: open(my.ke", false, true);
+    expect(stopped).toContain("\nfatal: why\n(1 line not shown");
+    expect(stopped).not.toContain("my.ke");
+  });
+  test("nor shows the rest of a name over two lines there", async () => {
+    for (const last of ["error: cannot take first\ncustomer.odd\n", "error: cannot take 'first\ncustomer.odd' now\n", "error: these files:\n\tfirst\ncustomer.odd\n"])
+      // The second text has few names, and so many ways to read them that the steps run out.
+      for (const much of [MUCH, `error: ${"x/ ".repeat(1300)}\ny\n`.repeat(80)])
+        expect(await said(much + last, { deny: ["first*.odd"] }), last).not.toMatch(/first|customer/);
+  });
+  test("asks twice about a name below the repository's top, and about as many names as at the top", async () => {
+    for (const [at, times] of [[ws, 1], [dir(ws, "pkg"), 2]] as const) {
+      const policy = policyFor(at, home);
+      let asks = 0;
+      const f = new GitOutputFilter(git, p => { asks++; return policy(p); }, at, 30_000, [URL]), text = MUCH.replaceAll("error", "remote");
+      await f.withoutHiddenNames({ exitCode: 1, output: text, truncated: false, full: text, fullTruncated: false, timedOut: false, durationMs: 1, unlisted: [] });
+      expect(asks, at).toBe(times * MAX_LOOKS);
+    }
+  });
   test("counts, also when nothing new is asked, and what is left isn't shown", () => {
     const checks = new NameChecks(() => false, Infinity, MAX_LOOKS);
     let n = 0;

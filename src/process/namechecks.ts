@@ -3,10 +3,10 @@ import { Cancel } from "./cancel.ts";
 /** Looks at the disk for the messages of one call. */
 export const MAX_LOOKS = 10_000;
 /**
- * The most steps of a call's checks, whatever a text is made of; about 3 s. Three for each stretch tried and one for 64 characters of it, one for each
+ * The most steps of a call's checks, whatever a text is made of; about 3 s, or 5 s in a workspace below the repository's top, where a name is two paths. Three for each stretch tried and one for 64 characters of it, one for each
  * folder of a name that is taken apart, and ASK for each question to the file policy.
  */
-export const MAX_STEPS = 4_000_000, ASK = 350;
+export const MAX_STEPS = 4_000_000, ASK = 150;
 /** The longest line that is checked, longer than any path git takes. */
 const MAX_LINE = 4096;
 /** Ends what stands for lines that couldn't be checked. */

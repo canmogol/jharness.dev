@@ -51,12 +51,22 @@ What is shown of a server's text with nothing hidden in it, the default deny lis
 
 | Text | 30,000 characters, before | After | 150,000 characters, before | After |
 | --- | --- | --- | --- | --- |
-| Prose of ever new words | 2.4 s, 24% of the lines | 2.4 s, 31% | 2.3 s, 5% | 2.4 s, 6% |
-| Prose of 300 words | 2.3 s, 31% | 2.4 s, 39% | 2.2 s, 6% | 2.2 s, 8% |
-| JSON | 2.4 s, 7% | 2.3 s, 6% | 2.2 s, 1% | 2.4 s, 1% |
-| Numbers with commas | 2.2 s, 20% | 2.4 s, 25% | 2.3 s, 4% | 2.7 s, 5% |
-| `git log --stat` | 1.8 s, 100% | 0.6 s, 100% | 2.8 s, 55% | 2.7 s, 100% |
+| Prose of ever new words | 2.4 s, 24% of the lines | 2.0 s, 31% | 2.3 s, 5% | 2.0 s, 6% |
+| Prose of 300 words | 2.3 s, 31% | 2.1 s, 39% | 2.2 s, 6% | 2.4 s, 8% |
+| JSON | 2.4 s, 7% | 2.1 s, 6% | 2.2 s, 1% | 2.1 s, 1% |
+| Numbers with commas | 2.2 s, 20% | 2.0 s, 25% | 2.3 s, 4% | 2.0 s, 5% |
+| `git log --stat` | 1.8 s, 100% | 0.5 s, 100% | 2.8 s, 55% | 2.3 s, 100% |
 
-- The last lines are checked first, so git's own reason at the end is among those shown, unless a server uses the bounds up with one message over many lines.
+In a workspace two folders below the repository's top, of the last 30,000 characters of a text:
+
+| Text | Before | After |
+| --- | --- | --- |
+| Prose of ever new words, short lines | 2.6 s, 35% | 3.4 s, 47% |
+| Prose of 300 words | 3.0 s, 38% | 2.9 s, 55% |
+| Files too large, one a line | 3.1 s, 40% | 3.2 s, 100% |
+| Links | 0.9 s, 100% | 2.0 s, 100% |
+
+- **What a name costs.** A question to the file policy took 0.20 ms, half of it for the errors of looks at what isn't there; now 0.10 ms, as the look says so without one (`src/events/files.ts`), for searches and listings too. A name below the top was asked about three times, twice as the same path; now twice.
+- **git's last lines.** The last 8 lines are looked at first of all, before the names over several lines, which could use the bounds up. One of them isn't shown when it turns out to be a part of such a name, when it was cut off or is over 4,096 characters, or when a line behind it uses up the bounds by itself.
 - No name starts at a blank or in git's label any more; that makes up for the new places where one may end.
-- **Texts made to slow the check down.** At the review's head one line of 4,012 characters took 19 s: a name could start behind each of 1,980 slashes, and tries that were answered from memory didn't count. Now every try counts. 22 such texts of 150,000 characters are tests, at most 2.9 s; 100 made at random took at most 3.2 s, 480 others with a slightly higher limit and two runs side by side at most 4.4 s.
+- **Texts made to slow the check down.** At the review's head one line of 4,012 characters took 19 s: a name could start behind each of 1,980 slashes, and tries that were answered from memory didn't count. Now every try counts. 22 such texts of 150,000 characters are tests, at most 2.5 s; 160 made at random took at most 2.7 s, and 120 below the top 5.0 s.

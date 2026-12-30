@@ -134,12 +134,26 @@ export class GitWords {
    */
   async over(text: string, target: string | null = null, made: string | null = null): Promise<(part: string, servers: number, cutStart: boolean, cutEnd: boolean) => Promise<string>> {
     const top = made ?? await this.#top(), folders = [...new Set([top ?? this.#root, this.#root])];
-    const checks: NameChecks = new NameChecks(p => folders.some(f => hidesFrom(f, p, this.#root, asked)), this.#git.deadline, top === null ? 0 : MAX_LOOKS);
-    /** An answer takes longer with each folder of the path, and for a name too long for a disk. */
-    const asked = (p: string): boolean => { checks.spend((p.length > 255 ? 3 : 1) * ASK + p.split("/").length); return this.#hidden(p); };
-    const names = await namesIn(this.#git, text, p => checks.hides(p), thereIn(...folders), target);
-    return (part, servers, cutStart, cutEnd) =>
-      inSlices(withoutNames({ lines: (cutEnd ? asOneLine(part) : part).split("\n"), servers }, cutStart, cutEnd, checks, this.#given, names));
+    const checks: NameChecks = new NameChecks(p => {
+      // From a workspace below the top a name is the same path twice.
+      const answers = new Map<string, boolean>();
+      return folders.some(f => hidesFrom(f, p, this.#root, x => {
+        let hidden = answers.get(x);
+        if (hidden !== undefined) return hidden;
+        // An answer takes longer with each folder of the path, with its length, and for a name too long for a disk.
+        checks.spend((x.length > 255 ? 7 : 1) * ASK + x.split("/").length + (x.length >> 3));
+        answers.set(x, hidden = this.#hidden(x));
+        return hidden;
+      }));
+    }, this.#git.deadline, top === null ? 0 : MAX_LOOKS);
+    const judge = judging(checks, this.#given);
+    let names: Names | null = null;
+    return async (part, servers, cutStart, cutEnd) => {
+      const words = { lines: (cutEnd ? asOneLine(part) : part).split("\n"), servers };
+      await inSlices(lastFirst(words, checks, judge));
+      names ??= await namesIn(this.#git, text, p => checks.hides(p), thereIn(...folders), target);
+      return inSlices(withoutNames(words, cutStart, cutEnd, checks, this.#given, names, judge));
+    };
   }
   /**
    * The line of a part of git's text from which on all may be a server's. It is looked for in the whole text, before anything of that is cut or replaced.
@@ -433,21 +447,49 @@ function serversFrom(lines: readonly string[], remote: boolean): number {
 /** A file git lists under "would be overwritten by checkout:", or in the status a commit of nothing prints. */
 const LISTED_LINE = new RegExp(`^\\t${ANY}+$`);
 
-/** The text as the agent may read it. Lines that list changed files go without a word when one of those is hidden; another line is replaced. */
-function* withoutNames(words: Words, cutStart: boolean, cutEnd: boolean, checks: NameChecks, given: Given, there: Names): Generator<void, string> {
-  const hides = (p: string): boolean => checks.hides(p);
-  const { lines, servers } = yield* withoutBrokenNames(yield* withoutServersNames(words, checks, there, given), checks, there, given);
-  return yield* checks.lines(lines.join("\n"), cutStart, cutEnd, function* (l, at) {
-    // A carriage return is a server's, which draws its progress with it.
-    const own = at < servers && !SERVERS.test(l) && !l.includes("\r"), [, ref, why] = own ? REJECTED.exec(l) ?? [] : [];
+/** What the agent may read in place of a line: that line, another, or null for none. */
+type Judge = (line: string, inServers: boolean) => Generator<void, string | null>;
+/** Lines that list changed files go without a word when one of those is hidden; another line is replaced. What was found of a line is kept for the call. */
+function judging(checks: NameChecks, given: Given): Judge {
+  const judged = new Map<string, string | null>(), hides = (p: string): boolean => checks.hides(p);
+  function* judge(l: string, own: boolean): Generator<void, string | null> {
+    const [, ref, why] = own ? REJECTED.exec(l) ?? [] : [];
     if (why !== undefined) return !checks.fits(l) || (yield* mentions(why, hides, given, true, checks)) ? `${ref!}for a reason that names a file ${HIDDEN})` : l;
     if (own && NOT_ABOUT_FILES.test(l)) return l;
     if (!checks.fits(l)) return null;
-    if (own && fileNames(l).length > 0) return namesHiddenFile(l, hides) ? null : l;
+    if (fileNames(l).length > 0) {
+      if (namesHiddenFile(l, hides)) return own ? null : insteadOf(l);
+      if (own) return l;
+    }
     if (l === BROKEN_NAME || !(yield* mentions(l, hides, given, own, checks))) return l;
     // git refused because of this file; without a word on it the refusal would name no reason.
     return LISTED_LINE.test(l) ? BROKEN_NAME : insteadOf(l);
-  });
+  }
+  return function* (line, inServers) {
+    // A carriage return is a server's, which draws its progress with it.
+    const own = !inServers && !SERVERS.test(line) && !line.includes("\r"), key = own + line, before = judged.get(key);
+    if (before !== undefined) return before;
+    const now = yield* judge(line, own);
+    if (!checks.missed) judged.set(key, now);
+    return now;
+  };
+}
+/** How many lines at the end of a text are looked at before all else: git ends with its reason, however much a server says before. */
+const LAST = 8;
+/**
+ * Looks at the last lines before the names over several lines, which can use the bounds up. One that turns out to be a part of such a name is replaced
+ * whatever is known of it.
+ */
+function* lastFirst({ lines, servers }: Words, checks: NameChecks, judge: Judge): Generator<void, void> {
+  for (let i = lines.length - 1, first = Math.max(0, i - LAST); i >= first; i--) {
+    checks.missed = false;
+    yield* judge(lines[i]!, i >= servers);
+  }
+}
+/** The text as the agent may read it. */
+function* withoutNames(words: Words, cutStart: boolean, cutEnd: boolean, checks: NameChecks, given: Given, there: Names, judge: Judge): Generator<void, string> {
+  const { lines, servers } = yield* withoutBrokenNames(yield* withoutServersNames(words, checks, there, given), checks, there, given);
+  return yield* checks.lines(lines.join("\n"), cutStart, cutEnd, (l, at) => judge(l, at >= servers));
 }
 
 const MODE_LINE = new RegExp(`^ (?:(?:create|delete) mode [0-7]{6}|mode change [0-7]{6} => [0-7]{6}) (${ANY}+)$`);
