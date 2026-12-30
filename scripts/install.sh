@@ -5,14 +5,14 @@
 #   curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh
 #   curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh -s -- --require-signature --require-attestation
 #
-# JHARNESS_VERSION      a version such as 0.1.0 (default: the latest release)
+# JHARNESS_VERSION      a version such as 0.1.0 (default: the latest release); those before 0.0.7 have an installer of their own
 # JHARNESS_INSTALL_DIR  where the programs go (default: ~/.local/bin; no sudo needed)
 # JHARNESS_DOC_DIR      where the license and third-party notices go (default: share/doc/jharness beside the
 #                       install folder, so ~/.local/share/doc/jharness)
 # JHARNESS_DOWNLOAD_BASE  a URL or file:// folder with the release files, instead of GitHub (for tests and mirrors)
-# JHARNESS_SIGNATURE    auto (default): check the release's signature when openssl can, and install nothing when it is wrong or missing, but a
-#                       version up to 0.0.7 that JHARNESS_VERSION names, or a file:// folder, may have none; require: install nothing unless
-#                       it passes (the same as --require-signature)
+# JHARNESS_SIGNATURE    auto (default): check the release's signature when openssl can, and install nothing when it is wrong or missing, but
+#                       0.0.7, when JHARNESS_VERSION names it, and a file:// folder may have none; require: install nothing unless it passes
+#                       (the same as --require-signature)
 # JHARNESS_ATTESTATION  auto (default): check the attestation when gh can; require: install nothing unless it passes
 #                       (the same as --require-attestation)
 # JHARNESS_GH           the gh command (default: gh)
@@ -79,6 +79,12 @@ if [ -z "$base" ]; then
 else
   proto="=https,file"
 fi
+
+# The archives of the releases before 0.0.7 don't say their version, and this installer takes none that doesn't. What comes from a folder says so further down.
+case "$base/${version#v}" in
+  file://*) ;;
+  */0.0.[123456]) die "JHarness ${version#v} has an installer of its own; nothing was installed. To install it: curl -fsSL https://github.com/$repo/releases/download/v${version#v}/install.sh | JHARNESS_VERSION=${version#v} sh" ;;
+esac
 
 tmp=$(mktemp -d)
 programs="jharness-engine jharness"
@@ -147,10 +153,11 @@ elif ! found release.json.sig; then
     # A build or a candidate has none. It may be there all the same: the address may be written so that curl finds the file and the shell doesn't.
     file://*) not_signed "there is no release.json.sig in $base that can be read" ;;
     *)
-      # These are all the versions up to 0.0.7. One must have been asked for by its name: whoever serves an old release as the newest gets nowhere.
+      # 0.0.7 is the last release without a signature, and must have been asked for by its name: whoever serves a release without one as the newest gets nowhere.
+      # An older release that is signed can still be given as the newest: the signature holds, and the last lines name the version.
       case "${version#v}" in
-        0.0.[01234567]) not_signed "this release has none, like every one up to 0.0.7" ;;
-        *) die "there is no $base/release.json.sig. A release after 0.0.7 always has a signature: this one was changed, is incomplete or doesn't exist; nothing was installed" ;;
+        0.0.7) not_signed "this release has none, like every one up to 0.0.7" ;;
+        *) die "there is no $base/release.json.sig; nothing was installed. A release after 0.0.7 always has a signature: this one was changed, is incomplete or doesn't exist. 0.0.7 is the last one without: JHARNESS_VERSION=0.0.7 installs it" ;;
       esac ;;
   esac
 else
@@ -238,13 +245,13 @@ tar -C "$tmp" -xzf "$tmp/$file"
 [ ! -f "$tmp/jharness-$target/jharness-model-helper" ] || programs="$programs jharness-model-helper"
 # mv would put a program into a folder of its name.
 for p in $programs; do
+  [ -f "$tmp/jharness-$target/$p" ] || die "$file has no $p; nothing was installed"
   [ ! -d "$dir/$p" ] || die "$dir/$p is a folder; nothing was installed"
 done
 mkdir -p "$dir"
 # jharness looks for its engine next to itself. All are there before one takes its place, and what they replace is kept until
 # all are in place, so that the programs always fit each other.
 for p in $programs; do
-  [ -f "$tmp/jharness-$target/$p" ] || die "$file has no $p; nothing was installed"
   cp "$tmp/jharness-$target/$p" "$dir/.$p.$$.new"
   chmod 755 "$dir/.$p.$$.new"
 done

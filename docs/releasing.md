@@ -118,9 +118,9 @@ On a Mac, for a program that was unpacked: `codesign --verify --strict --check-n
 
 The attestation shows that the file was built by this repository's release workflow from the tag. `install.sh` runs the same check when `gh` is installed and logged in, for the tag of the version that the archive's bill of materials names, and refuses a failing one (spec 178); `--require-attestation` also refuses a missing one. When a version is asked for, the archive must hold that one.
 
-`jharness update` always checks the signature, with the keys built into it. `install.sh` checks it when `openssl` can, and then takes only the archive that `release.json` names. A release from the web without a signature it refuses, so one that went out without its signature could be installed only where `openssl` can't check: `REQUIRE_SIGNING` stays `true`. Two may lack it: 0.0.7 or earlier, when `JHARNESS_VERSION` names it, and a `file://` folder, such as a candidate's. `--require-signature` installs nothing without it, whatever the case. The two options can be given together.
+`jharness update` always checks the signature, with the keys built into it. `install.sh` checks it when `openssl` can, and then takes only the archive that `release.json` names. A release from the web without a signature it refuses, so one that went out without its signature could be installed only where `openssl` can't check: `REQUIRE_SIGNING` stays `true`. Two may lack it: 0.0.7, the last one without, when `JHARNESS_VERSION` names it, and a `file://` folder, such as a candidate's. `--require-signature` installs nothing without it, whatever the case. The two options can be given together.
 
-`install.sh` puts all programs in place or none: what an update replaces is kept until everything is there, and comes back if the update breaks off. It updates 0.0.6 in place. It doesn't install 0.0.6 or earlier: those releases have an installer of their own.
+`install.sh` puts all programs in place or none: what an update replaces is kept until everything is there, and comes back if the update breaks off. It updates 0.0.6 in place. It doesn't install 0.0.6 or earlier: those releases have an installer of their own, `https://github.com/canmogol/jharness.dev/releases/download/vX/install.sh`, run with `JHARNESS_VERSION=X`, and it says so before it fetches anything.
 
 ## The release keys
 
