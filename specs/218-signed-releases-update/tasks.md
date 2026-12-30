@@ -16,12 +16,12 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-21 · Rewritten for Bun: 
 - [x] T009 `docs/releasing.md`, the guide's install section, README, website, release test, T-60, T-61, F-04, test docs (AC-03, AC-14)
 
 ## Pull request 2: `jharness update`
-- [ ] T010 Keys, signature, manifest, versions: refusals first (AC-06, AC-10)
-- [ ] T011 Fetching through the proxy, its hosts, redirects, offline (AC-06, AC-08)
-- [ ] T012 The archive's reader (AC-06)
-- [ ] T013 Install folder, swap, lock, rollback, with each step made to fail (AC-05, AC-07, AC-09)
-- [ ] T014 The command, its help and events (AC-05, AC-06, AC-09)
-- [ ] T015 `update-check.sh` on the built program, in the `programs` job; guide, threat model row, test docs (AC-11, AC-14)
+- [x] T010 Keys, signature, manifest, versions: refusals first (AC-06, AC-10)
+- [x] T011 Fetching through the proxy, its hosts, redirects, offline (AC-06, AC-08)
+- [x] T012 The archive's reader (AC-06)
+- [x] T013 Install folder, swap, lock, rollback, with each step made to fail (AC-05, AC-07, AC-09)
+- [x] T014 The command, its help and events (AC-05, AC-06, AC-09)
+- [x] T015 `update-check.sh` on the built program, in the `programs` job; guide, threat model row, test docs (AC-11, AC-14)
 
 ## After both
 - [ ] T016 A trial on `master` with the real secrets; then the user sets `REQUIRE_SIGNING` (AC-01, AC-02, AC-04, AC-12)

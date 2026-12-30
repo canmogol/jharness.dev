@@ -1,0 +1,15 @@
+Usage: jharness update [-h] [--check] [--keys] [--rollback] [--version=VERSION]
+
+Update JHarness to the newest release, where it is installed.
+The release's signature is checked against two keys that this jharness has built
+in, then its size and checksum. What is replaced is kept for --rollback. It asks
+github.com and release-assets.githubusercontent.com, and only when you run it.
+
+Options:
+      --check             Only say whether there is a newer release.
+  -h, --help              Show this help message and exit.
+      --keys              Print the IDs of the keys that releases are checked
+                            with.
+      --rollback          Put back what the last update replaced; once more
+                            goes forth again. Needs no network.
+      --version=VERSION   Install this release, such as 0.0.8, an older one too.

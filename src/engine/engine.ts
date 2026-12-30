@@ -103,12 +103,17 @@ const NAME = "jharness-engine", BUILT = Bun.main.startsWith("/$bunfs/");
 /** Found at the start: when an update has replaced this program, Linux names the old file, which is gone. */
 const OWN = ((): string => { try { return realpathSync(process.execPath); } catch { return process.execPath; } })();
 
+/** This program's own file by its real path, or null when it isn't a built one. */
+export const ownProgram = (): string | null => BUILT ? OWN : null;
 /** The worker's program: the one beside this one, and no other. */
 export function program(): string[] { return [join(dirname(OWN), NAME)]; }
 
+/** Installs the newest release for this user, in ~/.local/bin. */
+export const INSTALLER = "curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh";
+/** Whether a folder is one of Homebrew's for JHarness, which only `brew` changes. */
+export const isHomebrews = (folder: string): boolean => /\/Cellar\/jharness\//.test(folder + "/");
 /** What installs both programs again. Homebrew's lie in its Cellar, and the installer would only put others beside them. */
-const again = (folder: string): string => /\/Cellar\/jharness\//.test(folder + "/") ? "brew reinstall jharness"
-  : "curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh";
+const again = (folder: string): string => isHomebrews(folder) ? "brew reinstall jharness" : INSTALLER;
 
 /**
  * How many bytes a program must have at least for what the system loads of it, or 0 where its headers don't say. A file that a full disk or a broken download cut short

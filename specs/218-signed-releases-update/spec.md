@@ -98,12 +98,12 @@ Exit codes: 0 done or nothing to do, 1 it failed or was refused, 2 a wrong comma
 | Put in place | `jharness-engine`, then `jharness`, each by one rename in the folder. What they replace stays as `.jharness-engine.previous` and `.jharness.previous`. When a step fails, both are put back. One update at a time, by a lock that goes with the process |
 | Not run | Update doesn't start the new program (Article IV) |
 | Licenses | Into `share/doc/jharness` beside the folder, when it is there; a failure is a warning |
-| Afterwards | Says the version, that sessions still open must be started again (`jharness --resume` goes on), how to go back, and when another `jharness` comes first on `PATH` |
+| Afterwards | Says the version, that sessions still open should be started again (`jharness --resume` goes on), how to go back, and when another `jharness` comes first on `PATH` |
 
-- A session that is open keeps its host and starts the engine from the folder for each run. So it can't run code after an update, and says so already ("was updated while it ran").
+- A session that is open keeps its host and starts the engine from the folder for each run. So after an update it uses the new engine from one of its next runs on (one may have been started ahead), says once that the two may not fit each other, and should be started again.
 - A process killed between the two renames leaves programs of two versions. The next `jharness update`, or `--rollback`, mends it.
 
-**Events**, in a session log of their own, as `models pull` has: `update.checked` (`current`, `latest`, `key`), `update.downloaded` (`file`, `bytes`, `sha256`), `update.installed` (`from`, `to`, `path`), `update.rolled_back` (`from`, `to`, `path`), `update.refused` (`reason`).
+**Events**, in a session log of their own, as `models pull` has: `update.checked` (`current`, `latest`, `key`), `update.downloaded` (`file`, `bytes`, `sha256`), `update.installed` (`from`, `to`, `path`), `update.rolled_back` (`from`, `path`), `update.refused` (`reason`).
 
 ### `install.sh`
 
@@ -137,6 +137,11 @@ Exit codes: 0 done or nothing to do, 1 it failed or was refused, 2 a wrong comma
 
 - Whoever can answer for GitHub can hold back a new release: `jharness update` then says that there is none. It can't bring an older one.
 - `install.sh` comes from the release itself, so its check helps against a changed archive, not against a changed `install.sh`.
+- An update that is killed or fails after it began to put the programs in place leaves the version that was there, but the one before that is gone: `--rollback` then says that there is no earlier one. The same for a `--rollback` that is killed: it leaves the version it began with.
+- A change that another user's update left cut off isn't undone, as only files of one's own are put back. The next update puts a whole release in place.
+- After such a change, or one that was cut off in a folder without an engine, the next update may keep programs of two versions as the earlier one. They run, with a notice that they may not fit each other. If the installer then puts exactly that `jharness` back, the next update or rollback takes it for a change that was cut off and puts the kept engine beside it; that runs with the notice too, and the installer or a newer release puts it right.
+- `--rollback` puts back the two programs only: the license files in `share/doc/jharness` stay those of the newer version.
+- An archive that `tar` on macOS wrote with extended attributes (`._` files, pax headers) is refused, as those of 0.0.7 have none. `scripts/macos-sign.sh` leaves them out, and `scripts/archive-headers.py` looks at every archive of a release.
 - Notarization isn't stapled: programs in an archive can't carry the ticket, so a browser's download needs the network at its first run.
 
 ## Out of scope

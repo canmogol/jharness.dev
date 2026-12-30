@@ -48,10 +48,10 @@ They share `assets/release-keys.txt` and the form of `release.json`, both settle
 | Secrets | `scripts/release-secrets.sh STEP NAME…`: says `sign=true` or `false`, or fails |
 | Manifest | `scripts/release-manifest.py write VERSION CHANNEL FOLDER`, and `check` |
 | Checking a release | `src/net/release.ts`: keys, signature, manifest, versions |
-| Fetching | `src/net/releasefetch.ts`: beside `modelstore.ts`, whose redirects and time limits it shares |
+| Fetching | `src/net/releasefetch.ts`; what it shares with `modelstore.ts` (redirects, time limits, the size) is in `src/net/download.ts` |
 | Reading an archive | `src/net/releasearchive.ts`: streams, so that 300 MB are never in memory at once |
-| Install folder, swap, lock | `src/cli/updatefolder.ts` |
-| The command | `src/cli/updatecommand.ts`, in `options.ts`, `helptext.ts` and `program.ts`; `logged` is shared with `modelscommand.ts` |
+| Install folder, swap, lock | `src/cli/updatefolder.ts`. What was cut off shows on the disk alone: `.jharness.previous` is the same file as `jharness` only between the first change and the last rename |
+| The command | `src/cli/updatecommand.ts`, in `options.ts`, `assets/help-update.txt` and `program.ts`; the log and the proxy that it shares with `modelscommand.ts` are in `src/cli/ownlog.ts`; the license files in `src/cli/updatelicenses.ts` |
 | Built program's check | `test/support/updatemain.ts` calls `run()` with test keys and a base address; `scripts/update-check.sh` builds it and runs it in the `programs` job |
 
 ## What could go wrong or be attacked
