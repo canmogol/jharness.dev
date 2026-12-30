@@ -26,7 +26,7 @@ import * as ForgeClient from "../../src/net/forgeclient.ts";
 import * as Forges from "../../src/net/forges.ts";
 import * as Remote from "../../src/net/gitremote.ts";
 import { localReviewer, shorten } from "../../src/net/localreviewer.ts";
-import { follow } from "../../src/net/modelstore.ts";
+import { follow } from "../../src/net/download.ts";
 import { cut, line, listedJson, PullView } from "../../src/net/pullview.ts";
 import { redact, summaryFor } from "../../src/net/reviewsummary.ts";
 import { check, toolWords } from "../../src/net/rulechecks.ts";

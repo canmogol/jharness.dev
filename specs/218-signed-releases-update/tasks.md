@@ -17,7 +17,7 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-21 · Rewritten for Bun: 
 
 ## Pull request 2: `jharness update`
 - [x] T010 Keys, signature, manifest, versions: refusals first (AC-06, AC-10)
-- [ ] T011 Fetching through the proxy, its hosts, redirects, offline (AC-06, AC-08)
+- [x] T011 Fetching through the proxy, its hosts, redirects, offline (AC-06, AC-08)
 - [x] T012 The archive's reader (AC-06)
 - [ ] T013 Install folder, swap, lock, rollback, with each step made to fail (AC-05, AC-07, AC-09)
 - [ ] T014 The command, its help and events (AC-05, AC-06, AC-09)

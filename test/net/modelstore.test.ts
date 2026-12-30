@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { EventBus, main, type Event } from "../../src/events/bus.ts";
 import { client } from "../../src/net/httpclient.ts";
+import { follow, WAITS } from "../../src/net/download.ts";
 import * as M from "../../src/net/modelstore.ts";
 import { parse } from "../../src/net/networkrules.ts";
 import { temp } from "../support/help.ts";
@@ -76,7 +77,7 @@ describe("ModelStoreTest", () => {
     store.remove(model("/slow"), bus, main(0));
     await expect(pull(model("/loop"))).rejects.toThrow("more than 5 redirects");
     expect(asked).toBe(6);
-    expect(M.WAITS).toEqual({ head: 30_000, more: 60_000 });
+    expect(WAITS).toEqual({ head: 30_000, more: 60_000 });
   });
   test("a server that stalls is left, before its answer and in the middle of the file", async () => {
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 0, fetch: r => new URL(r.url).pathname === "/head" ? new Promise<Response>(() => {})
@@ -90,9 +91,9 @@ describe("ModelStoreTest", () => {
   });
   test("anHttpsDownloadNeverRedirectsToHttp", () => {
     const hf = "https://huggingface.co/x/resolve/r/f.gguf";
-    expect(M.follow(hf, "https://us.aws.cdn.hf.co/f")).toBe("https://us.aws.cdn.hf.co/f");
-    expect(M.follow(hf, "/other")).toBe("https://huggingface.co/other");
-    expect(() => M.follow(hf, "http://us.aws.cdn.hf.co/f")).toThrow("refused a redirect");
+    expect(follow(hf, "https://us.aws.cdn.hf.co/f")).toBe("https://us.aws.cdn.hf.co/f");
+    expect(follow(hf, "/other")).toBe("https://huggingface.co/other");
+    expect(() => follow(hf, "http://us.aws.cdn.hf.co/f")).toThrow("refused a redirect");
   });
   test("namesTheRulesADownloadNeeds", () => {
     for (const [rules, missing] of [["default ask\n", M.HOSTS], ["allow huggingface.co\n", ["*.hf.co"]], ["allow huggingface.co\nallow *.hf.co\n", []], ["deny huggingface.co\ndeny *.hf.co\n", M.HOSTS]] as const) expect(M.missingRules(parse(rules, "r"))).toEqual([...missing]);
