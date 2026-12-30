@@ -587,7 +587,7 @@ describe("TuiTest", () => {
     expect(wrapColored(link, 10), "other escapes are left alone").toBe(link);
   });
   test("commandsComeFromTheHelp", () => {
-    expect([...COMMANDS.keys()]).toEqual(["/agents", "/answer", "/checks", "/clear", "/close", "/compact", "/context", "/copy", "/diff", "/events", "/exit",
+    expect([...COMMANDS.keys()]).toEqual(["/agents", "/answer", "/checks", "/clear", "/close", "/compact", "/context", "/copy", "/diff", "/diffs", "/events", "/exit",
       "/extensions", "/follow", "/help",
       "/hook-from-rule", "/lsp", "/mode", "/model", "/mount", "/network", "/plugins", "/processes", "/reviewer", "/rewind", "/stop", "/switch", "/theme",
       "/thinking", "/todos", "/undo", "/unmount",

@@ -19,7 +19,7 @@ import { isNamed } from "../config/reviewersettings.ts";
 import { setUserValue } from "../config/settings.ts";
 import { AA, type Theme } from "../config/theme.ts";
 import * as Themes from "../config/themes.ts";
-import { EVENT_LEVELS } from "../config/uisettings.ts";
+import { DIFFS, EVENT_LEVELS } from "../config/uisettings.ts";
 import type { Fields } from "../events/json.ts";
 import { isBlank, strip } from "../events/paths.ts";
 import { counted, list, type Line, type Piece } from "../events/pieces.ts";
@@ -194,6 +194,7 @@ export class Commands {
       case "/copy": this.#copy(arg); break;
       case "/thinking": tui.showThinking = !tui.showThinking; tui.print(Style.field(tui.styler, "Thinking:", tui.showThinking ? "shown" : "hidden")); break;
       case "/events": this.#events(s, arg); break;
+      case "/diffs": this.#diffs(arg); break;
       case "/theme": this.#theme(s, arg); break;
       case "/view": await this.#view(s); break;
       case "/usage": await this.#usage(s); break;
@@ -311,6 +312,14 @@ export class Commands {
     if (level === "") field(` (${EVENT_LEVELS.join(", ")}). Session log: ${escape(s.logPath)}`);
     else if ((EVENT_LEVELS as readonly string[]).includes(level)) { tui.setEvents(level); field(notes[level] ?? ""); }
     else tui.warn(`Usage: /events [${EVENT_LEVELS.join("|")}]`);
+  }
+  #diffs(word: string): void {
+    const { tui } = this, about: Readonly<Record<typeof DIFFS[number], string>> = { show: "each changed file's diff", short: "one line for each changed file",
+      hide: "nothing; questions and /diff still show diffs" }, chosen = DIFFS.find(d => d === (word === "" ? tui.diffs : word));
+    if (chosen === undefined) { tui.warn(`Usage: /diffs [${DIFFS.join("|")}]`); return; }
+    tui.diffs = chosen;
+    const others = DIFFS.filter(d => d !== chosen).map(d => `${d} (${about[d]})`).join(", ");
+    tui.print(Style.field(tui.styler, "Diffs:", chosen, ` (${about[chosen]})${word === "" ? ". Also: " + others : ""}`));
   }
   #copy(arg: string): void {
     const { tui } = this, kept = tui.styler.blocks, n = Number(arg);

@@ -121,6 +121,9 @@ describe("SettingsTest", () => {
     expect(S.defaults().ui).toMatchObject({ events: "steps", thinking: "hide" });
     for (const events of ["all", "none"] as const) expect(parse({ ui: { events } }).ui.events).toBe(events);
     expect(parse({ ui: { thinking: "show" } }).ui.thinking).toBe("show");
+    expect(parse({}).ui.diffs).toBe("show");
+    for (const diffs of ["show", "short", "hide"] as const) expect(parse({ ui: { diffs } }).ui.diffs).toBe(diffs);
+    allBad("ui", [[{ diffs: "some" }, 'ui.diffs="some": expected one of show, short, hide'], [{ diffs: false }, "ui.diffs"]]);
     allBad("ui", [[{ events: "some" }, "ui.events"], [{ events: 1 }, "ui.events"], [{ colour: "dark" }, "ui.colour"], [true, '"ui"'], [{ thinking: "yes" }, "ui.thinking"]]);
   });
   test("statusLineSetting", () => {

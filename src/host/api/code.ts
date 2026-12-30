@@ -291,7 +291,8 @@ async function writePlan(c: Call, e: Edit, all: readonly Checked[]): Promise<voi
   for (const k of kept.values()) drop(k);
   await checkpoints?.moved(c.turn, moves(all));
   for (const f of written(all))
-    c.publish("file.changed", { path: f.rel, diff: await Diffs.unified(f.rel, f.movedFrom !== null ? null : f.before, f.after) });
+    c.publish("file.changed", { path: f.rel, diff: await Diffs.unified(f.rel, f.movedFrom !== null ? null : f.before, f.after),
+      ...f.movedFromRel !== null && { movedFrom: f.movedFromRel } });
   for (const f of all) if (f.after === null) {
     const to = all.find(o => o.movedFrom === f.path)?.rel;
     c.publish("file.changed", { path: f.rel, diff: "", deleted: true, ...to !== undefined && { movedTo: to } });

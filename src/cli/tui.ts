@@ -111,6 +111,8 @@ export class Tui {
   /** What shows of the event stream (spec 176), and whether the model's thinking does. */
   events = "steps";
   showThinking = false;
+  /** How much of a file's change shows: "show", "short" or "hide" (spec 260). */
+  diffs = "show";
   /** Shift+Tab switches the mode now, and prints its own line. */
   quietMode = false;
   /** The subagent that /follow shows, ALL for every agent, or null. */
@@ -277,6 +279,7 @@ export class Tui {
     this.session = s;
     this.setEvents(this.#debug ? "all" : ui.events);
     this.showThinking = this.#debug || ui.thinking === "show";
+    this.diffs = ui.diffs;
     // A theme that is missing or broken has become the default; a line says so.
     styler.theme = s.theme.theme;
     this.#kept = [];

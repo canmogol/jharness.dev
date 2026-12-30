@@ -372,6 +372,7 @@ describe("HostApiCodeTest", () => {
     expect(q.detail).toMatchObject({ moves: [{ from: "Widget.fake", to: "Gadget.fake" }],
       diff: expect.stringContaining("renamed Widget.fake to Gadget.fake") });
     expect(k.of("file.changed").find(e => e["deleted"])).toEqual({ path: "Widget.fake", diff: "", deleted: true, movedTo: "Gadget.fake" });
+    expect(k.of("file.changed").map(e => [e["path"], e["movedFrom"]])).toEqual(expect.arrayContaining([["Gadget.fake", "Widget.fake"], ["made.fake", undefined]]));
     const undo = await k.checkpoints.restore(0, false);
     expect(undo.done, message(undo)).toBe(true);
     expect([k.read("Widget.fake"), mode(w), existsSync(k.fx.path("Gadget.fake")), existsSync(k.fx.path("made.fake"))]).toEqual(["def Widget\n", "700", false,

@@ -165,7 +165,7 @@ async function move(c: Call, from: Step, to: Step, diff: string, { data, permiss
     if (first) await quietly(checkpoints!.forget(turn, to.path));
     throw e;
   }
-  const arrived = (): void => c.publish("file.changed", { path: to.rel, diff });
+  const arrived = (more: Fields = {}): void => c.publish("file.changed", { path: to.rel, diff, ...more });
   let saved = false, removed = false;
   try {
     await checkpoints?.afterChange(turn, to.path, made);
@@ -200,7 +200,7 @@ async function move(c: Call, from: Step, to: Step, diff: string, { data, permiss
     if (!there) throw e;
     throw new ApiError(`IOException: the move stopped half way (${message(e)}): both ${from.rel} and ${to.rel} are there now`);
   }
-  arrived();
+  arrived({ movedFrom: from.rel });
 }
 /** The plain file's bytes; null when there is none, or it can't be read. */
 function bytesNow(c: Call, path: string): Buffer | null {

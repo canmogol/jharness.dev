@@ -13,6 +13,7 @@ import { write, type Fields } from "../events/json.ts";
 import { isBlank, strip } from "../events/paths.ts";
 import { asBool, asCount, asInt, asText, at, items } from "../net/jsonfields.ts";
 import { url } from "../process/buildoperations.ts";
+import { changeLine } from "./changeline.ts";
 import { Unseen, type Styler } from "./styler.ts";
 import { ALL, nameIn, nameOf } from "./talking.ts";
 import { escape, text as safe } from "./terminalsafe.ts";
@@ -240,9 +241,12 @@ export class EventPrinter {
         break;
       case "folder.deleted": step(`▸ ${who}deleted folder ${text("path")}/ (${count(asInt(b["files"]), "file")})`); break;
       case "file.changed": {
-        const diff = text("diff");
-        if (tui.prompter.shownPath === text("path")) tui.prompter.shownPath = null;
-        else if (diff !== "") { gap(); tui.raw(s.diff(diff)); }
+        const diff = text("diff"), asked = tui.prompter.shownPath === text("path");
+        if (asked) tui.prompter.shownPath = null;
+        if (tui.diffs === "short") {
+          const l = changeLine(b, who, tui.terminal.columns, tui.terminal.grouping);
+          if (l !== null) say(s.step(l));
+        } else if (tui.diffs === "show" && !asked && diff !== "") { gap(); tui.raw(s.diff(diff)); }
         break;
       }
       case "lsp.diagnostics": dim(`▸ ${who}${lspLine(b)}`); break;

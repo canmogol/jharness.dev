@@ -1,0 +1,17 @@
+Working.
+```js
+api.writeFile('new.txt', 'one\ntwo\n');
+api.editFile('old.txt', 'b', 'B\nBB');
+api.moveFile('old.txt', 'sub/moved.txt');
+api.moveFile('logo.png', 'sub/logo.png');
+api.deleteFile('gone.txt');
+api.deleteFile('gone.png')
+```
+▸ step 1: running 6 lines
+▸ created new.txt (+2 −0)
+▸ edited old.txt (+2 −1)
+▸ moved old.txt to sub/moved.txt
+▸ moved logo.png to sub/logo.png
+▸ deleted gone.txt (+0 −2)
+▸ deleted gone.png
+▸ step 1: ok
