@@ -505,6 +505,7 @@ export class Session implements SessionParts {
     /** The rest still goes when one fails. */
     const close = async (step: () => unknown): Promise<void> => { try { await step(); } catch (e) { failed.push(e); } };
     this.#pendingReload = null;
+    this.#made.links.close();
     this.branch.close();
     this.loop.cancel();
     this.stopCommands();

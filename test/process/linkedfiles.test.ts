@@ -259,21 +259,68 @@ describe("a search for links only", () => {
     expect(found).toEqual(list());
     expect(found).toEqual(["config/dev.txt", "middle", "plain.txt"]);
   });
-  test("gives a project's slow globs so much time and no more, pauses at each entry, and still knows the user's links", () => {
-    const slow = Array.from({ length: 30 }, (_, i) => "a/" + "{?,*,/}".repeat(60) + `{\u00e9,z}${i}/**`), long = "bcdefghi".repeat(20);
+  const long = "bcdefghi".repeat(20), SLOW = Array.from({ length: 30 }, (_, i) => "a/" + "{?,*,/}".repeat(60) + `{\u00e9,z}${i}/**`);
+  /** What the search ends in, and how often it paused. */
+  const search = (): { missed: string | null; pauses: number } => {
+    const work = findLinks(p);
+    for (let pauses = 0, step = work.next(); ; step = work.next(), pauses++) if (step.done) return { missed: step.value, pauses };
+  };
+  const TOO_LONG = "files.deny in the project's .jharness/settings.json takes too long to match";
+  test("gives a project's slow globs so much time and no more, and asks all others about everything, whatever the project lists", () => {
     for (let i = 0; i < 1000; i++) mkdirSync(at(`a/${long}${i}`), { recursive: true });
-    plant("zz/dev.txt");
-    link("zz/.env", "dev.txt");
-    p = sessionPolicy(ws, p.tmp, home, slow, undefined, slow);
-    const work = findLinks(p), asked = spyOn(DenyList.prototype, "withoutBounded");
-    try {
-      let pauses = 0, end = work.next();
-      for (; !end.done; end = work.next()) pauses++;
-      expect(end.value).toBe("files.deny in the project's .jharness/settings.json takes too long to match");
+    // On all sides of the slow folder, whatever order the disk has.
+    const files = Array.from({ length: 20 }, (_, i) => `k${i}/dev.txt`);
+    for (const f of files) {
+      plant(f);
+      link(dirname(f) + "/.env", "dev.txt");
+    }
+    for (const theirs of [SLOW, [...SLOW, ".env", "*.key"]]) {
+      p = sessionPolicy(ws, p.tmp, home, theirs, undefined, theirs);
+      const { missed, pauses } = search();
+      expect(missed).toBe(TOO_LONG);
       expect(pauses).toBeGreaterThan(20);
-      expect(asked).toHaveBeenCalledTimes(1);
+      expect(list()).toEqual([...files].sort());
+    }
+  });
+  test("lets the user's own slow globs take none of the project's time", () => {
+    for (let i = 0; i < 200; i++) mkdirSync(at(`a/${long}${i}`), { recursive: true });
+    plant("dev.txt");
+    link("k/mine.log", "../dev.txt");
+    p = sessionPolicy(ws, p.tmp, home, [...SLOW, "*.log"], undefined, ["*.log"]);
+    expect(search().missed).toBeNull();
+    expect(list()).toEqual(["dev.txt"]);
+  });
+  test("counts a project's globs as a process's walk does: for a link in a folder that the user's deny, and for a build folder", () => {
+    plant("a.txt", "b.txt", "target/c.txt", "vault/x");
+    link("vault/a.mine", "../a.txt");
+    link("vault/readme", "../b.txt");
+    link("c.pem", "target/c.txt");
+    const theirs = ["*.mine", "target"], policy = (): Policy => sessionPolicy(ws, p.tmp, home, ["vault", ...theirs], undefined, theirs);
+    p = policy();
+    expect(search().missed).toBeNull();
+    const found = list();
+    p = policy();
+    walk();
+    expect([found, list()]).toEqual([["a.txt", "target/c.txt"], ["a.txt", "target/c.txt"]]);
+  });
+  test("asks nothing about where the links lead, and pauses after each", () => {
+    for (let i = 0; i < 100; i++) {
+      plant(`a/${long}${i}`);
+      link(`l${i}.key`, `a/${long}${i}`);
+    }
+    p = sessionPolicy(ws, p.tmp, home, SLOW, undefined, SLOW);
+    const asked = spyOn(DenyList.prototype, "denied");
+    try {
+      expect(search().pauses).toBeGreaterThan(200);
+      expect(asked.mock.calls.filter(c => c[0].startsWith("a/"))).toEqual([]);
     } finally { asked.mockRestore(); }
-    expect(list()).toEqual(["zz/dev.txt"]);
+    expect(list()).toHaveLength(100);
+  });
+  test.if(!MAC)("pauses in a folder whose name isn't text", () => {
+    const odd = Buffer.concat([Buffer.from(ws + "/"), Buffer.from([0x66, 0xff])]);
+    mkdirSync(odd);
+    for (let i = 0; i < 300; i++) writeFileSync(Buffer.concat([odd, Buffer.from(`/${i}`)]), "");
+    expect(search().pauses).toBeGreaterThan(300);
   });
 });
 

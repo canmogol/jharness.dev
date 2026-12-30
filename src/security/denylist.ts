@@ -194,9 +194,10 @@ export class DenyList {
 
   /** Whether some of its globs are a project's, which may be slow to match on purpose. */
   get bounded(): boolean { return this.#bounded.size > 0; }
-  /** The same list without those. */
-  withoutBounded(): DenyList {
-    return new DenyList(this.globs.filter(g => !this.#bounded.has(g)), { builtIn: false, ignoreCase: this.#ignoreCase, reading: this.#reading });
+  /** This list as two: the built-in globs with the user's, which a project's take nothing away from by saying the same, and the project's. */
+  apart(): { readonly own: DenyList; readonly projects: DenyList } {
+    const one = { builtIn: false, ignoreCase: this.#ignoreCase, reading: this.#reading }, bounded = [...this.#bounded];
+    return { own: new DenyList(this.globs.filter(g => BUILT_IN.includes(g) || !this.#bounded.has(g)), one), projects: new DenyList(bounded, { ...one, bounded, onSpent: this.#onSpent }) };
   }
 
   /**

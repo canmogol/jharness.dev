@@ -122,7 +122,8 @@ const PROJECT_MS = 250;
 class Walk {
   readonly #ws: string;
   readonly #tmp: string;
-  #deny: DenyList;
+  /** The deny list; in a search for links with a project's globs only what isn't the project's. */
+  readonly #deny: DenyList;
   /** The deny globs as written, without the wider reading. */
   readonly #asWritten: DenyList;
   readonly #reads: DenyList;
@@ -149,21 +150,27 @@ class Walk {
   #each: DenyList[] | null = null;
 
   readonly #names: (dir: string) => readonly Listed[];
-  /** What is left of PROJECT_MS, for a search with a project's globs; else null. */
-  #left: number | null;
+  /** The project's globs in a search for links, and what is left of PROJECT_MS; null without any, or when they have had it. */
+  #projects: { readonly deny: DenyList; each: DenyList[] | null; left: number } | null = null;
   /** How many of the session's list are hidden though no link was found that leads there now. */
   #remembered = 0;
+  /** Whether one question to the deny list may take some milliseconds, as a project's globs may. Then there is a pause after each. */
+  readonly #slow: boolean;
   #tooMany: OperationException | null = null;
 
   constructor(p: Policy, reads: readonly string[], homeHidden: readonly string[], homeBack: readonly string[], names: (dir: string) => readonly Listed[],
     private readonly linksOnly = false) {
     this.#names = names;
-    this.#left = linksOnly && p.deny.bounded ? PROJECT_MS : null;
     this.#session = p.linked;
     this.#homes = [userHome(), ...p.state === null ? [] : [P.parent(p.state)!]];
     this.#ws = p.workspace;
     this.#tmp = p.tmp;
-    this.#deny = p.deny;
+    if (linksOnly && p.deny.bounded) {
+      const { own, projects } = p.deny.apart();
+      this.#deny = own;
+      this.#projects = { deny: projects, each: null, left: PROJECT_MS };
+    } else this.#deny = p.deny;
+    this.#slow = p.deny.bounded;
     this.#asWritten = p.deny.asWritten();
     this.#reads = DenyList.only(reads);
     this.#homeHidden = homeHidden.flatMap(h => [P.absolute(h), realOrAbsolute(h)]);
@@ -175,9 +182,9 @@ class Walk {
   *run(): Generator<void, WorkspaceHides> {
     const open: { readonly dir: string; readonly names: readonly Listed[]; at: number }[] = [];
     let seen = 0;
-    const enter = (dir: string): void => {
+    const enter = function* (this: Walk, dir: string): Generator<void, void> {
       let names: readonly Listed[];
-      try { names = this.#list(dir); }
+      try { names = yield* this.#list(dir); }
       catch (e) {
         if (e instanceof OperationException) this.#refuse(e);
         else if (dir !== this.#ws && F.isThere(dir) && !F.isRealDirectory(dir)) this.#file(dir); // replaced since it was listed
@@ -185,8 +192,8 @@ class Walk {
         return;
       }
       if (this.#into(dir)) open.push({ dir, names, at: 0 });
-    };
-    enter(this.#ws);
+    }.bind(this);
+    yield* enter(this.#ws);
     while (open.length > 0) {
       const top = open.at(-1)!;
       if (top.at === top.names.length) {
@@ -195,7 +202,7 @@ class Walk {
         continue;
       }
       // One path may take a project's globs some milliseconds.
-      if (++seen % 64 === 0 || this.#deny.bounded) yield;
+      if (++seen % 64 === 0 || this.#slow) yield;
       const listed = top.names[top.at++]!, path = P.resolve(top.dir, nameOf(listed));
       // Most entries are plain files, which the listing itself tells; asking the system about each took a third of the walk's time.
       let folder = typeof listed !== "string" && listed.isDirectory();
@@ -206,7 +213,7 @@ class Walk {
           continue;
         }
       }
-      if (folder) enter(path);
+      if (folder) yield* enter(path);
       else if (!this.linksOnly || typeof listed === "string" || !listed.isFile()) this.#file(path);
     }
     const result = yield* this.#result();
@@ -221,25 +228,25 @@ class Walk {
     if (!sawAll) this.missed ??= e.message;
   }
 
-  /** Asks the deny list. When a project's globs have had their time in a search for links, the others go on without them. */
-  #asks<T>(ask: (deny: DenyList) => T): T {
-    if (this.#left === null) return ask(this.#deny);
-    const began = performance.now(), answer = ask(this.#deny);
-    this.#left -= performance.now() - began;
-    if (this.#left < 0) {
-      [this.#left, this.#deny, this.#each] = [null, this.#deny.withoutBounded(), null];
+  /** What the project's globs say in a search for links; `otherwise` when there are none, or when they have had their time. The others are always asked. */
+  #project(ask: (p: { readonly deny: DenyList; each: DenyList[] | null }) => boolean, otherwise: boolean): boolean {
+    const p = this.#projects;
+    if (p === null) return otherwise;
+    const began = performance.now(), answer = ask(p);
+    if ((p.left -= performance.now() - began) < 0) {
+      this.#projects = null;
       this.missed ??= "files.deny in the project's .jharness/settings.json takes too long to match";
     }
     return answer;
   }
-  #denied(rel: string): boolean { return this.#asks(d => d.deniedEntry(rel)); }
+  #denied(rel: string): boolean { return this.#deny.deniedEntry(rel) || this.#project(p => p.deny.deniedEntry(rel), false); }
 
   /** The entries of a folder. One that can't be opened was made unreadable or is gone; a listing that stops half-way refuses the run. */
-  #list(dir: string): readonly Listed[] {
+  *#list(dir: string): Generator<void, readonly Listed[]> {
     const fd = openSync(dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
     try {
       const at = process.platform === "linux" ? "/proc/self/fd/" + fd : dir, names = this.#names(at);
-      return names.some(n => nameOf(n).includes("\ufffd")) ? this.#nameable(dir, readdirSync(at, "buffer")) : names;
+      return names.some(n => nameOf(n).includes("\ufffd")) ? yield* this.#nameable(dir, readdirSync(at, "buffer")) : names;
     } catch (e) {
       if (e instanceof OperationException) throw e;
       // What it didn't reach would stay readable, and so would the targets of links in a denied folder.
@@ -253,7 +260,7 @@ class Walk {
    * for the file. One that the deny list hides, or a folder that holds one, is hidden with the folder it is in; a link is
    * hidden where it leads, as any other.
    */
-  #nameable(dir: string, raw: readonly Buffer[]): string[] {
+  *#nameable(dir: string, raw: readonly Buffer[]): Generator<void, string[]> {
     const good: string[] = [];
     for (const n of raw) {
       const name = n.toString(), path = P.resolve(dir, name);
@@ -261,14 +268,15 @@ class Walk {
         good.push(name);
         continue;
       }
-      if (!this.#unnamed(Buffer.concat([Buffer.from(dir + "/"), n]), this.#relative(path), this.#whole !== null) || this.#whole !== null) continue;
+      if (!(yield* this.#unnamed(Buffer.concat([Buffer.from(dir + "/"), n]), this.#relative(path), this.#whole !== null)) || this.#whole !== null) continue;
       if (dir === this.#ws) this.#refuse(unnameable(path, "is on the deny list, or holds a file that is"));
       else this.#add(this.#hide, dir);
     }
     return good;
   }
   /** Whether an entry below a name that can't be said, or that one itself, has to be hidden; its denied links count as they come. */
-  #unnamed(path: Buffer, rel: string, inDenied: boolean): boolean {
+  *#unnamed(path: Buffer, rel: string, inDenied: boolean): Generator<void, boolean> {
+    yield;
     const denied = this.#denied(rel);
     try {
       const s = lstatSync(path);
@@ -279,7 +287,7 @@ class Walk {
       if (!s.isDirectory() || isBuild(rel) || isGit(rel)) return denied;
       let holds = denied;
       for (const n of readdirSync(path, "buffer"))
-        holds = this.#unnamed(Buffer.concat([path, Buffer.from("/"), n]), rel + "/" + n.toString(), inDenied || denied) || holds;
+        holds = (yield* this.#unnamed(Buffer.concat([path, Buffer.from("/"), n]), rel + "/" + n.toString(), inDenied || denied)) || holds;
       return holds;
     } catch (e) {
       if (e instanceof OperationException) throw e;
@@ -378,7 +386,11 @@ class Walk {
   /** What a denied link doesn't hide: what every run needs, devices such as /dev/null, the system's certificates, and what a real build folder of the workspace holds. */
   #spared(real: string): boolean {
     return this.#needed(real) || P.startsWith(real, "/dev") && isSocket(real) || underAny(real, this.#certificates ??= certificates())
-      || P.startsWith(real, this.#ws) && this.#asks(d => d.inBuildFolder(this.#relative(real), prefix => isBuildFolder(this.#ws, prefix)));
+      || P.startsWith(real, this.#ws) && this.#inBuildFolder(this.#relative(real));
+  }
+  #inBuildFolder(rel: string): boolean {
+    const real = (prefix: string): boolean => isBuildFolder(this.#ws, prefix);
+    return this.#deny.inBuildFolder(rel, real) && this.#project(p => p.deny.inBuildFolder(rel, real), true);
   }
   /** Whether it lies in the host's /tmp outside what a child sees of it. The agent may see it through a mount. */
   #outOfSight(real: string): boolean { return P.startsWith(real, TMP) && !P.startsWith(real, this.#ws) && !P.startsWith(real, this.#tmp); }
@@ -388,7 +400,9 @@ class Walk {
    * denied, so it still does. A glob such as vault/** matches every link in vault only because it names the folder:
    * vault/readme doesn't hide the README it leads to.
    */
-  #deniedByItself(link: string): boolean { return this.#asks(d => DenyList.byItself(this.#each ??= d.each(), link)); }
+  #deniedByItself(link: string): boolean {
+    return DenyList.byItself(this.#each ??= this.#deny.each(), link) || this.#project(p => DenyList.byItself(p.each ??= p.deny.each(), link), false);
+  }
 
   /**
    * Whether a reads glob gives this denied entry back. Only what the workspace really holds, through no link below it, so a
@@ -439,10 +453,11 @@ class Walk {
     const named = new Set([...this.#readOnly].filter(x => this.#asWritten.deniedEntry(this.#relative(x)))), back = new Set<string>(), linked = new Set(this.#linked);
     let seen = 0;
     for (const found of [this.#linked, this.#listed()]) for (const x of found) {
-      if (++seen % 64 === 0) yield;
+      if (++seen % 64 === 0 || this.#slow) yield;
       linked.add(x);
       if (atOrUnder(x, named) || atOrUnder(x, this.#hide)) continue;
-      if (P.startsWith(x, this.#ws) && !this.#deny.denied(this.#relative(x)) && this.#givenBack(x)) back.add(x);
+      // Asked last what may take long, and in a search for links, which gives nothing back, not at all.
+      if (this.#reads.globs.length > 0 && P.startsWith(x, this.#ws) && !this.#deny.denied(this.#relative(x)) && this.#givenBack(x)) back.add(x);
       else this.#add(this.#hide, x);
     }
     for (const w of this.#wanted) {

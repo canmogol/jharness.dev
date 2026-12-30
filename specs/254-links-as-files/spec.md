@@ -77,7 +77,7 @@ Status: Draft · Phase: Bun · Created: 2026-12-30
 | A denied link in a mount doesn't hide what it leads to | Mounts can be huge and aren't walked |
 | Two sessions: one removes the link before the other starts | A list belongs to one session |
 | A link that a process in the background brings counts from the next turn on, or from that process's end | Looking for links before each call while a server runs would cost each call a walk |
-| A project's own globs get 250 ms in a search for links, all entries together; the user hears when that wasn't enough | Such a list may be slow on purpose, and it is asked before anyone trusts the project |
+| A project's own globs get 250 ms in a search for links, all entries together; the user hears when that wasn't enough. The built-in ones and the user's always count | Such a list may be slow on purpose, and it is asked before anyone trusts the project |
 | A process that is already running reads a file that becomes hidden later | F-19 |
 
 ## Out of scope

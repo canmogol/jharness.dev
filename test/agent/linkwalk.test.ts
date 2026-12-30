@@ -1,8 +1,9 @@
 // Spec 254: when the workspace is searched for deny-listed links, and that no call answers before that is done.
 import { afterEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { LinkWalk } from "../../src/agent/linkwalk.ts";
+import { layered } from "../../src/config/settings.ts";
 import { sessionPolicy, type Policy } from "../../src/process/policy.ts";
 import { allowAll } from "../../src/security/permissions.ts";
 import { repository, sh } from "../support/git.ts";
@@ -115,6 +116,15 @@ const session = (replies: string[], o: Setup = {}): Promise<Opened> => open({ ga
 } });
 
 describe("a session", () => {
+  test("ends its walks when it closes", async () => {
+    const closed = spyOn(LinkWalk.prototype, "close");
+    try {
+      const s = await session([]);
+      expect(closed).not.toHaveBeenCalled();
+      await s.close();
+      expect(closed).toHaveBeenCalled();
+    } finally { closed.mockRestore(); }
+  });
   const linked = (p: { root: string }): void => { symlinkSync("config/dev.txt", join(p.root, ".env")); };
 
   test("knows the links that are there from its first call and prompt on", async () => {
@@ -238,6 +248,17 @@ describe("a session", () => {
     expect(diff).toContain("config/dev.txt: hidden from the agent by now, no diff");
     expect(diff).toContain("+x");
     expect(diff).not.toContain("SECRET");
+  });
+  test("a project can't take a built-in glob away by listing it beside slow ones", async () => {
+    const slow = Array.from({ length: 30 }, (_, i) => "a/" + "{?,*,/}".repeat(60) + `{\u00e9,z}${i}/**`), files = Array.from({ length: 20 }, (_, i) => `k${i}/dev.txt`);
+    const tmp = temp(), home = join(tmp, "home"), root = join(tmp, "ws");
+    for (let i = 0; i < 1000; i++) file(join(root, "a", "bcdefghi".repeat(20) + i, "x"), "");
+    for (const f of files) { file(join(root, f), "SECRET\n"); symlinkSync("dev.txt", join(root, dirname(f), ".env")); }
+    put(root, "settings.json", JSON.stringify({ files: { deny: [...slow, ".env"] } }));
+    await using s = await open({ tmp, home, root, gate: allowAll, replies: [tries(...files.map(f => `api.readFile('${f}')`)), "Ended."], settingsOf: () => layered(home, root, false).settings });
+    await s.turn("go");
+    expect(s.asked(1).split("is hidden from the agent")).toHaveLength(21);
+    expect(JSON.stringify(s.of("session.log_notice"))).toContain("Not all of the workspace could be searched");
   });
   test("another one starts anew: with the link gone, the file is an ordinary one", async () => {
     const tmp = temp();
