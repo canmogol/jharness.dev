@@ -54,11 +54,16 @@ Linux server, 20,000 files in 400 folders, `files.deny` with two globs, medians 
 | --- | --- | --- |
 | Walk before a process | 64 to 71 | 62 to 74 |
 | Search for links | 23 to 30 | 23 to 27 |
-| 2,000 file calls' check by name, fastest of 35 in three runs each | 254, 253, 270 | 268, 267, 262 (+3 %) |
-| 2,000 results asked about, the same way | 204, 200, 217 | 215, 211, 206 (+2 %) |
-| The list alone, 20,000 paths | 47 to 55 | 49 to 55 |
-| The list alone, 20,000 entries | 30 to 46 | 31 to 35 |
+| 2,000 file calls' check, open files | 254, 265, 264 | 262, 267, 266 (+2 %) |
+| 2,000 results asked about, open files | 219, 220, 210 | 222, 219, 208 (0 %) |
+| 2,000 file calls' check, protected files | 108, 111, 105 | 142, 147, 149 (+35 %, 19 µs a call) |
+| 2,000 results asked about, protected files | 208, 222, 204 | 215, 224, 225 (+5 %) |
+| The list alone, 20,000 open paths, entries | 50, 29 | 54, 31 |
+| The list alone, 20,000 protected paths, entries | 35, 18 | 63, 38 |
 
-- Old and new code ran in turns, on a machine with other work at times.
-- **A denied path of 2,000 folders** took 215 ms in the first version, which asked every line about each folder, and 1.3 ms before. Now only the lines that name something in the path are asked: 2 to 5 ms, and 45 ms for one that an exception opens.
+- Each number is the fastest of 21 rounds in one run; old and new code ran in turns, on a machine with other work at times. The two first rows are medians.
+- A refused call costs more as it looks for the line to name to the user.
+- **What a project's slow globs say** is asked once for each question. 100 refusals under 500 slow globs of a project took 1,037 ms in the first version, which asked again for the reason, and take 8 now.
+- **A denied path of 2,000 folders** took 215 ms in the first version, which asked every line about each folder, and 1.3 ms before the spec. Now 2 to 4 ms, and up to 13 for lines with stars across folders.
+- **Many lines.** `rg`'s globs of 1,000 lines took 1,050 ms in the first version, as each pair was compiled, and take 27 to 39 now; of 5,000 lines 28.5 s and 0.32 to 0.38 s. All that a first search does with 5,000 lines takes 0.50 to 0.51 s, and each open path 0.8 ms, so a file may have 1,000 globs: 75 to 110 ms and 0.13 ms.
 - **Against 0.0.6** (`compare/security`, `agent`, `process`): of 192,910 and 84,872 answers about lists, paths and definitions none differs from the code before this spec but for the words that a refusal gained; searches (6,164) and tools (186,099) are the same as 0.0.6's.
