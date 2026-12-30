@@ -324,15 +324,18 @@ describe("DenyListAgreementTest", () => {
   });
   // Spec 256. A folder that rg goes into costs a question for each file, and one that only rg leaves out would be missing.
   test("bothSearchesLeaveOutTheSameNamesInAnyCase", async () => {
-    const names = ["Vault/x", "vault2/x", "A/Server.KEY", "a/keys.txt", "_a", "Zed", "zed.TXT", "\u00c9t\u00e9", "\u017fecret", "Secret", "pa\u00dfword", "PASSWORD", "\u0130d", "ID", "K1", "\u212a2", "k3"].map(n => "case/" + n);
+    // A folder for each, as macOS's disk takes Secret and \u017fecret for one file. No glob but those meant to names the folders above.
+    const names = ["Vault/x", "vault2/x", "A/Server.KEY", "a/keys.txt", "_a", "Zed", "zed.TXT", "\u00c9t\u00e9", "\u017fecret", "Secret", "pa\u00dfword", "PASSWORD", "\u0130d", "ID", "K1", "\u212a2", "k3"]
+      .map((n, i) => `0x/${i}/${n}`);
     for (const n of names) file(`${ws.root}/${n}`, "TEXT\n");
-    for (const glob of ["vault", "case/VAULT", "/CASE/a", "*.key", "[A-Z]*", "[!A-C]*", "[_-b]*", "\u00c9T*", "\u00e9T\u00c9", "secret", "\u017f*", "PASS*", "pa\u00dfword", "i?", "\u0131*", "k?", "[K-L]?", "{Zed,ID}", "*.Txt"]) {
-      const p = policy(glob), at = ws.root + "/case", walk = await found(new WalkSearch(ws, 60_000, p.denyList), at);
+    for (const glob of ["vault", "0x/*/VAULT", "/0X/*/a", "*.key", "[A-Z]*", "[!A-S0-9]*", "[!a-s0-9]*", "[_-b]*", "\u00c9T*", "\u00e9T\u00c9", "secret", "\u017f*", "PASS*", "pa\u00dfword", "i?", "\u0131*", "k?", "[K-L]?", "{Zed,ID}", "*.Txt"]) {
+      const p = policy(glob), at = ws.root + "/0x", walk = await found(new WalkSearch(ws, 60_000, p.denyList), at);
       expect(walk, glob).toEqual(names.filter(f => !p.hidden(f)).sort());
+      expect(walk.length, glob).toBeWithin(1, names.length);
       if (RG === null) continue;
       const raw = await found(await rg(p.denyList), at);
       expect(raw.filter(f => !p.hidden(f)), glob).toEqual(walk);
-      if (glob === "vault") expect(raw).not.toContain("case/Vault/x");
+      if (glob === "vault") expect(raw).not.toContain("0x/0/Vault/x");
     }
   });
   test("gitOutput", async () => {

@@ -3,7 +3,8 @@
 // itself, at any depth. What names a folder counts for everything in it, and vault/, /vault, ./vault and **/vault are read
 // as in .gitignore (D-255), except in a list made by `only`. A name is denied when the glob as written or in Unicode NFC
 // matches the name as given or in NFC, so it matches whatever its normalization (spec 216). What a list denies it denies in
-// any case, on every system (D-317); what gives something back keeps case where the file system does.
+// any case, on every system (D-317), and what a glob denies with case kept it denies too, or [!a-z]* would no longer hide TOKENS;
+// what gives something back keeps case where the file system does.
 import { readdirSync } from "node:fs";
 import * as F from "../events/files.ts";
 import { anything, canonical, nfc, type Part, parts, Pattern, slash, type Steps, valid } from "../events/glob.ts";
@@ -32,6 +33,8 @@ type Reading = "denied" | "as-written";
 interface Options {
   builtIn?: boolean;
   ignoreCase?: boolean;
+  /** Whether that one way alone counts, as for a question about an entry and the folders above it, which must be asked in the same. */
+  oneWay?: boolean;
   reading?: Reading;
   /** Those of the globs that aren't the user's: matching a path against them is given up after PATH_STEPS. */
   bounded?: readonly string[];
@@ -41,7 +44,7 @@ interface Options {
 /**
  * The steps that all bounded globs together may take for one path. One that needs more is denied, and isn't read back: a project's list is asked about every
  * path before anyone trusts the project, and the host has one thread. 500 ordinary globs took 15,000 steps at most for paths of 12 folders with
- * their own words in them; all of these steps take some 3 ms.
+ * their own words in them; all of these steps take some 6 ms.
  */
 const PATH_STEPS = 100_000;
 /** An answer that took this many steps is kept, as each call asks about the same paths again; so many characters of paths are, some 10 MB. */
@@ -155,6 +158,8 @@ export class DenyList {
   /** The globs as written. */
   readonly globs: readonly string[];
   readonly #ignoreCase: boolean;
+  /** The ways in which this list takes the case of names, true for ignored. */
+  readonly #ways: readonly boolean[];
   readonly #reading: Reading;
   readonly #byName: Pattern[] = [];
   /** The globs with '/' as written, but for those that #named says too. */
@@ -170,15 +175,18 @@ export class DenyList {
   #keptChars = 0;
   /** Each glob by itself, made when an entry of a folder is asked about. */
   readonly #single = new Map<string, DenyList>();
+  /** When case is ignored, the globs with a class that leaves letters out, with case kept: without, such a class leaves out both cases of them. */
+  readonly #caseKept: DenyList | null = null;
   /** The globs with '/' as written, matching also everything in what they match: for all folders above a path in one match. */
   #byPathWithContents: readonly Pattern[] | null = null;
   readonly #asWritten: { readonly parts: readonly Part[]; readonly bounded: boolean }[] = [];
 
   constructor(extra: readonly string[], options: Options = {}) {
-    const { builtIn = true, reading = "denied", ignoreCase = reading === "denied" || READS_IGNORE_CASE, bounded = [], onSpent } = options;
+    const { builtIn = true, reading = "denied", ignoreCase = reading === "denied" || READS_IGNORE_CASE, oneWay = false, bounded = [], onSpent } = options;
     this.#onSpent = onSpent;
     this.#bounded = new Set(bounded);
     this.#ignoreCase = ignoreCase;
+    this.#ways = ignoreCase && !oneWay ? [false, true] : [ignoreCase];
     this.#reading = reading;
     this.globs = [...(builtIn ? BUILT_IN : []), ...extra];
     for (const written of this.globs) {
@@ -189,6 +197,8 @@ export class DenyList {
       const all = ignoreCase ? [...asGiven.map(plainIs), ...asGiven.map(foldGlob)] : asGiven;
       for (const g of new Map(all.map(g => [ignoreCase ? sameInAnyCase(g) : g, g])).values()) this.#compile(g, theirs);
     }
+    const negated = ignoreCase && !oneWay && reading === "denied" ? this.globs.filter(g => g.includes("[!")) : [];
+    if (negated.length > 0) this.#caseKept = new DenyList(negated, { builtIn: false, ignoreCase: false, bounded: negated.filter(g => this.#bounded.has(g)) });
   }
   /**
    * These globs alone, without the built-in ones, each matching only what it says as written: for what a tool may read
@@ -197,6 +207,9 @@ export class DenyList {
   static only(globs: readonly string[]): DenyList { return new DenyList(globs, { builtIn: false, reading: "as-written" }); }
   /** This list's globs so. */
   asWritten(): DenyList { return new DenyList(this.globs, { builtIn: false, reading: "as-written", bounded: [...this.#bounded], onSpent: this.#onSpent }); }
+
+  /** This list with case kept. */
+  caseKept(): DenyList { return new DenyList(this.globs, { builtIn: false, ignoreCase: false, reading: this.#reading, bounded: [...this.#bounded], onSpent: this.#onSpent }); }
 
   /** Whether some of its globs are a project's, which may be slow to match on purpose. */
   get bounded(): boolean { return this.#bounded.size > 0; }
@@ -207,22 +220,26 @@ export class DenyList {
   }
 
   /**
-   * One list for each glob: as this list reads it, and as written. For asking whether some glob by itself denies an entry
-   * and not a folder above it.
+   * Lists for each glob: as this list reads it, and as written, each with case kept and ignored. For asking whether some glob by itself
+   * denies an entry and not a folder above it. Both are asked in one way: `vault` names the link Vault/vault with case kept, and only
+   * its folder without.
    */
   each(): DenyList[] {
-    const one = { builtIn: false, ignoreCase: this.#ignoreCase, bounded: [...this.#bounded], onSpent: this.#onSpent };
-    return this.globs.flatMap(g => [new DenyList([g], { ...one, reading: this.#reading }), new DenyList([g], { ...one, reading: "as-written" })]);
+    const one = { builtIn: false, oneWay: true, bounded: [...this.#bounded], onSpent: this.#onSpent };
+    return this.#ways.flatMap(ignoreCase => this.globs.flatMap(g => [new DenyList([g], { ...one, ignoreCase, reading: this.#reading }),
+      new DenyList([g], { ...one, ignoreCase, reading: "as-written" })]));
   }
 
   /** Whether one of `lists`, as `each` gives them, denies the entry and no folder above it; yes when that takes too long to say. */
   static byItself(lists: readonly DenyList[], entry: string): boolean {
-    const steps = { left: PATH_STEPS };
-    return lists.some(one => {
-      if (!one.#entry(entry, steps)) return false;
-      for (let up = P.parent(entry); up !== null; up = P.parent(up)) if (one.#entry(up, steps)) return false;
-      return true;
-    }) || steps.left < 0;
+    return [false, true].some(ignoreCase => {
+      const steps = { left: PATH_STEPS };
+      return lists.some(one => {
+        if (one.#ignoreCase !== ignoreCase || !one.#entry(entry, steps)) return false;
+        for (let up = P.parent(entry); up !== null; up = P.parent(up)) if (one.#entry(up, steps)) return false;
+        return true;
+      }) || steps.left < 0;
+    });
   }
 
   #compile(g: string, bounded: boolean): void {
@@ -252,35 +269,41 @@ export class DenyList {
    * unless it is anchored at the workspace's top (/release); and, when `inWorkspace`, by the path from the workspace's top. By that
    * path a glob names the folder as a whole when what follows the folder, or one above it, holds no character of a name
    * (.jharness/skills/*). Each alternative in braces is asked by itself; a glob with too many of them counts as one for the entries.
+   * All of it is asked with case kept, and then without, as in `each`.
    *
    * @param folder a folder's path from the workspace's top
    */
   *namesEntry(folder: string, path: string, inWorkspace: boolean): Generator<void, boolean> {
-    const full = folder + "/" + path, steps = this.#steps(), room = { choices: MAX_CHOICES, chars: MAX_CHOICE_CHARS };
-    if (!this.#denies(path, steps) && !(inWorkspace && this.#denies(full, steps))) return false;
-    for (const written of this.globs) {
-      yield;
-      let one = this.#single.get(written);
-      if (one === undefined) this.#single.set(written, one = this.#alone(written));
-      if (!meaningOf(written).anchored && one.#denies(path, steps)) return true;
-      if (inWorkspace && one.#denies(full, steps) && (yield* this.#namesWithin(folder, full, written, room, steps))) return true;
+    const full = folder + "/" + path, first = this.#steps();
+    if (!this.#denies(path, first) && !(inWorkspace && this.#denies(full, first))) return false;
+    for (const ignoreCase of this.#ways) {
+      const steps = this.#steps(), room = { choices: MAX_CHOICES, chars: MAX_CHOICE_CHARS };
+      for (const written of this.globs) {
+        yield;
+        const key = `${ignoreCase} ${written}`;
+        let one = this.#single.get(key);
+        if (one === undefined) this.#single.set(key, one = this.#alone(written, ignoreCase));
+        if (!meaningOf(written).anchored && one.#denies(path, steps)) return true;
+        if (inWorkspace && one.#denies(full, steps) && (yield* this.#namesWithin(folder, full, written, ignoreCase, room, steps))) return true;
+      }
     }
     return false;
   }
-  #alone(glob: string, as = glob): DenyList {
-    return new DenyList([as], { builtIn: false, ignoreCase: this.#ignoreCase, reading: this.#reading, bounded: this.#bounded.has(glob) ? [as] : [], onSpent: this.#onSpent });
+  #alone(glob: string, ignoreCase: boolean, as = glob): DenyList {
+    return new DenyList([as], { builtIn: false, ignoreCase, oneWay: true, reading: this.#reading, bounded: this.#bounded.has(glob) ? [as] : [], onSpent: this.#onSpent });
   }
   /**
    * Whether one of the glob's choices that doesn't name the folder as a whole denies the entry. Nothing of them is kept: a list may have thousands, and they
    * are asked about only for an entry that the glob denies.
    */
-  *#namesWithin(folder: string, full: string, written: string, room: Room, steps: Steps | null): Generator<void, boolean> {
+  *#namesWithin(folder: string, full: string, written: string, ignoreCase: boolean, room: Room, steps: Steps | null): Generator<void, boolean> {
     const m = meaningOf(written), choices = alternatives(m.name, room);
     if (choices === null) return true;
     for (const name of choices) {
       yield;
       const top = withoutAnyNames(name);
-      if (top !== "" && this.#alone(written, withName(m, name)).#denies(full, steps) && !this.#alone(written, withName(m, top)).#denies(folder, steps)) return true;
+      if (top !== "" && this.#alone(written, ignoreCase, withName(m, name)).#denies(full, steps)
+        && !this.#alone(written, ignoreCase, withName(m, top)).#denies(folder, steps)) return true;
     }
     return false;
   }
@@ -304,8 +327,8 @@ export class DenyList {
    * counts from the top of the mount has the mount's path in front, with a '/' more, as rg takes one for "from the top". rg folds the
    * case of ASCII letters and compares the rest byte by byte, so each glob comes in NFC and NFD too, but for one that this changes a
    * class of: a class takes one character, so a letter in it would fall into a letter and a mark, or a range be turned around, which
-   * rg refuses. What rg then finds too much the caller drops. It leaves out too much only for a class such as [!a-z], as it doesn't
-   * take the long s, the Kelvin sign and the capital dotted i for plain letters.
+   * rg refuses. What rg then finds too much the caller drops. It leaves out more than this list denies where it reads a glob in its
+   * own way: a class that leaves something out also takes a '/', and a '?' takes one byte.
    */
   ripgrepGlobs(mount: string | null = null): string[] {
     return this.globs.flatMap(written => {
@@ -342,7 +365,7 @@ export class DenyList {
     if (name === null) return false;
     const forms = this.#forms(path);
     return this.#unless(steps, this.#deniedOnWindows(relative, steps) || any(this.#byName, this.#forms(name), steps) || any(this.#byPath, forms, steps)
-      || any(this.#named, forms, steps));
+      || any(this.#named, forms, steps) || this.#caseKept !== null && this.#caseKept.#entry(relative, steps));
   }
   /** The answer, or when the steps ran out the one that shows less. */
   #unless(steps: Steps | null, answer: boolean): boolean {
@@ -372,7 +395,7 @@ export class DenyList {
     const p = P.of(relative), forms = this.#forms(p);
     // An absolute path has no folders from the workspace's top, so only its whole form counts.
     return this.#unless(steps, any(this.#byPath, forms, steps) || any(P.isAbsolute(p) ? this.#named : this.#namedWithContents, forms, steps)
-      || forms.some(f => any(this.#byName, P.names(f), steps)));
+      || forms.some(f => any(this.#byName, P.names(f), steps)) || this.#caseKept !== null && this.#caseKept.#denies(relative, steps));
   }
 
   /**
@@ -416,7 +439,7 @@ export class DenyList {
     return [last, ...this.#reading === "denied" && last.includes("\\") && asPath(last) !== "" ? [P.of(asPath(last))] : []].some(p => {
       const forms = this.#forms(p);
       return any(this.#byPathWithContents!, forms, steps) || any(this.#namedWithContents, forms, steps) || forms.some(f => any(this.#byName, P.names(f), steps));
-    });
+    }) || this.#caseKept !== null && this.#caseKept.#folderAboveDenied(parts, end, steps);
   }
 }
 

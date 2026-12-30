@@ -169,8 +169,8 @@ describe("DenyListCaseTest", () => {
   });
   test("theTurkishIAndClassesCountInAnyCase", () => {
     const d = list("private*", "[A-Z]*.txt", "x[!a]");
-    for (const p of ["PR\u0130VATE.md", "pr\u0131vate", "PRIVATE", "notes.txt", "Notes.txt", "xb", "XB"]) deniedEveryWay(d, p);
-    for (const p of ["_notes.txt", "1.txt", "xA", "xa"]) open(d, p);
+    for (const p of ["PR\u0130VATE.md", "pr\u0131vate", "PRIVATE", "notes.txt", "Notes.txt", "xb", "XB", "xA"]) deniedEveryWay(d, p);
+    for (const p of ["_notes.txt", "1.txt", "xa"]) open(d, p);
   });
   // A walk asks about every file, so a plain name takes a short way, and a glob that says the same when it is folded is matched once.
   test("theShortWaysChangeNoAnswer", () => {
@@ -181,8 +181,9 @@ describe("DenyListCaseTest", () => {
       const glob = some(GLOB, 3), name = some(NAME, 3), upper = name.toUpperCase();
       expect([canonical(name), canonical(Spelling.fold(Spelling.withoutIgnored(name)))], name).toEqual([name.toLowerCase(), name.toLowerCase()]);
       if (!valid(glob)) continue;
-      const one = (x: string): boolean => new DenyList([x], { builtIn: false }).denied(name), is = one(glob);
-      expect(new DenyList([glob], { builtIn: false }).denied(upper), `${glob} ${upper}`).toBe(is);
+      // Without what the glob says with case kept, which the next test asks.
+      const one = (x: string, n = name): boolean => new DenyList([x], { builtIn: false, oneWay: true }).denied(n), is = one(glob);
+      expect(one(glob, upper), `${glob} ${upper}`).toBe(is);
       if (is) hits++;
       // Nor does the glob as written go, whose range may hold what the folded one doesn't. A class that leaves letters out leaves out both cases of them.
       if (!glob.includes("[!") && new DenyList([glob], { builtIn: false, ignoreCase: false }).denied(name)) expect(is, `${glob} as written, ${name}`).toBe(true);
@@ -192,6 +193,28 @@ describe("DenyListCaseTest", () => {
     expect(hits).toBeGreaterThan(1000);
     expect(onlyFolded, "names that only the folded class holds").toBeGreaterThan(5);
   });
+  // What a list hides with case kept, as it was on Linux, or without, as it was on macOS, may not open now, whatever is asked. An entry that counts only when
+  // no folder above it is denied could, as more folders are.
+  test("nothingThatIsDeniedInOneWayIsOpen", () => {
+    const g = new Gen(12), CLASS = ["[!a-z]", "[!A-Z]", "[!a]", "[!B]", "[!\u00e9_]", "[a-c]", "[Bk]"], CHAR = ["a", "B", "k", "K", "s", "x.", "_", "\u00df", "\u00c9", "\u017f", "\u0130", "\u200d"],
+      GLOB = [...CHAR, ...CHAR, ...CLASS, "*", "*", "**", "?", "/", "/", "{a,B}", "{[!a],s/}"], NAME = [...CHAR, "b", "A", "S", "SS", "\u00e9", "1", "/", "/", "/"],
+      some = (from: readonly string[], most: number): string => Array.from({ length: 1 + g.below(most) }, () => g.of(from)).join(""), hits: Record<string, number> = {};
+    for (let i = 0; i < 25_000; i++) {
+      const glob = g.of(["", "", "", "/", "**/"]) + some(GLOB, 4) + g.of(["", "", "/", "/**", "/*"]), path = g.of(["", "", "", "target/", "a/B/"]) + some(NAME, 5);
+      if (!valid(glob) || path.startsWith("/")) continue;
+      const bounded = g.below(2) === 0 ? [glob] : [], both = new DenyList([glob], { builtIn: false, bounded }), before = [false, true].map(ignoreCase => new DenyList([glob], { builtIn: false, ignoreCase, oneWay: true, bounded }));
+      for (const [what, ask] of Object.entries<(d: DenyList) => boolean>({
+        denied: d => d.denied(path), deniedEntry: d => d.deniedEntry(path), deniedInWorkspace: d => d.deniedInWorkspace(path, all), notInBuildFolder: d => !d.inBuildFolder(path, all),
+        namesEntry: d => atOnce(d.namesEntry(".jharness/skills", path, true)), byItself: d => DenyList.byItself(d.each(), path), own: d => bounded.length === 0 && d.apart().own.denied(path),
+      })) for (const [n, one] of before.entries()) if (ask(one)) {
+        const kind = `${what} ${n === 0 ? "kept" : "ignored"}${glob.includes("[!") ? " [!" : ""}`;
+        hits[kind] = (hits[kind] ?? 0) + 1;
+        expect(ask(both), `${kind} ${JSON.stringify([glob, path])}`).toBe(true);
+      }
+    }
+    expect(Object.keys(hits)).toHaveLength(28);
+    for (const [what, n] of Object.entries(hits)) expect(n, what).toBeGreaterThan(200);
+  }, 60_000);
   test("aClassHoldsAllCasesOfAPlainLetter", () => {
     const others: string[] = [];
     for (let x = 0; x < 0x20000; x++) {
@@ -701,7 +724,7 @@ describe("rules that only these tests ask about", () => {
     const d = without("vault/", "*.txt").asWritten();
     expect(["vault/x", ".env", "a.txt"].map(p => d.denied(p))).toEqual([false, false, true]);
     expect(list("vault/").asWritten().denied(".env"), "but keep those there are").toBe(true);
-    expect(without("vault").each().map(one => one.globs)).toEqual([["vault"], ["vault"]]);
+    expect(without("vault").each().map(one => one.globs)).toEqual(Array(4).fill(["vault"]));
   });
   // A denied link is hidden where it leads, but not for the folder it lies in.
   test("a glob denies an entry by itself when it denies no folder above it", () => {
@@ -710,6 +733,9 @@ describe("rules that only these tests ask about", () => {
       ["vault/**", "vault/x", false], ["vault/**", "vault/a/x", false], ["a/vault", "a/vault/x", false], ["a/*", "a/x", true], ["a/*", "a/x/y", false],
       ["*.txt", "a/b.txt/c.txt", false],
     ] as const) expect(DenyList.byItself(without(glob).each(), entry), `${glob} ${entry}`).toBe(is);
+    // Each way of taking case by itself: with case kept both are denied, and without only the entry.
+    expect(DenyList.byItself(without("[!a]b/").each(), "Ab/xb")).toBe(true);
+    for (const [entry, is] of [["Vault/vault", true], ["Vault/x", false], ["Vault/Vault", false]] as const) expect(DenyList.byItself(without("vault/**").each(), entry), entry).toBe(is);
     const lists = list("vault/**", "vault/*.pem").each();
     expect(DenyList.byItself(lists, "vault/x"), "named by the folder's glob only").toBe(false);
     expect(DenyList.byItself(lists, "vault/x.pem"), "one glob names the folder, another the entry").toBe(true);
@@ -766,6 +792,9 @@ describe("rules that only these tests ask about", () => {
       expect(once, glob.slice(0, 6)).toBeWithin(50, 4000);
       for (const ignoreCase of [false, true]) expect(longest(glob, folder, "denied", ignoreCase), `${glob.slice(0, 6)} ${ignoreCase}`).toBeGreaterThan(0.8 * once);
     }
+    // One with a class that leaves something out is asked twice, and both count.
+    const twice = "a/" + "{?,*}".repeat(30) + "[!b]";
+    expect(longest(twice, "a/", "denied", true)).toBeWithin(10, 0.7 * longest(twice, "a/", "denied"));
   }, 30_000);
   test("an answer given again takes no more steps than the first time", () => {
     for (const g of ["{q,r}*/s", "a/" + "{?,*}".repeat(30) + "z"]) {

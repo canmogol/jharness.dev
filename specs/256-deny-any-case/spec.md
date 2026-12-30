@@ -45,6 +45,14 @@ The list says `.env`. On macOS `.ENV` is hidden too; on Linux it is open, and so
 | Turkish | `İ` and `ı` count as `i` |
 | Classes | `[a-c]x` matches `Bx`. `[A-Z]*` therefore hides every name that starts with a letter. No built-in glob and no example that JHarness ships has a class |
 
+**Nothing opens.** What a list hides with case kept, it hides now too, on every system:
+
+| Case | Why it needs a rule |
+| --- | --- |
+| `[!a-z]*` and `TOKENS.txt` | Without case the class leaves out both cases of its letters. So a glob with such a class is also asked with case kept, and denies when either way does |
+| The list says `vault`, and the link `Vault/vault` leads to `config/prod.txt` | A link hides its target only when no folder above it is denied by the same glob (D-255), and `Vault` is denied now. So link and folders are asked with case kept, and then without; the link counts when either way says so. `Vault/readme` hides nothing, as `vault/readme` |
+| A skill, command, function or agent that a glob names | The same two ways: a glob must name the entry, and not only its folder |
+
 **Search with `rg`.** Its result is filtered by the file policy, so it is right in any case. But a folder that `rg` doesn't leave out costs a question for each file: with `data` on the list, 100,000 matching files in `Data/` took 11 s. So `rg` gets the deny globs with `--iglob`, on macOS too. The agent's own glob keeps its case.
 
 **Speed.** A plain ASCII name has one form, its small letters, and a glob is compiled once when folding changes nothing about it.
@@ -61,15 +69,17 @@ The list says `.env`. On macOS `.ENV` is hidden too; on Linux it is open, and so
 | AC-06 | Both searches give the same result for names in any case, and `rg` doesn't look into a folder that a glob names in another case |
 | AC-07 | The deny list takes at most 1.5 times as long as before for a walk over 20,000 and 100,000 ASCII names; a session in 20,000 files opens at most 20 ms later; the benchmarks' limits hold. An ordinary list of 500 project globs takes no more steps than before |
 | AC-08 | The comparisons with 0.0.6 ask its deny list without regard to case, find no kind of difference that master doesn't have, and find a planted one |
-| AC-09 | D-317, the guide with the way out, and the threat model say it |
+| AC-09 | Whatever a list hides with case kept is hidden: random globs, those with `[!` among them, and random names lose no denial by path, as an entry, in the workspace, as a definition or as a link; calls and processes alike |
+| AC-10 | D-317, the guide with the way out, and the threat model say it |
 
 ## What remains
 
 | Limit | Why |
 | --- | --- |
 | `secrets` and `Secrets` side by side in one folder: no glob hides only one of them | One rule everywhere. `/secrets` or `conf/secrets` helps when they lie in different folders |
-| A glob that leaves letters out, such as `[!a-z]*`: `rg` also passes over a name that starts with `ſ`, `İ` or the Kelvin sign (U+212A), which the deny list takes for `s`, `i` and `k`. The search without `rg` finds it | It shows less, not more, and such names are rare |
-| A file that was open until now may be hidden after an update | Intended; the changelog says it |
+| `rg` reads some globs in its own way: a class that leaves something out also takes a `/` (`a[!b]c` leaves out `a/c`), and `?` takes one byte (`??` leaves out a file named `é`). Such files are missing from its results | It shows less, not more, and did so before |
+| A file that was open until now may be hidden after an update. None that was hidden opens | Intended; the changelog says it |
+| Two files side by side whose names differ only in case, and a deny-listed link leads to one: calls refuse the other too, and a process reads it | Spec 254 compares linked files in any spelling. The other file is one that no glob and no link names |
 
 ## Out of scope
 

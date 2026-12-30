@@ -126,6 +126,7 @@ class Walk {
   readonly #deny: DenyList;
   /** The deny globs as written, without the wider reading. */
   readonly #asWritten: DenyList;
+  readonly #caseKept: DenyList;
   readonly #reads: DenyList;
   readonly #homeHidden: string[];
   readonly #homeBack: readonly string[];
@@ -172,6 +173,7 @@ class Walk {
     } else this.#deny = p.deny;
     this.#slow = p.deny.bounded;
     this.#asWritten = p.deny.asWritten();
+    this.#caseKept = p.deny.caseKept();
     this.#reads = DenyList.only(reads);
     this.#homeHidden = homeHidden.flatMap(h => [P.absolute(h), realOrAbsolute(h)]);
     this.#homeBack = homeBack;
@@ -306,8 +308,7 @@ class Walk {
       this.#refuse(e);
       return;
     }
-    const whole = this.#whole;
-    if (this.#spared(at) || whole !== null && (P.startsWith(at, whole) || P.startsWith(whole, at))) return;
+    if (this.#spared(at) || this.#whole !== null && this.#hidesItself(at, this.#whole, rel)) return;
     this.#leadsTo(at, null, rel);
   }
   /**
@@ -372,11 +373,17 @@ class Walk {
     }
     if (link ? !F.exists(real) || this.#spared(real) : real !== f && this.#outOfSight(real)) return;
     if (this.#whole !== null) {
-      // Not a folder that holds this one, up to the workspace: denying a folder would hide all of it.
-      if (!P.startsWith(real, this.#whole) && !P.startsWith(this.#whole, real) && this.#deniedByItself(rel)) this.#leadsTo(real, f, rel);
+      if (!this.#hidesItself(real, this.#whole, rel) && this.#deniedByItself(rel)) this.#leadsTo(real, f, rel);
     } else if (this.#givenBack(f)) this.#add(this.#readOnly, f);
     else if (link) this.#leadsTo(real, f, rel);
     else this.#add(this.#hide, real);
+  }
+  /**
+   * Whether a link in a hidden folder leads into it, or to a folder that holds it: denying a folder would hide all of that. The second not where only another
+   * case of a glob names the link's folders: for a glob that names the link as it is written the link counts as one in an open folder.
+   */
+  #hidesItself(real: string, whole: string, link: string): boolean {
+    return P.startsWith(real, whole) || P.startsWith(whole, real) && this.#caseKept.denied(P.parent(link) ?? "");
   }
   /** Whether it is the workspace, the home, the run's temp folder or a folder of the system's programs, or holds one, by both paths macOS shows a folder at. */
   #needed(real: string): boolean {
