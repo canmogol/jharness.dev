@@ -7,4 +7,4 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-29
 - [x] T003 A folder that can't be read is named (AC-04)
 - [x] T004 One test for all places (AC-05)
 - [x] T005 User guide, roadmap (AC-07)
-- [ ] T006 Whole suite on Linux and macOS, security suites, review, changelog (AC-06)
+- [x] T006 Whole suite on Linux and macOS, security suites, review, changelog (AC-06)

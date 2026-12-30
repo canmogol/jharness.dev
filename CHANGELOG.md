@@ -1,6 +1,18 @@
 # Changelog
 
-<!-- last-commit: a862951c6a9bae6ef775959a869ffdaa81b38d77 -->
+<!-- last-commit: 4045a4e9389be86a7936b4e9555e878e8a93c2fc -->
+
+## 2026-12-30 · 253 The file rules agree everywhere
+
+- Fix: `files.mounts` in the settings no longer opens your home folder, a folder that holds it or `/` to the agent; `/mount` always refused them. JHarness says so at the start and mounts the others. `/unmount PATH` takes the entry out.
+- Fix: a link on the deny list that leads to the workspace, to a folder above it or to the system's programs (such as `/usr`) no longer makes every build fail. It hides nothing from builds then; any other denied link hides what it leads to, as before.
+- When a folder can't be read, the agent is told that, and no longer that its files are gone or have changed. `deleteFolder` no longer names a hidden file in such a folder.
+- For JHarness's own tests: one test asks every place that hides files about the same 39 files, and each difference has its reason there.
+
+## 2026-12-30 · 252 Speed
+
+- A session opens sooner, and with it each `jharness -p`: a small turn takes about a quarter less time on a Linux server and on GitHub's machines, and a fifth less processor time. The engine starts first, the checks of the sandbox run side by side, and the shipped tools are read with less work. What the checks demand is the same.
+- For work on JHarness: CI fails when a change makes the start, a small turn, an engine or its memory more than half as slow or large again, twice in a row and set against the speed of the machine it runs on.
 
 ## 2026-12-29 · 251 Nightly bounds, and a memory limit on macOS
 

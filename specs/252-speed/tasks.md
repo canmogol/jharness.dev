@@ -7,4 +7,4 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-29
 - [x] T003 The benchmarks' yardstick, limits and second measurement, with their cases (AC-05, AC-06)
 - [x] T004 Baselines from runs on GitHub's machines; a slower program fails there (AC-01, AC-05)
 - [x] T005 Testing docs, roadmap
-- [ ] T006 Whole suite on Linux and macOS, security suites, review, changelog
+- [x] T006 Whole suite on Linux and macOS, security suites, review, changelog
