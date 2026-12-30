@@ -141,6 +141,7 @@
     "file.changed": {"required": ["path", "diff"], "properties": {"deleted": {"type": "boolean"}, "diff": {"type": "string"}, "movedTo": {"type": "string"}, "path": {"type": "string"}}},
     "folder.deleted": {"required": ["path", "files", "bytes"], "properties": {"bytes": {"type": "integer"}, "files": {"type": "integer"}, "path": {"type": "string"}}},
     "tools.updates": {"required": ["missing", "differ"], "properties": {"differ": {"type": "array"}, "missing": {"type": "array"}, "updated": {"type": "array"}}},
+    "files.protected": {"required": ["by", "path", "patterns", "projectPath", "projectPatterns"], "properties": {"by": {"type": "string"}, "error": {"type": "string"}, "found": {"type": "boolean"}, "opens": {"type": "integer"}, "path": {"type": "string"}, "patterns": {"type": "integer"}, "projectFound": {"type": "boolean"}, "projectOpens": {"type": "integer"}, "projectPath": {"type": "string"}, "projectPatterns": {"type": "integer"}}},
     "conversation.cleared": {"required": ["messages", "clearedThrough"], "properties": {"clearedThrough": {"type": "integer"}, "messages": {"type": "integer"}}},
     "checkpoints.pruned": {"required": ["sessions", "bytes", "days"], "properties": {"bytes": {"type": "integer"}, "days": {"type": "integer"}, "sessions": {"type": "integer"}}},
     "settings.ignored": {"required": ["keys"], "properties": {"keys": {"type": "array"}, "reason": {"type": "string"}}},

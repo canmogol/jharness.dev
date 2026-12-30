@@ -52,6 +52,16 @@ const seen = async (files: string[], reads: string[] = []): Promise<string> =>
   output(await sandbox(p), `cat ${files.join(" ")} 2>/dev/null; echo end`, { grants: grants({ reads: { home: [], workspace: reads, deniedFiles: false } }) });
 
 describe("what goes on the list", () => {
+  test("of a walk during which the deny list was replaced only what the new one says too (spec 258)", () => {
+    plant("a/one.txt", "b/two.txt");
+    link("x.key", "a/one.txt");
+    link("x.pem", "b/two.txt");
+    const deny = { now: new DenyList([]) }, work = workspaceHides({ ...p, deny }, [], [], []);
+    deny.now = new DenyList(["*.pem"], { lines: [] });
+    // This run goes on with the list it began with.
+    expect(short(atOnce(work).hide)).toEqual(["a/one.txt", "b/two.txt"]);
+    expect(list()).toEqual(["b/two.txt"]);
+  });
   test("where a link leads, each link on the way, and a folder; with the link's name", () => {
     plant("config/dev.txt", "keysdir/in/a.txt", "other/b.txt");
     link(".env", "middle");

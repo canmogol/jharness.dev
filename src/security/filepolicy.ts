@@ -6,7 +6,7 @@
 // workspace is an ordinary file to the agent, as it is to children (D-249); JHarness's folder and the credential files stay
 // hidden there too. Since spec 254 (D-257) what a deny-listed link leads to (linkedfiles.ts) is hidden as the link is.
 import { userInfo } from "node:os";
-import { DenyList, isBuildFolder } from "./denylist.ts";
+import { DenyList, isBuildFolder, type Current, type Why } from "./denylist.ts";
 import * as F from "../events/files.ts";
 import * as HiddenHome from "./hiddenhome.ts";
 import { LinkedFiles } from "./linkedfiles.ts";
@@ -30,7 +30,7 @@ interface Credential { readonly shown: string; readonly key: string }
  */
 interface Asked { readonly until: number; readonly places: RealPath.Places; readonly folders: Map<string, string | null> }
 
-const DENIED = " is on the deny list (secrets, keys and .git internals are off limits)";
+const DENIED = " is on the deny list (secrets, keys and .git internals are off limits)", CAN_BE_OPENED = "; only the user can open it, and JHarness tells them how";
 /** The most linked files that a search is told to pass over; its results are asked about one by one anyway. */
 const PASSED_OVER = 100;
 /** The path to compare by: any spelling of it gives the same one. */
@@ -88,6 +88,8 @@ export interface PolicyOptions {
   readonly projectDeny?: readonly string[];
   /** Called when a first path takes too long to match against `projectDeny`, and so counts as denied. */
   readonly onSpent?: () => void;
+  /** The session's deny list, which may be replaced while it runs; without it one of `deny` and the shipped lines. */
+  readonly list?: Current;
   /** The session's home, another than the user's only with the hidden test option --home. The real one is guarded either way. */
   readonly home?: string | null;
   /** For tests: the places the environment names. */
@@ -98,8 +100,10 @@ export interface PolicyOptions {
 
 export class FilePolicy {
   readonly workspace: Workspace;
-  readonly denyList: DenyList;
+  readonly #list: Current;
   readonly linked: LinkedFiles;
+  /** Told what the deny list refuses a call for, which may have a line of the user's files in it: for the user, not the agent. */
+  onRefuse: (why: Why) => void = () => {};
   /** Spec 082: replaced whole when the user adds or removes a mount during the session. */
   #mounts: readonly Workspace[];
   /** Spec 212 (D-248): the homes whose .jharness no path call reaches: the session's and the real user's. */
@@ -112,7 +116,7 @@ export class FilePolicy {
   #asked: Asked | null = null;
 
   constructor(workspace: Workspace, { mounts = [], deny = [], projectDeny = [], onSpent, home = null, envHidden = HiddenHome.HOST_ENV,
-    linked = new LinkedFiles() }: PolicyOptions = {}) {
+    linked = new LinkedFiles(), list = new DenyList(deny, { bounded: projectDeny, onSpent }) }: PolicyOptions = {}) {
     this.workspace = workspace;
     this.linked = linked;
     // The home from the user database, as in Java: os.homedir() follows $HOME, which could lead away from the real one.
@@ -121,8 +125,9 @@ export class FilePolicy {
       if (RealPath.reserved(h)) throw new Error(`the home folder ${h} starts with a name macOS keeps for itself; use the plain path`);
     this.#credentials = credentialsOf(workspace, this.#homes, envHidden);
     this.#mounts = mounts.map(m => new Workspace(m));
-    this.denyList = new DenyList(deny, { bounded: projectDeny, onSpent });
+    this.#list = list;
   }
+  get denyList(): DenyList { return this.#list.now; }
 
   get mounts(): string[] { return this.#mounts.map(m => m.root); }
   /** Spec 082: adds a read-only mount (a real, absolute folder) for the rest of the session; false if it is one already. */
@@ -167,13 +172,13 @@ export class FilePolicy {
       if (mount) {
         // A deny-listed link in the workspace is refused for its own name, wherever it leads.
         const given = this.#givenRelative(asGiven);
-        if (given !== null && this.denyList.deniedInWorkspace(given, this.buildFolder)) throw new PathError(asGiven + DENIED);
+        if (given !== null && this.denyList.deniedInWorkspace(given, this.buildFolder)) throw this.#refusal(asGiven, given);
         path = r!;
       }
     }
     if (mount) {
       const real = mount.resolve(path), rel = mount.relative(real);
-      if (this.denyList.denied(rel)) throw new PathError(asGiven + DENIED);
+      if (this.denyList.denied(rel)) throw this.#refusal(asGiven, rel);
       this.#guard(real, asGiven, false);
       return { path: real, display: real, relative: rel, mounted: true };
     }
@@ -398,7 +403,14 @@ export class FilePolicy {
    */
   #checkWorkspace(rel: string, asGiven: string): void {
     const given = this.#givenRelative(asGiven), denied = (p: string): boolean => this.denyList.deniedInWorkspace(p, this.buildFolder);
-    if (given === null ? this.denyList.denied(rel) : denied(rel) || given !== rel && denied(given)) throw new PathError(asGiven + DENIED);
+    if (given === null ? this.denyList.denied(rel) : denied(rel)) throw this.#refusal(asGiven, rel);
+    if (given !== null && given !== rel && denied(given)) throw this.#refusal(asGiven, given);
+  }
+  /** @param denied the form of the path that the list denies */
+  #refusal(asGiven: string, denied: string): PathError {
+    const why = this.denyList.why(denied);
+    if (why !== null) this.onRefuse(why);
+    return new PathError(asGiven + DENIED + (why?.by === "line" ? CAN_BE_OPENED : ""));
   }
   /**
    * Whether a search's folder, as given, is a build folder or lies in one that the deny list leaves alone, by the given half of

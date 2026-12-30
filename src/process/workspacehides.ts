@@ -14,7 +14,7 @@ import { closeSync, constants, type Dirent, lstatSync, openSync, readdirSync, re
 import * as F from "../events/files.ts";
 import * as P from "../events/paths.ts";
 import * as RealPath from "../events/realpath.ts";
-import { BUILD_FOLDERS, DenyList, isBuildFolder } from "../security/denylist.ts";
+import { BUILD_FOLDERS, DenyList, isBuildFolder, type Current } from "../security/denylist.ts";
 import type { LinkedFiles } from "../security/linkedfiles.ts";
 import { entry, isGone, isSocket, linkFreeBelow, realOrAbsolute, TMP, underAny, userHome } from "./hostpaths.ts";
 import { OperationException } from "./operationexception.ts";
@@ -137,6 +137,9 @@ class Walk {
   readonly #wanted: string[] = [];
   readonly #homes: readonly string[];
   readonly #session: LinkedFiles;
+  /** The session's deny list, which may be another one by the end of the walk. */
+  readonly #current: Current;
+  readonly #began: DenyList;
   /** Why the run is refused, the first reason. */
   #refusal: OperationException | null = null;
   /** Why there may be denied links that the walk didn't come to, the first reason. */
@@ -163,16 +166,18 @@ class Walk {
     private readonly linksOnly = false) {
     this.#names = names;
     this.#session = p.linked;
+    this.#current = p.deny;
+    const deny = this.#began = p.deny.now;
     this.#homes = [userHome(), ...p.state === null ? [] : [P.parent(p.state)!]];
     this.#ws = p.workspace;
     this.#tmp = p.tmp;
-    if (linksOnly && p.deny.bounded) {
-      const { own, projects } = p.deny.apart();
+    if (linksOnly && deny.bounded) {
+      const { own, projects } = deny.apart();
       this.#deny = own;
       this.#projects = { deny: projects, each: null, caseKept: null, left: PROJECT_MS };
-    } else this.#deny = p.deny;
-    this.#slow = p.deny.bounded;
-    this.#asWritten = p.deny.asWritten();
+    } else this.#deny = deny;
+    this.#slow = deny.bounded;
+    this.#asWritten = deny.asWritten();
     this.#reads = DenyList.only(reads);
     this.#homeHidden = homeHidden.flatMap(h => [P.absolute(h), realOrAbsolute(h)]);
     this.#homeBack = homeBack;
@@ -214,8 +219,10 @@ class Walk {
           continue;
         }
       }
-      if (folder) yield* enter(path);
-      else if (!this.linksOnly || typeof listed === "string" || !listed.isFile()) this.#file(path);
+      if (folder) { yield* enter(path); continue; }
+      // What is asked about a link in a denied folder takes a while to make of a long list.
+      if (this.#whole !== null && this.#each === null && (typeof listed === "string" || listed.isSymbolicLink())) this.#each = yield* this.#deny.eachInTurn();
+      if (!this.linksOnly || typeof listed === "string" || !listed.isFile()) this.#file(path);
     }
     const result = yield* this.#result();
     if (this.#refusal === null) return result;
@@ -316,7 +323,11 @@ class Walk {
    */
   #leadsTo(real: string, link: string | null, rel: string): void {
     if (!this.#outOfSight(real)) this.#linked.add(real);
-    for (const p of [real, ...link === null ? [] : chain(link)]) if (!this.#spared(p)) this.#session.add(p, rel);
+    for (const p of [real, ...link === null ? [] : chain(link)]) if (!this.#spared(p)) this.#remember(p, rel);
+  }
+  /** For the session, unless its deny list was replaced meanwhile by one that leaves the link alone. */
+  #remember(path: string, link: string): void {
+    if (this.#current.now === this.#began || this.#current.now.denied(link)) this.#session.add(path, link);
   }
 
   #folder(dir: string): Folder {
@@ -487,7 +498,7 @@ class Walk {
         at = realOrAbsolute(path);
         if (at !== path) {
           if (this.#spared(at)) continue;
-          this.#session.add(at, link);
+          this.#remember(at, link);
         }
       } else {
         if (F.isLink(path) || isGone(path)) continue;

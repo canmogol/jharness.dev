@@ -52,6 +52,7 @@ import { BranchWatch } from "./branchwatch.ts";
 import { CHECKING, CommandRunner, type RunScript } from "./commandrunner.ts";
 import { ConfigError } from "../config/check.ts";
 import type { DefinitionDeny } from "./denieddefinitions.ts";
+import type { Protection } from "./protection.ts";
 import { stamping, type Places } from "./extensionfiles.ts";
 import type { FolderInstructions } from "./folderinstructions.ts";
 import type { FunctionLibrary } from "./functionlibrary.ts";
@@ -117,6 +118,7 @@ export interface Made extends Places {
   readonly functions: FunctionLibrary;
   readonly skills: SkillLibrary;
   readonly definitionDeny: DefinitionDeny;
+  readonly protection: Protection;
   readonly folders: FolderInstructions | null;
   readonly mcp: McpServers;
   readonly lsp: LanguageServers;
@@ -149,6 +151,7 @@ export class Session implements SessionParts {
   readonly functions: FunctionLibrary;
   readonly skills: SkillLibrary;
   readonly definitionDeny: DefinitionDeny;
+  readonly protection: Protection;
   readonly folders: FolderInstructions | null;
   readonly agent: AgentDefinition | null;
   readonly files: FilePolicy;
@@ -211,7 +214,7 @@ export class Session implements SessionParts {
     this.#made = m;
     ({ home: this.home, workspace: this.workspace, trusted: this.trusted, settings: this.settings, secrets: this.secrets, bus: this.bus, turns: this.turns,
       clock: this.clock, interactive: this.interactive, permissions: this.permissions, plans: this.plans, functions: this.functions, skills: this.skills,
-      definitionDeny: this.definitionDeny,
+      definitionDeny: this.definitionDeny, protection: this.protection,
       folders: this.folders, agent: this.agent, files: this.files, proxy: this.proxy, mcp: this.mcp, lsp: this.lsp, builds: this.builds, branch: this.branch,
       dictationRunner: this.dictationRunner, childTmp: this.childTmp, toolUpdates: this.toolUpdates, projectTools: this.projectTools, theme: this.theme,
       resumed: this.resumed, pluginsOff: this.pluginsOff, tools: this.tools, serverWrites: this.serverWrites, profile: this.#profile,
@@ -431,7 +434,7 @@ export class Session implements SessionParts {
       if (this.#closing) throw new Error("the session is closed");
       const { home, workspace, trusted } = this, project = trusted && ProjectFolder.loads(home, workspace, "commands"), signal = Cancel.current();
       const stamp = await inSlices(stamping("user", home, "commands", false)) +
-        (project ? "\n\n" + await inSlices(stamping("project", workspace, "commands", false)) + this.definitionDeny.version : "");
+        (project ? "\n\n" + await inSlices(stamping("project", workspace, "commands", false)) : "") + this.definitionDeny.version;
       if (this.#commands?.stamp === stamp) return this.#commands.runner;
       const stops = this.#stops, runner = await this.#loadingCommands.run(true, () =>
         CommandRunner.load({ home, workspace, trusted, deny: this.definitionDeny }, this.#runScript,

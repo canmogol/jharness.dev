@@ -71,7 +71,7 @@ export class SkillLibrary {
   *#stamp(): Generator<void, string> {
     const of = (scope: Scope, base: string): Generator<void, string> =>
       stamping(scope, base, "skills", true, FILES);
-    return (yield* of("user", this.#home)) + (this.#project === null ? "" : "\n\n" + (yield* of("project", this.#project)) + this.#deny.version);
+    return (yield* of("user", this.#home)) + (this.#project === null ? "" : "\n\n" + (yield* of("project", this.#project))) + this.#deny.version;
   }
   *#load(): Generator<void, Loaded<Skill>> {
     const found = new Map<string, Skill>(), errors = new Map<string, string>(), denied = new Map<string, string>();

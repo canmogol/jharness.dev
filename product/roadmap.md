@@ -344,6 +344,7 @@ JHarness goes on in TypeScript on Bun (D-310). Rows above that are still open an
 - [x] The file rules agree everywhere: a home, a folder above it or `/` in `files.mounts` is refused as `/mount` refuses it; deny-listed links that lead upwards or to the system's programs don't stop processes; an unreadable folder is named as that; a test that all places agree on what is hidden (from spec 236; spec 253)
 - [x] A deny-listed link and the file it leads to are one: the file stays hidden from the agent and from processes whatever happens to the link (user, 2026-12-22; D-257, F-26; specs 236 and 237 as planned for Java, in one; spec 254)
 - [x] Deny globs ignore case on Linux too, as on macOS: `.ENV` is hidden when the list says `.env`; a tool's `reads` and the build folders keep case (user, 2026-12-26; D-317, spec 256)
+- [x] The built-in list of protected files moves to a file that the user can edit, with exceptions and one more file for each project; `.env.example` is open (user, 2026-12-30; D-318, spec 258)
 - [x] One check for every word of git's that may name a hidden file, with the word tables of spec 235's tests (spec 255)
 - [x] Colors in the rest of the slash commands: `/checks`, `/lsp`, `/network`, `/plugins`, `/processes`, `/reviewer` and `/view` show states, names and the control link's warning in the theme's roles; the same text without color (user, 2026-12-27; spec 243)
 - [x] `/reviewer on|off`: the reviewer's scores can be switched off and on during a session; the rule checks stay on (user, 2026-12-30; spec 257)

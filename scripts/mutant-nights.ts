@@ -83,7 +83,7 @@ export const nightOf = (date: string): number => {
   return day % NIGHTS + 1;
 };
 /** From so many seconds on a file is cut. Below that its tests, which each job runs once without a fault, would take more than the cut saves. */
-const CUT = 1200;
+export const CUT = 1200;
 /**
  * What each job plants of a night. A large file is cut into a piece for each job, and its faults go round: so its share is known when the night is over, and
  * all jobs have the same to do, also where what it was expected to take is far from the truth. Small ones go where the least is.

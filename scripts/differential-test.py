@@ -104,6 +104,8 @@ class NormaliseTest(unittest.TestCase):
         self.assertEqual("── <DATE> ──\n<HH:MM>  t1  process.completed  durationMs=<N> in <DUR>",
                          self.n.screen("── 2026-12-14 ──\n10:33:24  t1  process.completed  durationMs=22 in 13 ms"))
         self.assertIn("sessions/<DIR>/", self.n.screen("/x/.jharness/sessions/abc-123/s.jsonl"))
+        self.assertEqual("~/.jharness/projects/<DIR>/protected-files", self.n.text("~/.jharness/projects/tmp-jh-x1-ws-0a1b2c3/protected-files"))
+        self.assertEqual("src/projects/mine/a.txt", self.n.text("src/projects/mine/a.txt"))
 
 
 class GroupTest(unittest.TestCase):

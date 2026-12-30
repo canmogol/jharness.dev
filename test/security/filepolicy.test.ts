@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { closeSync, linkSync, openSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { userInfo } from "node:os";
 import { dirname, relative } from "node:path";
-import { BUILT_IN, DenyList } from "../../src/security/denylist.ts";
+import { DenyList } from "../../src/security/denylist.ts";
 import { FilePolicy, saveHint, type PolicyOptions } from "../../src/security/filepolicy.ts";
 import { envHidden, PATHS as HIDDEN } from "../../src/security/hiddenhome.ts";
 import { diskForTests } from "../../src/events/files.ts";
@@ -135,7 +135,7 @@ describe("FilePolicyTest", () => {
   });
   test("builtInsCantBeRemoved", () => {
     refused(() => policyOf(ws).read(".env"), ".env");
-    expect(policyOf(ws).denyList.globs).toEqual(expect.arrayContaining([...BUILT_IN]));
+    expect(policyOf(ws).denyList.globs).toEqual(expect.arrayContaining([...new DenyList([]).globs]));
   });
   test("configurationWritesNameTheCall", () => {
     for (const [p, call] of [["agents/local-agent/agent.json", "api.saveAgent"], ["commands/review.md", "api.saveCommand"],

@@ -143,6 +143,8 @@ function useTools(s: Session, next: ToolDefinitions, done: ExtensionChange[]): v
   if (used !== next) done.push(...newErrors(next, used));
 }
 async function reloadRest(s: Session, by: string): Promise<void> {
+  // First, as what starts or is read below depends on it.
+  s.protection.reload(by);
   const changes: ExtensionChange[] = [];
   try {
     const next = userMcp(s.home), before = s.mcpSettings;

@@ -4,6 +4,8 @@ import { join } from "node:path";
 const read = async (name: string): Promise<any[]> => (await Bun.file(join(process.argv[2]!, name)).text()).trimEnd().split("\n").map(l => JSON.parse(l));
 /** Without what is another each time: ids, times, how long something took, and commits, whose hashes have the time in them. */
 const same = (s: string): string => s
+  // The words of D-318 in a refusal.
+  .replaceAll("; only the user can open it, and JHarness tells them how", "")
   // Half a surrogate pair is an escape in our answers, as they go through a pipe.
   .replace(/\\*u[dD][89a-fA-F][0-9a-fA-F]{2}|\p{Surrogate}/gu, "HALF")
   .replace(/\.jh-[0-9a-f]{16}\.tmp/g, ".jh-X.tmp")

@@ -57,7 +57,8 @@ SESSION = re.compile(r"\bs-\d{4}-\d\d-\d\dT\d{6}Z-[0-9a-z]+\b")
 # The session's temporary folder, whose last six characters mkdtemp chose.
 JTMP_CHILD = re.compile(r"(?<=/)jharness-(?!engine\b)[A-Za-z0-9]{6}\b")
 DURATION_TEXT = re.compile(r"(?<!limit of )\b\d+(\.\d+)? ?(ms|s)\b")
-SESSION_DIR = re.compile(r"(?<=sessions/)[^/\s\"]+(?=/)")
+# A project's folder in ~/.jharness, named for the workspace.
+SESSION_DIR = re.compile(r"(?:(?<=sessions/)|(?<=\.jharness/projects/))[^/\s\"]+(?=/)")
 # rg --json's timings, inside a process's output.
 RG_TIMES = re.compile(r'"(secs|nanos)":\d+|"human":"[0-9.]+s"')
 LOG_VOLATILE = re.compile(r"\b(\w*Ms|\w*Millis|pid|port)=\d+")

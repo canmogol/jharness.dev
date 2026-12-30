@@ -8,7 +8,7 @@ import { isObject, JsonError, plain, parsing, write, type Fields } from "../even
 import * as P from "../events/paths.ts";
 import { readText, TooLong } from "../events/readtext.ts";
 import { inSlices, pacer } from "../events/slices.ts";
-import { DenyList } from "../security/denylist.ts";
+import { DenyList, type Current } from "../security/denylist.ts";
 import * as HiddenHome from "../security/hiddenhome.ts";
 import type { LinkedFiles } from "../security/linkedfiles.ts";
 import * as Spelling from "../security/spelling.ts";
@@ -221,7 +221,7 @@ export class BuildOperations {
   readonly #javaHome: string | null;
   #tools: ToolDefinitions;
   #onPath: ReadonlyMap<string, Executable>;
-  #deny = new DenyList([]);
+  #deny: Current = new DenyList([]);
   #linked: LinkedFiles | null = null;
   readonly #processes = new Map<string, Started>();
   readonly #holds = new Map<string, Hold>();
@@ -260,7 +260,7 @@ export class BuildOperations {
   }
   /** Spec 150: the session's deny list; a folder a tool runs in or names may not be on it. */
   /** @param linked what deny-listed links lead to, as hidden as what the list names (spec 254) */
-  useDenyList(d: DenyList, linked: LinkedFiles | null = null): void { [this.#deny, this.#linked] = [d, linked]; }
+  useDenyList(d: Current, linked: LinkedFiles | null = null): void { [this.#deny, this.#linked] = [d, linked]; }
   /** The limits from the `processes` settings. */
   useProcessLimits(max: number, outputChars: number): void { [this.#maxProcesses, this.#keepChars] = [max, outputChars]; }
 
@@ -436,7 +436,7 @@ export class BuildOperations {
     const rel = this.#o.workspace.relative(real);
     if (rel === ".") return real;
     for (const part of rel.split("/")) if (Spelling.same(part, ".git") || Spelling.same(part, ".jharness")) no(`"${field}" can't be in ${part}/: ${value}`);
-    if (this.#deny.denied(rel)) no(`"${field}" is on the deny list (files.deny): ${value}`);
+    if (this.#deny.now.denied(rel)) no(`"${field}" is on the deny list: ${value}`);
     if (this.#linked?.hides(real)) no(`"${field}" is hidden from every process, like the files on the deny list: ${value}`);
     return real;
   }
