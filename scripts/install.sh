@@ -1,25 +1,33 @@
 #!/bin/sh
-# Installs jharness from a GitHub release and checks its SHA-256 first (spec 062), then its build attestation with
-# gh when gh is installed and logged in (spec 178).
+# Installs jharness from a GitHub release. Before that it checks the release's signature when openssl can (spec 218), the archive's SHA-256 (spec 062), and
+# its build attestation when gh is installed and logged in (spec 178).
 #
 #   curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh
-#   curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh -s -- --require-attestation
+#   curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh -s -- --require-signature --require-attestation
 #
 # JHARNESS_VERSION      a version such as 0.1.0 (default: the latest release)
 # JHARNESS_INSTALL_DIR  where the programs go (default: ~/.local/bin; no sudo needed)
 # JHARNESS_DOC_DIR      where the license and third-party notices go (default: share/doc/jharness beside the
 #                       install folder, so ~/.local/share/doc/jharness)
 # JHARNESS_DOWNLOAD_BASE  a URL or file:// folder with the release files, instead of GitHub (for tests and mirrors)
+# JHARNESS_SIGNATURE    auto (default): check the release's signature when openssl can; require: install nothing unless it passes
+#                       (the same as --require-signature)
 # JHARNESS_ATTESTATION  auto (default): check the attestation when gh can; require: install nothing unless it passes
 #                       (the same as --require-attestation)
 # JHARNESS_GH           the gh command (default: gh)
 set -eu
+
+# The keys that sign a release: the release workflow's, and a second one that is kept offline. They are those of assets/release-keys.txt, which
+# scripts/signing-check.sh holds them to; nothing else adds one.
+key_release=MCowBQYDK2VwAyEA9U3u4EikXfCe2Ryv2u7QNiFBtrrN/ylJwj8u63m3W6k=
+key_backup=MCowBQYDK2VwAyEA0H4GRUctm74znPLUJJvKxwuoJUbxw9rt/7/qiTXdLn0=
 
 repo=canmogol/jharness.dev
 version=${JHARNESS_VERSION:-latest}
 dir=${JHARNESS_INSTALL_DIR:-$HOME/.local/bin}
 doc=${JHARNESS_DOC_DIR:-$(dirname "$dir")/share/doc/jharness}
 base=${JHARNESS_DOWNLOAD_BASE:-}
+signature=${JHARNESS_SIGNATURE:-auto}
 attestation=${JHARNESS_ATTESTATION:-auto}
 gh=${JHARNESS_GH:-gh}
 
@@ -30,10 +38,15 @@ die() {
 
 for arg in "$@"; do
   case "$arg" in
+    --require-signature) signature=require ;;
     --require-attestation) attestation=require ;;
-    *) die "unknown option $arg (there is --require-attestation)" ;;
+    *) die "unknown option $arg (there are --require-signature and --require-attestation)" ;;
   esac
 done
+case "$signature" in
+  auto | require) ;;
+  *) die "JHARNESS_SIGNATURE is auto or require, not $signature" ;;
+esac
 case "$attestation" in
   auto | require) ;;
   *) die "JHARNESS_ATTESTATION is auto or require, not $attestation" ;;
@@ -90,6 +103,63 @@ file="jharness-$target.tar.gz"
 fetch() {
   curl -fsSL --proto "$proto" --retry 3 "$base/$1" -o "$tmp/$1" || die "couldn't download $base/$1"
 }
+# found NAME: fetches a file that a release may lack. It fails when there is none; that a file couldn't be fetched says nothing about whether there is one,
+# so any other failure ends the install.
+found() {
+  code=0
+  http=$(curl -fsSL --proto "$proto" --retry 3 -w '%{http_code}' "$base/$1" -o "$tmp/$1" 2> "$tmp/curl") || code=$?
+  [ "$code" != 0 ] || return 0
+  case "$base" in
+    file://*) [ "$code" != 37 ] || [ -e "${base#file://}/$1" ] || return 1 ;;
+    *) [ "$http" != 404 ] || return 1 ;;
+  esac
+  cat "$tmp/curl" >&2
+  die "couldn't download $base/$1; nothing was installed"
+}
+
+# Spec 218, D-253: the signature is over release.json, which names the version and each archive's SHA-256.
+# signed_by KEY FILE SIGNATURE: whether the key made this Ed25519 signature over the file.
+signed_by() {
+  { echo "-----BEGIN PUBLIC KEY-----"; echo "$1"; echo "-----END PUBLIC KEY-----"; } > "$tmp/key.pem"
+  openssl pkeyutl -verify -rawin -pubin -inkey "$tmp/key.pem" -in "$2" -sigfile "$3" >/dev/null 2>&1
+}
+# Whether this openssl can tell, which macOS's own can't: it must take a signature that is good, and refuse the same one for another text.
+openssl_can() {
+  known=MCowBQYDK2VwAyEA4myuoFHvcssl+lGkTVsy8RCLwCqKyf5LUVJoK4/JO1c=
+  printf jharness > "$tmp/good"
+  printf other > "$tmp/bad"
+  echo "RbtDx6kCuxpogs6Q89s1DY4QxzlXb7F5KWCdV95061YoJQCXZd6XKA2o8u/QhSCe8iwREJHg09yd9SdoQh2MBg==" | openssl base64 -d -A > "$tmp/known.sig" 2>/dev/null &&
+    signed_by "$known" "$tmp/good" "$tmp/known.sig" && ! signed_by "$known" "$tmp/bad" "$tmp/known.sig"
+}
+not_signed() {
+  [ "$signature" = require ] && die "$1, so the release's signature can't be checked; nothing was installed"
+  echo "The release's signature wasn't checked ($1)"
+}
+signed_version=""
+signed_sha=""
+if ! command -v openssl >/dev/null 2>&1; then
+  not_signed "openssl isn't installed"
+elif ! openssl_can; then
+  not_signed "this openssl can't check an Ed25519 signature; OpenSSL 3.0 or later can, macOS's own can't"
+elif ! found release.json.sig; then
+  not_signed "this release has none; those up to 0.0.7 don't"
+else
+  fetch release.json
+  signed_by "$key_release" "$tmp/release.json" "$tmp/release.json.sig" || signed_by "$key_backup" "$tmp/release.json" "$tmp/release.json.sig" ||
+    die "release.json isn't signed with one of JHarness's keys; nothing was installed"
+  # Only now is it read. Without blanks each field has one form; what comes before "files" is about the release, and each file's entry is one pair of braces.
+  json=$(tr -d ' \t\r\n' < "$tmp/release.json")
+  field() { printf '%s\n' "${json%%\"files\":*}" | sed -n 's/.*"'"$1"'":"\([^"]*\)".*/\1/p'; }
+  [ "$(field name)" = jharness ] || die "the signed release.json isn't one of jharness; nothing was installed"
+  signed_version=$(field version)
+  [ "$version" = latest ] || [ "$signed_version" = "${version#v}" ] || die "the signed release.json is that of version $signed_version, not ${version#v}; nothing was installed"
+  case "$(field channel)/$base" in
+    stable/* | trial/file://*) ;;
+    *) die "$signed_version from $base is a trial, not a release; nothing was installed" ;;
+  esac
+  signed_sha=$(printf '%s\n' "$json" | sed -n 's/.*"'"$file"'":{\([^{}]*\)}.*/\1/p' | sed -n 's/.*"sha256":"\([0-9a-f]*\)".*/\1/p')
+  [ -n "$signed_sha" ] || die "the signed release.json doesn't name $file; nothing was installed"
+fi
 fetch "$file"
 fetch SHA256SUMS
 
@@ -103,6 +173,9 @@ else
   die "sha256sum or shasum is needed to check the download"
 fi
 got=$(sha256 "$tmp/$file")
+if [ -n "$signed_sha" ]; then
+  [ "$got" = "$signed_sha" ] || die "$file doesn't match the signed release.json (got $got, expected $signed_sha); nothing was installed"
+fi
 [ "$got" = "$want" ] || die "$file doesn't match SHA256SUMS (got $got, expected $want); nothing was installed"
 
 # The version that the archive says it is, from its bill of materials: what was asked for is compared with it, and the
@@ -113,6 +186,10 @@ case "$holds" in
   '' | *[!0-9A-Za-z.-]*) die "$file doesn't say which version it holds; nothing was installed (0.0.6 and earlier need the install.sh of their own release, run with JHARNESS_VERSION set to that version)" ;;
 esac
 [ "$version" = latest ] || [ "$holds" = "${version#v}" ] || die "$file holds version $holds, not ${version#v}; nothing was installed"
+if [ -n "$signed_sha" ]; then
+  [ "$holds" = "$signed_version" ] || die "$file holds version $holds, and the signed release.json is that of $signed_version; nothing was installed"
+  echo "Checked the release's signature: release.json of $signed_version is signed with JHarness's key and names this $file"
+fi
 
 # SHA256SUMS comes from the same release, so it only proves the download is whole. The attestation proves this
 # repository's release workflow built the archive (spec 178, D-214). gh exits 4 when it isn't logged in.

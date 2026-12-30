@@ -7,12 +7,12 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-21 · Rewritten for Bun: 
 - [x] T002 `assets/release-keys.txt`, D-253 and Q264 in `product/decisions.md` (AC-10, AC-14)
 
 ## Pull request 1: signed releases
-- [ ] T003 `release-secrets.sh` with its check in the `lint` job (AC-12)
-- [ ] T004 Entitlements, `macos-sign.sh`; the macOS `programs` job signs copies without an identity and runs `smoke.sh` on them (AC-01)
-- [ ] T005 `macos-notarize.sh` (AC-02)
-- [ ] T006 `release-manifest.py`; `release-check.sh` signs with a key of its own and checks (AC-04)
-- [ ] T007 `release.yml`: `sign-macos`, `sign-release`, the changed jobs, the summary, trials of other branches (AC-01, AC-02, AC-04, AC-12)
-- [ ] T008 `install.sh` and the cases of `install-check.sh`; the check that the keys are the same in three places (AC-10, AC-13)
+- [x] T003 `release-secrets.sh` with its check in the `lint` job (AC-12)
+- [x] T004 Entitlements, `macos-sign.sh`; the macOS `programs` job signs copies without an identity and runs `smoke.sh` on them (AC-01)
+- [x] T005 `macos-notarize.sh` (AC-02)
+- [x] T006 `release-manifest.py`; `release-check.sh` signs with a key of its own and checks (AC-04)
+- [x] T007 `release.yml`: `sign-macos`, `sign-release`, the changed jobs, the summary, trials of other branches (AC-01, AC-02, AC-04, AC-12)
+- [x] T008 `install.sh` and the cases of `install-check.sh`; the check that the keys are the same in three places (AC-10, AC-13)
 - [ ] T009 `docs/releasing.md`, the guide's install section, README, website, release test, T-60, T-61, F-04, test docs (AC-03, AC-14)
 
 ## Pull request 2: `jharness update`

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Checks the release scripts against the programs that ./build.sh made (spec 062): package.sh, install.sh from a file:// folder (with a
-# good and a tampered checksum), the installed programs, and the Homebrew formula.
+# good and a tampered checksum), the installed programs, the release's signature with a key made for this (spec 218), on macOS the programs as they are signed for a
+# release, and the Homebrew formula.
 # Usage: scripts/release-check.sh FOLDER TARGET      FOLDER such as bin/here
 set -eu
 bin=$(cd "$1" && pwd)
@@ -70,8 +71,49 @@ fi
 grep -q "doesn't match SHA256SUMS" "$work/err" || { cat "$work/err" >&2; exit 1; }
 [ ! -e "$work/bin2/jharness" ] && [ ! -e "$work/bin2/jharness-engine" ] || { echo "release-check: something was installed" >&2; exit 1; }
 
-# The formula names the three archives with their checksums.
+cp "$work/good" "$dist/SHA256SUMS"
+
+# Spec 218: release.json and its signature fit these very archives, and the installer, with the keys of this check in the place of ours, takes them and nothing else.
 version=$("$bin/jharness" --home "$work" --version | awk '{ print $2 }')
+python3 -I "$root/scripts/release-manifest.py" write "$version" trial "$dist"
+if openssl genpkey -algorithm ed25519 -out "$work/key.pem" 2>/dev/null && openssl pkeyutl -sign -rawin -inkey "$work/key.pem" -in "$dist/SHA256SUMS" -out "$work/x" 2>/dev/null; then
+  public=$(openssl pkey -in "$work/key.pem" -pubout -outform DER | openssl base64 -A)
+  echo "release $public" > "$work/keys.txt"
+  RELEASE_SIGNING_KEY=$(cat "$work/key.pem") "$root/scripts/release-sign.sh" "$dist" "$work/keys.txt"
+  sed "s#^key_release=.*#key_release=$public#" "$root/scripts/install.sh" > "$work/install.sh"
+  o=$(JHARNESS_DOWNLOAD_BASE="file://$dist" JHARNESS_INSTALL_DIR="$work/bin3" sh "$work/install.sh" --require-signature)
+  echo "$o" | grep -q "Checked the release's signature: release.json of $version" || { echo "release-check: no line saying the signature was checked: $o" >&2; exit 1; }
+  for p in jharness jharness-engine; do cmp "$work/bin3/$p" "$bin/$p"; done
+  rm -r "$work/bin3"
+  # Another archive, with checksums to match.
+  cp "$dist/jharness-$target.tar.gz" "$work/archive"
+  printf x >> "$dist/jharness-$target.tar.gz"
+  (cd "$dist" && if command -v sha256sum >/dev/null 2>&1; then sha256sum jharness-*.tar.gz; else shasum -a 256 jharness-*.tar.gz; fi) > "$dist/SHA256SUMS"
+  if JHARNESS_DOWNLOAD_BASE="file://$dist" JHARNESS_INSTALL_DIR="$work/bin4" sh "$work/install.sh" 2> "$work/err"; then
+    echo "release-check: an archive was installed that isn't the signed release.json's" >&2
+    exit 1
+  fi
+  grep -q "doesn't match the signed release.json" "$work/err" && [ ! -e "$work/bin4/jharness" ] || { cat "$work/err" >&2; exit 1; }
+  mv "$work/archive" "$dist/jharness-$target.tar.gz"
+  cp "$work/good" "$dist/SHA256SUMS"
+elif [ "$(uname -s)" = Darwin ]; then
+  # macOS's own openssl knows no Ed25519: the installer says so and goes on.
+  echo unchecked > "$dist/release.json.sig"
+  o=$(JHARNESS_DOWNLOAD_BASE="file://$dist" JHARNESS_INSTALL_DIR="$work/bin3" sh "$root/scripts/install.sh")
+  echo "$o" | grep -q "The release's signature wasn't checked (this openssl can't" || { echo "release-check: no line saying the signature wasn't checked: $o" >&2; exit 1; }
+else
+  echo "release-check: this openssl can't sign with Ed25519; OpenSSL 3 is needed" >&2
+  exit 1
+fi
+
+# Spec 218: a copy signed as for a release, but without an identity, works under the hardened runtime with the entitlements it has. What CI keeps is the unsigned one.
+if [ "$target" = macos-aarch64 ] && [ "$(uname -s)" = Darwin ]; then
+  "$root/scripts/macos-sign.sh" "$dist/jharness-$target.tar.gz" - "$work/signed"
+  tar -C "$work" -xzf "$work/signed/jharness-$target.tar.gz"
+  "$root/scripts/smoke.sh" "$work/jharness-$target"
+fi
+
+# The formula names the three archives with their checksums.
 "$root/scripts/homebrew-formula.sh" "$version" "$work/good" > "$work/jharness.rb"
 for t in linux-amd64 linux-aarch64 macos-aarch64; do
   s=$(awk -v f="jharness-$t.tar.gz" '$2 == f { print $1 }' "$work/good")

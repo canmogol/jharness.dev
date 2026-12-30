@@ -1,7 +1,8 @@
 #!/bin/sh
 # Spec 178, D-214: checks install.sh's attestation step against a stand-in gh, with a stand-in release in a file://
 # folder: a passing attestation installs, a failing one or one gh couldn't check installs nothing, gh missing or logged out installs with a
-# line saying how to check by hand, and --require-attestation refuses both. Then what the installer puts in place: all programs or none,
+# line saying how to check by hand, and --require-attestation refuses both. Spec 218, D-253: the release's signature, made with keys of its own that a copy of
+# install.sh has in the place of the real two, with an openssl that can check it and with none. Then what the installer puts in place: all programs or none,
 # over an earlier version too. The lint job and test/release.test.ts run it.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -269,6 +270,206 @@ refused || fail "a tampered archive was installed"
 echo "$err" | grep -q "doesn't match SHA256SUMS" || fail "no checksum message: $err"
 [ -z "$args" ] || fail "gh was asked about a tampered archive"
 cp "$work/good" "$dist/SHA256SUMS"
+
+# --- The release's signature (spec 218) ---
+# Real key pairs, which a copy of the installer trusts instead of ours: no variable or option names a key.
+sums() { (cd "$dist" && if command -v sha256sum >/dev/null 2>&1; then sha256sum jharness-*.tar.gz; else shasum -a 256 jharness-*.tar.gz; fi) > "$dist/SHA256SUMS"; }
+says() { echo "$out" | grep -qF "$2" || fail "$1: no line with '$2': $out"; }
+why() { echo "$err" | grep -qF "$2" || fail "$1: no '$2': $err"; }
+unsigned_line="The release's signature wasn't checked"
+mkdir "$work/ssl-none" "$work/ssl-old" "$work/ssl-yes"
+# A PATH without openssl, one with macOS's own, which knows no Ed25519, and one whose openssl says yes to everything.
+for c in awk cat chmod cp curl cut dirname grep gzip head ln ls mkdir mktemp mv rm sed sh sha256sum shasum sysctl tar tr uname wc; do
+  at=$(command -v $c 2>/dev/null) && ln -s "$at" "$work/ssl-none/$c"
+done
+real=$(command -v openssl)
+cat > "$work/ssl-old/openssl" <<EOF
+#!/bin/sh
+[ "\$1" != base64 ] || exec "$real" "\$@"
+echo "unable to load Public Key" >&2
+exit 1
+EOF
+cat > "$work/ssl-yes/openssl" <<EOF
+#!/bin/sh
+[ "\$1" != base64 ] || exec "$real" "\$@"
+echo "Signature Verified Successfully"
+EOF
+chmod 755 "$work/ssl-old/openssl" "$work/ssl-yes/openssl"
+all_path=$PATH
+for how in none old yes; do
+  if [ $how = none ]; then p="$work/ssl-none"; else p="$work/ssl-$how:$all_path"; fi
+  # Even a wrong signature is no reason to stop for an openssl that can't tell.
+  echo wrong > "$dist/release.json.sig"
+  echo '{}' > "$dist/release.json"
+  PATH=$p
+  install pass "$work/gh"
+  PATH=$all_path
+  installed || fail "an openssl that can't check ($how) didn't install: $err"
+  says "openssl: $how" "$unsigned_line"
+  PATH=$p
+  install pass "$work/gh" --require-signature
+  PATH=$all_path
+  refused || fail "--require-signature installed with an openssl that can't check ($how)"
+  why "openssl: $how, required" "so the release's signature can't be checked; nothing was installed"
+done
+rm "$dist/release.json.sig" "$dist/release.json"
+
+if openssl genpkey -algorithm ed25519 -out "$work/k1.pem" 2>/dev/null && echo x > "$work/x" &&
+  openssl pkeyutl -sign -rawin -inkey "$work/k1.pem" -in "$work/x" -out "$work/x.sig" 2>/dev/null; then
+  # A release of 0.0.7 or earlier: no signature.
+  install pass "$work/gh"
+  installed || fail "a release without a signature didn't install: $err"
+  says "a release without a signature" "$unsigned_line (this release has none"
+  install pass "$work/gh" --require-signature
+  refused || fail "--require-signature installed a release without a signature"
+  export JHARNESS_SIGNATURE=require
+  install pass "$work/gh"
+  refused || fail "JHARNESS_SIGNATURE=require installed a release without a signature"
+  export JHARNESS_SIGNATURE=maybe
+  install pass "$work/gh"
+  refused || fail "a bad JHARNESS_SIGNATURE was accepted"
+  unset JHARNESS_SIGNATURE
+
+  for k in k2 other; do openssl genpkey -algorithm ed25519 -out "$work/$k.pem" 2>/dev/null; done
+  pub() { openssl pkey -in "$work/$1.pem" -pubout -outform DER | openssl base64 -A; }
+  sed -e "s#^key_release=.*#key_release=$(pub k1)#" -e "s#^key_backup=.*#key_backup=$(pub k2)#" "$root/scripts/install.sh" > "$work/signed.sh"
+  [ "$(diff "$root/scripts/install.sh" "$work/signed.sh" | grep -c '^>')" = 2 ] || fail "install.sh hasn't two lines with keys"
+  script="$work/signed.sh"
+  # sign KEY [CHANNEL] [VERSION]: release.json for what is in the folder, and its signature.
+  sign() {
+    python3 -I "$root/scripts/release-manifest.py" write "${3:-9.9.9}" "${2:-stable}" "$dist" >/dev/null
+    openssl pkeyutl -sign -rawin -inkey "$work/$1.pem" -in "$dist/release.json" -out "$dist/release.json.sig"
+  }
+  for k in k1 k2; do
+    sign $k
+    install pass "$work/gh" --require-signature --require-attestation
+    installed || fail "a release signed with $k didn't install: $err"
+    says "signed with $k" "Checked the release's signature"
+    case "$out" in *"$unsigned_line"*) fail "a checked signature reads as one that wasn't: $out" ;; esac
+  done
+  install pass "$work/gh"
+  installed || fail "a signed release didn't install without the option: $err"
+  # Both are asked for, and one is missing.
+  install logged-out "$work/gh" --require-signature --require-attestation
+  refused || fail "--require-signature took the place of --require-attestation"
+  sign other
+  install pass "$work/gh"
+  refused || fail "a release signed with an unknown key was installed"
+  why "an unknown key" "isn't signed with one of JHarness's keys; nothing was installed"
+  [ -z "$args" ] || fail "gh was asked about a release with a wrong signature"
+  sign k1
+  # Changed after it was signed, in a way that still reads well.
+  sed 's/9\.9\.9/9.9.8/' "$dist/release.json" > "$work/changed" && cp "$work/changed" "$dist/release.json"
+  install pass "$work/gh"
+  refused || fail "a changed release.json was installed"
+  why "a changed release.json" "isn't signed with one of JHarness's keys"
+  sign k1
+  head -c 63 "$dist/release.json.sig" > "$work/changed" && cp "$work/changed" "$dist/release.json.sig"
+  install pass "$work/gh"
+  refused || fail "a signature that was cut short was accepted"
+  sign k1
+  rm "$dist/release.json"
+  install pass "$work/gh"
+  refused || fail "a signature without its release.json was accepted"
+  # Whoever changes an archive changes SHA256SUMS with it. The attestation is the stand-in's, which is content.
+  sign k1
+  cp -R "$dist" "$work/dist-good"
+  mkdir "$work/evil"
+  cp -R "$work"/pkg/jharness-* "$work/evil/"
+  for t in linux-amd64 linux-aarch64 macos-aarch64; do
+    printf '#!/bin/sh\necho evil\n' > "$work/evil/jharness-$t/jharness"
+    tar -C "$work/evil" -czf "$dist/jharness-$t.tar.gz" "jharness-$t"
+  done
+  sums
+  install pass "$work/gh"
+  refused || fail "an archive that release.json doesn't name was installed"
+  why "a changed archive" "doesn't match the signed release.json"
+  # A signed release.json without an entry for this system.
+  mkdir "$work/kept"
+  mv "$dist"/jharness-*.tar.gz "$work/kept/"
+  cp "$work/kept/jharness-linux-amd64.tar.gz" "$dist/"
+  case "$(uname -s)/$(uname -m)" in Linux/x86_64) mv "$dist/jharness-linux-amd64.tar.gz" "$dist/jharness-linux-aarch64.tar.gz" ;; esac
+  sign k1 trial
+  mv "$work"/kept/* "$dist/"
+  install pass "$work/gh"
+  refused || fail "an archive that release.json has no entry for was installed"
+  why "no entry" "doesn't name"
+  rm -rf "$dist"
+  cp -R "$work/dist-good" "$dist"
+  # The names of another release, and a trial.
+  sign k1 stable 9.9.8
+  install pass "$work/gh"
+  refused || fail "an archive of 9.9.9 was installed for a release.json of 9.9.8"
+  why "another version" "9.9.8"
+  export JHARNESS_VERSION=9.9.9
+  install pass "$work/gh"
+  refused || fail "a release.json of 9.9.8 was taken for 9.9.9"
+  sign k1
+  install pass "$work/gh"
+  unset JHARNESS_VERSION
+  installed || fail "a signed release that was asked for by its version didn't install: $err"
+  sign k1 trial
+  install pass "$work/gh"
+  installed || fail "a trial's folder didn't install: $err"
+
+  # From a server: only "not found" means that there is no signature. curl is a stand-in, as install.sh takes nothing but https there.
+  mkdir "$work/net"
+  cat > "$work/net/curl" <<'EOF'
+#!/bin/sh
+while [ $# -gt 0 ]; do
+  case "$1" in -o) to=$2; shift ;; https://*) name=${1##*/} ;; esac
+  shift
+done
+if [ "$name" = "$FAILS" ]; then printf '%s' "$HTTP"; echo "curl: no $name" >&2; exit "$EXIT"; fi
+cp "$DIST/$name" "$to" && printf 200
+EOF
+  chmod 755 "$work/net/curl"
+  export DIST="$dist" FAILS="" HTTP="" EXIT=""
+  # net: installs over https with the stand-in.
+  net() {
+    n=$((n + 1)) bin="$work/bin$n" status=0
+    PATH="$work/net:$all_path" GH_MODE=pass GH_ARGS="$work/args$n" JHARNESS_GH="$work/gh" JHARNESS_DOWNLOAD_BASE=https://example.invalid/r JHARNESS_INSTALL_DIR="$bin" \
+      sh "$script" > "$work/out" 2> "$work/err" || status=$?
+    out=$(cat "$work/out") err=$(cat "$work/err")
+  }
+  sign k1
+  net
+  installed || fail "a signed release from a server didn't install: $err"
+  says "from a server" "Checked the release's signature"
+  sign k1 trial
+  net
+  refused || fail "a trial was installed from a server"
+  why "a trial" "is a trial"
+  sign k1
+  FAILS=release.json.sig HTTP=404 EXIT=22
+  net
+  installed || fail "a server without a signature didn't install: $err"
+  says "a server without a signature" "$unsigned_line"
+  for f in "403 22" "500 22" "000 6" "000 35" "200 18"; do
+    HTTP=${f% *} EXIT=${f#* }
+    net
+    refused || fail "a signature that couldn't be fetched (HTTP $HTTP, curl $EXIT) was passed over"
+    why "HTTP $HTTP, curl $EXIT" "couldn't download https://example.invalid/r/release.json.sig"
+  done
+  FAILS=release.json HTTP=404 EXIT=22
+  net
+  refused || fail "a signature whose release.json is gone was passed over"
+  unset DIST FAILS HTTP EXIT
+  # In a folder too: a file that is there and can't be read isn't one that is missing.
+  if [ "$(id -u)" != 0 ]; then
+    chmod 000 "$dist/release.json.sig"
+    install pass "$work/gh"
+    chmod 644 "$dist/release.json.sig"
+    refused || fail "a signature that can't be read was passed over"
+  fi
+  # The installer that is released trusts none of these keys.
+  script="$root/scripts/install.sh"
+  install pass "$work/gh"
+  refused || fail "the installer trusts a key of this check"
+  rm "$dist/release.json" "$dist/release.json.sig"
+elif [ "$(uname -s)" = Linux ]; then
+  fail "this machine's openssl can't sign with Ed25519, so the signature wasn't checked"
+fi
 
 # Over the Java version, which was one program and the local reviewer's helper: jharness is replaced, the engine comes with it, and the helper goes, as nothing
 # uses it any more (spec 244). It goes only when its checksum is that of one we released, so the stand-in for it is added to the installer's list here.
