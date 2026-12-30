@@ -25,7 +25,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-30
 | The check of a line | `mentions`: starts and ends by kind of character, the text between two quotes, colors taken out |
 | The check of a text | `GitWords`: finds the repository's top, then the names over several lines, then each line. For results (`withoutHiddenNames`), and `message` for refusals. `#why`, `#line` and `GitWorkFiles.#withoutHidden` go |
 | What isn't a name | Places in the line: a stretch inside one is passed over, and none goes over the remote's address. Nothing is cut out |
-| Whose line it is | One pass finds the line from which on all may be a server's |
+| Whose line it is | One pass over the whole text finds the line from which on all may be a server's; that place goes along through every cut and replacement |
 | `..`, `.git/worktrees` | `filesNamed` |
 | The lock's line | `gitclosing.ts` asks the same function about the path; the user still reads it whole |
 | A remote's address | An exception that holds it, as `GitSaid` holds git's words; `#telling`, through which every public call goes, says what may be shown |
@@ -42,7 +42,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-30
 | A server writes git's forms, refs, `fatal:` or half a refused line | It gets no form at all after those; `remote:` lines never had one |
 | A server puts a hidden name next to the branch or the address | Only the word itself is passed over |
 | Characters of two units | A name never starts or ends inside one |
-| Text to slow the check down | One pass for the places; 24 ends a start, as before; the bounds of `namechecks.ts` |
+| Text to slow the check down | One pass for the places; 24 ends a start, as before; every try counts, by its length, towards a limit of the call (`namechecks.ts`) |
 | The remote is `file://`, relative, `ext::…`, or has `%`-escapes | Read as a path, as it is and with the escapes undone |
 
 ## Measured (T001 and T010, 2026-12-30)
@@ -51,12 +51,12 @@ What is shown of a server's text with nothing hidden in it, the default deny lis
 
 | Text | 30,000 characters, before | After | 150,000 characters, before | After |
 | --- | --- | --- | --- | --- |
-| Prose of ever new words | 2.4 s, 24% of the lines | 2.4 s, 31% | 2.3 s, 5% | 2.7 s, 6% |
-| Prose of 300 words | 2.3 s, 31% | 2.5 s, 39% | 2.2 s, 6% | 2.6 s, 8% |
-| JSON | 2.4 s, 7% | 2.7 s, 6% | 2.2 s, 1% | 2.5 s, 1% |
+| Prose of ever new words | 2.4 s, 24% of the lines | 2.4 s, 31% | 2.3 s, 5% | 2.4 s, 6% |
+| Prose of 300 words | 2.3 s, 31% | 2.4 s, 39% | 2.2 s, 6% | 2.2 s, 8% |
+| JSON | 2.4 s, 7% | 2.3 s, 6% | 2.2 s, 1% | 2.4 s, 1% |
 | Numbers with commas | 2.2 s, 20% | 2.4 s, 25% | 2.3 s, 4% | 2.7 s, 5% |
-| `git log --stat` | 1.8 s, 100% | 0.7 s, 100% | 2.8 s, 55% | 2.9 s, 100% |
+| `git log --stat` | 1.8 s, 100% | 0.6 s, 100% | 2.8 s, 55% | 2.7 s, 100% |
 
-- The last lines are checked first, so git's own reason at the end is always among those shown.
+- The last lines are checked first, so git's own reason at the end is among those shown, unless a server uses the bounds up with one message over many lines.
 - No name starts at a blank or in git's label any more; that makes up for the new places where one may end.
-- Texts made to slow the check down, 150,000 characters each: at most 3.3 s (`k1/../ k2/../ …`), the others under 0.6 s. Before, 3.4 s (quotes alone).
+- **Texts made to slow the check down.** At the review's head one line of 4,012 characters took 19 s: a name could start behind each of 1,980 slashes, and tries that were answered from memory didn't count. Now every try counts. 22 such texts of 150,000 characters are tests, at most 2.9 s; 100 made at random took at most 3.2 s, 480 others with a slightly higher limit and two runs side by side at most 4.4 s.

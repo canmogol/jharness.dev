@@ -14,3 +14,4 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-30
 - [x] T010 Measure again (AC-09)
 - [x] T011 Guide, threat model, test docs, roadmap (AC-11)
 - [x] T012 Planted faults, whole suite, build
+- [x] T013 The review's findings: the work a text can make, a server's lines in cut text, git's own folder, escapes in links (AC-03, AC-04, AC-06, AC-09)

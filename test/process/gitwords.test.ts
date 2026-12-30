@@ -1,7 +1,8 @@
 // Spec 255: the one check of what git and a server print, by the real file policy: the forms of a name, what isn't one, and whose line it is.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { GitOutputFilter } from "../../src/process/gitoutputfilter.ts";
-import type { Git } from "../../src/process/gitwords.ts";
+import { GitWords, type Git } from "../../src/process/gitwords.ts";
+import { MAX_LOOKS, MAX_STEPS, NameChecks } from "../../src/process/namechecks.ts";
 import { policyFor } from "../support/git.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
 
@@ -54,7 +55,9 @@ describe("where a name starts and ends", () => {
   test("a denied path behind what a diff, a host or a link puts before it", async () => {
     const o = { deny: ["config/prod.yaml", "secrets"] };
     await hides(["a/config/prod.yaml", "b/config/prod.yaml", "--- a/config/prod.yaml", "**config/prod.yaml**", "/config/prod.yaml", "@config/prod.yaml",
-      "https://git.test/o/r/blob/main/config/prod.yaml", "https://git.test/o/r/blob/main/config/prod.yaml#L3", "(https://git.test/o/r.git/blob/main/config/prod.yaml:3)"], o);
+      "https://git.test/o/r/blob/main/config/prod.yaml", "https://git.test/o/r/blob/main/config/prod.yaml#L3", "(https://git.test/o/r.git/blob/main/config/prod.yaml:3)",
+      "https://git.test/o/r/blob/main/config%2Fprod.yaml", "https://git.test/o/r/blob/x/config%2fprod%2Eyaml#L3 is odd"], o);
+    await hides(["https://git.test/o/r/blob/x/my%20secret.txt", "https://git.test/o/r/blob/x/cl%C3%A9.txt"], { deny: ["my secret.txt", "clé.txt"] });
     await shows(["docs/config/prod.yaml", "my-secrets and foo.secrets", "secrets-manager", "https://git.test/o/r/blob/main/config/dev.yaml", "https://git.test/o/r/pull/new/feature"], o);
   });
 });
@@ -95,6 +98,30 @@ describe("whose line it is", () => {
       expect(out, before + form).toContain("hidden from the agent");
     }
   });
+  // Every message of git's that repeats a server's words, line breaks and all.
+  const REPEATS = ["fatal: remote error: ", "error: unable to parse remote unpack status: ", "error: remote unpack failed: ", "error: invalid ref status from remote: ",
+    "error: invalid status line from remote: ", "warning: remote reported status on unknown ref: ", "warning: remote reported status on unexpected ref: ", "fatal: protocol error: unexpected '",
+    "fatal: git fetch-pack: expected ACK/NAK, got '", "fatal: invalid server response; got '", "error: expected ok/error, helper said '", "error: something that a later git says of it: "];
+  /** What the agent gets when only the end of the text is left for it. */
+  const cut = async (text: string, from: number, all = false): Promise<string> => (await new GitOutputFilter(git, policyFor(ws, home), ws, 30_000, [URL])
+    .withoutHiddenNames({ exitCode: 1, output: text.slice(from), truncated: true, full: all ? text.slice(0, from) : text, fullTruncated: all, timedOut: false, durationMs: 1, unlisted: [] })).output;
+  test("a server's lines stay the server's behind any message that repeats it, when that is cut off or replaced", async () => {
+    for (const form of FORMS) for (const first of REPEATS) {
+      const text = `${first}x\n${"ok\n".repeat(20)}${form}\n`, seen = [await said(text), await said(text.replace("x\n", "'.env'\n")), await said(text.replace("x\n", "'a?b'\n"))];
+      // The first line is no longer in what is left, and in the last case nobody knows what it was.
+      for (const at of [text.indexOf("ok\n"), text.indexOf("ok\n") + 4]) seen.push(await cut(text, at), await cut(text, at, true));
+      // git said something before it, and a part of that is left.
+      seen.push(await cut(`${"note\n".repeat(5)}${first}x\n${form}\n`, 20));
+      for (const out of seen) {
+        expect(out, first + form).not.toMatch(/\.env|x\.key/);
+        expect(out, first + form).toContain("hidden from the agent");
+      }
+    }
+  });
+  test("nor do they in a refusal that repeats only the end of it", async () => {
+    const text = "error: remote unpack failed: x\n" + "ok\n".repeat(12_000) + "On branch prod.key\n", words = new GitWords(git, policyFor(ws, home), ws, [URL]);
+    for (const out of [await words.message(text), await words.message("lost\nOn branch prod.key\n", true)]) expect(out).toEndWith(STANDS + "\n");
+  });
   test("the reason for a refused branch is checked, however it is laid out", async () => {
     for (const ref of [" ! [remote rejected] main -> main (", " ! [rejected]        main       -> origin/main  (", " ! [remote rejected] main ("])
       expect(await said(`${ref}.env is forbidden)\n${ref}hook declined)\n`)).toBe(`${ref}for a reason that names a file hidden from the agent)\n${ref}hook declined)\n`);
@@ -110,7 +137,6 @@ describe("what isn't a file's name", () => {
  * branch            vault -> FETCH_HEAD
  ! [rejected]        vault -> vault (non-fast-forward)
  ! [rejected]        vault      -> origin/vault  (unable to update local ref)
-error: some odd ref refs/heads/vault is there
 error: cannot lock ref 'refs/remotes/origin/vault/x': 'refs/remotes/origin/vault' exists
 branch 'vault' set up to track 'origin/vault'.
 `;
@@ -129,10 +155,14 @@ fatal: unable to access 'https://git.test/a/vault.git/': The requested URL retur
     for (const url of ["https://git.test/a/vault.git", "https://git.test/a/vault", "https://git.test/a/vault/"]) {
       const o = { deny: ["vault"], given: [url] };
       expect(await said(REFS + ADDRESS, o)).toBe(REFS + ADDRESS);
+      await shows(["https://git.test/a/vault/tree/a%20b", "https://git.test/a/vault/100%"], o);
       // Only that address: a path behind it, and one that begins like it, are checked.
       await hides(["https://git.test/a/vault/blob/main/.env", "https://git.test/a/vault/vault/x", "https://git.test/a/vault.key", "https://git.test/a/vault.git.key", "https://git.test/b/vault",
         "https://other.test/a/vault", "https://git.test/a/vault .env", "vault https://git.test/a/vault"], o);
     }
+    // Without a server in it any error of git's may name a ref.
+    const local = "error: some odd ref refs/heads/vault is there\nfatal: cannot lock ref 'refs/heads/vault/x': 'refs/heads/vault' exists\n";
+    expect(await said(local, { deny: ["vault"], given: [] })).toBe(local);
     await hides(["https://git.test/a/id_rsa"], { given: ["https://git.test/a/id"] });
     await shows(["https://git.test/a/id"], { given: ["https://git.test/a/id"] });
   });
@@ -147,6 +177,33 @@ fatal: unable to access 'https://git.test/a/vault.git/': The requested URL retur
     await shows(["https://git.test/o/r/pull/new/id_rsa", "https://git.test/o/r/pull/new/fix/server.pem", "remote 'id_rsa' is protected"], o);
     await hides(["main passwords.txt", "x 'main passwords.txt'", "sub/id_rsa", "https://git.test/o/r/blob/x/config/prod", "https://git.test/o/r/blob/main/keys/id_rsa", "config/prod", "config/prod: prod",
       "id_rsa server.pem", "https://git.test/o/r/pull/new/.env", "https://git.test/keys/pull/new/id_rsa"], o);
+  });
+});
+
+describe("the work that a text can make", () => {
+  // Each is one line of nearly the longest that is checked, over and over: 150,000 characters.
+  const L = (piece: string, before = "", after = ""): string => (before + piece.repeat(4096)).slice(0, 4080 - after.length) + after;
+  const U = "https://git.test/o/r/", MANY = "!".repeat(22);
+  const TEXTS: Readonly<Record<string, string>> = {
+    "folders behind the address": L("a/", U, MANY), "folders left again behind it": L("b/../", U + "a/".repeat(400), MANY), "folders left again behind blanks": L("b/../", "x/ ".repeat(400), MANY),
+    "escapes behind the address": L("a%2F", U, "%21".repeat(22)), "git's own folders": L("modules/", ".git/", MANY), "git's own folders behind it": L("modules/", U + ".git/", MANY),
+    "git's own folders, many times": L(".git/modules/a "), "quotes": L("'"), "quoted folders": L("'a/b/../"), "both quotes": L("'a/\"b/"), "escaped quotes": L("\\\"a/"), "words of the request": L("main/", "", MANY),
+    "words between quotes": L("'main'a/"), "refs": L("refs/heads/a/"), "refs apart": L("refs/heads/a,b/../"), "colors": L("\x1b[1ma/", "", MANY), "two units": L("\u{1f512}a/"), "question marks": L("?", "'"),
+    "question marks behind colons": L(": ?a? "), "many addresses": L(U), "dots": L("./"), "stars": L("a*b/"),
+  };
+  for (const [what, line] of Object.entries(TEXTS)) for (const [as, all] of [["", `remote: ${line}\n`.repeat(37)], [", in one message", `error: '${line}\n`.repeat(37)], [", in one line", `error: ${line.repeat(37)}\n`]] as const)
+    test(`${what}${as}, ends in time`, async () => {
+      const o = { given: [URL, "main", "a"] }, t0 = performance.now(), out = await said(all + "fatal: why\n", o), ms = performance.now() - t0;
+      expect(ms).toBeLessThan(process.env["CI"] ? 20_000 : 8000);
+      expect(out).toEndWith("fatal: why\n");
+      if (process.env["TIMES"]) console.log(`${(ms / 1000).toFixed(1)} s ${what}${as}`);
+    });
+  test("counts, also when nothing new is asked, and what is left isn't shown", () => {
+    const checks = new NameChecks(() => false, Infinity, MAX_LOOKS);
+    let n = 0;
+    while (checks.spend(1000)) n++;
+    expect(n).toBe(MAX_STEPS / 1000);
+    expect([checks.missed, checks.hides("a.txt")]).toEqual([true, true]);
   });
 });
 

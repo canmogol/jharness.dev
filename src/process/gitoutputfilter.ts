@@ -168,10 +168,11 @@ export class GitOutputFilter {
    * @param made the new folder of a clone, from which its names count
    */
   async withoutHiddenNames(r: ProcessResult, target: string | null = null, made: string | null = null): Promise<ProcessResult> {
-    const all = r.full, cut = cutOff(r, all), same = !r.truncated && r.output === all, at = all.length - r.output.length;
-    const whole = !r.truncated || !r.fullTruncated && at > 0 && all.endsWith(r.output) && all[at - 1] === "\n";
-    const check = await this.#words.over(all, target, made), part = same ? null : await check(r.output, !whole, cut);
-    const full = await check(all, false, r.fullTruncated || cut), shown = part ?? full;
+    const all = r.full, cut = cutOff(r, all), same = !r.truncated && r.output === all, isEnd = !r.fullTruncated && all.endsWith(r.output);
+    const at = all.length - r.output.length, whole = !r.truncated || isEnd && at > 0 && all[at - 1] === "\n";
+    const servers = isEnd ? this.#words.servers(all, at) : this.#words.servers(r.output, null);
+    const check = await this.#words.over(all, target, made), part = same ? null : await check(r.output, servers, !whole, cut);
+    const full = await check(all, this.#words.servers(all), false, r.fullTruncated || cut), shown = part ?? full;
     // What stands for a line can be longer than the line.
     const from = Math.max(0, shown.length - Math.max(this.#outputChars, r.output.length)), lastLine = shown.lastIndexOf("\n", shown.length - 2) + 1;
     const output = from === 0 ? shown : shown.slice(Math.min(shown.indexOf("\n", from - 1) + 1 || lastLine, lastLine));

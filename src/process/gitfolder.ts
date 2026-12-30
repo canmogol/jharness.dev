@@ -6,6 +6,7 @@ import * as F from "../events/files.ts";
 import * as P from "../events/paths.ts";
 import { readText } from "../events/readtext.ts";
 import * as RealPath from "../events/realpath.ts";
+import { SOMEWHERE_HIDDEN } from "./gitwords.ts";
 import { OperationException } from "./operationexception.ts";
 
 /** As git names them, real paths. In a linked worktree `common` has what all of them share; else it is `dir`. */
@@ -42,7 +43,7 @@ function look(p: string | Buffer): Stats | null {
 export function* checkGitFolder({ dir, common }: GitFolders, workspace: string, worktree: string | null, hidden: (path: string) => boolean = () => false,
   most = MAX_ENTRIES): Generator<void, void> {
   belongs(dir, common, workspace, worktree, hidden);
-  const shown = (p: string): string => P.startsWith(p, workspace) ? P.relativize(workspace, p) : p;
+  const shown = (p: string): string => hidden(p) ? `${P.fileName(p)!} in ${SOMEWHERE_HIDDEN}` : P.startsWith(p, workspace) ? P.relativize(workspace, p) : p;
   const refuse = (path: string | Buffer, s: Kind): never => {
     const at = shown(path.toString());
     let what = kind(s);
@@ -94,14 +95,14 @@ export function* checkGitFolder({ dir, common }: GitFolders, workspace: string, 
 /** Where a link leads, as its text has it, unless the agent may not know of that place. */
 function leadsTo(link: string, hidden: (path: string) => boolean): string {
   const to = readlinkSync(link), at = P.normalize(P.resolve(P.parent(link)!, to));
-  return hidden(at) ? "a place hidden from the agent" : to;
+  return hidden(at) ? SOMEWHERE_HIDDEN : to;
 }
 /**
  * Refuses a .git that is a link, and one that names a folder outside the workspace which doesn't name this one back, as a linked worktree's and a submodule's
  * do: git would write in a repository that nobody opened here. Without a .git in the workspace itself the repository is one above it, where git found it.
  */
 function belongs(dir: string, common: string, workspace: string, worktree: string | null, hidden: (path: string) => boolean): void {
-  const shown = (p: string): string => hidden(p) ? "a place hidden from the agent" : p;
+  const shown = (p: string): string => hidden(p) ? SOMEWHERE_HIDDEN : p;
   const at = P.resolve(workspace, ".git"), s = look(at);
   if (s?.isSymbolicLink()) no(`.git is a link to ${leadsTo(at, hidden)}, so git would write in another place than this folder; the user replaces it with the repository's own folder`);
   const linked = common !== dir;

@@ -108,7 +108,7 @@ export class GitWorkFiles {
       // One file git can't read ends it. If only hidden ones are to blame, the others can still be staged.
       const rest = await ask("--ignore-errors");
       if (rest.exitCode <= 1 && !rest.timedOut && rest.stderr.length < FULL_OUTPUT_CHARS
-        && !(await (await this.#words.over(rest.stderr))(rest.stderr, false, false)).split("\n").some(l => /^(error|fatal): /.test(l) && !l.endsWith(HIDDEN_LINE)
+        && !(await (await this.#words.over(rest.stderr))(rest.stderr, this.#words.servers(rest.stderr), false, false)).split("\n").some(l => /^(error|fatal): /.test(l) && !l.endsWith(HIDDEN_LINE)
           || l.includes(NOT_SHOWN)))
         [dry, exit, unread] = [rest, 0, true];
       // It names every file git can't read, not only the first.
