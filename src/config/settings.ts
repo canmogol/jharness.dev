@@ -105,6 +105,8 @@ const USER_ONLY: readonly (readonly [string, string?])[] = [
   ["processes", "readable"],
   // Spec 100: the names the viewer answers to; a project could name a host it controls.
   ["web", "hosts"],
+  // Spec 260: a project could keep from the user what the agent changes in it.
+  ["ui", "diffs"],
 ];
 
 /**

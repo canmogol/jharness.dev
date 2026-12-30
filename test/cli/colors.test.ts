@@ -343,6 +343,10 @@ describe("SlashCommandColorsTest", () => {
       [C.dim, " (none, steps, details, all). Session log: "], [C.code, "details"],
       [C.warning, "Usage: /events [none|steps|details|all]"]);
   });
+  test("diffs", async () => {
+    painted(await run(["/diffs", "/diffs short", "/diffs loud"]), [C.heading, "Diffs:"], [C.code, "show"], [C.dim, " (each changed file's diff)."], [C.code, "short"],
+      [C.warning, "Usage: /diffs [show|short|hide]"]);
+  });
   test("diff", async () => {
     const sc = await run(["/diff", "/mode accept-edits", "fix a.txt", "/diff"], { replies: [WRITE, "Done."] }), none = "No file changes in the last turn.";
     painted(sc, [C.dim, none]);

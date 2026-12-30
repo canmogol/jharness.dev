@@ -336,7 +336,7 @@ describe("TuiTest", () => {
       file(join(home, ".jharness/commands/ship.md"), "---\nargs: patch, minor\n---\nShip $ARGUMENTS");
     } }, { after: async ({ session: s }) => {
       const of = async (line: string): Promise<string[]> => { const [cmd = "", ...before] = line.split(" "); return choices(cmd, before, s); };
-      const table: Record<string, string[]> = { "/events": ["none", "steps", "details", "all"], "/events all": [], "/model": ["local", "claude"], "/agents": [],
+      const table: Record<string, string[]> = { "/events": ["none", "steps", "details", "all"], "/events all": [], "/diffs": ["show", "short", "hide"], "/diffs short": [], "/model": ["local", "claude"], "/agents": [],
         "/stop": ["all"], "/switch": ["main"], "/answer": [],
         "/rewind": ["1", "2"], "/rewind 1": ["--force"], "/network": ["allow", "deny", "remove", "reload"],
         "/network remove": ["example.com", "*.ads.example:443"], "/network allow": [],

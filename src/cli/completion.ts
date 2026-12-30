@@ -1,5 +1,5 @@
 // What Tab offers (specs 024, 041, 072, 089, 095): the commands, then what each takes next, from the session as it is.
-import { EVENT_LEVELS, THEMES } from "../config/uisettings.ts";
+import { DIFFS, EVENT_LEVELS, THEMES } from "../config/uisettings.ts";
 import { extensionNames, KINDS as EXTENSIONS } from "../agent/extensionlist.ts";
 import { instructionRules } from "../agent/hookdraft.ts";
 import type { Session } from "../agent/session.ts";
@@ -52,6 +52,7 @@ export async function argChoices(cmd: string, before: readonly string[], here: P
   const once = (...all: readonly string[]): string[] => n === 0 ? [...all] : [];
   switch (cmd) {
     case "/events": return once(...EVENT_LEVELS);
+    case "/diffs": return once(...DIFFS);
     case "/theme": return n > 0 ? [] : s === null ? [...THEMES] : Themes.list(s.home).themes.map(t => t.name);
     case "/model": return s === null ? [] : once(...s.models.all.keys());
     case "/agents": return once(...agents());

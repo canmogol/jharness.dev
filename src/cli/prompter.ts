@@ -45,8 +45,8 @@ const OUT_MS = 20, LOOK_MS = 100, TRIES = 5;
 export class TerminalPrompter {
   /** The Esc watcher that has the input now, if any. */
   watcher: EscWatcher | null = null;
-  /** The path whose diff the last question showed, so that it isn't printed twice. */
-  shownPath: string | null = null;
+  /** The file whose diff the last question showed, and whose question it was. */
+  #shown: { readonly who: string; readonly path: string } | null = null;
   /** Whether the main turn runs beside the prompt, so that its questions wait. */
   hold = false;
   onWaiting: (op: Operation) => void = () => {};
@@ -67,6 +67,11 @@ export class TerminalPrompter {
   readonly #one = new Mutex();
 
   constructor(private readonly reader: LineReader, private readonly styler: Styler, private readonly out: AboveWriter) {}
+
+  /** Whether a question showed this change's diff, so that it isn't printed twice. Another agent's change of that file is one that nobody saw. */
+  showed(who: string, path: string): boolean { return this.#shown?.who === who && this.#shown.path === path; }
+  /** The agent's call is over, made or refused: what its question showed stands for no later change (spec 260). */
+  forget(who: string): void { if (this.#shown?.who === who) this.#shown = null; }
 
   enter(): void { this.#users++; }
   leave(): void { this.#users = Math.max(0, this.#users - 1); }
@@ -255,7 +260,7 @@ export class TerminalPrompter {
     out.write("\n");
     if (diff !== "") {
       out.write(styler.diff(shortened(diff)));
-      this.shownPath = asText(detail["path"]) || null;
+      this.#shown = { who: t.who, path: asText(detail["path"]) };
     }
     if (op.api === "proposePlan") return;
     // Spec 038: why the reviewer made a question of what the mode allows.

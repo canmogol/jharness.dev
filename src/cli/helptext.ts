@@ -13,6 +13,7 @@ Commands:
   /context        show how full the model's context is
   /copy [N|code]  copy the last reply, code block N or the last code block to the clipboard
   /diff           show the last turn's file changes
+  /diffs [show|short|hide]  when a file changes, show its diff, one line or nothing (questions and /diff always show diffs)
   /events         show the event level and the session log file
   /events LEVEL   none (replies and questions), steps, details (also api calls, permissions, processes) or all
   /exit           quit (also /quit, /q, or Ctrl-D)

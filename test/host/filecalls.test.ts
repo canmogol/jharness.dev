@@ -53,7 +53,7 @@ describe("FileCallsTest", () => {
     expect(asked.length).toBe(2);
     expect((await cp.restore(0, false)).done).toBe(true);
     expect(["a.txt", "c.txt", "docs/b.txt", "e.txt"].map(there)).toEqual([true, true, false, false]);
-    expect(fx.of("file.changed").slice(0, 2)).toEqual([{ path: "docs/b.txt", diff: expect.stringContaining("+hello") },
+    expect(fx.of("file.changed").slice(0, 2)).toEqual([{ path: "docs/b.txt", diff: expect.stringContaining("+hello"), movedFrom: "a.txt" },
       { path: "a.txt", diff: "", deleted: true, movedTo: "docs/b.txt" }]);
   });
   /** AC-09: accept-edits allows a move; an "always" for a move saves no rule, so the next move still asks. */
