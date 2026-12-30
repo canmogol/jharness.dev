@@ -245,6 +245,24 @@
     "systems": [
       "macos"
     ],
+    "reason": "Linux lists the folder that was opened, through /proc. macOS has none and lists it by its path, so a swap at that moment stays possible there",
+    "tests": [
+      "test/process/hidingwalk.test.ts: a listing > is that of the folder that was opened, though a link had its place meanwhile"
+    ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
+    "reason": "The places of Linux's libraries. Those of macOS's programs are asked about in test/process/linkedfiles.test.ts",
+    "tests": [
+      "test/process/hidingwalk.test.ts: where a denied link leads > is no secret where the system keeps its libraries"
+    ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
     "reason": "macOS's disk refuses a file name that isn't UTF-8",
     "tests": [
       "test/events/safefs.test.ts: deletingTree > a file whose name isn't text goes too, and no other in its place",
@@ -252,7 +270,9 @@
       "test/host/filecalls.test.ts: a folder with a name that isn't valid Unicode is refused with that reason, and a hidden name isn't told",
       "test/process/childsandbox.test.ts: the port's own > a deny-listed link whose name or target isn't UTF-8 hides its target, or refuses the run",
       "test/process/childsandbox.test.ts: the port's own > a deny-listed name that isn't UTF-8 is hidden with its folder, or refuses the run",
-      "test/process/linkedfiles.test.ts: a search for links only > pauses in a folder whose name isn't text"
+      "test/process/hidingwalk.test.ts: a name that isn't valid text",
+      "test/process/linkedfiles.test.ts: a search for links only > pauses in a folder whose name isn't text",
+      "test/process/search.test.ts: SearchTest > a file whose name isn't valid text is listed, and named among those that weren't searched"
     ]
   },
   {
