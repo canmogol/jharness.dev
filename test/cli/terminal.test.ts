@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { AboveWriter, Speaker } from "../../src/cli/abovewriter.ts";
 import { Display } from "../../src/cli/display.ts";
 import { DRAIN_MAX_MS, DRAIN_MS, EscWatcher, keep } from "../../src/cli/escwatcher.ts";
-import { KeyInput } from "../../src/cli/keys.ts";
+import { EOF, KeyInput } from "../../src/cli/keys.ts";
 import { LIMIT, Outbox } from "../../src/cli/terminal.ts";
 import type { Operation } from "../../src/security/operation.ts";
 import type { Reply } from "../../src/security/permissions.ts";
@@ -18,6 +18,18 @@ import { Fake, plain, times, Ui, wait } from "./ui.ts";
 
 afterEach(cleanUp);
 const SEED = Number(process.env["JHARNESS_SEED"] ?? 1212);
+
+describe("the keys of a program that ends", () => {
+  test("a key in the same moment is no key, and the read ends", async () => {
+    for (const read of [(i: KeyInput) => i.read(), (i: KeyInput) => i.peek(), (i: KeyInput) => i.read(60_000)]) {
+      const input = new KeyInput(), said = read(input);
+      input.type("y");
+      input.stop();
+      expect(await said).toBe(EOF);
+      expect(await input.read()).toBe(EOF);
+    }
+  });
+});
 
 describe("EscWatcherTest", () => {
   const watching = (whileStopping = false): { input: KeyInput; w: EscWatcher; escs: () => number; handed: string[] } => {

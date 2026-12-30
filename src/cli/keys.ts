@@ -68,7 +68,8 @@ export class KeyInput {
     let why: number;
     try { why = await woken.promise; }
     finally { this.#wake = null; cancel?.(); }
-    return why === 0 ? this.#keys[0]! : why;
+    // The program may have ended since the key came, which takes it away.
+    return why === 0 ? this.#keys[0] ?? EOF : why;
   }
   async read(ms: number | null = null): Promise<number> {
     const k = await this.peek(ms);
