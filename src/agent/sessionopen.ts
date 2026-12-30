@@ -17,6 +17,7 @@ import * as F from "../events/files.ts";
 import type { Fields } from "../events/json.ts";
 import { limitNow } from "../events/memorylimit.ts";
 import { pathFor, SessionLog } from "../events/sessionlog.ts";
+import { Breath } from "../events/slices.ts";
 import type { ApiServices } from "../host/apiservices.ts";
 import * as Checkpoints from "../host/checkpoints.ts";
 import * as KeptTexts from "../host/kepttexts.ts";
@@ -125,6 +126,8 @@ export async function openSession(o: SessionOptions): Promise<Session> {
 
 async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   opening.check();
+  // Little waits for long before the sandbox's checks, so others get their turn here and there: a signal, or a server's first bytes.
+  const breath = new Breath();
   let { resume = null } = o;
   const { home, settings, trusted = false, agent = null, prompter = null, clock = SYSTEM, interactive = false } = o,
     engineOptions = o.engine ?? {};
@@ -169,6 +172,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   opening.keep(() => { stopProxy(proxy.address); return proxy.close(); });
   const provider = o.provider?.(bus, origin) ?? create(first!, bus, origin, lookup, { bodies, clock, offline: settings.offline });
   opening.keep(() => { provider.cancel(); provider.close(); });
+  await breath.take();
   const theme = Themes.resolve(home, settings.ui.theme), branch = new BranchWatch(workspace, bus, origin), { head } = branch;
   opening.keep(() => branch.close());
   publish("session.started", {
@@ -183,6 +187,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   const engine = agentEngine("main", settings.sandbox.main, bus, origin, { onNotice: n => s.engineNotice(n), ...engineOptions });
   opening.keep(() => engine.close());
   opening.signal.addEventListener("abort", () => engine.cancel(), { once: true });
+  await breath.take();
   const links = trusted ? linkNotice(home, workspace) : null;
   if (links !== null) notice(links);
   // Spec 193: those that children get.
@@ -198,6 +203,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   // Its checks are processes that are waited for: the tools are read meanwhile. Should that fail, nobody asks for the sandbox any more.
   const checking = childSandbox();
   checking.catch(() => {});
+  await breath.take();
   async function childSandbox(): Promise<ChildSandbox> {
     // Specs 177 and 197: the deny list's files are hidden from children too, and on Linux they see these folders of the user's settings.
     const box = await ChildSandbox.detect({ ...sessionPolicy(workspace, childTmp, home, deny, undefined, projectDeny, onSpent), readable: readablePaths(settings.processes, home) });
@@ -210,9 +216,13 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   // ---- Tools. The updates before the first start writes every shipped tool, so that it reports nothing (specs 060 and 149).
   const toolUpdates = Tools.updates(home);
   Tools.seed(home);
+  await breath.take();
   const serverWrites = Tools.serverWrites(settings.mcp, settings.languageServers),
     projectTools = !trusted ? null : o.projectTools === undefined ? await opening.during(Tools.projectHashes(home, workspace)) : o.projectTools;
-  const tools = await Tools.load(home, workspace, projectTools, serverWrites), onPath = findOnPath(tools, workspace);
+  const tools = await Tools.load(home, workspace, projectTools, serverWrites);
+  await breath.take();
+  const onPath = findOnPath(tools, workspace);
+  await breath.take();
 
   const sandbox = await opening.during(checking);
   // Spec 247: only where children share the container's /proc, and where something holds JHarness from outside, does it say so.

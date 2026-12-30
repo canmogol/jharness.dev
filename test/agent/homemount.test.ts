@@ -51,7 +51,7 @@ test("/mount refuses the same, and /unmount takes the entry out of the settings"
   mounts(home, home, other);
   {
     await using s = await started(p, root, ["one"]);
-    const m = s.session.mounts!;
+    const m = s.session.mounts;
     expect(await refusal(() => m.check(home))).toContain("holds your home folder");
     expect(await m.remove(home, "user")).toContain("removed from ~/.jharness/settings.json");
     expect(s.session.files.mounts).toEqual([other]);

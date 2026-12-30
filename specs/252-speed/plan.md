@@ -37,6 +37,10 @@ Machine by machine the new program takes 0.83 (amd64) and 0.86 (arm64) of the ol
 153 and 154, about twice what 0.0.6 took: thin. So a second step came with spec 253's pull request: the patterns of shipped tool files are built
 when a field is first asked, and a program is looked for before its folder is checked. On the server: 285 ms before spec 252, 218 with its first step,
 199 with the second, and 265 ms of processor time instead of 334.
+On GitHub's machines, set against the fixed program, the second step takes another 11 (amd64) and 9 % (arm64) off, which makes about 138 ms.
+
+All that now happens in one go had made the longest stretch without a pause longer: 39 ms instead of 25 on a Mac, and a test's limit of 100 was passed on
+GitHub's. The opening gives others their turn in six places now: 24 ms there, and 50 to 72 instead of 75 to 93 on the server.
 
 By the baselines from these runs all 34 results of the new program pass, and all 17 of one that sleeps 100 ms at its start fail.
 

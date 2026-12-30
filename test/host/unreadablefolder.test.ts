@@ -95,7 +95,7 @@ test.skipIf(MAC)("a hidden file that goes while its folder is looked at isn't na
     if (names.some(n => String(n) === ".env")) fs.rmSync(hidden, { force: true });
     return names;
   }) as unknown as typeof list);
-  let said = "";
+  let said: string;
   try { said = (await fx.each(["api.deleteFolder('open')"]))[0]!.error ?? ""; }
   finally { spy.mockRestore(); }
   expect(existsSync(hidden)).toBeFalse();
@@ -112,7 +112,7 @@ test("a write that did happen isn't called off because its folder was closed rig
     closed = true;
     chmodSync(fx.path("shut"), 0);
   });
-  let said = "";
+  let said: string;
   try { said = (await fx.each(["api.writeFile('shut/a.txt', 'NEW')"]))[0]!.error ?? ""; }
   finally { spy.mockRestore(); chmodSync(fx.path("shut"), 0o700); }
   expect(readFileSync(target, "utf8")).toBe("NEW");
