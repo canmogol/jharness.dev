@@ -264,3 +264,13 @@ test("calls ask about the path as given and where it really is", () => {
   expect(can(".git/config")).toBe(".git/config is on the deny list (secrets, keys and .git internals are off limits)");
   expect([".env.sample", "a/.env.example", ".env"].map(f => files.hidden(f))).toEqual([true, false, true]);
 });
+
+test("lines that open everything leave JHarness's folder and the home's credential files closed", () => {
+  const p = places(), files = new FilePolicy(new Workspace(p.home), { home: p.home, list: new DenyList([], { lines: linesOf("!**\n!*\n!.ssh/**\n!.jharness/**\n!.jharness/secrets\n!.aws/credentials\n") }) });
+  for (const f of [".ssh/id_rsa", ".aws/credentials", ".jharness/secrets", ".jharness/protected-files", ".git/config", "s.bodies.jsonl", ".env", "k.pem"]) file(join(p.home, f), "s\n");
+  for (const f of [".ssh/id_rsa", ".aws/credentials", ".jharness/secrets", ".jharness/protected-files", ".git/config", "s.bodies.jsonl"]) {
+    expect(files.hidden(f), f).toBeTrue();
+    for (const how of ["read", "write", "stage", "delete"] as const) expect(() => files[how](f), `${how} ${f}`).toThrow();
+  }
+  for (const f of [".env", "k.pem"]) expect(files.hidden(f), f).toBeFalse();
+});
