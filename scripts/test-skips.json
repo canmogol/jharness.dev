@@ -254,7 +254,7 @@
     "systems": [
       "macos"
     ],
-    "reason": "The places of Linux's libraries. Those of macOS's programs are asked about in test/process/linkedfiles.test.ts",
+    "reason": "The places of Linux's libraries and certificates. Those of macOS are asked about in test/process/linkedfiles.test.ts",
     "tests": [
       "test/process/hidingwalk.test.ts: where a denied link leads > is no secret where the system keeps its libraries"
     ]

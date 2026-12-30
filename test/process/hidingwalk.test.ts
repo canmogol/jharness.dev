@@ -90,6 +90,13 @@ describe.if(LINUX)("a name that isn't valid text", () => {
     symlinkSync("../../secret.txt", odd(at("d"), "odd?/x.key"));
     expect(walk()).toEqual({ hide: ["d", "secret.txt"], back: [], list: ["secret.txt"] });
   });
+  test("of a link counts nothing in a denied folder either, unless a glob names it too", () => {
+    plant("README.md", "secret.txt", "vault/in/x");
+    p = session(["vault/**"]);
+    symlinkSync("../../README.md", odd(at("vault/in"), "a?"));
+    symlinkSync("../../secret.txt", odd(at("vault/in"), "b?.key"));
+    expect(walk()).toEqual({ hide: ["secret.txt", "vault"], back: [], list: ["secret.txt"] });
+  });
   test("of a link that leads to what every run needs, or into the denied folder that it is in, hides nothing", () => {
     symlinkSync("..", odd(dir(at("d")), "a?.pem"));
     symlinkSync("/dev/null", odd(at("d"), "b?.pem"));
@@ -153,7 +160,9 @@ describe("where a denied link leads", () => {
     expect(walk().hide).toEqual(["pipe"]);
   });
   test.if(LINUX)("is no secret where the system keeps its libraries", () => {
-    const places = ["/lib", "/lib64", "/usr/lib64", "/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/nix/store"].filter(f => existsSync(f));
+    const places = ["/lib", "/lib64", "/usr/lib64", "/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/nix/store",
+      // And what Debian, Fedora and SUSE have for certificates beside /etc/ssl.
+      "/etc/ca-certificates", "/etc/pki/ca-trust", "/usr/share/pki", "/var/lib/ca-certificates"].filter(f => existsSync(f));
     expect(places.length).toBeGreaterThan(1);
     for (const [i, to] of places.entries()) link(`l${i}.key`, to);
     expect(walk()).toEqual(NOTHING);
