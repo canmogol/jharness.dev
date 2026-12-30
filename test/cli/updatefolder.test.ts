@@ -5,10 +5,12 @@ import { mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, 
 import { join } from "node:path";
 import { InstallFolder, type Step } from "../../src/cli/updatefolder.ts";
 import { cleanUp, file, mode, temp } from "../support/help.ts";
-import { change, installed, others, versionOf } from "../support/installfolder.ts";
+import { change, installed, nobodyElses, ofAnother, others, versionOf } from "../support/installfolder.ts";
 
-afterEach(cleanUp);
-const NO_LINKS = "no-links";
+afterEach(() => { nobodyElses(); cleanUp(); });
+const NO_LINKS = "no-links", OF_ANOTHER = "of-another";
+/** A folder with "old" in place and "older" kept, whose programs in place may belong to another user. */
+function folderOf(how: string | undefined): string { const at = installed("old", "older"); if (how === OF_ANOTHER) ofAnother(at); return at; }
 /** Mends and changes a folder; says what went wrong, or null. */
 function changed(at: string, what: string, step: Step = () => {}): string | null {
   try { using f = InstallFolder.open(at, step); f.mend(); change(f, what); return null; }
@@ -19,7 +21,7 @@ const failing = (n: number, on: boolean, links: string | undefined, count = { n:
   if (count.n++ === n || on && count.n > n) throw new Error("the disk says no");
   if (links === NO_LINKS && what.startsWith("link ")) throw new Error("no links here");
 };
-const CASES = (["place", "back"] as const).flatMap(what => [undefined, NO_LINKS].map(links => [what, links] as const));
+const CASES = (["place", "back"] as const).flatMap(what => [undefined, NO_LINKS, OF_ANOTHER].map(links => [what, links] as const));
 
 describe("UpdateFolderTest", () => {
   test("anUpdateKeepsWhatItReplacesAndGoesBackAndForth", () => {
@@ -36,7 +38,7 @@ describe("UpdateFolderTest", () => {
     const [before, after, earlier] = what === "place" ? ["old", "new", "older"] : ["old", "older", "older"];
     let n = 0;
     for (; ; n++) {
-      const at = installed(before, earlier), count = { n: 0 }, wrong = changed(at, what, failing(n, false, links, count));
+      const at = folderOf(links), count = { n: 0 }, wrong = changed(at, what, failing(n, false, links, count));
       if (count.n <= n) { expect([wrong, versionOf(at)]).toEqual([null, after]); break; }
       // Without a link it is a copy, and the last step only asks for what is done to be saved now.
       const now = versionOf(at);
@@ -50,7 +52,7 @@ describe("UpdateFolderTest", () => {
   });
   test.each(CASES)("aDiskThatIsGoneFromAnyStepOnIsMendedLater %s %s", (what, links) => {
     for (let n = 0; ; n++) {
-      const count = { n: 0 }, folder = (): string => { const at = installed("old", "older"); count.n = 0; changed(at, what, failing(n, true, links, count)); return at; };
+      const count = { n: 0 }, folder = (): string => { const at = folderOf(links); count.n = 0; changed(at, what, failing(n, true, links, count)); return at; };
       const at = folder();
       if (count.n <= n) break;
       mended(at, n);
@@ -70,7 +72,7 @@ describe("UpdateFolderTest", () => {
   test.each(CASES)("aProgramKilledAtAnyStepIsMendedLater %s %s", async (what, links) => {
     let over = false;
     for (let n = 0; !over; n += 4) await Promise.all([0, 1, 2, 3].map(async i => {
-      const at = installed("old", "older");
+      const at = folderOf(links);
       const p = Bun.spawn([process.execPath, "--no-env-file", join(import.meta.dir, "../support/updatekill.ts"), at, what, String(n + i), ...links === undefined ? [] : [links]], { env: {}, stdout: "inherit", stderr: "inherit" });
       await p.exited;
       if (p.signalCode === null) { expect(p.exitCode).toBe(0); over = true; }
@@ -79,6 +81,42 @@ describe("UpdateFolderTest", () => {
       mended(at, n + i, i % 2 === 0 ? "place" : "back");
     }));
   }, 60_000);
+  test("programsOfAnotherUserAreKeptAsCopiesOfOnesOwn", () => {
+    const at = folderOf(OF_ANOTHER);
+    expect(changed(at, "place")).toBeNull();
+    for (const [now, before] of [["old", "new"], ["new", "old"]]) {
+      expect(changed(at, "back")).toBeNull();
+      expect([versionOf(at), versionOf(at, "previous"), others(at)]).toEqual([now!, before!, []]);
+    }
+  });
+  test("aChangeThatCantBeUndoneIsKnownAndIsNoVersionToGoBackTo", () => {
+    // Another user's update was killed between the renames, so what it kept isn't this user's.
+    const at = installed("old", "old");
+    writeFileSync(join(at, "jharness-engine"), "jharness-engine of newer\n");
+    const as = spyOn(process, "getuid").mockReturnValue(process.getuid!() + 1);
+    try {
+      using f = InstallFolder.open(at);
+      expect([f.mend(), f.mixed]).toEqual([false, true]);
+      expect(() => f.back()).toThrow("isn't a plain file of yours");
+      expect(versionOf(at)).toBe("newer and old");
+      change(f, "place");
+      expect(f.mixed).toBe(false);
+    } finally { as.mockRestore(); }
+    expect([versionOf(at), versionOf(at, "previous"), others(at)]).toEqual(["new", null, []]);
+  });
+  test("withoutAnEngineNoCutOffChangeBecomesAVersion", () => {
+    for (let n = 0, over = false; !over; n++) for (const on of [false, true]) {
+      const at = installed("old", "older"), count = { n: 0 };
+      rmSync(join(at, "jharness-engine"));
+      changed(at, "place", failing(n, on, undefined, count));
+      over = count.n <= n;
+      { using f = InstallFolder.open(at); f.mend(); expect(f.mixed || versionOf(at) !== "new and old", `step ${n}`).toBe(true); }
+      expect(changed(at, "place"), `step ${n}`).toBeNull();
+      expect(versionOf(at), `step ${n}`).toBe("new");
+      expect(["new", null], `step ${n}`).toContain(versionOf(at, "previous"));
+      expect(others(at), `step ${n}`).toEqual([]);
+    }
+  });
   test("twoVersionsAreMadeOneAgain", () => {
     // As when it was killed between the two renames: the engine is new, and jharness is what is kept.
     const at = installed("old", "old");

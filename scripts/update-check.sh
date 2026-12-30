@@ -3,12 +3,14 @@
 #
 # A jharness that differs from the release's only in where it looks for releases and in whose keys it trusts (test/support/updatemain.ts) updates itself from a
 # folder's server on 127.0.0.1 to the programs in FOLDER, packed as for a release. Then those go back and forth again.
+# It needs about 1.5 GB under work/, not in /tmp, which may be small.
 set -euo pipefail
 bin=$(cd "$1" && pwd)
 target=$2
 cd "$(dirname "$0")/.."
 . ./env.sh
-work=$(mktemp -d)
+mkdir -p work
+work=$(mktemp -d "$PWD/work/update-check.XXXXXX")
 server=
 trap '[ -z "$server" ] || kill "$server" 2>/dev/null || true; rm -rf "$work"' EXIT
 fail() { echo "update-check: $*" >&2; exit 1; }

@@ -2,7 +2,8 @@
 //
 // At every moment both programs are there under their names, and after a failure both are of one version. A program that is killed between the two renames leaves
 // two versions, and the next update or rollback begins with `mend`. What it goes by is on the disk alone: right before the renames the programs in place get a
-// second name, `.previous`, so while `.jharness.previous` is the same file as `jharness`, the change wasn't finished.
+// second name, `.previous`, or a copy that has it, so while `.jharness.previous` is the same as `jharness`, the change wasn't finished. Where there is no version to
+// keep, a mark says so.
 import { closeSync, constants as c, fchmodSync, fstatSync, fsyncSync, linkSync, openSync, readSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { isThere, linkInfo, reason } from "../events/files.ts";
@@ -15,6 +16,8 @@ const ENGINE = "jharness-engine", MAIN = "jharness";
 export const PROGRAMS = [ENGINE, MAIN] as const;
 type Program = typeof PROGRAMS[number];
 const fresh = (p: Program): string => `.${p}.new`, old = (p: Program): string => `.${p}.old`, kept = (p: Program): string => `.${p}.previous`;
+/** Lies there while the programs in place are, or may be, of two versions and nothing is kept to undo that by. */
+const MARK = ".jharness.unfinished";
 const DOWNLOAD = ".jharness.download", LEFTOVERS = [DOWNLOAD, ...PROGRAMS.flatMap(p => [fresh(p), old(p)])];
 const CHUNK = 1 << 20;
 
@@ -24,6 +27,7 @@ export type Step = (what: string) => void;
 export class InstallFolder implements Disposable {
   readonly #lock: number;
   readonly #open = new Map<string, number>();
+  #mixed = false;
   private constructor(readonly path: string, private readonly step: Step, fd: number) { this.#lock = fd; }
   /** Takes the folder for this program alone. The system gives it back when the program ends, however that is. */
   static open(path: string, step: Step = () => {}): InstallFolder {
@@ -33,19 +37,24 @@ export class InstallFolder implements Disposable {
     throw new Error(`another jharness is changing the programs in ${path}; try again when it is done`);
   }
 
+  /** Whether the programs in place are of two versions, as far as is known since `mend`: `jharness` of its own, and the engine of another. */
+  get mixed(): boolean { return this.#mixed; }
+
   /**
    * Undoes what an update or a rollback that was cut off left, and removes its files. Whether the engine was put back: then both programs are of the version
-   * that `jharness` is of, and there is no earlier one.
+   * that `jharness` is of, and there is no earlier one. What another user's change kept isn't put in place; then they stay `mixed` until the next one.
    */
   mend(): boolean {
-    let undone = false;
-    if (PROGRAMS.every(p => this.#ours(kept(p))) && this.#same(MAIN, kept(MAIN))) {
-      undone = !this.#same(ENGINE, kept(ENGINE));
-      if (undone) this.#rename(kept(ENGINE), ENGINE);
-      this.#forget();
-    } else if (!PROGRAMS.every(p => this.#there(kept(p)))) this.#forget();
+    const pair = PROGRAMS.every(p => this.#there(kept(p))), cut = pair && this.#same(MAIN, kept(MAIN)), two = cut && !this.#same(ENGINE, kept(ENGINE));
+    this.#mixed ||= two || this.#there(MARK);
+    const undo = cut && PROGRAMS.every(p => this.#ours(kept(p)));
+    if (undo) {
+      if (two) this.#rename(kept(ENGINE), ENGINE);
+      this.#mixed = false;
+    }
+    if (undo || !pair) this.#forget();
     for (const f of LEFTOVERS) this.#remove(f);
-    return undone;
+    return undo && two;
   }
 
   /** An open file without a name, so that what is downloaded into it goes with this program, however it ends. */
@@ -59,10 +68,13 @@ export class InstallFolder implements Disposable {
     const name = fresh(p), fd = this.#create(name);
     return b => this.#do("write", name, () => writeAll(fd, b));
   }
-  /** Puts both staged programs in place and keeps those they replace; or throws, with what was there before in place. */
-  place(): void {
+  /**
+   * Puts both staged programs in place and keeps those they replace, or throws, with what was there before in place unless they are `mixed`. Whether there is now
+   * an earlier version to go back to.
+   */
+  place(): boolean {
     for (const p of PROGRAMS) this.#finish(fresh(p));
-    this.#swap();
+    return this.#swap();
   }
   /** Puts back what the last change replaced, and keeps what is in place now, so that the next time it goes forth again. */
   back(): void {
@@ -75,30 +87,41 @@ export class InstallFolder implements Disposable {
     this.#swap();
   }
 
-  #swap(): void {
+  #swap(): boolean {
     const odd = PROGRAMS.find(p => this.#there(p) && linkInfo(join(this.path, p))?.isFile() !== true);
     if (odd !== undefined) throw new Error(`${join(this.path, odd)} isn't a plain file, so it isn't replaced`);
-    // Without its engine the program in place is no version to go back to.
-    const whole = PROGRAMS.every(p => this.#there(p));
+    // Without its own engine the program in place is no version to go back to.
+    const whole = !this.#mixed && PROGRAMS.every(p => this.#there(p));
     try {
       if (whole) for (const p of PROGRAMS) this.#copy(p, old(p));
+      else if (!this.#there(MARK)) { this.#create(MARK); this.#finish(MARK); };
       this.#forget();
       if (whole) for (const p of PROGRAMS) this.#rename(old(p), kept(p));
       this.#sync();
-      for (const p of PROGRAMS) this.#rename(fresh(p), p);
+      this.#rename(fresh(ENGINE), ENGINE);
+      this.#mixed = true;
+      this.#rename(fresh(MAIN), MAIN);
+      this.#mixed = false;
     } catch (e) {
-      try { this.mend(); }
-      catch (x) { throw new Error(`${(e as Error).message}, and then: ${(x as Error).message}. Run jharness update --rollback to put that right`, { cause: x }); }
+      try {
+        if (!this.#mixed) this.#remove(MARK);
+        this.mend();
+      } catch (x) { throw new Error(`${(e as Error).message}, and then: ${(x as Error).message}`, { cause: x }); }
       throw e;
     }
-    try { this.#sync(); } catch { /* Both are in place. */ }
+    // Both are in place, whatever comes of these.
+    try { this.#sync(); this.#remove(MARK); } catch { /* the mark goes with the next change */ }
+    return whole;
   }
   /** Removes the earlier version. Both must be there to count, so nobody takes one that is left for a version. */
   #forget(): void { for (const p of PROGRAMS) this.#remove(kept(p)); }
 
-  /** Gives a program's file a second name, or, where the file system has no such thing, a copy of its own. */
+  /**
+   * Gives a program's file a second name, or makes a copy where the file system has no such thing. A copy too of another user's file: that would stay theirs by
+   * any name, and only what is this user's own is ever put back.
+   */
   #copy(from: string, to: string): void {
-    try { this.#do("link", to, () => linkSync(join(this.path, from), join(this.path, to))); return; }
+    if (this.#ours(from)) try { this.#do("link", to, () => linkSync(join(this.path, from), join(this.path, to))); return; }
     catch { /* a copy then, which says what is wrong if that is something else */ }
     const own = this.#do("read", from, () => openSync(join(this.path, from), c.O_RDONLY | c.O_NOFOLLOW)), fd = this.#create(to), b = Buffer.allocUnsafe(CHUNK);
     try {

@@ -66,7 +66,9 @@ export const update: Run = async command => {
     catch (e) {
       const reason = u.reason(e);
       bus.publish(ORIGIN, "update.refused", { reason });
-      return no(`${rollback ? "nothing was put back" : check ? "can't tell" : `JHarness ${current} stays`}: ${reason}`);
+      const now = u.mixed ? `the two programs in ${dirname(program!)} are of different versions, so this jharness can't run the agent's code until an update works`
+        : rollback ? "nothing was put back" : check ? "can't tell" : `JHarness ${current} stays`;
+      return no(`${now}: ${reason}`);
     }
   });
 };
@@ -78,24 +80,32 @@ class Updating {
   readonly #c: Subcommand;
   readonly #s: Seams;
   #signal: AbortSignal | undefined;
+  #install: InstallFolder | null = null;
   /** Which rule of the user's stopped a connection. */
   #blocked = "";
   constructor(command: Subcommand, seams: Seams) { this.#c = command; this.#s = seams; }
   get #folder(): string { return dirname(this.#s.program!); }
 
+  /** Whether two versions are left in place. */
+  get mixed(): boolean { return this.#install?.mixed === true; }
   reason(e: unknown): string { return this.#signal?.aborted ? "interrupted" : (e as Error).message + this.#blocked; }
 
+  #open(): InstallFolder { return this.#install = InstallFolder.open(this.#folder, this.#s.step); }
+  /** Undoes a change that was cut off, and says so where it did. */
+  #mended(folder: InstallFolder, bus: EventBus): boolean {
+    const { version: current } = this.#s, { path } = folder;
+    if (!folder.mend()) return false;
+    bus.publish(ORIGIN, "update.rolled_back", { from: current, to: current, path });
+    say(this.#c.out, `A change that was cut off is undone: both programs in ${path} are of JHarness ${current}.`);
+    return true;
+  }
   back(bus: EventBus): number {
     const { out, ended } = this.#c, { version: current } = this.#s, path = this.#folder;
     // Nothing here waits, so a Ctrl-C from now on comes when both programs are in place.
     ended();
-    using folder = InstallFolder.open(path, this.#s.step);
-    if (folder.mend()) {
-      bus.publish(ORIGIN, "update.rolled_back", { from: current, to: current, path });
-      say(out, `The change that was cut off is undone: both programs in ${path} are of JHarness ${current}.`);
-      return 0;
-    }
-    const to = earlier(this.#c.home, path);
+    using folder = this.#open();
+    if (this.#mended(folder, bus)) return 0;
+    const to = earlier(this.#c.home, path, current);
     folder.back();
     bus.publish(ORIGIN, "update.rolled_back", { from: current, to, path });
     say(out, `${to === UNKNOWN ? "The JHarness from before the last change" : "JHarness " + to} is back in ${path}, in the place of ${current}.`, RESTART,
@@ -105,26 +115,30 @@ class Updating {
   }
 
   async get(bus: EventBus, wanted: string | null, check: boolean): Promise<number> {
-    const { home, out, ended } = this.#c, { source, step, version: current } = this.#s, rules = generalRules(home), users = load(rules);
+    const { home, out, ended } = this.#c, { source, version: current } = this.#s, rules = generalRules(home), users = load(rules);
     bus.subscribe(e => { if (e.type === "network.blocked") this.#blocked = `; the proxy refused it: ${e.body["reason"] as string}`; });
     this.#signal = ended();
-    using folder = check ? null : InstallFolder.open(this.#folder, step);
-    if (folder?.mend()) say(out, `A change that was cut off is undone first: both programs are of JHarness ${current} again.`);
+    using folder = check ? null : this.#open();
+    if (folder !== null) this.#mended(folder, bus);
     return await throughProxy({ rules: () => rulesFor(source, users), projectRules: rules, bus }, async client => {
       const { release, key } = await manifest(client, source, this.#s.keys, wanted, this.#signal), { version } = release;
       bus.publish(ORIGIN, "update.checked", { current: current, latest: version, key: key.id });
-      if (version === current) say(out, wanted === null ? `JHarness ${current} is the newest release.` : `This is JHarness ${current} already.`);
-      else if (wanted === null && !newer(version, current)) say(out, `There is no newer release: the newest is ${version}, and this is ${current}.`);
+      // With another version's engine beside it, this one needs its own release once more.
+      if (version === current && !this.mixed) say(out, wanted === null ? `JHarness ${current} is the newest release.` : `This is JHarness ${current} already.`);
+      else if (wanted === null && version !== current && !newer(version, current)) {
+        say(out, `There is no newer release: the newest is ${version}, and this is ${current}.`);
+        if (this.mixed) say(out, `The two programs in ${this.#folder} are of different versions. This puts ${version} in place: jharness update --version ${version}`);
+      }
       else {
         const name = `jharness-${TARGET}.tar.gz`, file = fileOf(release, name);
         if (folder === null) say(out, `JHarness ${version} is out, and this is ${current}. This installs it: jharness update`);
-        else await this.#install(bus, client, folder, version, name, file);
+        else await this.#replace(bus, client, folder, version, name, file);
       }
       return 0;
     });
   }
 
-  async #install(bus: EventBus, client: HttpClient, folder: InstallFolder, version: string, name: string, file: ReleaseFile): Promise<void> {
+  async #replace(bus: EventBus, client: HttpClient, folder: InstallFolder, version: string, name: string, file: ReleaseFile): Promise<void> {
     const { out, err, ask } = this.#c, { version: current } = this.#s, { path } = folder;
     say(out, `Downloading JHarness ${version}; this is ${current}.`);
     const fd = folder.scratch(), progress = new Progress(s => err.write(s), ask !== null, file.bytes);
@@ -134,9 +148,9 @@ class Updating {
     const licenses = await this.#unpack(folder, fd, version, file);
     // From here on nothing waits, so that Ctrl-C comes before the change or after it.
     this.#signal?.throwIfAborted();
-    folder.place();
+    const kept = folder.place();
     bus.publish(ORIGIN, "update.installed", { from: current, to: version, path });
-    say(out, `JHarness ${version} is installed in ${path}, in the place of ${current}.`, RESTART, "To go back: jharness update --rollback");
+    say(out, `JHarness ${version} is installed in ${path}, in the place of ${current}.`, RESTART, ...kept ? ["To go back: jharness update --rollback"] : []);
     if (hasLicenses(path)) try { writeLicenses(path, licenses); }
     catch (e) { say(err, `jharness update: warning: the license files of ${version} couldn't be written, and those of ${current} may still be there: ${(e as Error).message}`); }
     this.#others();
@@ -192,13 +206,16 @@ function versionIn(bill: Buffer | undefined): string | null {
 }
 
 const UNKNOWN = "unknown";
-/** The version that the last change in a folder replaced, as its event says: the programs themselves aren't started to be asked. */
-function earlier(home: string, folder: string): string {
+/**
+ * The version that the last change in a folder replaced, as its event says: the programs themselves aren't started to be asked. A change that ran with another
+ * home isn't in this log, so the event counts only when it put `current` in place.
+ */
+function earlier(home: string, folder: string, current: string): string {
   for (const { file } of project(home, folder)) {
     let all: unknown[];
     try { all = read(file); } catch { continue; }
     const e = all.findLast(x => isObject(x) && (x["type"] === "update.installed" || x["type"] === "update.rolled_back") && x["path"] === folder && x["from"] !== x["to"]);
-    if (isObject(e)) return String(e["from"]);
+    if (isObject(e)) return e["to"] === current ? String(e["from"]) : UNKNOWN;
   }
   return UNKNOWN;
 }

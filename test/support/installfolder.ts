@@ -1,5 +1,6 @@
 // A folder with two small programs that say their version (spec 218).
-import { chmodSync, readdirSync, readFileSync } from "node:fs";
+import fs, { chmodSync, linkSync, readdirSync, readFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { PROGRAMS, type InstallFolder } from "../../src/cli/updatefolder.ts";
 import { dir, file, temp } from "./help.ts";
@@ -27,3 +28,25 @@ export function change(f: InstallFolder, what: string): void {
   for (const p of PROGRAMS) { const to = f.stage(p); for (const part of program(p, "new").match(/.{1,9}|\n/g)!) to(Buffer.from(part)); }
   f.place();
 }
+
+const theirs = new Set<string>(), key = (s: { dev: number | bigint; ino: number | bigint }): string => `${s.dev}:${s.ino}`;
+/**
+ * From now on the programs in place belong to another user, as far as anybody asks: a hard link to one does too, and a copy of one doesn't. Only root could give
+ * them away for real.
+ */
+export function ofAnother(at: string): void {
+  if (theirs.size === 0) {
+    const real = fs.lstatSync as (...a: unknown[]) => fs.BigIntStats | undefined;
+    if (real.name !== "withOwners") {
+      const withOwners = (...a: unknown[]): unknown => { const s = real(...a); if (s !== undefined && theirs.has(key(s))) s.uid = typeof s.uid === "bigint" ? s.uid + 1n : (s.uid as number) + 1 as never; return s; };
+      fs.lstatSync = withOwners as never;
+      syncBuiltinESMExports();
+    }
+  }
+  for (const p of PROGRAMS) {
+    theirs.add(key(fs.statSync(join(at, p), { bigint: true })));
+    // Its number isn't given to a new file while this name is there.
+    linkSync(join(at, p), join(dir(at, "../held"), p + readdirSync(join(at, "../held")).length));
+  }
+}
+export const nobodyElses = (): void => theirs.clear();

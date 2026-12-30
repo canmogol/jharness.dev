@@ -138,6 +138,8 @@ Exit codes: 0 done or nothing to do, 1 it failed or was refused, 2 a wrong comma
 - Whoever can answer for GitHub can hold back a new release: `jharness update` then says that there is none. It can't bring an older one.
 - `install.sh` comes from the release itself, so its check helps against a changed archive, not against a changed `install.sh`.
 - An update that is killed or fails after it began to put the programs in place leaves the version that was there, but the one before that is gone: `--rollback` then says that there is no earlier one. The same for a `--rollback` that is killed: it leaves the version it began with.
+- A change that another user's update left cut off isn't undone, as only files of one's own are put back. The next update puts a whole release in place, and there is no earlier version then.
+- `--rollback` puts back the two programs only: the license files in `share/doc/jharness` stay those of the newer version.
 - An archive that `tar` on macOS wrote with extended attributes (`._` files, pax headers) is refused, as those of 0.0.7 have none. What packs the signed programs must leave them out.
 - Notarization isn't stapled: programs in an archive can't carry the ticket, so a browser's download needs the network at its first run.
 
