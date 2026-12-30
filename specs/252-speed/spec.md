@@ -1,6 +1,6 @@
 # Spec 252 — Speed
 
-Status: Draft · Phase: Bun · Created: 2026-12-29
+Status: Done · Phase: Bun · Created: 2026-12-29
 
 ## Summary
 
