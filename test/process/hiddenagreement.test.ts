@@ -127,7 +127,7 @@ test("every place gives the answer of the table", async () => {
 });
 
 /** Spec 258: the user's lines. The shipped ones for keys are taken out. */
-const LINES = [".env", ".env.*", "!.env.example", "notes/*", "!notes/open.txt", "vault", "!vault/x.txt", "*.secret", "!closed.txt", "!own.secret", "!out.secret"];
+const LINES = ["bs/**", "!*.md", ".env", ".env.*", "!.env.example", "notes/*", "!notes/open.txt", "vault", "!vault/x.txt", "*.secret", "!closed.txt", "!own.secret", "!out.secret"];
 const UNTOLD = "rg isn't told of a glob that a later line may open; the filter of the results drops it (spec 258)";
 const EDITED: readonly Row[] = [
   [".env", NOWHERE],
@@ -135,6 +135,8 @@ const EDITED: readonly Row[] = [
   [".env.local", NOWHERE],
   ["a/.env.example", "crps", DOTFILE],
   ["a.secret", "g", UNTOLD],
+  ["bs\\x.md", "g", UNTOLD],
+  ["bs/x.md", "g", UNTOLD],
   ["cfg/dev.txt", "gj", LINKED],
   ["closed.txt", NOWHERE],
   ["linked.txt", NOWHERE],

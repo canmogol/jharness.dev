@@ -6,6 +6,7 @@ import { extensionNames } from "../../src/agent/extensionlist.ts";
 import { reloadExtensions } from "../../src/agent/extensionreload.ts";
 import { Kept } from "../../src/cli/output.ts";
 import { run as program } from "../../src/cli/program.ts";
+import { parse } from "../../src/config/settings.ts";
 import { write, type Fields } from "../../src/events/json.ts";
 import { projectFolder } from "../../src/events/sessionlog.ts";
 import { systemText } from "../../src/llm/modelprovider.ts";
@@ -132,6 +133,46 @@ test("what a link hid opens when no link that led to it is denied any more", asy
   list(s, ".env\n");
   await reload(s);
   expect(s.session.files.hidden("config/dev.env")).toBeTrue();
+});
+
+test("a refusal is told once for each line by what it says, and anew after a reload that changed the list", async () => {
+  const ask = READ("a.pem", "b.key", "vault/x");
+  await using s = await open({ replies: [ask, "done", READ("a.pem", "b.key", "c.p12"), "done", ask, "done"], before: p => {
+    for (const f of ["a.pem", "b.key", "c.p12", "vault/x"]) file(join(p.root, f));
+    list(p, "*.pem\n*.key\n*.p12\n");
+  } });
+  const said = async (): Promise<string[]> => {
+    const from = notices(s).length;
+    await s.turn("go");
+    await Bun.sleep(5);
+    return notices(s).slice(from).filter(n => n.startsWith("A file was"));
+  };
+  const line = (n: number): string => `A file was refused because of line ${n} of ~/.jharness/protected-files. To open one, name it below that line with a "!" in front, then type /extensions reload.`;
+  expect(await said()).toEqual([line(1), line(2)]);
+  // The same list, a line further down: only what wasn't told yet, by its number now.
+  list(s, "# mine\n*.pem\n*.key\n*.p12\n");
+  await reload(s);
+  expect(notices(s).at(-1)).toEndWith(" Nothing changed.");
+  expect(await said()).toEqual([line(4)]);
+  // The first line is another glob now, and the second stands where it did.
+  list(s, "vault\n*.key\n");
+  await reload(s);
+  expect(await said()).toEqual([line(2), "A file was refused because of line 1 of ~/.jharness/protected-files, which protects a whole folder. Nothing in that opens by itself: to open a part of it,"
+    + ' put "/*" behind the folder\'s name in that line, name the part below it with a "!" in front, then type /extensions reload.']);
+});
+
+test("exceptions that open nothing are told once at a start for the same words, always at a reload, and never of the shipped lines", async () => {
+  const t = temp(), base = parse("{}", "test"), settings = (deny: string[]) => () => ({ ...base, files: { ...base.files, deny, projectDeny: deny } }), idle = (all: readonly string[]): string[] => all.filter(n => n.includes("opens nothing"));
+  { await using s = await open({ tmp: t, settingsOf: settings([".env*"]) }); expect(idle(s.session.takeStartNotices())).toEqual([]); await reload(s); expect(idle(notices(s))).toEqual([]); list(s, readFileSync(jh(s.home, "protected-files"), "utf8") + "vault\n!vault/x\n"); }
+  for (const n of [1, 0, 0]) {
+    await using s = await open({ tmp: t, settingsOf: settings([]) });
+    expect(idle(s.session.takeStartNotices())).toHaveLength(n);
+    if (n === 1) { await reload(s); await reload(s); expect(idle(notices(s))).toHaveLength(3); }
+  }
+  const home = join(t, "home");
+  list({ home }, readFileSync(jh(home, "protected-files"), "utf8") + "!vault/y\n");
+  await using s = await open({ tmp: t, settingsOf: settings([]) });
+  expect(idle(s.session.takeStartNotices())).toHaveLength(2);
 });
 
 test("a broken file stops the start before anything is made, also with a custom agent", async () => {

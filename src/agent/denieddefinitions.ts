@@ -14,8 +14,9 @@ interface Linked { readonly files: LinkedFiles; readonly workspace: string }
  * off none of them (D-309). Its globs count for its own.
  */
 export class DefinitionDeny {
-  /** The user's own files.deny, that with the lines of their files of protected files and what is fixed, and those lines alone. */
+  /** The user's own files.deny, that as a list, that with the lines of their files of protected files and what is fixed, and those lines alone. */
   readonly #settings: readonly string[];
+  readonly #own: DenyList;
   #users!: DenyList;
   #lines!: DenyList;
   #reloads = 0;
@@ -28,6 +29,7 @@ export class DefinitionDeny {
   constructor({ deny, projectDeny = [], lines = SHIPPED }: { readonly deny: readonly string[]; readonly projectDeny?: readonly string[]; readonly lines?: readonly Line[] }, onSpent?: () => void, linked: Linked | null = null) {
     this.#linked = linked;
     this.#settings = deny.filter(g => !projectDeny.includes(g));
+    this.#own = new DenyList(this.#settings, { builtIn: false });
     this.use(lines);
     this.#projects = projectDeny.length === 0 ? null : new DenyList(projectDeny, { builtIn: false, bounded: projectDeny, onSpent });
   }
@@ -58,8 +60,9 @@ export class DefinitionDeny {
     const folder = ".jharness/" + kind, project = scope === "project";
     if (yield* this.#users.namesEntry(folder, path, project)) {
       if (yield* ALWAYS.namesEntry(folder, path, project)) return "is on the built-in deny list, so it doesn't load";
-      const line = [path, ...project ? [`${folder}/${path}`] : []].map(p => this.#lines.why(p)).find(w => w?.by === "line")?.line;
-      return line && (yield* this.#lines.namesEntry(folder, path, project)) ? `is on the deny list (line ${line.at} of ${line.file}), so it doesn't load` : of("~/.jharness/settings.json");
+      const line = (yield* this.#lines.namesEntry(folder, path, project)) && !(yield* this.#own.namesEntry(folder, path, project))
+        && [path, ...project ? [`${folder}/${path}`] : []].map(p => this.#lines.why(p)).find(w => w?.by === "line")?.line;
+      return line ? `is on the deny list (line ${line.at} of ${line.file}), so it doesn't load` : of("~/.jharness/settings.json");
     }
     if (project && this.#projects && (yield* this.#projects.namesEntry(folder, path, true))) return of("the project's .jharness/settings.json");
     return project && this.#isLinked(kind, path) ? "is hidden like the files on the deny list, so it doesn't load" : null;
@@ -78,8 +81,7 @@ export class DefinitionDeny {
   /** Whether a file inside a definition's folder is denied: by its path there, or for a project's in the workspace. */
   file(scope: Scope, path: string, inWorkspace: string): boolean {
     const lists = scope === "project" && this.#projects ? [this.#users, this.#projects] : [this.#users];
-    // An exception may name a project's by its path in the workspace, where file calls open it.
-    return lists.some(l => scope === "project" ? l.denied(inWorkspace) || l.denied(path) && !l.opens(inWorkspace) : l.denied(path))
+    return lists.some(l => scope === "project" ? l.deniedByEither(path, inWorkspace) : l.denied(path))
       || scope === "project" && this.#linked !== null && this.#linked.files.hides(P.resolve(this.#linked.workspace, inWorkspace));
   }
 }

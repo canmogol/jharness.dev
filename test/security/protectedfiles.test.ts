@@ -1,10 +1,11 @@
 // Spec 258 (D-318): the user's files of protected files, what a line opens again, and what no line opens.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, readdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import shipped from "../../assets/protected-files.txt" with { type: "text" };
 import sums from "../../assets/protected-files-shipped.txt" with { type: "text" };
 import { projectFolder } from "../../src/events/sessionlog.ts";
+import { Pattern } from "../../src/events/glob.ts";
 import { atOnce } from "../../src/events/slices.ts";
 import { DenyList, FIXED } from "../../src/security/denylist.ts";
 import { FilePolicy } from "../../src/security/filepolicy.ts";
@@ -15,11 +16,13 @@ import { cleanUp, dir, file, temp } from "../support/help.ts";
 
 afterEach(cleanUp);
 const LINUX = process.platform === "linux";
+const GLOBS = ["*", "a", "b", "a*", "*b", "a/*", "a/b", "a/**", "**/a", "b/a/*", "?", "ab", "a/*/b", "*/a", "{a,b}/ab", "[!a]*", "a**b", "/a", "b/", "**/a/b", "t*", "*/target"];
 interface Places { readonly home: string; readonly ws: string; readonly general: string; readonly project: string }
+let last: Places;
 function places(): Places {
   const t = temp(), home = dir(t, "home"), ws = dir(t, "ws");
   dir(home, ".jharness");
-  return { home, ws, general: join(home, ".jharness/protected-files"), project: join(home, ".jharness/projects", projectFolder(ws), "protected-files") };
+  return last = { home, ws, general: join(home, ".jharness/protected-files"), project: join(home, ".jharness/projects", projectFolder(ws), "protected-files") };
 }
 const linesOf = (...texts: string[]): readonly Protected.Line[] => {
   const p = places();
@@ -109,7 +112,56 @@ test("the user's own globs and lines take none of the steps that a project's may
   expect([asked([slow], [slow]), asked([slow, "*.log"], ["*.log"]), asked(["*.log"], ["*.log"], slow + "\n")]).toEqual([true, false, false]);
 });
 
-const GLOBS = ["*", "a", "b", "a*", "*b", "a/*", "a/b", "a/**", "**/a", "b/a/*", "?", "ab", "a/*/b", "*/a", "{a,b}/ab", "[!a]*", "a**b", "/a", "b/", "**/a/b", "t*", "*/target"];
+test("a line that several lists have is read by each in its own way", () => {
+  const d = list("b/*\n!b/a.md\nB/A.md\n");
+  // Told apart by case, the last line is about another file.
+  for (let i = 0; i < 2; i++) expect([d.denied("b/a.md"), d.caseKept().denied("b/a.md"), d.caseKept().denied("b/c.md")]).toEqual([true, false, true]);
+});
+test("what a project's globs say is asked once, whatever the lines are", () => {
+  const theirs = ["a/{?,*}*z", "{x,y}*q/**"], asked = (lines: readonly Protected.Line[], ask: (d: DenyList) => unknown): number => {
+    const d = new DenyList(theirs, { lines, bounded: theirs }), matches = spyOn(Pattern.prototype, "matches");
+    try { ask(d); return matches.mock.contexts.filter(p => (p as { bounded?: boolean }).bounded).length; }
+    finally { matches.mockRestore(); }
+  };
+  for (const path of ["a/x.txt", ".env.local", ".env.example", "a/k.pem", "b/.env.example/c", "a/xyz"])
+    for (const ask of [(d: DenyList) => d.denied(path), (d: DenyList) => d.deniedEntry(path), (d: DenyList) => d.inBuildFolder("target/" + path, () => true)])
+      expect(asked(Protected.SHIPPED, ask), path).toBe(asked([], ask));
+});
+test("a name with a backslash is denied where any reading of it is, for calls and for a walk alike", () => {
+  const d = list("secrets/**\n!*.md\n");
+  closed(d, "secrets\\x.md", "a/secrets\\x.md");
+  open(d, "x.md", "a\\x.md");
+  expect([d.deniedEntry("secrets\\x.md"), d.deniedEntry("a\\x.md")]).toEqual([true, false]);
+  const g = new Gen(453), names = ["a", "B", "b", "ab", "a\\b", "b\\a", "\\a", "a\\", "a\\\\b", "c"], globs = [...GLOBS, "a\\\\b", "**/*", "**", "\\a"];
+  let differ = 0;
+  for (let round = 0; round < 1500; round++) {
+    const lines = Array.from({ length: 1 + g.below(5) }, (_, i) => ({ glob: g.of(globs), opens: g.below(2) === 0, file: "f", at: i + 1 })), hard = g.below(3) === 0 ? [g.of(globs)] : [],
+      l = new DenyList(hard, { builtIn: false, lines, bounded: g.below(2) === 0 ? hard : [] }), { own, projects } = l.apart(), told = l.ripgrepGlobs().map(x => new DenyList([x], { builtIn: false }));
+    for (let n = 0; n < 8; n++) {
+      const parts = Array.from({ length: 1 + g.below(4) }, () => g.of(names)), path = parts.join("/"), is = l.denied(path), what = JSON.stringify([lines.map(x => (x.opens ? "!" : "") + x.glob), hard, path]);
+      expect(parts.some((_, i) => l.deniedEntry(parts.slice(0, i + 1).join("/"))), "walk " + what).toBe(is);
+      expect(l.why(path) !== null, "why " + what).toBe(is);
+      expect(own.denied(path) || projects.denied(path), "apart " + what).toBe(is);
+      expect(l.deniedInWorkspace(path, () => false), "workspace " + what).toBe(is);
+      if (!is) expect(told.some(x => x.denied(path)), "rg " + what).toBe(false);
+      const plain = path.replaceAll("\\", "/").replace(/^\/+/, "");
+      if (path.includes("\\") && l.denied(plain)) { expect(is, "as on Windows " + what).toBe(true); differ++; }
+    }
+  }
+  expect(differ).toBeGreaterThan(500);
+}, 60_000);
+test("a file has a thousand globs at most, and as many hold nobody up", () => {
+  const text = (n: number): string => Array.from({ length: n }, (_, i) => i % 5 === 0 ? `!keep${i}/x${i}.md` : i % 2 ? `dir${i}/**` : `*secret${i}*`).join("\n") + "\n", p = places();
+  file(p.general, "# one more line\n\n" + text(1001));
+  expect(() => Protected.load(p.home, p.ws)).toThrow(`${p.general}: line 1003: a file may have at most 1000 globs`);
+  file(p.general, text(1000));
+  file(p.project, text(1000));
+  const lines = Protected.linesOf(Protected.load(p.home, p.ws)), t = performance.now(), d = new DenyList([], { lines });
+  expect(d.ripgrepGlobs().length).toBeGreaterThan(100);
+  expect([d.denied("dir1/x"), d.denied("a/bsecret998b"), d.denied("keep0/x0.md")]).toEqual([true, true, false]);
+  expect(performance.now() - t).toBeLessThan(1000);
+});
+
 /** An exception as its text says, without the list's own patterns. */
 function written(glob: string, path: string): boolean {
   const re = new RegExp("^" + glob.replace(/\*\*|[*?{},]|\[!a\]/g, m => ({ "**": "[^]*", "*": "[^/]*", "?": "[^/]", "{": "(?:", "}": ")", ",": "|", "[!a]": LINUX ? "[^a/]" : "[^aA/]" })[m]!) + "$");
@@ -257,14 +309,38 @@ describe("the shipped file in the user's folder", () => {
   });
 });
 
-test("an exception that can open nothing is told, with the reason", () => {
-  const says = (text: string, deny: string[] = []): string[] => { const lines = linesOf(text); return Protected.idle(lines, new DenyList(deny, { lines })); };
-  expect(says("vault\nkeys/*\n!vault/a.md\n!keys/a.md\n!a/b.md\n!vault/**\n")).toEqual([3, 6].map(at => `!vault/${at === 3 ? "a.md" : "**"} (line ${at} of ~/.jharness/protected-files) opens nothing: the folder vault is protected as a whole. To open a part of it, protect vault/* instead.`));
-  for (const x of ["!/x", "!./x", "!x/"]) expect(says(`x\n${x}\n`).join()).toContain("an exception is read as it is written");
-  expect(says("!.git\n").join()).toContain("JHarness always protects that");
-  expect(says("!x.md\n", ["*.md"]).join()).toContain("files.deny in a settings.json names it");
-  // Only what comes before the first star or the like is looked at.
-  expect(says(".env.*\n!.env.example\nx\n!x\n!?/y\n*\n!*/y\n!*\n")).toEqual([]);
+describe("an exception that can open nothing", () => {
+  const says = (general: string | null, deny: string[] = [], project: string | null = null, theirs: string[] = []): string[] => {
+    const p = places();
+    if (general !== null) file(p.general, general);
+    if (project !== null) file(p.project, project);
+    const files = Protected.load(p.home, p.ws);
+    return Protected.idle(files, new DenyList([...deny, ...theirs], { lines: Protected.linesOf(files), bounded: theirs }));
+  };
+  test("is told, with the reason", () => {
+    expect(says("vault\nkeys/*\n!vault/a.md\n!keys/a.md\n!a/b.md\n!vault/**\n")).toEqual([3, 6].map(at => `!vault/${at === 3 ? "a.md" : "**"} (line ${at} of ~/.jharness/protected-files) opens nothing: the folder vault is protected as a whole. To open a part of it, protect vault/* instead.`));
+    for (const x of ["!/x", "!./x", "!x/"]) expect(says(`x\n${x}\n`).join()).toContain("an exception is read as it is written");
+    // Only what comes before the first star or the like is looked at.
+    expect(says(".env.*\n!.env.example\nx\n!x\n!?/y\n*\n!*/y\n!*\n!.env.example\n!x\n")).toEqual([]);
+  });
+  test("names who protects it where no line can open it, a folder too", () => {
+    const why = (x: string, deny: string[] = [], theirs: string[] = []): string => says(`!${x}\n`, deny, null, theirs).join().replace(/^.*opens nothing: /, "");
+    expect(why(".git")).toBe("JHarness always protects .git.");
+    expect(why(".git/hooks/pre-commit")).toBe("JHarness always protects the folder .git.");
+    expect(why("x.md", ["*.md"])).toBe("files.deny in ~/.jharness/settings.json names it.");
+    expect(why("secret/a.md", ["secret"])).toBe("files.deny in ~/.jharness/settings.json names the folder secret.");
+    expect(why("secret/a.md", [], ["secret"])).toBe("files.deny in the project's .jharness/settings.json names the folder secret.");
+  });
+  test("is told when it stands above the line that protects its file, in the same file", () => {
+    expect(says("!a.pem\n!conf/b.pem\n!*.x\n*.pem\n*.x\n")).toEqual([[1, "a.pem"], [2, "conf/b.pem"]].map(([at, glob]) =>
+      `!${glob} (line ${at} of ~/.jharness/protected-files) opens nothing: line 4 protects it again, and the last line that matches decides. Put it below that line.`));
+    // A project's file is there to say something else than the general one.
+    expect(says("*.pem\n!a.pem\n", [], "a.pem\n")).toEqual([]);
+  });
+  test("is told of lines that the user wrote only, not of the shipped ones", () => {
+    expect([says(null, [], null, [".env*"]), says(shipped, [], null, [".env*"])]).toEqual([[], []]);
+    expect(says(null, [".env*"], "!.env.example\n")).toEqual([`!.env.example (line 1 of ~/.jharness/projects/${projectFolder(last.ws)}/protected-files) opens nothing: files.deny in ~/.jharness/settings.json names it.`]);
+  });
 });
 
 test("calls ask about the path as given and where it really is", () => {

@@ -44,9 +44,9 @@ export class Protection implements Current {
     const { deny, projectDeny } = this.settings;
     this.#session = s;
     s.publish("files.protected", { by: "start", ...Protected.counts(this.#files) });
-    this.#tell([...Protected.prepare(this.home, this.#files, deny.filter(g => !projectDeny.includes(g))), ...Protected.idle(this.lines, this.#now)]);
+    this.#tell([...Protected.prepare(this.home, this.#files, deny.filter(g => !projectDeny.includes(g))), ...Protected.idleNews(this.home, this.#files, this.#now)]);
   }
-  #tell(notices: readonly string[]): void { for (const notice of notices) this.#session!.publish("session.log_notice", { notice }); }
+  #tell(notices: readonly string[]): void { for (const notice of notices) this.#session?.publish("session.log_notice", { notice }); }
 
   /** Reads both files again. A broken one changes nothing. */
   reload(by: string): void {
@@ -61,29 +61,32 @@ export class Protection implements Current {
     }
     this.#files = next;
     const changed = !same(before, this.lines);
+    // Also when only a comment came in: a refusal names the line where it stands now.
+    this.#now = this.#made();
+    s.definitions.use(this.lines);
     if (changed) {
-      this.#now = this.#made();
-      s.definitions.use(this.lines);
+      this.#heard = new Set();
       // What a link hid opens with the link. A search finds what the new list hides before the next call.
       s.linked.keep(link => this.#now.denied(link));
       s.links.changed();
       s.tellAgent(CHANGED);
     }
     s.publish("files.protected", { by, ...Protected.counts(next) });
-    this.#tell([`${Protected.summary(next)}${changed ? "" : " Nothing changed."}`, ...Protected.idle(this.lines, this.#now)]);
+    this.#tell([`${Protected.summary(next)}${changed ? "" : " Nothing changed."}`, ...Protected.idle(next, this.#now)]);
   }
-}
 
-/** Tells the user, once for each line, which line of which file the agent met; the path isn't told, as the call has it, and the log keeps this. */
-export function tellsOfRefusals(notice: (text: string) => void): (why: Why) => void {
-  const told = new Set<string>();
-  return why => {
+  /** The lines that the user heard of since the list was made. */
+  #heard = new Set<string>();
+  /** Tells the user, once for each line, which line of which file the agent met. The path isn't told, as the call has it, and the log keeps this. */
+  readonly refused = (why: Why): void => {
     // Nothing can be changed about it.
     if (why.by === "fixed") return;
-    const place = why.by === "line" ? `line ${why.line.at} of ${why.line.file}` : why.by === "settings" ? "files.deny in ~/.jharness/settings.json" : "files.deny in the project's .jharness/settings.json";
-    if (told.has(place)) return;
-    told.add(place);
+    const folder = why.by === "line" && why.folder, key = why.by === "line" ? `${why.line.file} ${why.line.glob} ${folder}` : why.by;
+    if (this.#heard.has(key)) return;
+    this.#heard.add(key);
+    const by = `A file was refused because of ${why.by === "line" ? `line ${why.line.at} of ${why.line.file}` : Protected.denies(why.by)}`;
     // Not at once: a call is being decided.
-    setImmediate(notice, `A file was refused because of ${place}.${why.by === "line" ? ' To open one, name it below that line with a "!" in front, then type /extensions reload.' : ""}`);
+    setImmediate(() => this.#tell([folder ? `${by}, which protects a whole folder. Nothing in that opens by itself: to open a part of it, put "/*" behind the folder's name in that line, name the`
+      + ' part below it with a "!" in front, then type /extensions reload.' : why.by === "line" ? `${by}. To open one, name it below that line with a "!" in front, then type /extensions reload.` : `${by}.`]));
   };
 }

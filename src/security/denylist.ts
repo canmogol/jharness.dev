@@ -161,34 +161,48 @@ function alternatives(glob: string, room: Room): string[] | null {
   return room.choices < 0 ? null : out;
 }
 
-/** What denies a path. `line`: the line of the user's files, which can open it again. */
-export type Why = { readonly by: "fixed" | "settings" | "project" } | { readonly by: "line"; readonly line: Line };
-/** A list that may be replaced by another while a session runs. Who asks it more than once for one answer keeps the one it began with. */
-export interface Current { readonly now: DenyList }
+/**
+ * What is asked of a path: whether it is named as an entry of a folder, whatever that folder is; whether it or a folder above it is; or that of a folder, with
+ * all that a glob as written says of what lies in one.
+ */
+type Kind = "entry" | "path" | "folders";
+/** A path that several globs are asked about, with the forms of it that they need, each worked out once. */
+class Asked {
+  #path: string | null = null;
+  #name: string | null = null;
+  #forms: readonly string[] | null = null;
+  #nameForms: readonly string[] | null = null;
+  #names: readonly string[] | null = null;
+  /** @param clean whether `given` has no '/' too many */
+  constructor(readonly given: string, readonly ignoreCase: boolean, readonly clean = false) {}
+  get path(): string { return this.#path ??= this.clean ? this.given : P.of(this.given); }
+  /** The last name; empty for the path "/". */
+  get name(): string { return this.#name ??= this.clean ? this.given.slice(this.given.lastIndexOf("/") + 1) : P.fileName(this.path) ?? ""; }
+  get forms(): readonly string[] { return this.#forms ??= formsOf(this.path, this.ignoreCase); }
+  get nameForms(): readonly string[] { return this.#nameForms ??= formsOf(this.name, this.ignoreCase); }
+  /** The names in all forms of the path. */
+  get names(): readonly string[] { return this.#names ??= this.forms.length === 1 ? P.names(this.forms[0]!) : this.forms.flatMap(P.names); }
+}
+/**
+ * The forms of a name or path that every pattern is matched against: as given and in NFC, as each glob is compiled as
+ * written and in NFC. Both count, as NFC lengthens some characters (U+0958 becomes two), so a '?' or a class written with
+ * one still matches the name as written. When case is ignored, the folded forms of both count too. No form joins anything
+ * across a '/', so a path's forms hold those of each name in it.
+ */
+function formsOf(name: string, ignoreCase: boolean): readonly string[] {
+  // Most names have one form, and a walk asks about each file of the workspace.
+  if (ignoreCase && /^[\0-\x7f]*$/.test(name)) return [name.toLowerCase()];
+  const n = nfc(name), given = n === name ? [name] : [name, n];
+  return ignoreCase ? [...new Set([...given, ...given.map(fold)].map(f => canonical(plainI(f))))] : given;
+}
 
-interface Alone { readonly line: Line; readonly one: DenyList }
-interface Parts { readonly hard: DenyList; readonly lines: readonly Alone[] }
-/** The last of the lines that names this entry, whatever its folders are. */
-type Last = (entry: string) => Line | null;
-
-export class DenyList implements Current {
-  /** The globs that deny, as written. */
-  readonly globs: readonly string[];
-  /** Those of them that no line opens. */
-  readonly #hard: readonly string[];
-  readonly #lines: readonly Line[];
-  /** Whether some line opens. */
-  readonly #hasExceptions: boolean;
-  /** #hard alone, and each line alone, made when the first path is denied that an exception may open. */
-  #parts: Parts | null = null;
-  readonly #oneWay: boolean;
-  /** The list without its exceptions, and the globs that rg is told; made when they are asked for. */
-  #closed: DenyList | null = null;
-  #told: readonly string[] | null = null;
-  readonly #ignoreCase: boolean;
-  /** The ways in which this list takes the case of names, true for ignored. */
-  readonly #ways: readonly boolean[];
-  readonly #reading: Reading;
+interface How { readonly ignoreCase: boolean; readonly oneWay: boolean; readonly reading: Reading }
+/** How a line that opens is read. */
+const EXCEPTION: How = { ignoreCase: READS_IGNORE_CASE, oneWay: false, reading: "exception" };
+const NONE: ReadonlySet<string> = new Set();
+/** Globs compiled together. They say what they name, and know nothing of lines that open it again nor of how else a name can be read. */
+class Globs {
+  readonly #how: How;
   readonly #byName: Pattern[] = [];
   /** The globs with '/' as written, but for those that #named says too. */
   readonly #byPath: Pattern[] = [];
@@ -196,6 +210,113 @@ export class DenyList implements Current {
   readonly #named: Pattern[] = [];
   /** The same, matching also everything in it: one match for a path and all its folders, none by itself. */
   readonly #namedWithContents: Pattern[] = [];
+  /** When case is ignored, the globs with a class that leaves letters out, with case kept: without, such a class leaves out both cases of them. */
+  readonly #caseKept: Globs | null = null;
+  /** The globs with '/' as written, matching also everything in what they match: for all folders above a path in one match. */
+  #byPathWithContents: readonly Pattern[] | null = null;
+  readonly #asWritten: { readonly parts: readonly Part[]; readonly bounded: boolean }[] = [];
+
+  constructor(globs: readonly string[], how: How, bounded = NONE) {
+    this.#how = how;
+    const { ignoreCase, oneWay, reading } = how;
+    for (const written of globs) {
+      // The glob as written and in NFC, when that differs; a name matching either form is denied.
+      const asGiven = [written, nfc(written)];
+      // When case is ignored also folded, as the names are, since APFS folds case fully (ß is ss). Most globs say the same then, and are matched once.
+      const all = ignoreCase ? [...asGiven.map(plainIs), ...asGiven.map(foldGlob)] : asGiven;
+      for (const g of new Map(all.map(g => [ignoreCase ? sameInAnyCase(g) : g, g])).values()) this.#compile(g, bounded.has(written));
+    }
+    const negated = ignoreCase && !oneWay && reading === "denied" ? globs.filter(g => g.includes("[!")) : [];
+    if (negated.length > 0) this.#caseKept = new Globs(negated, { ...how, ignoreCase: false }, bounded);
+  }
+  #compile(g: string, bounded: boolean): void {
+    const pattern = (ps: readonly Part[]): Pattern => new Pattern(ps, this.#how.ignoreCase, bounded), re = (x: string): Pattern => pattern(parts(x));
+    const m = re(g), meaning = meaningOf(g), read = this.#how.reading === "denied" && meaning.name !== "";
+    // A folder glob also applies below nested folders, e.g. sub/.git/config.
+    const plain = plainSlashes(g), also = this.#how.reading !== "exception" && plain.endsWith("/**") ? [plain.slice(0, -3), "**/" + plain, "**/" + plain.slice(0, -3)] : [], more = also.map(re);
+    if (!g.includes("/")) this.#byName.push(m);
+    else if (!read || !says(meaning, g)) {
+      this.#byPath.push(m, ...more);
+      this.#asWritten.push(...[g, ...also].map(x => ({ parts: parts(x), bounded })));
+    }
+    if (!read) return;
+    // What it means, on top of what it matches as written; the contents of what it names go with it.
+    if (meaning.everyLevel && !meaning.name.includes("/")) {
+      this.#byName.push(re(meaning.name));
+      // A "**" inside a name crosses folders ("a**b" is a/x/b too), so one name at a time doesn't find it all.
+      if (!meaning.name.includes("**")) return;
+    }
+    const named = [...meaning.everyLevel ? [BELOW] : [], ...parts(meaning.name)];
+    this.#named.push(pattern(named));
+    this.#namedWithContents.push(pattern([...named, CONTENTS]));
+  }
+  /** @param steps counted down by the globs that are bounded; below 0 the answer says nothing */
+  match(kind: Kind, q: Asked, steps: Steps | null): boolean {
+    return this.#match(kind, q, steps) || this.#caseKept !== null && this.#caseKept.match(kind, new Asked(q.given, false, q.clean), steps);
+  }
+  #match(kind: Kind, q: Asked, steps: Steps | null): boolean {
+    if (kind === "entry") return this.#byName.length > 0 && any(this.#byName, q.nameForms, steps) || this.#byPath.length > 0 && any(this.#byPath, q.forms, steps)
+      || this.#named.length > 0 && any(this.#named, q.forms, steps);
+    if (kind === "folders") this.#byPathWithContents ??= this.#asWritten.map(({ parts, bounded }) => new Pattern([...parts, CONTENTS], this.#how.ignoreCase, bounded));
+    // An absolute path has no folders from the workspace's top, so only its whole form counts.
+    return any(kind === "folders" ? this.#byPathWithContents! : this.#byPath, q.forms, steps)
+      || any(kind === "path" && P.isAbsolute(q.path) ? this.#named : this.#namedWithContents, q.forms, steps)
+      || this.#byName.length > 0 && any(this.#byName, q.names, steps);
+  }
+}
+
+/** What denies a path. `line`: the line of the user's files, which can open it again, unless what it names is a `folder` above the path. */
+export type Why = { readonly by: "fixed" | "settings" | "project" } | { readonly by: "line"; readonly line: Line; readonly folder: boolean };
+/** A list that may be replaced by another while a session runs. Who asks it more than once for one answer keeps the one it began with. */
+export interface Current { readonly now: DenyList }
+
+interface Alone { readonly line: Line; readonly globs: Globs; readonly ignoreCase: boolean }
+/** Each line alone, compiled once for each way to read it, for all lists that have it. */
+const COMPILED = new WeakMap<Line, Map<string, Globs>>();
+function alone(line: Line, list: How): Alone {
+  const how: How = line.opens ? EXCEPTION : list, key = Object.values(how).join(), all = COMPILED.get(line) ?? new Map<string, Globs>();
+  COMPILED.set(line, all);
+  let globs = all.get(key);
+  if (globs === undefined) all.set(key, globs = new Globs([line.glob], how));
+  return { line, globs, ignoreCase: how.ignoreCase };
+}
+/** Those of the lines that name a path in this way. */
+function naming(lines: readonly Alone[], kind: Kind, path: string): Alone[] {
+  const ignored = new Asked(path, true, true), kept = new Asked(path, false, true);
+  return lines.filter(l => l.globs.match(kind, l.ignoreCase ? ignored : kept, null));
+}
+/** The last of the lines that names an entry, whatever its folders are. */
+function last(lines: readonly Alone[], entry: string): Line | null {
+  const ignored = new Asked(entry, true, true), kept = new Asked(entry, false, true);
+  return lines.findLast(l => l.globs.match("entry", l.ignoreCase ? ignored : kept, null))?.line ?? null;
+}
+/** A path's folders from the top down, and then the path. */
+function* downTo(path: string): Generator<string> {
+  for (let end = path.indexOf("/", 1); end > 0; end = path.indexOf("/", end + 1)) yield path.slice(0, end);
+  yield path;
+}
+
+export class DenyList implements Current {
+  /** The globs that deny, as written. */
+  readonly globs: readonly string[];
+  /** Those of them that no line opens. */
+  readonly #hard: readonly string[];
+  readonly #lines: readonly Line[];
+  readonly #how: How;
+  /** What no line opens, and what the lines protect; null when there is none. */
+  readonly #always: Globs | null;
+  readonly #protects: Globs | null;
+  /** All that lines open, together: most paths that others protect touch none of it. Null when no line opens. */
+  readonly #exceptions: Globs | null;
+  /** Each line alone, made when the first path is protected that an exception may open. */
+  #alone: readonly Alone[] | null = null;
+  /** What FIXED and the user's own files.deny name, made when somebody asks why. */
+  #owners: readonly (readonly ["fixed" | "settings", Globs])[] | null = null;
+  /** The list without its exceptions, and the globs that rg is told; made when they are asked for. */
+  #closed: DenyList | null = null;
+  #told: readonly string[] | null = null;
+  /** The ways in which this list takes the case of names, true for ignored. */
+  readonly #ways: readonly boolean[];
   readonly #bounded: ReadonlySet<string>;
   #onSpent: (() => void) | undefined;
   /** The answers that were dear, with the steps each took. */
@@ -203,36 +324,21 @@ export class DenyList implements Current {
   #keptChars = 0;
   /** Each glob by itself, made when an entry of a folder is asked about. */
   readonly #single = new Map<string, DenyList>();
-  /** When case is ignored, the globs with a class that leaves letters out, with case kept: without, such a class leaves out both cases of them. */
-  readonly #caseKept: DenyList | null = null;
-  /** The globs with '/' as written, matching also everything in what they match: for all folders above a path in one match. */
-  #byPathWithContents: readonly Pattern[] | null = null;
-  readonly #asWritten: { readonly parts: readonly Part[]; readonly bounded: boolean }[] = [];
-
   constructor(extra: readonly string[], options: Options = {}) {
     const { builtIn = true, lines = builtIn ? SHIPPED : [], reading = "denied", ignoreCase = reading === "denied" || READS_IGNORE_CASE, oneWay = false, bounded = [], onSpent } = options;
     this.#onSpent = onSpent;
     this.#bounded = new Set(bounded);
-    this.#ignoreCase = ignoreCase;
     this.#ways = ignoreCase && !oneWay ? [false, true] : [ignoreCase];
-    this.#reading = reading;
-    this.#oneWay = oneWay;
+    this.#how = { ignoreCase, oneWay, reading };
     this.#lines = lines;
-    this.#hasExceptions = lines.some(l => l.opens);
+    const opens = lines.filter(l => l.opens).map(l => l.glob);
+    this.#exceptions = opens.length === 0 ? null : new Globs(opens, EXCEPTION);
     this.#hard = [...builtIn ? FIXED : [], ...extra];
     const protects = lines.filter(l => !l.opens).map(l => l.glob);
     this.globs = [...protects, ...this.#hard];
-    for (const [i, written] of this.globs.entries()) {
-      // A line is the user's, also when a project says the same.
-      const theirs = i >= protects.length && this.#bounded.has(written);
-      // The glob as written and in NFC, when that differs; a name matching either form is denied.
-      const asGiven = [written, nfc(written)];
-      // When case is ignored also folded, as the names are, since APFS folds case fully (ß is ss). Most globs say the same then, and are matched once.
-      const all = ignoreCase ? [...asGiven.map(plainIs), ...asGiven.map(foldGlob)] : asGiven;
-      for (const g of new Map(all.map(g => [ignoreCase ? sameInAnyCase(g) : g, g])).values()) this.#compile(g, theirs);
-    }
-    const negated = ignoreCase && !oneWay && reading === "denied" ? this.globs.filter(g => g.includes("[!")) : [];
-    if (negated.length > 0) this.#caseKept = new DenyList(negated, { builtIn: false, ignoreCase: false, bounded: negated.filter(g => this.#bounded.has(g)) });
+    this.#always = this.#hard.length === 0 ? null : new Globs(this.#hard, this.#how, this.#bounded);
+    // Theirs are the user's, also when a project says the same.
+    this.#protects = protects.length === 0 ? null : new Globs(protects, this.#how);
   }
   /**
    * These globs alone, without the built-in ones, each matching only what it says as written: for what a tool may read
@@ -242,7 +348,7 @@ export class DenyList implements Current {
   get now(): DenyList { return this; }
   /** The same globs and lines, asked in another way. */
   #again(o: Options): DenyList {
-    return new DenyList(this.#hard, { builtIn: false, lines: this.#lines, reading: this.#reading, bounded: [...this.#bounded], onSpent: this.#onSpent, ...o });
+    return new DenyList(this.#hard, { builtIn: false, lines: this.#lines, reading: this.#how.reading, bounded: [...this.#bounded], onSpent: this.#onSpent, ...o });
   }
   /** This list's globs so. */
   asWritten(): DenyList { return this.#again({ reading: "as-written" }); }
@@ -254,7 +360,7 @@ export class DenyList implements Current {
   get bounded(): boolean { return this.#bounded.size > 0; }
   /** This list as two: the user's lines and globs with what is fixed, which a project's take nothing away from by saying the same, and the project's. */
   apart(): { readonly own: DenyList; readonly projects: DenyList } {
-    const one = { builtIn: false, ignoreCase: this.#ignoreCase, reading: this.#reading }, bounded = [...this.#bounded];
+    const one = { builtIn: false, ignoreCase: this.#how.ignoreCase, reading: this.#how.reading }, bounded = [...this.#bounded];
     return { own: new DenyList(this.#hard.filter(g => FIXED.includes(g) || !this.#bounded.has(g)), { ...one, lines: this.#lines }),
       projects: new DenyList(bounded, { ...one, bounded, onSpent: this.#onSpent }) };
   }
@@ -265,10 +371,10 @@ export class DenyList implements Current {
   *#singles(): Generator<{ readonly glob: string; readonly key: string; readonly alone: (o: Options, as?: string) => DenyList }> {
     for (const [i, line] of this.#lines.entries()) if (!line.opens) {
       const after = this.#lines.slice(i + 1).filter(l => l.opens);
-      yield { glob: line.glob, key: `line ${i}`, alone: (o, as = line.glob) => new DenyList([], { builtIn: false, reading: this.#reading, ...o, lines: [{ ...line, glob: as }, ...after] }) };
+      yield { glob: line.glob, key: `line ${i}`, alone: (o, as = line.glob) => new DenyList([], { builtIn: false, reading: this.#how.reading, ...o, lines: [{ ...line, glob: as }, ...after] }) };
     }
     for (const g of this.#hard)
-      yield { glob: g, key: g, alone: (o, as = g) => new DenyList([as], { builtIn: false, reading: this.#reading, bounded: this.#bounded.has(g) ? [as] : [], onSpent: this.#onSpent, ...o }) };
+      yield { glob: g, key: g, alone: (o, as = g) => new DenyList([as], { builtIn: false, reading: this.#how.reading, bounded: this.#bounded.has(g) ? [as] : [], onSpent: this.#onSpent, ...o }) };
   }
 
   /**
@@ -286,33 +392,11 @@ export class DenyList implements Current {
     return [false, true].some(ignoreCase => {
       const steps = { left: PATH_STEPS };
       return lists.some(one => {
-        if (one.#ignoreCase !== ignoreCase || !one.#entry(entry, steps)) return false;
-        for (let up = P.parent(entry); up !== null; up = P.parent(up)) if (one.#entry(up, steps)) return false;
+        if (one.#how.ignoreCase !== ignoreCase || !one.#asks("entry", entry, steps)) return false;
+        for (let up = P.parent(entry); up !== null; up = P.parent(up)) if (one.#asks("entry", up, steps)) return false;
         return true;
       }) || steps.left < 0;
     });
-  }
-
-  #compile(g: string, bounded: boolean): void {
-    const pattern = (ps: readonly Part[]): Pattern => new Pattern(ps, this.#ignoreCase, bounded), re = (x: string): Pattern => pattern(parts(x));
-    const m = re(g), meaning = meaningOf(g), read = this.#reading === "denied" && meaning.name !== "";
-    // A folder glob also applies below nested folders, e.g. sub/.git/config.
-    const plain = plainSlashes(g), also = this.#reading !== "exception" && plain.endsWith("/**") ? [plain.slice(0, -3), "**/" + plain, "**/" + plain.slice(0, -3)] : [], more = also.map(re);
-    if (!g.includes("/")) this.#byName.push(m);
-    else if (!read || !says(meaning, g)) {
-      this.#byPath.push(m, ...more);
-      this.#asWritten.push(...[g, ...also].map(x => ({ parts: parts(x), bounded })));
-    }
-    if (!read) return;
-    // What it means, on top of what it matches as written; the contents of what it names go with it.
-    if (meaning.everyLevel && !meaning.name.includes("/")) {
-      this.#byName.push(re(meaning.name));
-      // A "**" inside a name crosses folders ("a**b" is a/x/b too), so one name at a time doesn't find it all.
-      if (!meaning.name.includes("**")) return;
-    }
-    const named = [...meaning.everyLevel ? [BELOW] : [], ...parts(meaning.name)];
-    this.#named.push(pattern(named));
-    this.#namedWithContents.push(pattern([...named, CONTENTS]));
   }
 
   /**
@@ -326,7 +410,7 @@ export class DenyList implements Current {
    */
   *namesEntry(folder: string, path: string, inWorkspace: boolean): Generator<void, boolean> {
     const full = folder + "/" + path, first = this.#steps();
-    if (!this.#denies(path, first) && !(inWorkspace && this.#denies(full, first))) return false;
+    if (!this.#asks("path", path, first) && !(inWorkspace && this.#asks("path", full, first))) return false;
     for (const ignoreCase of this.#ways) {
       const steps = this.#steps(), room = { choices: MAX_CHOICES, chars: MAX_CHOICE_CHARS };
       for (const { glob, key: name, alone } of this.#singles()) {
@@ -335,8 +419,8 @@ export class DenyList implements Current {
         let one = this.#single.get(key);
         if (one === undefined) this.#single.set(key, one = as(glob));
         // An exception may name the entry by its path in the workspace, where file calls open it.
-        if (!meaningOf(glob).anchored && one.#denies(path, steps) && !(inWorkspace && one.opens(full))) return true;
-        if (inWorkspace && one.#denies(full, steps) && (yield* this.#namesWithin(folder, full, glob, as, room, steps))) return true;
+        if (!meaningOf(glob).anchored && one.#asks("path", path, steps) && !(inWorkspace && one.opens(full))) return true;
+        if (inWorkspace && one.#asks("path", full, steps) && (yield* this.#namesWithin(folder, full, glob, as, room, steps))) return true;
       }
     }
     return false;
@@ -351,21 +435,43 @@ export class DenyList implements Current {
     for (const name of choices) {
       yield;
       const top = withoutAnyNames(name);
-      if (top !== "" && alone(withName(m, name)).#denies(full, steps) && !alone(withName(m, top)).#denies(folder, steps)) return true;
+      if (top !== "" && alone(withName(m, name)).#asks("path", full, steps) && !alone(withName(m, top)).#asks("path", folder, steps)) return true;
     }
     return false;
   }
   #steps(): Steps | null { return this.#bounded.size === 0 ? null : { left: PATH_STEPS }; }
   /** What `work` says of the path, from last time when that was dear. Only what starts with all steps is kept, so an answer doesn't hang on what was asked before. */
-  #once(kind: string, path: string, steps: Steps | null, work: () => boolean): boolean {
+  #once(kind: Kind, path: string, steps: Steps | null, work: () => boolean): boolean {
     if (steps === null || steps.left !== PATH_STEPS) return work();
-    const key = kind + path, known = this.#kept.get(key);
+    const key = `${kind} ${path}`, known = this.#kept.get(key);
     if (known !== undefined) { steps.left -= known.took; return known.answer; }
     const answer = work(), took = PATH_STEPS - steps.left;
     if (took < DEAR) return answer;
     if ((this.#keptChars += key.length) > MAX_KEPT_CHARS) { this.#kept.clear(); this.#keptChars = key.length; }
     this.#kept.set(key, { answer, took });
     return answer;
+  }
+
+  /**
+   * The lines that protect and of which no line behind them may open anything, as far as last names tell. What lies in a folder that a glob names no exception
+   * opens, so the last name of both is what counts; where that is hard to say, the exception may.
+   */
+  #untouched(): string[] {
+    const out: string[] = [], names: Asked[] = [];
+    let any = false;
+    for (const { glob, opens } of this.#lines.toReversed()) {
+      if (opens) {
+        const name = glob.slice(glob.lastIndexOf("/") + 1);
+        if (/[\\*?[{]/.test(name)) any = true; else names.push(new Asked(name, true));
+        continue;
+      }
+      if (any) continue;
+      const { name } = meaningOf(glob), last = name.slice(name.lastIndexOf("/") + 1);
+      if (names.length > 0 && (/[{}\\]/.test(name) || last.includes("**"))) continue;
+      const globs = names.length === 0 || last === "" ? null : new Globs([last], { ignoreCase: true, oneWay: false, reading: "denied" });
+      if (globs === null || !names.some(n => globs.match("entry", n, null))) out.push(glob);
+    }
+    return out.reverse();
   }
 
   /**
@@ -382,7 +488,7 @@ export class DenyList implements Current {
    * open something is left to the caller too.
    */
   ripgrepGlobs(mount: string | null = null): string[] {
-    this.#told ??= [...this.#lines.filter((l, i) => !l.opens && !this.#lines.some((e, j) => j > i && e.opens && mayOpen(e.glob, l.glob))).map(l => l.glob), ...this.#hard];
+    this.#told ??= [...this.#untouched(), ...this.#hard];
     return this.#told.flatMap(written => {
       const m = meaningOf(written);
       if (m.name === "") return [];
@@ -393,116 +499,109 @@ export class DenyList implements Current {
     });
   }
 
+  // ---- What decides
+
   /**
-   * The forms of a name or path that every pattern is matched against: as given and in NFC, as each glob is compiled as
-   * written and in NFC. Both count, as NFC lengthens some characters (U+0958 becomes two), so a '?' or a class written with
-   * one still matches the name as written. When case is ignored, the folded forms of both count too. No form joins anything
-   * across a '/', so a path's forms hold those of each name in it.
+   * First what no line opens, asked once: it denies, and that is the end, also when the project's globs have used up their steps. Then the lines, and the
+   * exceptions among them only for what the others protect. A name with a '\\' in it is denied where any reading of it is.
    */
-  #forms(name: string): string[] {
-    // Most names have one form, and a walk asks about each file of the workspace.
-    if (this.#ignoreCase && /^[\0-\x7f]*$/.test(name)) return [name.toLowerCase()];
-    const n = nfc(name), given = n === name ? [name] : [name, n];
-    return this.#ignoreCase ? [...new Set([...given, ...given.map(fold)].map(f => canonical(plainI(f))))] : given;
+  #asks(kind: Kind, relative: string, steps: Steps | null): boolean {
+    if (kind !== "entry") {
+      if (relative === "" || relative === ".") return false;
+      // Not a path any file system holds: denied rather than matched.
+      if (relative.includes("\0") || !relative.isWellFormed()) return true;
+    }
+    if (this.#decides(kind, new Asked(relative, this.#how.ignoreCase), steps)) return true;
+    const read = this.#onWindows(relative);
+    return read !== null && this.#decides(kind === "entry" ? "path" : kind, new Asked(read, this.#how.ignoreCase), steps);
+  }
+  #decides(kind: Kind, q: Asked, steps: Steps | null): boolean {
+    if (kind === "entry" && q.name === "") return false;
+    const always = this.#isAlways(kind, q, steps);
+    if (steps !== null && steps.left < 0) {
+      this.#onSpent?.();
+      this.#onSpent = undefined;
+      // The answer that shows less.
+      return this.#how.reading === "denied";
+    }
+    return always || this.#protects !== null && this.#protects.match(kind, q, null) && !(this.#exceptions !== null && this.#opened(kind, q, this.#exceptions));
+  }
+  #isAlways(kind: Kind, q: Asked, steps: Steps | null): boolean {
+    return this.#always !== null && this.#once(kind, q.given, steps, () => this.#always!.match(kind, q, steps));
+  }
+  /**
+   * The name with its '\\' read as '/', or null. An archive made on Windows and unpacked here can leave a file named secrets\\prod.key, which a rule for
+   * secrets/** has to cover. Only a deny list reads more into a name than it says. One that starts so is still a path in the folder, not one from the disk's top.
+   */
+  #onWindows(relative: string): string | null {
+    if (this.#how.reading !== "denied" || !relative.includes("\\")) return null;
+    const read = relative.replaceAll("\\", "/").replace(/^\/+/, "");
+    return read === "" || read === "." ? null : read;
+  }
+  /** Whether lines open what others protect: the last that names an entry decides, and nothing is open in a folder that isn't. */
+  #opened(kind: Kind, q: Asked, exceptions: Globs): boolean {
+    const { given } = q, own = EXCEPTION.ignoreCase === q.ignoreCase ? q : new Asked(given, EXCEPTION.ignoreCase);
+    // Of a path one of its folders may be what is opened.
+    if (!exceptions.match(kind === "entry" ? kind : "folders", own, null)) return false;
+    this.#alone ??= this.#lines.map(l => alone(l, this.#how));
+    if (kind === "entry") return last(this.#alone, q.path)?.opens ?? false;
+    if (isOdd(given)) return false;
+    // One match for each line: a path may have thousands of folders, of which few lines name any.
+    const on = naming(this.#alone, "folders", given);
+    let opened = false;
+    for (const p of downTo(given)) {
+      const line = last(on, p);
+      if (line?.opens === false) return false;
+      opened ||= line !== null;
+    }
+    return opened;
   }
 
   /**
    * Spec 177: for a walk that stops at denied folders, whether this entry is denied, given that its parent folders aren't:
    * its whole path against the path globs, and only its own name against the name globs.
    */
-  deniedEntry(relative: string): boolean { return this.#entry(relative, this.#steps()); }
-  #entry(relative: string, steps: Steps | null): boolean { return this.#once("entry ", relative, steps, () => this.#asEntry(relative, steps)); }
-  #asEntry(relative: string, steps: Steps | null): boolean {
-    const path = P.of(relative), name = P.fileName(path);
-    if (name === null) return false;
-    const forms = this.#forms(path);
-    return this.#unless(steps, (this.#deniedOnWindows(relative, steps) || any(this.#byName, this.#forms(name), steps) || any(this.#byPath, forms, steps)
-      || any(this.#named, forms, steps) || this.#caseKept !== null && this.#caseKept.#entry(relative, steps)) && !this.#opensEntry(relative, steps));
-  }
-
-  // ---- What lines open again, asked only about what the globs deny
-
-  #apart(): Parts {
-    const one = { builtIn: false, ignoreCase: this.#ignoreCase, oneWay: this.#oneWay, reading: this.#reading };
-    return this.#parts ??= { hard: new DenyList(this.#hard, { ...one, bounded: [...this.#bounded], onSpent: this.#spent }),
-      lines: this.#lines.map(line => ({ line, one: new DenyList([line.glob], line.opens ? { builtIn: false, reading: "exception" } : one) })) };
-  }
-  #opensEntry(entry: string, steps: Steps | null): boolean {
-    return this.#hasExceptions && !spent(steps) && !this.#apart().hard.#entry(entry, steps) && (last(this.#apart().lines)(entry)?.opens ?? false);
-  }
-  /** The lines that name a path or a folder above it. One match for each: a path may have thousands of folders, of which few lines name any. */
-  #linesOn(path: string): Alone[] {
-    const parts = path.split("/");
-    return this.#apart().lines.filter(({ one }) => one.#folderAboveDenied(parts, parts.length, null));
-  }
-  /** Whether lines open a path that the globs deny: some do, and no line protects it or a folder above it after all. */
-  #opensPath(path: string, steps: Steps | null): boolean {
-    if (!this.#hasExceptions || spent(steps) || path.includes("\0") || !path.isWellFormed() || path.replace(/^\//, "").split("/").some(odd)) return false;
-    const on = this.#linesOn(path), lastLine = last(on);
-    if (!on.some(({ line }) => line.opens) || this.#apart().hard.#denies(path, steps)) return false;
-    let opened = false;
-    for (let end = path.indexOf("/", 1); ; end = path.indexOf("/", end + 1)) {
-      const line = lastLine(end < 0 ? path : path.slice(0, end));
-      if (line?.opens === false) return false;
-      opened ||= line !== null;
-      if (end < 0) return opened;
-    }
-  }
-  /** Whether a list names an entry, whatever its folders are. */
-  static names(list: DenyList, entry: string): boolean {
-    // Most ask about the name alone, which spares looking at the whole path for each of its folders.
-    return list.#entry(list.#byPath.length + list.#named.length === 0 ? entry.slice(entry.lastIndexOf("/") + 1) : entry, null);
-  }
+  deniedEntry(relative: string): boolean { return this.#asks("entry", relative, this.#steps()); }
+  /** @param relative path relative to the workspace or mount root, '/'-separated */
+  denied(relative: string): boolean { return this.#asks("path", relative, this.#steps()); }
   /** Whether it is only for an exception that a path isn't denied. */
   opens(path: string): boolean {
-    return this.#hasExceptions && !this.denied(path)
-      && (this.#closed ??= this.#again({ lines: this.#lines.filter(l => !l.opens), ignoreCase: this.#ignoreCase, oneWay: this.#oneWay })).denied(path);
+    return this.#exceptions !== null && !this.denied(path)
+      && (this.#closed ??= this.#again({ lines: this.#lines.filter(l => !l.opens), ignoreCase: this.#how.ignoreCase, oneWay: this.#how.oneWay })).denied(path);
   }
-  /** What denies a path, first what no line can open; null when nothing does, or when only the time that the project's globs took says so. */
-  why(path: string): Why | null {
-    const one = { builtIn: false, reading: this.#reading }, bounded = [...this.#bounded], own = this.#hard.filter(g => !this.#bounded.has(g));
-    for (const [by, globs] of [["fixed", FIXED.filter(g => this.#hard.includes(g))], ["settings", own.filter(g => !FIXED.includes(g))], ["project", bounded]] as const)
-      if (globs.length > 0 && new DenyList(globs, { ...one, bounded }).denied(path)) return { by };
-    const lastLine = last(this.#linesOn(path));
-    for (let end = path.indexOf("/", 1); ; end = path.indexOf("/", end + 1)) {
-      const line = lastLine(end < 0 ? path : path.slice(0, end));
-      if (line?.opens === false) return { by: "line", line };
-      if (end < 0) return null;
-    }
-  }
-  /** The answer, or when the steps ran out the one that shows less. */
-  #unless(steps: Steps | null, answer: boolean): boolean {
-    if (steps === null || steps.left >= 0) return answer;
-    this.#spent();
-    return this.#reading === "denied";
-  }
-  /** Tells the list's owner, once. */
-  readonly #spent = (): void => {
-    this.#onSpent?.();
-    this.#onSpent = undefined;
-  };
-
   /**
-   * Whether the name is denied with its '\\' read as '/'. An archive made on Windows and unpacked here can leave a file named
-   * secrets\\prod.key, which a rule for secrets/** has to cover. Only a deny list reads more into a name than it says. One that starts
-   * so is still a path in the folder, not one from the disk's top.
+   * `denied` of a file by its path in its definition's folder or by `full`, that in the workspace. An exception may name it by the second, where file calls open
+   * it; then a line before that counts by neither.
    */
-  #deniedOnWindows(relative: string, steps: Steps | null): boolean {
-    return this.#reading === "denied" && relative.includes("\\") && this.#denies(asPath(relative), steps);
+  deniedByEither(path: string, full: string): boolean {
+    if (this.denied(full)) return true;
+    if (!this.denied(path)) return false;
+    for (const { alone } of this.#singles()) {
+      const one = alone({ ignoreCase: this.#how.ignoreCase });
+      if (one.denied(path) && !one.opens(full)) return true;
+    }
+    return false;
   }
-
-  /** @param relative path relative to the workspace or mount root, '/'-separated */
-  denied(relative: string): boolean { return this.#denies(relative, this.#steps()); }
-  #denies(relative: string, steps: Steps | null): boolean { return this.#once("path ", relative, steps, () => this.#asPath(relative, steps)); }
-  #asPath(relative: string, steps: Steps | null): boolean {
-    if (relative === "" || relative === ".") return false;
-    // Not a path any file system holds: denied rather than matched.
-    if (relative.includes("\0") || !relative.isWellFormed()) return true;
-    if (this.#deniedOnWindows(relative, steps)) return true;
-    const p = P.of(relative), forms = this.#forms(p);
-    // An absolute path has no folders from the workspace's top, so only its whole form counts.
-    return this.#unless(steps, (any(this.#byPath, forms, steps) || any(P.isAbsolute(p) ? this.#named : this.#namedWithContents, forms, steps)
-      || forms.some(f => any(this.#byName, P.names(f), steps)) || this.#caseKept !== null && this.#caseKept.#denies(relative, steps)) && !this.#opensPath(relative, steps));
+  /** What denies a path, asked as `denied` is; null when nothing does. */
+  why(path: string): Why | null {
+    if (path.includes("\0") || !path.isWellFormed()) return null;
+    const steps = this.#steps(), read = this.#onWindows(path);
+    this.#owners ??= ([["fixed", this.#hard.filter(g => FIXED.includes(g))], ["settings", this.#hard.filter(g => !FIXED.includes(g) && !this.#bounded.has(g))]] as const)
+      .map(([by, globs]) => [by, new Globs(globs, this.#how)] as const);
+    for (const p of read === null ? [path] : [path, read]) {
+      const q = new Asked(p, this.#how.ignoreCase), owner = this.#owners.find(([, globs]) => globs.match("path", q, null));
+      if (owner) return { by: owner[0] };
+      // So it does when its steps are used up.
+      if (this.#bounded.size > 0 && this.#isAlways("path", q, steps)) return { by: "project" };
+      this.#alone ??= this.#lines.map(l => alone(l, this.#how));
+      // Such a path gets no exceptions.
+      const clean = P.of(p), on = naming(this.#alone, "folders", clean).filter(l => !l.line.opens || !isOdd(p));
+      for (const at of downTo(clean)) {
+        const line = last(on, at);
+        if (line?.opens === false) return { by: "line", line, folder: at !== clean };
+      }
+    }
+    return null;
   }
 
   /**
@@ -513,12 +612,12 @@ export class DenyList implements Current {
    */
   deniedInWorkspace(relative: string, buildFolder: BuildFolder): boolean {
     if (relative === "" || relative === ".") return false;
-    const parts = relative.split("/"), steps = this.#steps(), plain = this.#denies(relative, steps);
+    const parts = relative.split("/"), steps = this.#steps(), plain = this.#asks("path", relative, steps);
     if (parts.some(odd)) return plain;
     // A deny list denies whatever a denied folder holds, so there the folders need no second look.
-    if (!plain && (this.#reading === "denied" || !this.#folderAboveDenied(parts, parts.length - 1, steps))) return false;
+    if (!plain && (this.#how.reading === "denied" || !this.#asks("folders", parts.slice(0, -1).join("/"), steps))) return false;
     const at = buildFolderAt(parts, parts.length - 1, buildFolder);
-    return at < 0 ? plain : this.#folderAboveDenied(parts, at + 1, steps);
+    return at < 0 ? plain : this.#asks("folders", parts.slice(0, at + 1).join("/"), steps);
   }
 
   /**
@@ -531,42 +630,13 @@ export class DenyList implements Current {
     const parts = relative.split("/");
     if (parts.some(odd)) return false;
     const at = buildFolderAt(parts, parts.length, buildFolder);
-    return at >= 0 && !this.#folderAboveDenied(parts, at + 1, this.#steps());
+    return at >= 0 && !this.#asks("folders", parts.slice(0, at + 1).join("/"), this.#steps());
   }
 
-  /**
-   * Whether one of the first `end` folders, each with the ones above it, is denied. Not asked one after the other, as a path may have
-   * thousands: the last one is matched once, by the globs that also match everything in what they match.
-   */
-  #folderAboveDenied(parts: readonly string[], end: number, steps: Steps | null): boolean {
-    const last = parts.slice(0, end).join("/");
-    if (last === "") return false;
-    if (last.includes("\0") || !last.isWellFormed()) return true;
-    this.#byPathWithContents ??= this.#asWritten.map(({ parts, bounded }) => new Pattern([...parts, CONTENTS], this.#ignoreCase, bounded));
-    const denied = [last, ...this.#reading === "denied" && last.includes("\\") && asPath(last) !== "" ? [P.of(asPath(last))] : []].some(p => {
-      const forms = this.#forms(p);
-      return any(this.#byPathWithContents!, forms, steps) || any(this.#namedWithContents, forms, steps) || forms.some(f => any(this.#byName, P.names(f), steps));
-    }) || this.#caseKept !== null && this.#caseKept.#folderAboveDenied(parts, end, steps);
-    return denied && !this.#opensPath(last, steps);
-  }
 }
 
-/** Asks some lines, each alone. */
-const last = (lines: readonly Alone[]): Last => entry => lines.findLast(({ one }) => DenyList.names(one, entry))?.line ?? null;
-/**
- * Whether an exception may open an entry that the glob denies, as far as their last names tell; yes when that is hard to say. What lies in a folder that the
- * glob names no exception opens.
- */
-function mayOpen(exception: string, glob: string): boolean {
-  const name = exception.slice(exception.lastIndexOf("/") + 1), { name: denies } = meaningOf(glob), last = denies.slice(denies.lastIndexOf("/") + 1);
-  if (/[\\*?[{]/.test(name) || /[{}\\]/.test(denies) || last.includes("**")) return true;
-  return new DenyList([last], { builtIn: false }).deniedEntry(name);
-}
-
-/** A name with '\\' in it as the path that it was on Windows. */
-const asPath = (relative: string): string => relative.replaceAll("\\", "/").replace(/^\/+/, "");
-const spent = (steps: Steps | null): boolean => steps !== null && steps.left < 0;
 const odd = (part: string): boolean => part === "" || part === "." || part === "..";
+const isOdd = (path: string): boolean => (path.startsWith("/") ? path.slice(1) : path).split("/").some(odd);
 /** The index of the first of the first `end` parts named as a build folder that `buildFolder` confirms, or -1. */
 const buildFolderAt = (parts: readonly string[], end: number, buildFolder: BuildFolder): number =>
   parts.findIndex((n, i) => i < end && BUILD_FOLDERS.includes(n) && buildFolder(parts.slice(0, i + 1).join("/")));

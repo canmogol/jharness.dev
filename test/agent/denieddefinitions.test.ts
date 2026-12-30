@@ -256,6 +256,24 @@ test("a skill's file on the deny list is neither listed nor read, by its path in
   });
 });
 
+test("an exception for a skill's file takes nothing from the user's files.deny (spec 258)", async () => {
+  const f = folders();
+  define(f.ws, "rel", "x");
+  for (const x of ["priv/x.md", "open/y.md"]) file(join(f.ws, ".jharness/skills/rel", x), "PRIV-TEXT\n");
+  put(f.home, "protected-files", "*.md\n!SKILL.md\n!.jharness/skills/rel/priv/x.md\n!.jharness/skills/rel/open/y.md\n");
+  await session(f, ["priv/x.md"], TRY + "t(() => JSON.parse(api.skill('rel')).files.join()); t(() => api.skill('rel', {file: 'priv/x.md'})); o.join('\\n')", s => {
+    expect(s.result).toContain("ok SKILL.md,open/y.md");
+    expect(s.model).not.toContain("PRIV-TEXT");
+  });
+});
+
+test("a definition that files.deny and a line name is told by the first, which no line opens (spec 258)", async () => {
+  const f = folders();
+  define(f.home, "mine", "x");
+  put(f.home, "protected-files", "mine*\n");
+  await session(f, ["mine*"], "1", async s => { expect((await extensions(s.session, "commands")).errors.join()).toContain(USERS); });
+});
+
 test("the user is told which line of which file it is, and an exception by the path in the workspace opens a project's (spec 258)", async () => {
   const f = folders(), lines = (at: string, ...all: string[]): void => { put(f.home, at, all.join("\n") + "\n"); };
   define(f.home, "mine", "x");

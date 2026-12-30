@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fail } from "../config/check.ts";
 import * as F from "../events/files.ts";
 import * as Glob from "../events/glob.ts";
-import { parseObject, write } from "../events/json.ts";
+import { parseObject, write, type Fields } from "../events/json.ts";
 import { aloneNow } from "../events/privatefile.ts";
 import { readText, reason } from "../events/readtext.ts";
 import { projectFolder } from "../events/sessionlog.ts";
@@ -38,7 +38,10 @@ export const linesOf = ({ general, project }: Protected): readonly Line[] => [..
 const NAME = "protected-files", GENERAL = `~/.jharness/${NAME}`;
 const generalFile = (home: string): string => join(home, ".jharness", NAME);
 
+/** The most globs in a file. Each path is matched against all of them, and what is denied against each alone. */
+const MAX_GLOBS = 1000;
 function parse(text: string, source: string, shown: string): Line[] {
+  let globs = 0;
   return text.split(/\r\n|\n|\r/).flatMap((written, i) => {
     // Whitespace of every kind, a byte order mark too: with it a glob would name nothing, and nobody would see why.
     const line = written.trim(), where = `${source}: line ${i + 1}`;
@@ -49,6 +52,7 @@ function parse(text: string, source: string, shown: string): Line[] {
     if (glob.includes("\0")) fail(where + ": glob contains a NUL character");
     try { Glob.check(glob); }
     catch (e) { fail(`${where}: "${Glob.shown(glob)}" is not a valid glob: ${(e as Glob.GlobError).why}`); }
+    if (++globs > MAX_GLOBS) fail(`${where}: a file may have at most ${MAX_GLOBS} globs`);
     return [{ glob, opens, file: shown, at: i + 1 }];
   });
 }
@@ -98,20 +102,29 @@ export const counts = ({ general, project }: Protected) => ({
   projectPath: project.shown, projectFound: project.there, projectPatterns: project.lines.length, projectOpens: project.lines.filter(l => l.opens).length,
 });
 
-/** The exceptions that can't open anything, a line for the user each. */
-export function idle(lines: readonly Line[], list: DenyList): string[] {
-  return lines.filter(l => l.opens).flatMap(({ glob, file, at }) => {
+/**
+ * The exceptions that can't open anything, a line for the user each. Only of files that the user wrote: a project's files.deny may well close what the shipped
+ * exceptions open.
+ */
+export function idle({ general, project }: Protected, list: DenyList): string[] {
+  return [general, project].filter(f => f.edited).flatMap(f => f.lines.filter(l => l.opens)).flatMap(({ glob, file, at }) => {
     const says = (why: string): string[] => [`!${Glob.shown(glob)} (line ${at} of ${file}) opens nothing: ${why}`];
     if (/^\.?\/|\/$/.test(glob)) return says('an exception is read as it is written, and no path starts with "/" or "./" or ends with "/".');
     const parts = glob.split("/"), plain = parts.findIndex(p => /[\\*?[{]/.test(p)), all = plain < 0;
     for (let i = 1; i < (all ? parts.length : plain + 1); i++) {
-      const folder = parts.slice(0, i).join("/");
-      if (list.denied(folder)) return says(`the folder ${folder} is protected as a whole. To open a part of it, protect ${folder}/* instead.`);
+      const folder = parts.slice(0, i).join("/"), why = list.why(folder);
+      if (why !== null) return says(why.by === "line" ? `the folder ${folder} is protected as a whole. To open a part of it, protect ${folder}/* instead.` : closed(why.by, `the folder ${folder}`, folder));
     }
-    const by = all ? list.why(glob)?.by ?? "line" : "line";
-    return by === "line" ? [] : says(by === "fixed" ? "JHarness always protects that." : "files.deny in a settings.json names it.");
+    const why = all ? list.why(glob) : null;
+    if (why === null) return [];
+    if (why.by !== "line") return says(closed(why.by, "it", glob));
+    // A project's line closes on purpose what the general file opens.
+    return why.line.file !== file ? [] : says(`line ${why.line.at} protects it again, and the last line that matches decides. Put it below that line.`);
   });
 }
+const closed = (by: "fixed" | "settings" | "project", what: string, name: string): string => by === "fixed" ? `JHarness always protects ${what === "it" ? name : what}.` : `${denies(by)} names ${what}.`;
+/** Whose files.deny it is. */
+export const denies = (by: "settings" | "project"): string => `files.deny in ${by === "settings" ? "~/" : "the project's "}.jharness/settings.json`;
 
 // ---- The shipped file in the user's folder
 
@@ -144,18 +157,26 @@ export function prepare(home: string, { general }: Protected, deny: readonly str
     if (t === null || t === text) return [];
     if (!general.edited) return !put(file, t) ? []
       : [`Updated ${GENERAL} to the one this JHarness ships${newIn(t)}; you hadn't changed it.`];
-    const has = named(general.lines), lacks = [...named(SHIPPED)].filter(g => !has.has(g) && !deny.includes(g)), told = join(home, ".jharness", `${NAME}-notified.json`), now = sum(t + "\0" + text);
-    if (lacks.length === 0 || toldOf(told) === now) return [];
-    // Told again next time when that can't be kept.
-    try { writeFileSync(told, write({ text: now }) + "\n", { mode: 0o600 }); } catch { /* as said */ }
-    return [`${GENERAL} lacks ${lacks.length === 1 ? "a line" : "lines"} that JHarness ships: ${lacks.join(", ")}. What only ${lacks.length === 1 ? "it names" : "they name"} isn't protected.`];
+    const has = named(general.lines), lacks = [...named(SHIPPED)].filter(g => !has.has(g) && !deny.includes(g));
+    return lacks.length === 0 || !isNews(home, GENERAL, t + "\0" + text) ? []
+      : [`${GENERAL} lacks ${lacks.length === 1 ? "a line" : "lines"} that JHarness ships: ${lacks.join(", ")}. What only ${lacks.length === 1 ? "it names" : "they name"} isn't protected.`];
   } catch { return []; /* a home that can't be written: the list counts all the same */ }
+}
+/** At a start: `idle`, once for the same words in the same project. */
+export function idleNews(home: string, files: Protected, list: DenyList): string[] {
+  const all = idle(files, list);
+  return isNews(home, files.project.shown, all.join("\n")) ? all : [];
+}
+/** Whether the user wasn't told this yet, by what it is about; it counts as told from now on, unless that can't be kept. */
+function isNews(home: string, about: string, words: string): boolean {
+  const file = join(home, ".jharness", `${NAME}-notified.json`), now = sum(words);
+  let told: Fields = {};
+  try { told = parseObject(readText(file)); } catch { /* nothing told yet */ }
+  if (Object.hasOwn(told, about) ? told[about] === now : words === "") return false;
+  try { writeFileSync(file, write({ ...told, [about]: now }) + "\n", { mode: 0o600 }); } catch { /* told again next time */ }
+  return true;
 }
 function newIn(old: string): string {
   const had = new Set(old.split("\n")), added = text.split("\n").filter(l => l !== "" && !l.startsWith("#") && !had.has(l));
   return added.length === 0 ? "" : ` (new: ${added.join(", ")})`;
-}
-function toldOf(file: string): unknown {
-  try { return parseObject(readText(file))["text"]; }
-  catch { return null; }
 }

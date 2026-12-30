@@ -60,7 +60,7 @@ import { MountStore, tooWide } from "./mountstore.ts";
 import { Opening } from "./opening.ts";
 import { PlanState } from "./planstate.ts";
 import { plugins } from "./pluginrunner.ts";
-import { Protection, tellsOfRefusals } from "./protection.ts";
+import { Protection } from "./protection.ts";
 import { cantWork, instructionsEvent, Session } from "./session.ts";
 import { forges, gitTokens, mcpSecrets, reviewerKey, startProxy, tellShortSecrets } from "./sessionnetwork.ts";
 import type { PluginsFactory, SubagentsFactory } from "./sessionparts.ts";
@@ -275,7 +275,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
     return wide === null;
   });
   const files = new FilePolicy(ws, { mounts, list: protection, home, linked: sandboxPolicy.linked });
-  files.onRefuse = tellsOfRefusals(notice);
+  files.onRefuse = protection.refused;
   files.linked.onHide = tellsOfLinks(workspace, notice);
   builds.useDenyList(protection, files.linked);
   const search = makeSearch(ws, runner, settings.timeouts, protection, () => files.mounts, { places: () => files.hiddenPlaces(),

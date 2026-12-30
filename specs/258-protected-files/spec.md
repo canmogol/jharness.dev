@@ -27,13 +27,14 @@ The built-in deny list has `.env.*`, so the agent can't write `.env.example`, a 
 
 ## Design
 
-**The file.** One glob a line. `#` at the start of a line begins a comment, blank lines count for nothing, and spaces around a line don't count. `!` at the start opens again. `\#` and `\!` stand for a name that begins so. A `#` after a space inside a line is refused: `*.pem # keys` would protect nothing without a word.
+**The file.** One glob a line. `#` at the start of a line begins a comment, blank lines count for nothing, and spaces around a line don't count. `!` at the start opens again. `\#` and `\!` stand for a name that begins so. A `#` after a space inside a line is refused: `*.pem # keys` would protect nothing without a word. A file has 1,000 globs at most: each path is matched against all of them.
 
 **What decides.** From the top of the workspace down, each folder of a path and then the path itself is asked:
 
-1. What is fixed or named by `files.deny` is denied.
+1. What is fixed or named by `files.deny` is denied. It is asked once, and that is the end.
 2. Else the last line that matches it decides, the project's file after the general one.
 3. What is denied is denied with everything in it, so an exception opens nothing inside a folder that is denied as a whole, as in `.gitignore`.
+4. A name with a `\` in it, as an archive from Windows leaves behind, is denied where any reading of it is: as one name, or as the path it was there.
 
 **How lines are read.** One that protects: as `files.deny`, in any case and spelling (D-255, D-317). One that opens gives something back, so it matches as it is written only, and keeps case on Linux:
 
@@ -57,8 +58,9 @@ The built-in deny list has `.env.*`, so the agent can't write `.env.example`, a 
 **What the user hears**
 
 - After each reload one line: how many patterns from which file, with the project's path also when there is no file yet.
-- When a file call is refused, once for each line: which line of which file did it, and how to open a file there. No path is named, so the log tells nothing new.
-- At the start, once for each text of the file: which shipped lines an edited file lacks. And, when it applies: that an unedited file was updated; that an exception opens nothing, and why.
+- When a file call is refused, once for each line by what it says, and anew after a reload that changed the list: which line of which file did it, and how to open a file there, or a part of the folder that it protects. No path is named, so the log tells nothing new.
+- At the start, once for each text of the file: which shipped lines an edited file lacks. And, when it applies, that an unedited file was updated.
+- At the start once for the same words, and at each reload: which of the exceptions that the user wrote open nothing, and why; also a plain name that stands above the line which protects it.
 
 **What the agent hears.** A refusal as today, and for a file that a line protects also that the user can open it in `~/.jharness/protected-files`. After a reload that changed something, with the next message: that the list changed, not what is on it.
 

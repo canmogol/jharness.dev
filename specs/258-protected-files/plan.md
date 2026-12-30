@@ -21,7 +21,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-30
 | --- | --- |
 | The shipped text, its earlier sums | New, `assets/protected-files`, `assets/protected-files-shipped.txt` |
 | Reading the lines, the two files, writing and updating the shipped one, what the start tells | New, `src/security/protectedfiles.ts` |
-| Order and exceptions | `src/security/denylist.ts`: the list denies as before; only for what it denies, and only when there are exceptions, it then asks whether these open it. So a path that nothing denies costs what it did |
+| Order and exceptions | `src/security/denylist.ts`: the list denies as before; only for what it denies, and only when there are exceptions, it then asks whether these open it. So a path that nothing denies costs what it did. Two groups of globs: what no line opens is asked first and once, then what the lines protect; the exceptions together, and each line alone, only after that |
 | rg's exclusions without those that an exception may open | `ripgrepGlobs` |
 | One list for a session, replaced whole | `Current` (`denylist.ts`): the file policy, both searches, the tools' folder fields and the sandbox's policy hold it and ask for `now` each time; a walk keeps the list it began with |
 | Definitions | `src/agent/denieddefinitions.ts`: the user's lists with the lines; which file it was |
@@ -42,7 +42,9 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-30
 | A second JHarness, or the user's editor, writes while the start does | Written whole beside it and moved, under the folder's lock, only when there is none or an unedited one |
 | A reload during a walk or a call | Calls ask the list once each, a walk keeps the one it began with; what an old walk finds goes on the links' list only if the new list denies the link |
 | A definition that a project's exception opens is refused by its path in its folder | Asked with the path in the workspace too |
-| Steps for a project's globs are used up by the second question | The second question has the same meter; past it the answer is denied |
+| A project's slow globs hold the one thread | They are asked once for each question, before the lines; past their steps the answer is denied |
+| A name with a `\` is read in one way by calls and in another by the walk | Both readings are asked in one place, for all questions |
+| A list of thousands of lines holds up the first search | Each line is compiled once for all lists; at most 1,000 globs a file |
 
 ## Measured first (T001, 2026-12-30)
 
