@@ -1,5 +1,6 @@
 // Spec 255: the one check of what git and a server print, by the real file policy: the forms of a name, what isn't one, and whose line it is.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { rmSync } from "node:fs";
 import { GitOutputFilter } from "../../src/process/gitoutputfilter.ts";
 import { GitWords, type Git } from "../../src/process/gitwords.ts";
 import { MAX_LOOKS, MAX_STEPS, NameChecks } from "../../src/process/namechecks.ts";
@@ -228,6 +229,22 @@ describe("the work that a text can make", () => {
       // The second text has few names, and so many ways to read them that the steps run out.
       for (const much of [MUCH, `error: ${"x/ ".repeat(1300)}\ny\n`.repeat(80)])
         expect(await said(much + last, { deny: ["first*.odd"] }), last).not.toMatch(/first|customer/);
+  });
+  // Past the bounds every name counts as hidden, also the visible file whose name the first line of a longer one is.
+  test("nor when that first line is another file's name", async () => {
+    file(ws + "/first");
+    const list = "error: Your local changes to the following files would be overwritten by merge:\n\tfirst\ncustomer.odd\nPlease commit your changes or stash them before you merge.\nAborting\n";
+    const steps = `error: ${"x/ ".repeat(1300)}\ny\n`.repeat(80);
+    for (const much of ["", MUCH, steps]) expect(await said(much + list, { deny: ["first*.odd"] })).not.toContain("customer");
+    for (const last of [list, "error: cannot take first\ncustomer.odd\n", "remote: error: File first\nremote: customer.odd is 120.00 MB; this exceeds GitHub's file size limit of 100.00 MB\n"]) {
+      // The call's time ends once the last lines have been looked at.
+      const policy = policyFor(ws, home, ["first*.odd"]), deadline = performance.now() + 1500, slow = (p: string): boolean => {
+        if (p.includes("\n")) while (performance.now() < deadline) { /* it takes long */ }
+        return policy(p);
+      };
+      expect(await new GitWords({ ...git, deadline }, slow, ws, [URL]).message(MUCH + last), last).not.toContain("customer");
+    }
+    rmSync(ws + "/first");
   });
   test("asks twice about a name below the repository's top, and about as many names as at the top", async () => {
     for (const [at, times] of [[ws, 1], [dir(ws, "pkg"), 2]] as const) {

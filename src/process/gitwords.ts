@@ -227,7 +227,7 @@ function* inGroups({ lines, servers }: Words, group: (i: number, out: string[]) 
  * @param given names that the call gave: a message may keep them
  */
 function* withoutBrokenNames(words: Words, checks: NameChecks, names: Names, given: Given): Generator<void, Words> {
-  const { lines, servers } = words, hides = (p: string): boolean => checks.hides(p);
+  const { lines, servers } = words;
   /** A server words its messages as it likes, so there any quote that closes in one of the next lines holds a name. */
   const quotes = (i: number): boolean => {
     let open = i >= servers ? openQuote(lines[i]!, null) : null;
@@ -236,7 +236,7 @@ function* withoutBrokenNames(words: Words, checks: NameChecks, names: Names, giv
   };
   return yield* inGroups(words, function* (i, out) {
     const line = lines[i]!;
-    if (isListed(line)) return yield* listOf(lines, i, out, hides, names);
+    if (isListed(line)) return yield* listOf(lines, i, out, checks, names);
     if (MESSAGE.test(line) || quotes(i)) return yield* messageOf(lines, i, out, checks, names.there, given, !MESSAGE.test(line));
     out.push(line);
     return i + 1;
@@ -356,26 +356,28 @@ function* toAsk(text: string, hides: HidesPath, onDisk: (name: string) => boolea
  * One list of names, from line `at`; gives the line after it. A name ends where that of a file does. When several do, the longest hidden one counts, as the
  * others may be its parts. When git was asked, a name that is nowhere is a part of another, or git wrote '?' for a control character in it.
  */
-function* listOf(lines: readonly string[], at: number, out: string[], hides: HidesPath, { there, asked }: Names): Generator<void, number> {
+function* listOf(lines: readonly string[], at: number, out: string[], checks: NameChecks, { there, asked }: Names): Generator<void, number> {
   /** The entries: where each starts and ends, and whether it is hidden, or null for one that is nowhere. */
   const entries: { from: number; to: number; hidden: boolean | null }[] = [];
   let i = at;
   while (isListed(lines[i])) {
     let shown = -1, hidden = -1, name = lines[i]!.slice(1);
+    checks.missed = false;
     for (let j = i; ; name += "\n" + lines[j]!) {
       yield;
-      if (there(name)) { if (hides(name)) hidden = j; else if (shown < 0) shown = j; }
+      if (there(name)) { if (checks.hides(name)) hidden = j; else if (shown < 0) shown = j; }
       if (++j >= lines.length || j > i + MAX_BREAKS || name.length > MAX_NAME) break;
     }
     let to = hidden >= 0 ? hidden : shown >= 0 ? shown : i;
-    if (hidden < 0) while (goesOn(lines[to + 1])) to++;
+    // Past the bounds a name only counts as hidden, and may be the start of the one that is.
+    if (hidden < 0 || checks.missed) while (goesOn(lines[to + 1])) to++;
     const whole = to === hidden || to === shown;
     entries.push({ from: i, to, hidden: whole ? hidden >= 0 : null });
     i = to + 1;
   }
   for (const { from, to, hidden } of entries) {
     yield;
-    if (hidden ?? (asked || to - from > MAX_BREAKS || hides(lines.slice(from, to + 1).join("\n").slice(1)))) out.push(BROKEN_NAME);
+    if (hidden ?? (asked || to - from > MAX_BREAKS || checks.hides(lines.slice(from, to + 1).join("\n").slice(1)))) out.push(BROKEN_NAME);
     else out.push(...lines.slice(from, to + 1));
   }
   return i;
@@ -627,7 +629,7 @@ function* mentionsPlain(line: string, hides: HidesPath, given: Given, own: boole
   const triesFor = (text: string, known = knownIn(text, given)) => (from: number, to: number, name = text.slice(from, to)): boolean => {
     if (to <= known[from]!) return false;
     if (!work.spend(3 + (name.length >> 6))) return true;
-    return !tried.has(name) && filesNamed(tried.add(name) && name, work).some(hides);
+    return !tried.has(name) && (filesNamed(tried.add(name) && name, work).some(hides) || !work.spend(0));
   }, hidden = triesFor(line);
   for (const [quote, from, to] of quoted(line)) {
     yield;
