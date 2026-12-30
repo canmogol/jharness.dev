@@ -165,7 +165,8 @@ done
     const ask = new Asking("deny");
     await using s = await open({ settings: '{"permissions": {"mode": "auto"}, "reviewer": {"enabled": false, "model": "local"}}', prompter: ask.prompter,
       replies: [write("a.txt"), "1", write("b.txt"), "2"] });
-    s.session.switchReviewer(true);
+    file(join(s.home, ".jharness/network.rules"), "no such line\n");
+    expect(s.session.switchReviewer(true), "it needs no rule of the proxy's").toBe("started");
     expect(s.session.reviewerLine).toContain("Laya is not downloaded");
     await s.turn("Write a.txt");
     s.session.switchReviewer(false);

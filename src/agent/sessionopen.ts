@@ -286,8 +286,8 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   const gate = o.gate ?? permissions!;
   const reviewing = new ReviewerSwitch({ permissions, settings: settings.reviewer, publish, start: () => {
     const now = { reviewer: { ...settings.reviewer, enabled: true }, models: settings.models }, token = reviewerKey(now, secrets);
-    // Spec 257: one that the settings disable, which /reviewer on starts. Its server is allowed first.
-    if (!reviewer.enabled) {
+    // Spec 257: a server's that the settings disable and /reviewer on starts. It is allowed first.
+    if (!reviewer.enabled && reviewer.url !== null) {
       bodies.secrets([token]);
       reviewer = now.reviewer;
       try { proxy.reload(); } catch (e) { reviewer = settings.reviewer; throw e; }

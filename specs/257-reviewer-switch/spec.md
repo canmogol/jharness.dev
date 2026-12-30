@@ -1,6 +1,6 @@
 # Spec 257 — `/reviewer on|off`
 
-Status: In progress · Phase: Bun · Created: 2026-12-30
+Status: Done · Phase: Bun · Created: 2026-12-30
 
 ## Summary
 

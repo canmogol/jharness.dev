@@ -7,4 +7,4 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-30
 - [x] T003 `on` starts the reviewer that the settings name (AC-06)
 - [x] T004 The command, its answers, help, Tab, `/reviewer`'s state, the browser view (AC-07, AC-08, AC-10)
 - [x] T005 Guide, `docs/local-reviewer.md`, roadmap, Q297 (AC-10)
-- [ ] T006 Planted faults, code checks, the whole suite
+- [x] T006 Planted faults, code checks, the whole suite

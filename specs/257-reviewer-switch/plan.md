@@ -1,6 +1,6 @@
 # Plan 257 — `/reviewer on|off`
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-30
+Spec: `spec.md` · Status: Done · Created: 2026-12-30
 
 ## Constitution check
 
@@ -23,7 +23,7 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-30
 | Whether the model scores: a field that `decide` reads once for each change, before it asks | `src/security/permissions.ts` |
 | The switch, and starting a reviewer that the settings name | `src/agent/sessionreviewer.ts`: `ReviewerSwitch`; the opening uses the same start |
 | Each agent's latest request, kept from the session's first turn on | `src/net/decisionreviewer.ts`: `requestsOf`, handed to the reviewer |
-| The proxy's rule for the server | `src/agent/sessionnetwork.ts`: `startProxy` asks for the reviewer's settings at each load of the rules |
+| The proxy's rule for the server; none is needed for the local one | `src/agent/sessionnetwork.ts`: `startProxy` asks for the reviewer's settings at each load of the rules |
 | The command, its help and Tab | `src/cli/commands.ts`, `helptext.ts`, `completion.ts`, `reviewerstatus.ts` |
 | Events | `src/events/eventtypes.ts`, `eventlevel.ts`, `contracts/events/events.schema.json`, `assets/web/app.js` |
 
