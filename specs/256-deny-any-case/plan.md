@@ -38,15 +38,15 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-30
 | A project's 500 globs run out of steps, and everything is denied | Steps measured before and after |
 | A tracked `.Env` that git names in another case than the disk | git's own listing gives the exact name for its exclusions |
 
-## Measured first (2026-12-30, Linux server)
+## Measured (2026-12-30, Linux server)
 
-| What | Case kept | Any case, before this spec's short cuts |
-| --- | --- | --- |
-| Deny list, 20,000 ASCII names | 22 ms | 78 ms |
-| 100,000 | 99 ms | 406 ms |
-| 20,000 names with an umlaut | 20 ms | 288 ms |
-| 500 project globs, 2,000 names | 99 ms | 251 ms |
-| Walk for a process, 20,000 and 100,000 files | 57 and 310 ms | |
-| A session opens in 20,000 files | 88 ms | |
-| `rg` over 100,000 matching files in `Data/`, `data` on the list | | 11.2 s; 0.02 s when the case agrees |
-| `rg` lists 100,000 files, nine globs with `-g` and with `--iglob` | 390 ms | 340 ms |
+| What | Before: case kept | Any case, without the short cuts | After |
+| --- | --- | --- | --- |
+| Deny list, 20,000 ASCII names | 22 ms | 78 ms | 26 ms |
+| 100,000 | 99 ms | 406 ms | 125 ms |
+| 20,000 names with an umlaut | 20 ms | 288 ms | 230 ms |
+| 500 project globs, 2,000 names | 99 ms | 251 ms | 98 ms |
+| Walk for a process, 20,000 and 100,000 files | 57 and 310 ms | | 67 and 303 ms |
+| A session opens in 20,000 files | 88 ms | | 83 to 98 ms |
+| `rg` over 100,000 matching files in `Data/`, `data` on the list | | 11.2 s; 0.02 s when the case agrees | 0.02 s |
+| `rg` lists 100,000 files, nine globs with `-g` and with `--iglob` | 390 ms | | 340 ms |

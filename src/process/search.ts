@@ -84,8 +84,8 @@ export const BLOCKED: ReadonlySet<string> = new Set(["--pre", "--pre-glob", "-z"
 
 /**
  * Spec 179 (D-215): rg sees the workspace as git does, without spec 177's walk for deny-listed files (the home list stays hidden). The deny list reaches it as
- * `--iglob !GLOB` exclusions, which rg applies after every -g, so after the agent's glob, and over ignore files; the folder it searches has passed the file policy; and the api drops
- * every result that the file policy hides before the agent sees it.
+ * `--iglob !GLOB` exclusions, which rg applies after every -g, so after the agent's glob, and over ignore files; the folder it searches has passed the
+ * file policy; and the api drops every result that the file policy hides before the agent sees it.
  */
 export const GRANTS: Grants = { ...NO_GRANTS, reads: DENIED_FILES };
 /**

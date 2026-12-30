@@ -21,7 +21,7 @@ export const BUILT_IN: readonly string[] =
  * workspace: builds and package managers delete and recreate them.
  */
 export const BUILD_FOLDERS: readonly string[] = ["node_modules", "target"];
-/** Whether a list that gives something back ignores case: on macOS, whose file system does. Elsewhere .ENV is another file than the .env that a tool may read. */
+/** Whether a list that gives something back ignores case: on macOS, whose file system does. Elsewhere .ENV is another file than .env. */
 export const READS_IGNORE_CASE = process.platform === "darwin";
 
 /**
@@ -101,7 +101,10 @@ function foldGlob(glob: string): string {
 const plainI = (s: string): string => s.replace(/[\u0130\u0131]/g, "i");
 /** The same of a glob, but for its classes, where it would move the end of a range: a Pattern that ignores case has an i there for all of them. */
 const plainIs = (glob: string): string => glob.replace(/\\[^]|\[[^\]]*\]|[\u0130\u0131]/g, m => m.startsWith("[") ? m : plainI(m));
-/** One text for globs that a Pattern which ignores case reads alike. The range of a class can hold others when its ends change case, so such a glob is like no other. */
+/**
+ * One text for globs that a Pattern which ignores case reads alike. The range of a class can hold others when its ends change case,
+ * so such a glob is like no other.
+ */
 const sameInAnyCase = (glob: string): string => /\[[^\]]*-/.test(glob) ? glob : canonical(glob);
 function any(patterns: readonly Pattern[], forms: readonly string[], steps: Steps | null): boolean {
   for (const m of patterns) for (const f of forms) if (m.matches(f, steps)) return true;
@@ -171,7 +174,8 @@ export class DenyList {
   #byPathWithContents: readonly Pattern[] | null = null;
   readonly #asWritten: { readonly parts: readonly Part[]; readonly bounded: boolean }[] = [];
 
-  constructor(extra: readonly string[], { builtIn = true, reading = "denied", ignoreCase = reading === "denied" || READS_IGNORE_CASE, bounded = [], onSpent }: Options = {}) {
+  constructor(extra: readonly string[], options: Options = {}) {
+    const { builtIn = true, reading = "denied", ignoreCase = reading === "denied" || READS_IGNORE_CASE, bounded = [], onSpent } = options;
     this.#onSpent = onSpent;
     this.#bounded = new Set(bounded);
     this.#ignoreCase = ignoreCase;
