@@ -40,6 +40,7 @@ import { foregroundRunning, running } from "./talking.ts";
 import { escape } from "./terminalsafe.ts";
 import { bodiesLine, count, cut, type Tui } from "./tui.ts";
 import { Usage, usageNotes, usageTable } from "./usage.ts";
+import { cutTo, width } from "./width.ts";
 
 /** The most that /copy sends; terminals have a limit of their own. */
 const COPY_MAX_BYTES = 1_000_000;
@@ -97,6 +98,8 @@ export function folderInstructionsInfo(f: FolderInstructions | null, agent: stri
 }
 /** What a network rule does, in its role. */
 const ACTION: Readonly<Record<Action, "step" | "warning" | "error">> = { allow: "step", ask: "warning", deny: "error" };
+/** How a subagent's status looks in /agents; one that isn't here failed, as on the browser's cards. */
+const STATUS: Readonly<Record<string, "step" | "warn" | "dim">> = { running: "step", waiting: "warn", done: "dim", stopped: "dim", interrupted: "dim" };
 /** What became of a plugin's call. */
 const outcome = (status: string): Piece => status === "ok" ? ["step", status] : ["error", "denied", "blocked"].includes(status) ? ["error", status] : status;
 const lowContrast = (t: Theme): string => t.textContrast < AA ? ` · text ${t.textContrast.toFixed(1)}:1 on its background, under WCAG AA's 4.5:1` : "";
@@ -333,8 +336,12 @@ export class Commands {
     const { tui } = this;
     let u: Usage;
     try { u = await Usage.ofLog(s.logPath); } catch (e) { this.#error("Can't read the session log: " + message(e)); return; }
-    if (u.total.requests === 0) { tui.say("No model requests yet."); return; }
-    tui.say(["Usage this session:", ...usageTable("AGENT", u.agents, u.total), ...usageNotes(u.total)].join("\n"));
+    if (u.total.requests === 0) { tui.dim("No model requests yet."); return; }
+    // The table's lines are safe to print and begin with the names, but for the one with the titles and the total's.
+    const { styler: st } = tui, names = [...u.agents.keys()].map(escape), [titles = "", ...rows] = usageTable("AGENT", u.agents, u.total);
+    for (const l of ["Usage this session:", titles]) tui.print(st.heading(l));
+    for (const [i, l] of rows.entries()) { const n = names[i]?.length ?? 0; tui.print((n > 0 ? st.code(l.slice(0, n)) : "") + l.slice(n)); }
+    for (const l of usageNotes(u.total)) tui.dim(l);
   }
   /** It only reads the log (spec 143) or switches the scores (spec 257), so it runs during a turn too. */
   async #reviewer(s: Session, arg: string): Promise<void> {
@@ -663,29 +670,39 @@ export class Commands {
   }
   async #agents(s: Session, all: readonly SubagentInfo[], name: string): Promise<void> {
     const { tui } = this;
-    if (name === "") {
-      if (all.length === 0) { tui.say("No subagents in this session."); return; }
-      const widths = [8, 11, 6, -5, 12, 12, 12, -6], before = widths.reduce((n, w) => n + Math.abs(w) + 2, 0), { columns } = tui.terminal,
-        room = columns > 0 ? Math.max(8, Math.min(60, columns - 1 - before)) : 60;
-      const row = (...c: string[]): string => widths.map((w, i) => w < 0 ? c[i]!.padStart(-w) : c[i]!.padEnd(w)).join("  ") +
-        "  " + c[8]!;
-      const short = (t: string, max: number): string => { const o = escape(oneLine(strip(t))); return o.length <= max ? o : o.slice(0, max - 1) + "…"; };
-      tui.print(row("NAME", "STATUS", "OPEN", "STEPS", "MODE", "AGENT", "MODEL", "TIME", "TASK"));
-      for (const a of all) tui.print(row(a.name, a.status + (a.background ? "" : "*"), openLabel(a), String(a.steps), a.mode, short(a.customAgent, 12),
-        short(a.model, 12),
-        Math.trunc(a.durationMs / 1000) + "s", short(a.task, room)));
-      tui.say("* ran in the foreground. /agents NAME shows one's events, /follow NAME watches one live, /stop NAME stops one, /close NAME closes an idle one.");
-      return;
-    }
+    if (name === "") { this.#agentRows(all); return; }
     if (!all.some(a => a.name === name)) {
-      this.#one(`No subagent ${name} in this session.${all.length === 0 ? "" : ` Subagents: ${all.map(a => a.name).join(", ")}.`}`); return; }
+      this.#error(`No subagent ${name} in this session.${all.length === 0 ? "" : ` Subagents: ${all.map(a => a.name).join(", ")}.`}`); return; }
     const last: Fields[] = [];
     let n = 0;
     try { await eachEvent(s.logPath, e => { if (e["agent"] === name) { n++; last.push(e); if (last.length > 20) last.shift(); } }); }
     catch (e) { this.#error(`cannot read ${s.logPath}: ${message(e)}`); return; }
-    tui.say(`Last ${last.length} of ${n} events of ${name} (jharness log --agent ${name} shows all):`);
+    this.#line(["heading", `Last ${last.length} of ${n} events of `], ["code", name], ["dim", " ("], ["code", "jharness log --agent " + name], ["dim", " shows all)"],
+      ["heading", ":"]);
     const f = new LogFormat({ color: tui.styler.color });
     for (const e of last) tui.print(f.line(e));
+  }
+  /** The task takes the room that its row leaves of the window. */
+  #agentRows(all: readonly SubagentInfo[]): void {
+    const { tui } = this, { styler: st, terminal: { columns, grouping } } = tui;
+    if (all.length === 0) { tui.dim("No subagents in this session."); return; }
+    const plain = (t: string): string => t, safe = (t: string): string => escape(oneLine(strip(t))),
+      short = (t: string): string => { const o = safe(t); return o.length <= 12 ? o : o.slice(0, 11) + "…"; };
+    /** Padded by its text, so that a color takes no room; a negative width sets it to the right. */
+    const row = (cells: readonly string[], paint: readonly ((t: string) => string)[] = []): string => [8, 11, 6, -5, 12, 12, 12, -6].map((w, i) => {
+      const t = cells[i]!, gap = " ".repeat(Math.max(0, Math.abs(w) - t.length)), painted = (paint[i] ?? plain)(t);
+      return (w < 0 ? gap + painted : painted + gap) + "  ";
+    }).join("");
+    tui.print(st.heading(row(["NAME", "STATUS", "OPEN", "STEPS", "MODE", "AGENT", "MODEL", "TIME"]) + "TASK"));
+    for (const a of all) {
+      const cells = [a.name, a.status + (a.background ? "" : "*"), openLabel(a), String(a.steps), a.mode, short(a.customAgent), short(a.model),
+        Math.trunc(a.durationMs / 1000) + "s"];
+      const room = columns > 0 ? Math.max(8, columns - 1 - width(row(cells), grouping)) : 60, task = safe(a.task);
+      tui.print(row(cells, [t => st.code(t), t => st[STATUS[a.status] ?? "error"](t), t => st.dim(t)]) +
+        (width(task, grouping) <= room ? task : cutTo(task, room - 1, grouping) + "…"));
+    }
+    this.#line(["dim", "* ran in the foreground. "], ["code", "/agents NAME"], ["dim", " shows one's events, "], ["code", "/follow NAME"], ["dim", " watches one live, "],
+      ["code", "/stop NAME"], ["dim", " stops one, "], ["code", "/close NAME"], ["dim", " closes an idle one."]);
   }
   async #stop(s: Session, name: string): Promise<void> {
     const { tui } = this, now = (): string => (s.subagents?.running() ?? []).join(", ") || "none";

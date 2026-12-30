@@ -1,19 +1,21 @@
-// The colors of /checks, /lsp, /network, /plugins, /processes, /reviewer and /view (spec 243): each state in its role, in every form of each command; the same
+// The colors of /agents and /usage (spec 259), and of /checks, /lsp, /network, /plugins, /processes, /reviewer and /view (spec 243): each state in its role, in every form of each command; the same
 // words and line breaks without color; and nothing from outside that can take a state's color.
 import { afterEach, describe, expect, test } from "bun:test";
 import { symlinkSync } from "node:fs";
 import { join } from "node:path";
-import type { PluginInfo, SessionPlugins } from "../../src/agent/sessionparts.ts";
+import type { Session } from "../../src/agent/session.ts";
+import type { PluginInfo, SessionPlugins, SubagentInfo } from "../../src/agent/sessionparts.ts";
 import { pieces } from "../../src/cli/commandstyle.ts";
 import { ReviewerStatus } from "../../src/cli/reviewerstatus.ts";
 import type { Viewer } from "../../src/cli/seams.ts";
 import { Styler } from "../../src/cli/styler.ts";
-import { withoutColors } from "../../src/cli/width.ts";
+import { GROUPED, width, withoutColors } from "../../src/cli/width.ts";
 import * as Themes from "../../src/config/themes.ts";
 import type { Fields } from "../../src/events/json.ts";
 import { words, type Line } from "../../src/events/pieces.ts";
 import { js, type Setup } from "../agent/opened.ts";
 import { cleanUp, dir, file } from "../support/help.ts";
+import { AGENTS, HOSTILE, LONG } from "./agentrows.ts";
 import { HOLD, Ui, type Key, type UiOptions } from "./ui.ts";
 
 afterEach(cleanUp);
@@ -25,14 +27,19 @@ const painted = (sc: string, all: Partial<Record<Role, readonly string[]>>): voi
   for (const [role, texts] of Object.entries(all)) for (const t of texts) expect(shown(sc), role).toContain(shown(C[role as Role] + t + RESET));
 };
 const SETTINGS = { ui: { theme: "dracula" }, permissions: { mode: "auto" } };
-interface How extends Setup, Pick<UiOptions, "columns" | "viewer"> { readonly plugged?: Partial<SessionPlugins>; readonly more?: Fields }
+interface How extends Setup, Pick<UiOptions, "columns" | "viewer"> { readonly plugged?: Partial<SessionPlugins>;
+  readonly agents?: readonly SubagentInfo[]; readonly more?: Fields;
+  /** Before anything is typed. */
+  readonly first?: (s: Session) => void }
 /** What a live terminal gets for these inputs, each typed once the one before is done. */
-async function run(input: readonly string[], { columns = 600, viewer, plugged, more = {}, color = true, ...setup }: How & { readonly color?: boolean } = {}):
+async function run(input: readonly string[], { columns = 600, viewer, plugged, agents, first, more = {}, color = true, ...setup }: How & { readonly color?: boolean } = {}):
   Promise<string> {
   const keys: Key[] = input.flatMap((i): Key[] => [i + "\r", () => settled()]), env: Record<string, string> = { COLORTERM: "truecolor",
     ...color ? {} : { NO_COLOR: "1" } };
   const u: Ui = new Ui({ keys: [...keys, "/exit\r"], columns, env: n => env[n], ...viewer && { viewer } }), settled = u.settled();
   return u.run({ settings: JSON.stringify({ ...SETTINGS, ...more }), ...setup }, { before: ({ session }) => {
+    first?.(session);
+    if (agents) session.subagents!.list = () => [...agents];
     if (plugged) session.plugins = { list: () => [], errors: new Map(), pending: async () => [], reload: async () => [], pick: () => null, toggle: () => {},
       awaitIdle: async () => true, close: async () => {}, held: () => [], owns: () => false, ...plugged } as SessionPlugins;
   } });
@@ -56,6 +63,89 @@ const CHECKS = { checks: { afterEdit: [{ tool: "gitv", op: "version", paths: ["*
   maxContinues: 0 } };
 const EDITS = [js("api.writeFile('a.txt', 'new')"), "Done."];
 const USAGE = "Usage: ";
+
+/** The rows of /agents, with their colors. */
+const agentRows = (sc: string): string[] => sc.replace(HOLD, "").replaceAll("\r", "").split("\n").map(l => l.slice(Math.max(0, l.indexOf(C.code + "sub-"))))
+  .filter(l => l.startsWith(C.code + "sub-") && /\d+s {2}/.test(withoutColors(l)));
+describe("/agents", () => {
+  const ROLES: Record<string, Role> = { running: "step", waiting: "warning", done: "dim", "done*": "dim", stopped: "dim", interrupted: "dim", "error*": "error", no_action: "error",
+    "max_steps*": "error" };
+  test("each status has its color, and the rest theirs", async () => {
+    const sc = await run(["/agents", "/agents sub-1", "/agents sub-99"], { agents: AGENTS }), rows = agentRows(sc);
+    expect(rows).toHaveLength(AGENTS.length);
+    for (const [i, a] of AGENTS.entries()) {
+      const status = a.status + (a.background ? "" : "*"), open = a.status === "running" || a.status === "waiting" ? "" : a.open ? "idle" : "closed";
+      expect(shown(rows[i]!)).toStartWith(shown(`${C.code}${a.name}${RESET}${" ".repeat(10 - a.name.length)}${C[ROLES[status]!]}${status}${RESET}` +
+        `${" ".repeat(13 - status.length)}${open === "" ? "" : C.dim + open + RESET}${" ".repeat(8 - open.length)}${String(a.steps).padStart(5)}  ${a.mode}`));
+    }
+    painted(sc, { heading: ["NAME      STATUS       OPEN    STEPS  MODE          AGENT         MODEL           TIME  TASK", "Last 0 of 0 events of ", ":"],
+      code: ["/agents NAME", "/follow NAME", "/stop NAME", "/close NAME", "sub-1", "jharness log --agent sub-1"],
+      dim: ["* ran in the foreground. ", " shows one's events, ", " watches one live, ", " stops one, ", " closes an idle one.", " shows all)"],
+      error: ["No subagent sub-99 in this session. Subagents: " + AGENTS.map(a => a.name).join(", ") + "."] });
+    painted(await run(["/agents"]), { dim: ["No subagents in this session."] });
+  });
+  test("a status that isn't known counts as failed, and what comes from outside has no color", async () => {
+    const sc = await run(["/agents"], { agents: [{ ...AGENTS[0]!, status: "lost" }, AGENTS.at(-1)!] }), rows = agentRows(sc);
+    painted(sc, { error: ["lost"] });
+    expect(sc).not.toContain("\u202e");
+    expect(shown(rows[1]!), "plain to its end").toEndWith("ask           a-very-long…  a-very-long…     10s  \\e[31m\\u202e error running");
+    expect(HOSTILE).toContain("\x1b");
+  });
+  test("a task gets the room that the row leaves, and is whole where it fits", async () => {
+    const wide = "\u4f60\u597d ".repeat(30).trim(), agents = [AGENTS[4]!, { ...AGENTS[4]!, task: wide }, { ...AGENTS[4]!, steps: 1_234_567 }, AGENTS[2]!];
+    for (const columns of [100, 200, 250, 600]) {
+      const rows = agentRows(await run(["/agents"], { agents, columns })).map(withoutColors), [long, chinese, more, short] = rows;
+      expect(rows, String(columns)).toHaveLength(4);
+      const at = short!.indexOf("task 3");
+      expect(long!.slice(at)).toBe(LONG.length <= columns - 1 - at ? LONG : LONG.slice(0, columns - 2 - at) + "…");
+      // Two columns for each letter: at 200 it would fit by its letters alone.
+      if (columns >= 250) expect(chinese).toEndWith(wide); else expect(width(chinese!, GROUPED)).toBeWithin(columns - 3, columns);
+      expect(more!.length).toBe(Math.min(columns - 1, at + 2 + LONG.length));
+      expect(short!.slice(at)).toBe("task 3");
+    }
+  }, 30_000);
+  test("a wide model's name takes from the task's room, and a narrow window leaves the task 8 columns", async () => {
+    const agents = [{ ...AGENTS[4]!, model: "\u6a21\u578b".repeat(6) }, AGENTS[4]!], [wide, plain] = agentRows(await run(["/agents"], { agents, columns: 200 })).map(withoutColors);
+    expect([wide, plain].map(r => width(r!, GROUPED))).toEqual([199, 199]);
+    const narrow = said(await run(["/agents"], { agents: [AGENTS[4]!], columns: 80 }), "sub-5", "Read").join(" ");
+    expect(narrow, "wrapped at a word").toEndWith(" " + LONG.slice(0, 7) + "…");
+  });
+});
+
+describe("/usage", () => {
+  const replies = [{ reply: js("api.spawnAgent('one')"), inputTokens: 1000, outputTokens: 100 }, "One done.", "Done."];
+  test("titles, names and notes; the numbers and the total are plain", async () => {
+    const sc = await run(["/usage", "go", "/usage"], { replies });
+    painted(sc, { heading: ["Usage this session:", "AGENT  REQUESTS  INPUT  OUTPUT  CACHE-READ  CACHE-WRITE  COST"], code: ["main", "sub-1"],
+      dim: ["No model requests yet.", "INPUT is the whole prompt, cached tokens included.",
+        '3 requests have no price: set "price" in their model profiles, in US dollars per million tokens.'] });
+    for (const row of [`${C.code}main${RESET}   2         1,000`, `${C.code}sub-1${RESET}  1         0`])
+      expect(shown(sc)).toContain(shown(row));
+    expect(said(sc, "total")).toEqual(["total  3         1,000  100     0           0            -"]);
+    for (const code of Object.values(C)) if (typeof code === "string") expect(sc).not.toContain(code + "total");
+  });
+  test("an agent's name is escaped, and in one color to its end", async () => {
+    const sc = await run(["/usage"], { first: s => { s.bus.publish({ agent: HOSTILE, turn: 1 }, "model.completed",
+      { provider: "replay", model: "m", text: "", stopReason: "end", inputTokens: 5, outputTokens: 1 }); } });
+    painted(sc, { code: ["\\e[31m\\u202e error"] });
+    expect(sc).not.toContain("\u202e");
+  });
+});
+
+describe("/agents and /usage without color", () => {
+  test("the words and lines are the same, in a wide and a narrow window", async () => {
+    const replies = [js("api.spawnAgent('one')"), "One done.", "Done."];
+    for (const columns of [600, 120, 70]) {
+      const both = async (color: boolean): Promise<string> => await run(["/agents", "/agents sub-1", "/agents sub-99"], { agents: AGENTS, columns, color }) +
+        await run(["/usage", "go", "/usage"], { replies, columns, color }), [colored, plain] = [await both(true), await both(false)];
+      for (const [, code] of plain.matchAll(/\x1b\[([0-9;]*)m/g)) expect(["", "0"], "a color with NO_COLOR").toContain(code!);
+      const starts = ["NAME", "sub-", "* ran", "Last ", "No ", "Usage", "AGENT", "main ", "total", "INPUT", "3 requests", "a-very", "task", "TIME", "closes", "closing", "opus"],
+        lines = said(plain, ...starts);
+      expect(lines.length).toBeGreaterThan(20);
+      expect(said(colored, ...starts)).toEqual(lines);
+    }
+  }, 60_000);
+});
 
 describe("/checks", () => {
   test("each result has its color, and a check's name has none of theirs", async () => {

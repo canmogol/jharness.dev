@@ -1,0 +1,20 @@
+NAME      STATUS       OPEN    STEPS  MODE          AGENT         MODEL           TIME  TASK
+sub-1     running                  1  ask           default       opus              1s  count the files
+sub-2     waiting                  2  accept-edits  default       opus              2s  task 2
+sub-3     done         idle        3  ask           default       opus              3s  task 3
+sub-4     done*        closed      4  ask           default       opus              4s  task 4
+sub-5     stopped      idle        5  ask           default       opus              5s  Read each file of the project, say what it does in one line…
+sub-6     interrupted  idle        6  ask           default       opus              6s  task 6
+sub-7     error*       idle        7  ask           default       opus              7s  task 7
+sub-8     no_action    idle        8  ask           default       opus              8s  task 8
+sub-9     max_steps*   closed      9  ask           default       opus              9s  task 9
+sub-10    done         idle    1234567  ask           a-very-long…  a-very-long…     10s  \e[31m\u202e error running
+* ran in the foreground. /agents NAME shows one's events, /follow NAME watches one live, /stop NAME stops one, /close NAME closes an idle one.
+---
+Last 0 of 0 events of sub-1 (jharness log --agent sub-1 shows all):
+---
+No subagent sub-99 in this session. Subagents: sub-1, sub-2, sub-3, sub-4, sub-5, sub-6, sub-7, sub-8, sub-9, sub-10.
+---
+No subagents in this session.
+---
+No subagent sub-1 in this session.
