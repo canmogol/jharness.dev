@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { accessSync, chmodSync, constants, existsSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import type { Fields } from "../../src/events/json.ts";
 import { atOnce } from "../../src/events/slices.ts";
-import { mentions } from "../../src/process/gitoutputfilter.ts";
+import { mentions } from "../../src/process/gitwords.ts";
 import type { GitOperations, Undo } from "../../src/process/gitoperations.ts";
 import { groups, shownArguments } from "../../src/process/gitworkfiles.ts";
 import { MAX, NestedRepositories, Tokens } from "../../src/process/nestedrepositories.ts";

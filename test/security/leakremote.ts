@@ -129,6 +129,20 @@ export async function remote(): Promise<Result> {
       const r = await runJs(engine, `${PRELUDE}t(() => api.git(${write(request)}));\nend()`, { ...services, git: late });
       scene.answers(now, r.value ?? r.error ?? "", "NONE", false);
     }
+    // A server that fails says why in words of its own, and a remote can be a folder of the user's.
+    srv.failure = `cannot read ${like("built-in *.key")}?\nOn branch ${like("name with a space")}\n[main 1a2b3c4] \`${like("name with an accent")}\`\nask the owner\n`;
+    await row("git fetch, failed", { op: "fetch" }, () => true, "remote: ask the owner");
+    srv.failure = null;
+    sh(ws, "config", "remote.other.url", join(ws, like("built-in *.key")));
+    for (const request of [{ op: "fetch" }, { op: "push" }, { op: "pull" }, { op: "pr", title: "t", base: "x" }, { op: "prList" }, { op: "prView", number: 1 }]) {
+      now = `git ${request.op}, refused for its remote`;
+      rows.set(now, rowOf(now, [], ["<<END>>"]));
+      scene.ran.add(now);
+      const r = await runJs(engine, `${PRELUDE}t(() => api.git(${write({ ...request, remote: "other" })}));\nend()`, services);
+      if (!r.value?.includes("is a place hidden from the agent; ")) throw new Error(`${now}: ${r.value ?? r.error}`);
+      scene.answers(now, r.value, "NONE", false);
+      scene.add(output(now, "MODEL", "<<END>>", "NONE"));
+    }
     await row("git fetch", { op: "fetch" }, () => true, "origin/main");
     await row("git pull", { op: "pull" }, () => existsSync(join(ws, name)));
     await row("git clone", { op: "clone", url: srv.url(), dir: "cloned" }, () => existsSync(join(ws, "cloned", name)));

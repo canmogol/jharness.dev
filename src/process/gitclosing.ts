@@ -2,6 +2,7 @@
 // gitswitch.ts note here what the call is about to do; what became of it is then read from the repository, never told from how git ended. The lines hold
 // counts, branches, commits, the clone's folder and the lock's path only, so they name no file that is hidden from the agent.
 import * as F from "../events/files.ts";
+import { SOMEWHERE_HIDDEN } from "./gitwords.ts";
 import { clean, count } from "./gitworkfiles.ts";
 import { killed } from "./operationexception.ts";
 import type { ProcessResult } from "./runner.ts";
@@ -118,7 +119,8 @@ function firstLine(text: string): string {
   return "";
 }
 
-const lockLine = (lock: string, reader: Reader): string => `${clean(lock, 4096)} is there: another git is running, or one that was stopped left it. Git can't`
+const lockLine = (lock: string, reader: Reader, hidden: boolean): string =>
+  `${reader === "agent" && hidden ? "A lock of git's in " + SOMEWHERE_HIDDEN : clean(lock, 4096)} is there: another git is running, or one that was stopped left it. Git can't`
   + ` change files or commit until it is gone. JHarness doesn't delete it; ${reader === "user" ? "you" : "the user"} may, once no git runs.`;
 
 const CLONED: Readonly<Record<Clone, string>> = {
@@ -139,6 +141,7 @@ const CLONED_FOR_USER: Readonly<Record<Clone, string>> = {
 
 export class GitClosing {
   readonly #op: string;
+  readonly #hides: (path: string) => boolean;
   #repository: Repository;
   #ms: number;
   #writes = false;
@@ -168,7 +171,9 @@ export class GitClosing {
   readonly #notes: string[] = [];
   #after: Promise<Head | null> | null = null;
 
-  constructor(op: string, ms: number, repository: Repository) {
+  /** @param hides whether a path names a file hidden from the agent */
+  constructor(op: string, ms: number, repository: Repository, hides: (path: string) => boolean) {
+    this.#hides = hides;
     this.#op = op;
     this.#ms = ms;
     this.#repository = repository;
@@ -234,7 +239,7 @@ export class GitClosing {
     this.#after = this.#ours = null;
     const stands = await this.#stands?.(now) ?? "", begun = this.#begun, lock = begun && this.#writes ? await now.lock() : null;
     const left = async (reader: Reader, whole = true): Promise<string> => [begun ? await this.#state(reader, whole) : this.#fetching ? ONLY_FETCHED : "", stands,
-      lock === null ? "" : lockLine(lock, reader)].filter(s => s !== "").join(" ") || (whole && !begun && CHANGING.includes(this.#op) ? "Nothing was changed." : "");
+      lock === null ? "" : lockLine(lock, reader, this.#hides(lock))].filter(s => s !== "").join(" ") || (whole && !begun && CHANGING.includes(this.#op) ? "Nothing was changed." : "");
     const user = await left("user", false), later = await left("user");
     return { op: this.#op, stopped: true, files: begun && this.#changesFiles, user, agent: await left("agent"), ...later !== user && { later } };
   }
@@ -286,7 +291,7 @@ export class GitClosing {
     else if (this.#writes && killed(r) || this.inDoubt(r) || r.exitCode !== 0 && this.#fromElsewhere && onBranch(await this.head(), this.#branch!))
       said.push(await this.#state("agent"));
     const line = [...said, ...this.#notes].filter(s => s !== "").join(" "), lock = this.#writes && r.exitCode !== 0 ? await this.#repository.lock() : null;
-    return (line === "" ? "" : line + "\n") + (lock === null ? "" : lockLine(lock, "agent") + "\n");
+    return (line === "" ? "" : line + "\n") + (lock === null ? "" : lockLine(lock, "agent", this.#hides(lock)) + "\n");
   }
   /** @param whole also of files that count as the turn's changes, which are named and which /undo reverts */
   async #state(reader: Reader, whole = true): Promise<string> {

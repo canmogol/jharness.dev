@@ -20,7 +20,7 @@ const FOR_TESTS: Readonly<Record<string, readonly string[]>> = {
   "states a rule or a list that the tests hold the rest to": [
     "src/config/theme.ts SYNTAX_CONTRAST", "src/process/gitrequest.ts operations", "src/process/reviewbudget.ts expectedMs"],
   "is a gate that answers without a user": ["src/security/permissions.ts allowAll", "src/security/permissions.ts defaultGate"],
-  "is a part of 0.0.6 that compare/ asks both sides for": ["src/agent/agentdefinition.ts describe", "src/net/gitremote.ts text", "src/process/gitoutputfilter.ts sides"],
+  "is a part of 0.0.6 that compare/ asks both sides for": ["src/agent/agentdefinition.ts describe", "src/net/gitremote.ts text", "src/process/gitwords.ts sides"],
   "makes a recording that --replay plays": ["src/llm/replay.ts RecordingProvider"],
 };
 

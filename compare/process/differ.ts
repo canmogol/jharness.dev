@@ -7,7 +7,10 @@ const lines = async (name: string): Promise<string[]> =>
   (await Bun.file(join(process.argv[2]!, name)).text()).replace(/\/tmp\/jharness-empty-\w+/g, "/tmp/jharness-empty-X").replace(/\/tree\/(one|two)\//g,
     "/tree/X/").replace(/\[([\w ]+?)( \(root-commit\))? [0-9a-f]{4,64}\]/g, "[$1$2 HASH]").replace(/The commit was made: [0-9a-f]{12}/g, "The commit was made: HASH").replace(
     /ran out of time \(\d+ ms\)/g, "ran out of time (N ms)").replace(/(human\\+":\\+"|nanos\\+":)[\d.]+/g, "$1N")
-    .replace(/rg failed: \{\\"data.*?\\"type\\":\\"summary\\"\}/g, "rg failed: it couldn't look into everything").split("\n").slice(0, -1);
+    .replace(/rg failed: \{\\"data.*?\\"type\\":\\"summary\\"\}/g, "rg failed: it couldn't look into everything")
+    // Here git's label stays before a line that is replaced, and a failed status, diff or show repeats the lines that name no hidden file (spec 255).
+    .replace(/(git (?:status|diff|show) failed \(exit -?\d+\)): (?:[^"\\]|\\.)*/g, "$1")
+    .replace(/(?:(?:remote|fatal|error|warning|hint): )+(?=\(a line about a file hidden)/g, "").split("\n").slice(0, -1);
 const [what, java, own] = [await lines("what"), await lines("java"), await lines("bun")];
 if (own.length === 0 || java.length !== own.length || what.length !== own.length) throw new Error(`${java.length} answers from Java, ${own.length} from Bun`);
 

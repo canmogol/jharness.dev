@@ -3,7 +3,8 @@ import { renameSync, rmSync } from "node:fs";
 import type { Event } from "../../src/events/bus.ts";
 import type { Fields } from "../../src/events/json.ts";
 import { atOnce } from "../../src/events/slices.ts";
-import { colon, GitOutputFilter, MAX_EXCLUDED, mentions, quote, sides, tokens } from "../../src/process/gitoutputfilter.ts";
+import { colon, GitOutputFilter, MAX_EXCLUDED, quote } from "../../src/process/gitoutputfilter.ts";
+import { mentions, namesHiddenFile, sides, tokens } from "../../src/process/gitwords.ts";
 import type { GitOperations } from "../../src/process/gitoperations.ts";
 import { Cancel } from "../../src/process/cancel.ts";
 import { OperationException } from "../../src/process/operationexception.ts";
@@ -105,8 +106,18 @@ describe("GitOutputFilterTest", () => {
 
   test("aFailedRunIsRefused", async () => {
     const f = (err: string): GitOutputFilter => filter(() => separate("", { exitCode: 128, stderr: err }));
-    for (const err of ["fatal: bad object .env", "error: 'a b.key' is odd", ".env: Operation not permitted", "fatal: x (.env)"]) expect(await refused(() =>
-      f(err).diff([...DIFF, RANGE], RANGE)), err).toBe("git diff failed (exit 128)");
+    for (const [label, err] of [["fatal: ", "bad object .env"], ["error: ", "'a b.key' is odd"], ["", ".env: Operation not permitted"], ["fatal: ", "x (.env)"]] as const)
+      expect(await refused(() => f(label + err).diff([...DIFF, RANGE], RANGE)), err).toBe(`git diff failed (exit 128): ${label}(a line about a file hidden from the agent)`);
+    // The other lines say why.
+    expect(await refused(() => f("warning: '.env' is odd\nfatal: the disk is full\n").status(["status"])))
+      .toBe("git status failed (exit 128): warning: (a line about a file hidden from the agent)\nfatal: the disk is full");
+    const long = await refused(() => f("error: '.env'\n".repeat(20_000) + "fatal: the disk is full\n").status(["status"]));
+    expect(long.length).toBeLessThan(30_100);
+    expect(long).toStartWith("git status failed (exit 128): ");
+    expect(long).toEndWith("(a line about a file hidden from the agent)\nfatal: the disk is full");
+    // Cut first, and then checked: only what is left counts, and the line that lost its start isn't shown.
+    const cut = await refused(() => f("warning: no\n".repeat(9000) + `error: ${"y ".repeat(300)}open(z)\n` + "x\n".repeat(14_900)).status(["status"]));
+    expect(cut).toStartWith("git status failed (exit 128): (1 line not shown: too much text to check for names of hidden files)\nx\n");
     expect(await refused(() => f("fatal: something").status(["status", "--porcelain=v1"]))).toBe("git status failed (exit 128): fatal: something");
   });
 
@@ -163,15 +174,14 @@ describe("GitOutputFilterTest", () => {
 
   test("commitSwitchAndPullLinesNamingHiddenFilesAreFound", async () => {
     const f = filter(() => separate(""));
-    await f.withoutHiddenNames(failed("")); // finds the repository
     for (const line of [" create mode 100644 src/.env", " delete mode 100644 a.key", " mode change 100644 => 100755 bin/run.key",
       " rename src/{notes.txt => .env} (100%)", " rename .env => notes.txt (100%)",
       " copy a.txt => b.key (90%)", "M\t.env", "D\t\"sp ace.key\"", " src/.env | 2 +-", " src/{a.txt => .env} | 0", " .../deep/folder/notes.txt | 2 +-",
         " .../x.txt | Bin 0 -> 3 bytes", " a | b.key  |  12 ++"])
-      expect(f.namesHiddenFile(line), line).toBeTrue();
+      expect(namesHiddenFile(line, hidden), line).toBeTrue();
     for (const line of ["[main 1234abc] fix: load '.env' first", " create mode 100644 src/App.java", " rename a.txt => b.txt (100%)", "M\tsrc/App.java",
       " 2 files changed, 3 insertions(+)", "warning: \".env\" is odd"])
-      expect(f.namesHiddenFile(line), line).toBeFalse();
+      expect(namesHiddenFile(line, hidden), line).toBeFalse();
     expect((await f.withoutHiddenNames(failed("[main 1] m\n create mode 100644 .env\n create mode 100644 a.txt\n"))).output).toBe("[main 1] m\n create mode 100644 a.txt\n");
     expect(sides("a/{ => b}/c")).toEqual(["a/c", "a/b/c"]);
   });
@@ -183,7 +193,7 @@ describe("GitOutputFilterTest", () => {
       + "remote: at last .env\nremote: the end\n"));
     expect(looks).toBeLessThanOrEqual(11_000);
     expect(r.full).not.toContain(".env");
-    expect(r.output).toEndWith(" of many\n(a line about a file hidden from the agent)\nremote: the end\n");
+    expect(r.output).toEndWith(" of many\nremote: (a line about a file hidden from the agent)\nremote: the end\n");
     expect(r.output.split("\n")[0]).toContain("lines not shown");
     const long = await f.withoutHiddenNames(failed(`remote: ${"x ".repeat(20_000)}.env\nremote: after\n`));
     expect(long.output).toContain("1 line not shown");
@@ -217,7 +227,7 @@ describe("GitOutputFilterTest", () => {
       expect(r.output).toStartWith("[main 1a2b3c4] m\n");
     }
     const outside = over(() => separate("", { exitCode: 128, stderr: "fatal: not a git repository" }));
-    expect((await outside.withoutHiddenNames(failed("fatal: not a git repository\nerror: '.env'\n"))).output).toBe("fatal: not a git repository\n(a line about a file hidden from the agent)\n");
+    expect((await outside.withoutHiddenNames(failed("fatal: not a git repository\nerror: '.env'\n"))).output).toBe("fatal: not a git repository\nerror: (a line about a file hidden from the agent)\n");
   });
 
   test("anExitCodeOfZeroWithoutARepositoryIsNone", async () => {
@@ -236,11 +246,10 @@ describe("GitOutputFilterTest", () => {
 
   test("hostileLinesTakeLinearTime", async () => {
     const f = filter(() => separate("")), n = 4000;
-    await f.withoutHiddenNames(failed(""));
     const t0 = performance.now();
     for (const line of [" a" + " ".repeat(n), " " + "a | ".repeat(n / 4), " a |" + " 1".repeat(n / 2), "\"" + "\\\"".repeat(n / 2), "[" + "a ".repeat(n * 50),
       "[" + "abcd] ".repeat(n), "' ".repeat(n / 2)]) {
-      f.namesHiddenFile(line);
+      namesHiddenFile(line, hidden);
       atOnce(mentions(line.slice(0, 4096), () => false));
       await f.withoutHiddenNames(failed(line));
     }

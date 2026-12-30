@@ -7,7 +7,7 @@ import { inSlices } from "../events/slices.ts";
 import * as Spelling from "../security/spelling.ts";
 import type { Workspace } from "../security/workspace.ts";
 import { brief, killed, onBranch, type GitClosing } from "./gitclosing.ts";
-import { HIDDEN, type HidesPath } from "./gitoutputfilter.ts";
+import { HIDDEN, type HidesPath } from "./gitwords.ts";
 import { HARDENING_MAGIC, KEEP_IGNORED } from "./gitrequest.ts";
 import { answered, orElse, saidNo, unchecked, type GitRuns } from "./gitruns.ts";
 import { MAX, NestedRepositories } from "./nestedrepositories.ts";

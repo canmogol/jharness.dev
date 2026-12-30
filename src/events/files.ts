@@ -9,7 +9,8 @@ export function diskForTests(f: ((p: string) => string) | null, real: (p: string
 /** The path itself, but in such tests. Whatever looks at a file of the workspace by its path goes through here. */
 export const onDisk = (p: string): string => finds === null ? p : finds(p);
 const stat = (p: string, follow: boolean): BigIntStats | null => {
-  try { return (follow ? statSync : lstatSync)(onDisk(p), { bigint: true }); }
+  // Most of what is asked about isn't there, and an error costs more than the look.
+  try { return (follow ? statSync : lstatSync)(onDisk(p), { bigint: true, throwIfNoEntry: false }) ?? null; }
   catch { return null; }
 };
 export const exists = (p: string): boolean => stat(p, true) !== null;

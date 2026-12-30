@@ -18,14 +18,15 @@ import type { Executable } from "./executables.ts";
 import { setup, shownRepo, suggestedSecret } from "./forge.ts";
 import { GitClosing, killed, type Ended, type Head, type Left, type Repository } from "./gitclosing.ts";
 import { checkRemote, copied, known, ofRemote, refused } from "./gitconfig.ts";
-import { COMMITTED, GitOutputFilter, HIDDEN, onlyCommits, STAGED, type HidesPath } from "./gitoutputfilter.ts";
+import { COMMITTED, GitOutputFilter, onlyCommits, STAGED } from "./gitoutputfilter.ts";
+import { GitWords, HIDDEN, hidesAddress, namesHidden, SOMEWHERE_HIDDEN, type HidesPath } from "./gitwords.ts";
 import * as Request from "./gitrequest.ts";
 import { HARDENING, KEEP_IGNORED, NETWORK, STATUS } from "./gitrequest.ts";
 import { answered, ENV, GitRuns, LOCAL, saidNo } from "./gitruns.ts";
 import { changedProjectFile, configMessage, FAST_FORWARD, GitSwitch, type FastForward, prefixed, type SamePlace } from "./gitswitch.ts";
 import { clean, count, GitWorkFiles, groups, leftOut, names, refusedWith, shownArguments, Unlisted, type RestoreLimits,
   type Selection } from "./gitworkfiles.ts";
-import { GitSaid, inTime, LOOKING_AT_HEAD, OperationException, OutOfTime } from "./operationexception.ts";
+import { GitSaid, inTime, LOOKING_AT_HEAD, OperationException, OutOfTime, SaysWhere } from "./operationexception.ts";
 import { samePlace } from "./otherspellings.ts";
 import type { Grants, ProxyRoute } from "./policy.ts";
 import { endAfter, proxyRefused, type ProcessResult, type ProcessRunner } from "./runner.ts";
@@ -169,8 +170,8 @@ const LACKS = /could not fetch [0-9a-f]{40,64} from promisor remote|lazy fetchin
 /** The names of commits, branches and remotes that a request gives, both sides of a range by themselves too. */
 const named = (req: Fields): string[] => ["rev", "branch", "ref", "remote", "base", "head"].map(k => req[k]).filter(v => typeof v === "string" && v !== "")
   .flatMap(v => [v as string, ...(v as string).includes("..") ? (v as string).split(/\.{2,3}/).filter(s => s !== "") : []]);
-/** A remote's URL as git's messages have it. */
-const urls = (url: string): string[] => [url, url.replace(/\.git$/, ""), url + "/", url.replace(/^(https:\/\/[^/]*).*$/, "$1")];
+/** A remote's URL, and its host's, for which git asks a password. */
+const urls = (url: string): string[] => [url, url.replace(/^(https:\/\/[^/]*).*$/, "$1")];
 const NOTHING_HIDDEN: HidesPath = () => false;
 const DONE = refusedWith(0, "", { timedOut: false, durationMs: 0 });
 /** What is left of a call's time for checking its output: a second at least, so that a call that used it all can say why. */
@@ -237,14 +238,15 @@ export class GitOperations {
   async #workFiles(g: GitRuns, op: string, hidden: HidesPath | null, t: number): Promise<GitWorkFiles> {
     return new GitWorkFiles(g.apart(op, t, await g.filtersOff(t)), hidden ?? NOTHING_HIDDEN, this.#workspace.root, () => g.nested(null));
   }
-  /** Every public call that asks git something goes through here, so that no refusal names a file `hidden` hides. */
+  /** Every public call that asks git something goes through here, so that no refusal names a file or folder `hidden` hides. */
   async #telling<T>(req: Fields, hidden: HidesPath | null, call: () => Promise<T>): Promise<T> {
     try { return await call(); }
     catch (e) {
+      if (e instanceof SaysWhere)
+        throw e.shown(at => hidden !== null && hidesAddress(at, this.#workspace.root, hidden) ? SOMEWHERE_HIDDEN : withoutUserInfo(at));
       if (!(e instanceof GitSaid)) throw e;
-      const g = this.#runs(), files = new GitWorkFiles(g.apart("check", g.checkTime, []), hidden ?? NOTHING_HIDDEN, this.#workspace.root, undefined,
-        named(req));
-      throw await e.shown((words, cutStart, cutEnd) => files.message(words, cutStart, cutEnd));
+      const g = this.#runs(), said = new GitWords(g.apart("check", g.checkTime, []), hidden ?? NOTHING_HIDDEN, this.#workspace.root, named(req));
+      throw await e.shown((words, cutStart, cutEnd) => said.message(words, cutStart, cutEnd));
     }
   }
   #refuseOffline(op: string): void { if (this.#o.offline) no(`offline mode: git ${op} needs the network`); }
@@ -260,7 +262,8 @@ export class GitOperations {
   async run(
     req: Fields, hidden: HidesPath | null = null, undo: Undo | null = null, agreed: Question | null = null, left: (l: Left) => void = () => {},
   ): Promise<ProcessResult> {
-    const closing = new GitClosing(Request.op(req), this.timeout(req), this.#reading(this.#runs()));
+    const closing = new GitClosing(Request.op(req), this.timeout(req), this.#reading(this.#runs()),
+      p => hidden !== null && namesHidden(p, this.#workspace.root, hidden));
     let own: Ended | null = null;
     try {
       const r = await this.#ran(req, hidden, undo, agreed, closing, x => { own = x; });
@@ -549,13 +552,14 @@ export class GitOperations {
       "url").length === 0) no(`remote "${remote}" has no URL in git's configuration; the user sets it with git remote add ${remote} URL`);
     const urls = P.strip(r.full).split("\n");
     // git pushes to each of them, and one question names one.
-    return urls.length === 1 ? urls[0]! : no(`remote "${remote}" has ${urls.length} URLs to push to (${urls.map(withoutUserInfo).join(", ")}); git push sends to one.`
+    if (urls.length === 1) return urls[0]!;
+    throw new SaysWhere(`remote "${remote}" has ${urls.length} URLs to push to (`, urls, "); git push sends to one."
       + ` The user leaves one remote.${remote}.pushurl (or url) in .git/config, and adds a remote for each other`);
   }
   /** The remote's URL, which must be HTTPS (AC-03). */
   async remoteUrl(remote: string, push: boolean, t: number): Promise<string> {
     const url = await this.#urlOf(remote, push, t);
-    if (!isHttps(url)) no(`remote "${remote}" is ${withoutUserInfo(url)}; git network operations use https:// remotes only`);
+    if (!isHttps(url)) throw new SaysWhere(`remote "${remote}" is `, [url], "; git network operations use https:// remotes only");
     // Spec 134: a user name or password in the URL is a credential JHarness neither knows nor redacts; tokens come from git.credentials.
     const at = url.indexOf("@"), slash = url.indexOf("/", 8);
     if (at >= 0 && (slash < 0 || at < slash))
@@ -793,7 +797,7 @@ export class GitOperations {
   async #repository(remote: string, t: number): Promise<{ forge: Forge; repo: ForgeRepo }> {
     const url = await this.#urlOf(remote, true, t), raw = isHttps(url) ? await this.remoteUrl(remote, true, t) : url;
     try { return find(this.#o.forges, parseRemote(raw)); }
-    catch (e) { if (e instanceof RangeError) return no(`remote "${remote}" is ${withoutUserInfo(raw)}; ${e.message}`); throw e; }
+    catch (e) { throw e instanceof RangeError ? new SaysWhere(`remote "${remote}" is `, [raw], "; " + e.message) : e; }
   }
   /** Spec 200: checks a prList or prView request and finds its repository. No token is needed: without one the read goes without it. */
   pullTarget(req: Fields, hidden: HidesPath | null = null): Promise<PullTarget> { return this.#telling(req, hidden, () => this.#pullTarget(req)); }

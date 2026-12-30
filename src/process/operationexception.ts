@@ -27,6 +27,14 @@ export class GitSaid extends OperationException {
     return new OperationException(this.before + (P.strip(await message(this.words, this.cutStart, cutOff({ exitCode: this.exitCode, timedOut: this.exitCode < 0 }, this.words))) || ended(this.exitCode)) + this.after);
   }
 }
+/** A refusal that says where a remote is, which can be a folder of the user's: that isn't in its message until GitOperations has asked whether it is hidden. */
+export class SaysWhere extends OperationException {
+  constructor(private readonly before: string, private readonly places: readonly string[], private readonly after: string) {
+    super(before + places.map(() => "another place").join(", ") + after);
+  }
+  /** @param say how a place may be told */
+  shown(say: (place: string) => string): OperationException { return new OperationException(this.before + this.places.map(say).join(", ") + this.after); }
+}
 /** A git that JHarness asked something, and that ran out of time before it answered: never read as an answer, whatever it is. */
 export class OutOfTime extends OperationException {
   static while(ms: number, doing: string): OutOfTime { return new OutOfTime(`git ran out of time (${ms} ms) while ${doing}, so JHarness didn't go on`); }

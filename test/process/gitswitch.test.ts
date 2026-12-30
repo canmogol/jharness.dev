@@ -1,17 +1,16 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, linkSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import type { Event } from "../../src/events/bus.ts";
 import type { Fields } from "../../src/events/json.ts";
 import { isFile } from "../../src/events/files.ts";
 import { kind, type GitOperations } from "../../src/process/gitoperations.ts";
-import { HIDDEN_LINE } from "../../src/process/gitoutputfilter.ts";
-import { MESSAGE_CHARS } from "../../src/process/gitworkfiles.ts";
+import { HIDDEN_LINE, MESSAGE_CHARS } from "../../src/process/gitwords.ts";
 import { NOT_SHOWN } from "../../src/process/namechecks.ts";
 import { MAX } from "../../src/process/nestedrepositories.ts";
 import { OperationException } from "../../src/process/operationexception.ts";
 import type { ProcessResult } from "../../src/process/runner.ts";
 import * as Spelling from "../../src/security/spelling.ts";
-import { argvs, boxOf, commitFile, gitIn, identity, ok, refusal, repository, sh, stub, tryGit, type Setup } from "../support/git.ts";
+import { argvs, boxOf, commitFile, gitIn, identity, ok, policyFor, refusal, repository, sh, stub, tryGit, type Setup } from "../support/git.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
 import { failure } from "../support/sandbox.ts";
 
@@ -541,6 +540,27 @@ describe("GitSwitchChecksTest", () => {
       rmSync(ws + "/.git/FETCH_HEAD", { force: true });
       symlinkSync(to, ws + "/.git/FETCH_HEAD");
       expect(await refusalWithoutNames(await git(), { op: "add", paths: ["notes.txt"] }, to)).toContain(`.git/FETCH_HEAD is a link to ${says}, and git`);
+    }
+  });
+  test("nor does it name the working tree or the repository that git's folder is in when that is hidden", async () => {
+    const top = temp(), box = await boxOf(top), main = repository(top + "/vault"), other = repository(top + "/other"), home = dir(top, "home");
+    for (const repo of [main, other]) commitFile(repo, "x");
+    sh(main, "worktree", "add", "-q", "-b", "w", top + "/one");
+    sh(other, "worktree", "add", "-q", "-b", "w", top + "/prod.key");
+    renameSync(top + "/prod.key", top + "/two");
+    sh(other, "worktree", "repair", top + "/two");
+    for (const [at, own] of [[top + "/one", main + "/.git/worktrees/one"], [top + "/two", other + "/.git/worktrees/prod.key"]] as const) {
+      const g = await gitIn(at, { sandbox: box }), said = async (): Promise<string> =>
+        (await failure(() => g.run({ op: "commit", message: "x" }, policyFor(at, home, ["vault"])))).message;
+      rmSync(own + "/ORIG_HEAD", { force: true });
+      symlinkSync("/etc/hostname", own + "/ORIG_HEAD");
+      expect(await said()).toStartWith("ORIG_HEAD in a place hidden from the agent is a link to /etc/hostname, and git would write through it");
+      rmSync(own + "/ORIG_HEAD");
+      linkSync(own + "/HEAD", own + "/FETCH_HEAD");
+      expect(await said()).toStartWith("FETCH_HEAD in a place hidden from the agent is another name of a file elsewhere (a hard link)");
+      rmSync(own + "/FETCH_HEAD");
+      file(own + "/gitdir", "/nowhere/.git\n");
+      expect(await said()).toStartWith(".git leads to a place hidden from the agent, a repository outside the workspace");
     }
   });
 });

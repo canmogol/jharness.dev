@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { accessSync, chmodSync, constants, existsSync, readFileSync, rmSync, statSync } from "node:fs";
+import { accessSync, chmodSync, constants, existsSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import type { Event } from "../../src/events/bus.ts";
 import type { Fields } from "../../src/events/json.ts";
 import { Cancel, Interrupted } from "../../src/process/cancel.ts";
 import type { ChildSandbox } from "../../src/process/childsandbox.ts";
 import { GitClosing, killed } from "../../src/process/gitclosing.ts";
-import type { Left } from "../../src/process/gitclosing.ts";
+import type { Left, Repository } from "../../src/process/gitclosing.ts";
 import type { GitOperations, Undo } from "../../src/process/gitoperations.ts";
 import { OperationException } from "../../src/process/operationexception.ts";
 import { StillRunning, StoppedRunning, within, type ProcessResult, type Waiting } from "../../src/process/runner.ts";
-import { argvs, boxOf, commitFile, gitIn, GIT, holds, noTimeFor, outOfTimeAt, repository, sh, stub, tryGit, type Setup } from "../support/git.ts";
+import { argvs, boxOf, commitFile, gitIn, GIT, holds, noTimeFor, outOfTimeAt, policyFor, repository, sh, stub, tryGit, type Setup } from "../support/git.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
 import { failure } from "../support/sandbox.ts";
 import { until } from "../support/until.ts";
@@ -562,6 +562,26 @@ describe("GitOutOfTimeTest", () => {
     file(linked + "/a.txt", "mine\n");
     says(await run(await gitIn(linked, { sandbox }), { op: "add", paths: ["a.txt"] }), [lock + " is there"]);
   });
+  // Its folder there keeps the name that it was made with.
+  test("the lock of a linked worktree once named like a hidden file isn't named", async () => {
+    const plain = tmp + "/plain", home = dir(tmp, "home");
+    here("worktree", "add", "-q", tmp + "/a.key", "up");
+    renameSync(tmp + "/a.key", plain);
+    here("worktree", "repair", plain);
+    file(ws + "/.git/worktrees/a.key/index.lock", "");
+    file(plain + "/a.txt", "mine\n");
+    says(await (await gitIn(plain, { sandbox: await boxOf(tmp) })).run({ op: "add", paths: ["a.txt"] }, policyFor(plain, home)), ["fatal: (a line about a file hidden from the agent)",
+      "A lock of git's in a place hidden from the agent is there: another git is running", "Another git process seems to be running"], ["a.key"]);
+    // The user, who may delete it, reads where it is.
+    const lock = "/w/.git/worktrees/a.key/index.lock", there: Repository = { head: async () => null, lock: async () => lock, clone: async () => "unknown", commit: async () => null, branch: async () => null };
+    const c = new GitClosing("switch", 1000, there, policyFor(plain, home));
+    c.switchesTo("up");
+    c.begins();
+    const l = await c.stopped(there, true);
+    expect(l.user).toContain(lock + " is there");
+    expect(l.agent).not.toContain("a.key");
+    expect(l.agent).toContain("A lock of git's");
+  });
 
   // ---- Failures that aren't refusals ----
 
@@ -732,7 +752,7 @@ describe("GitOutOfTimeTest", () => {
 
   // What counts is git's first line, after what a merge says it is about to do.
   test("onlyTheFirstLineTellsARefusal", () => {
-    const c = new GitClosing("pull", 1000, { head: async () => null, lock: async () => null, clone: async () => "unknown", commit: async () => null, branch: async () => null });
+    const c = new GitClosing("pull", 1000, { head: async () => null, lock: async () => null, clone: async () => "unknown", commit: async () => null, branch: async () => null }, () => false);
     c.movesTo("0".repeat(40));
     const failed = (full: string) => ({ exitCode: 128, full, timedOut: false }), merging = "Updating 1a2b3c4..5d6e7f8\n",
       local = "error: Your local changes to the following files would be overwritten by merge:\n\ta\nAborting\n";

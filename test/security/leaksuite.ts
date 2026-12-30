@@ -19,8 +19,8 @@ export const NO_PROBE: Readonly<Record<string, string>> = {
   "api.oldResult": "gives an agent what it was sent before, which was searched then; the test of old results follows a copy to all outputs",
   "api.todos": "keeps what the agent wrote itself", "api.proposePlan": "shows the user what the agent wrote itself",
   "api.models": "lists the profiles of the settings", "api.waitAgent": "was removed; it only says so",
-  "git.pr": "asks the host's API, not git; it sends the title and text the agent wrote and branch names", "git.prList": "asks the host's API, not git",
-  "git.prView": "asks the host's API, not git",
+  "git.pr": "asks the host's API, not git; it sends the title and text the agent wrote and branch names; what refuses it has a row", "git.prList": "asks the host's API, not git; what refuses it has a row",
+  "git.prView": "asks the host's API, not git; what refuses it has a row",
   "process.model-helper": "judges a call's summary; it gets no workspace and no home, and reads only the model's weights",
   "process.dictation": "turns a recording the user made into text; it gets no workspace and no home",
 };
