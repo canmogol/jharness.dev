@@ -79,7 +79,8 @@ The list says `.env`. On macOS `.ENV` is hidden too; on Linux it is open, and so
 | `secrets` and `Secrets` side by side in one folder: no glob hides only one of them | One rule everywhere. `/secrets` or `conf/secrets` helps when they lie in different folders |
 | `rg` reads some globs in its own way: a class that leaves something out also takes a `/` (`a[!b]c` leaves out `a/c`), and `?` takes one byte (`??` leaves out a file named `é`). Such files are missing from its results | It shows less, not more, and did so before |
 | A file that was open until now may be hidden after an update. None that was hidden opens | Intended; the changelog says it |
-| Two files side by side whose names differ only in case, and a deny-listed link leads to one: calls refuse the other too, and a process reads it | Spec 254 compares linked files in any spelling. The other file is one that no glob and no link names |
+| Two files or folders side by side whose names are one in another spelling, and a deny-listed link leads to one: calls refuse the other too, with all that a folder holds, and processes read it. So `notes` and `Notes/`, `straße` and `strasse`, `é` as one character or two, `ﬁ` and `fi`, a name with an invisible joiner | Spec 254 compares linked files in any spelling, and this spec leaves that as it is. No glob and no link names the other one |
+| A project's list with many classes such as `[!a-z]` makes the walk before a process more than twice as slow: 2.1 s instead of 0.9 s for 100,000 files and 20 such globs | Each such glob is asked in both ways. Its steps for one path are as bounded as before, and a search for links gives a project's globs 250 ms in all |
 
 ## Out of scope
 

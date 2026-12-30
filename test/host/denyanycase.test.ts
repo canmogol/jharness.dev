@@ -136,6 +136,9 @@ test("a denied link in a folder that only another case of the glob names still h
     expect(await reads(deny, "config/prod.txt", ["config/prod.txt"], { [at]: at.includes("deep") ? "../../config/prod.txt" : "../config/prod.txt" }), at).toEqual(NOBODY);
   // One that leads to a folder above that one hides it all, as before; not one in a folder that the glob names as it is written.
   expect(await reads(["vault"], "a/open.txt", ["a/open.txt"], { "a/Vault/vault": ".." })).toEqual(NOBODY);
+  expect(await reads(["vault"], "a/open.txt", ["a/open.txt"], { "a/Vault/prod.key": ".." })).toEqual(NOBODY);
+  // Nor one that no glob names as it is written.
+  expect(await reads([], "a/open.txt", ["a/open.txt"], { "a/.ENV/Prod.PEM": ".." })).toEqual(BOTH);
   expect(await reads(["vault", "*.key"], "a/open.txt", ["a/open.txt"], { "a/vault/x.key": ".." })).toEqual(BOTH);
   // A link that is denied only because its folder is hides nothing (D-255), in any case.
   for (const at of ["Vault/x", "vault/x", "VAULT/deep/vault2"]) expect(await reads(["vault/**"], "config/prod.txt", ["config/prod.txt"], { [at]: (at.includes("deep") ? "../" : "") + "../config/prod.txt" }), at).toEqual(BOTH);
