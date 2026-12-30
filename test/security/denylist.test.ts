@@ -577,13 +577,18 @@ describe("DenyListEntryTest", () => {
       [[long(50_000)], false], [[long(50_001)], true], [[long(30_000)], false], [[long(30_000), long(29_999)], true]] as const)
       expect(atOnce(list(...globs).namesEntry(".jharness/skills", "mine", true)), globs.map(g => `${g.slice(0, 30)} ${g.length}`).join()).toBe(is);
   });
+  test("a glob that names the folder only in another case doesn't take the entry's name from it", () => {
+    // What doesn't end in an S: with case kept the folder too, and without only the release in it.
+    expect(names(".jharness/**[!S]", "release")).toBe(true);
+    expect(names(".jharness/**[!S]", "releases")).toBe(false);
+  });
   test("a group of very many empty choices is given up at once", () => {
     const glob = ".jharness/skills/*{" + ",".repeat(50_000) + "}";
     expect(spent(() => { expect(names(glob, "mine")).toBe(true); })).toBeLessThan(2000);
   }, 60_000);
   test("each glob is read once for all entries", () => {
     const d = list(...Array.from({ length: 20 }, (_, i) => `x${i}/${"{a,b}".repeat(2000)}`), "?*");
-    const all = (): void => { for (let i = 0; i < 100; i++) expect(atOnce(d.namesEntry(".jharness/skills", "r" + i, true))).toBe(true); };
+    const all = (): void => { for (let i = 0; i < 300; i++) expect(atOnce(d.namesEntry(".jharness/skills", "r" + i, true))).toBe(true); };
     expect(spent(all)).toBeLessThan(2500);
   }, 60_000);
 });

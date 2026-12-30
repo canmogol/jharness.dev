@@ -158,6 +158,28 @@ describe("where a denied link leads", () => {
     for (const [i, to] of places.entries()) link(`l${i}.key`, to);
     expect(walk()).toEqual(NOTHING);
   });
+  // By the calls of the agent it is asked in test/host/denyanycase.test.ts.
+  test("may be the folder that holds the denied one only when another case of a glob names that, and never the denied one or what it holds", () => {
+    const leads = (deny: string[], rel: string, to: string, project: string[] = []): string[] => {
+      rmSync(at("a"), { recursive: true, force: true });
+      plant("a/open.txt", "a/other/b.txt");
+      link(rel, to);
+      p = session(deny, project);
+      const { list } = walk();
+      p = session(deny, project);
+      expect(atOnce(findLinks(p))).toBeNull();
+      expect(short(p.linked.all().map(l => l.path)), `a search for links only, ${rel}`).toEqual(list);
+      return list;
+    };
+    for (const name of ["vault", "x.key"]) expect(leads(["vault"], `a/Vault/${name}`, ".."), name).toEqual(["a"]);
+    expect(leads([], "a/Vault/vault", "..", ["vault"]), "a project's glob").toEqual(["a"]);
+    for (const rel of ["a/vault/x.key", "a/.ENV/X.PEM"]) expect(leads(["vault"], rel, ".."), rel).toEqual([]);
+    for (const folder of ["vault", "Vault"]) {
+      expect(leads(["vault"], `a/${folder}/in/x.key`, "."), folder).toEqual([]);
+      expect(leads(["vault"], `a/${folder}/in/x.key`, ".."), folder).toEqual([]);
+      expect(leads(["vault"], `a/${folder}/in/x.key`, "../../other"), folder).toEqual(["a/other"]);
+    }
+  });
   test("stays hidden when a build folder is made there, and what is put there may be a link to what every run needs", () => {
     plant("web/target", "config/dev.txt");
     link("x.key", "web/target");

@@ -15,7 +15,7 @@ import * as Protected from "../../src/security/protectedfiles.ts";
 import { Workspace } from "../../src/security/workspace.ts";
 import { Gen } from "../support/gen.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
-import { longestWait } from "../support/holds.ts";
+import { longestWait, spent } from "../support/holds.ts";
 
 afterEach(cleanUp);
 const LINUX = process.platform === "linux";
@@ -139,6 +139,43 @@ test("each line by itself takes little of a list of a thousand", async () => {
   expect([new DenyList([], { lines }).deniedByEither("dir1/x", ".jharness/skills/s/dir1/x"), d.deniedByEither("keep0/x0.md", ".jharness/skills/s/keep0/x0.md")]).toEqual([true, false]);
   expect(performance.now() - t).toBeLessThan(250);
 }, 60_000);
+test("a list of a thousand lines answers as fast for what they protect and exceptions don't touch", () => {
+  const lines = linesOf(Array.from({ length: 1000 }, (_, i) => i % 5 === 0 ? `!no${i}/x${i}.md` : `*a${"?".repeat(i % 7)}*b*{c,z${i}}*`).join("\n") + "\n"), d = new DenyList([], { lines }), name = "axxxxxxxbxc";
+  expect(spent(() => { for (let i = 0; i < 2000; i++) expect(d.denied(name + i)).toBe(true); })).toBeLessThan(1000);
+  // Each line with the exceptions behind it, four times: the exceptions are compiled once for all.
+  expect(spent(() => { for (let i = 0; i < 3; i++) expect(DenyList.byItself(d.each(), `${name}/${name}`)).toBe(false); })).toBeLessThan(3000);
+}, 60_000);
+test("a line with choices names an entry only by one that doesn't name the whole folder", () => {
+  const names = (text: string): boolean => atOnce(list(text).namesEntry(".jharness/commands", "deploy.md", true));
+  expect([".jharness/commands/*\n", ".jharness/{commands,skills}/**\n", ".jharness/commands/{*,x}\n"].map(names)).toEqual([false, false, false]);
+  expect([".jharness/{commands/*/*,commands/deploy.md}\n", ".jharness/commands/{*,x}\ndeploy*\n"].map(names)).toEqual([true, true]);
+});
+test("what is asked in other ways asks no more globs, and a list that keeps case is asked with case kept", () => {
+  const d = new DenyList(["x"], { builtIn: false, lines: linesOf("vault\n") });
+  for (const other of [d.caseKept(), d.asWritten()]) expect([other.denied("x"), other.denied("vault"), other.denied(".git"), other.denied("a.bodies.jsonl")]).toEqual([true, true, false, false]);
+  expect(["x", "vault", "VAULT", ".git", "a.bodies.jsonl"].map(p => DenyList.byItself(d.each(), p))).toEqual([true, true, true, false, false]);
+  expect(["x", "vault", "VAULT"].map(p => DenyList.byItself(d.caseKept().each(), p))).toEqual([true, true, false]);
+});
+test("a definition is asked about by its path in its folder and in the workspace, where an exception may open it", () => {
+  const at = ".jharness/commands/", either = (text: string, path: string): boolean => list(text).deniedByEither(path, at + path);
+  expect(either(at + "x.md\n", "x.md"), "by the path in the workspace").toBe(true);
+  expect(either("/x.md\n", "x.md"), "by the path in the folder").toBe(true);
+  expect(either("y.md\n", "x.md"), "by neither").toBe(false);
+  expect(either(`deploy*\n!${at}deploy.md\n`, "deploy.md"), "opened by the path in the workspace").toBe(false);
+  expect(either(`deploy*\n!${at}deploy.md\n/deploy.md\n`, "deploy.md"), "and protected again by the other").toBe(true);
+});
+test("rg is told of no line that an exception behind it may touch, whatever case or marks they are written in", () => {
+  const told = (text: string): string[] => list(text).ripgrepGlobs().filter(g => !FIXED.includes(g));
+  for (const text of ["secret*\n!SECRET.md\n", "SECRET*\n!secret.md\n", "[!A]*\n!a.md\n", "{x/a,b}\n!b\n", "a**b\n!a/x/b\n", "*\n!b\n"]) expect(told(text), text).toEqual([]);
+  for (const [text, globs] of [["{a,b}\n", ["{a,b}"]], ["a**b\n", ["a**b"]], ["other\n!b\n", ["other"]], ["!b\nb*\n", ["b*"]]] as const) expect(told(text), text).toEqual([...globs]);
+});
+test("why a path is denied says whether a folder above it is, and nothing of a path that no file has", () => {
+  const d = new DenyList([]);
+  expect(["a/.env", ".env/x", "a/.env/b/c"].map(p => (d.why(p) as { folder: boolean }).folder)).toEqual([false, true, true]);
+  for (const p of ["\0.pem", "\ud800.pem"]) expect([d.denied(p), d.why(p)], JSON.stringify(p)).toEqual([true, null]);
+  // Read as on Windows this names nothing, so only the name as it is counts.
+  open(list("**\n!*\n"), "\\", "\\.");
+});
 test("a line that several lists have is read by each in its own way", () => {
   const d = list("b/*\n!b/a.md\nB/A.md\n");
   // Told apart by case, the last line is about another file.

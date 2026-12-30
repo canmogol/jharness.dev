@@ -575,6 +575,188 @@
     "reason": "A short cut: the one part of these two is odd, so the same false follows"
   },
   {
+    "file": "src/security/denylist.ts",
+    "in": "formsOf",
+    "within": "if («ignoreCase && /^[\\0-\\x7f]*$/.test(name)») return [name.toLowerCase()];",
+    "fault": "((ignoreCase && /^[\\0-\\x7f]*$/.test(name)), false)",
+    "reason": "A short cut: of a name in ASCII the long way gives the same one form, in small letters"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "",
+    "within": "const EXCEPTION: How = { ignoreCase: READS_IGNORE_CASE, oneWay: «false», reading: \"exception\" };",
+    "fault": "true",
+    "reason": "Only a list whose reading is that of a deny list looks at it, and this one's isn't"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "Globs.#match",
+    "within": "if (kind === \"entry\") return «this.#byName.length > 0» && any(this.#byName, q.nameForms, steps) || this.#byPath.length > 0 && any(this.#byPath, q.forms, steps)",
+    "fault": "((this.#byName.length) >= (0))",
+    "reason": "It only saves working out the path's forms: without a glob none of them matches"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "Globs.#match",
+    "within": "if (kind === \"entry\") return this.#byName.length > 0 && any(this.#byName, q.nameForms, steps) || «this.#byPath.length > 0» && any(this.#byPath, q.forms, steps)",
+    "fault": "((this.#byPath.length) >= (0))",
+    "reason": "It only saves working out the path's forms: without a glob none of them matches"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "Globs.#match",
+    "within": "|| «this.#named.length > 0» && any(this.#named, q.forms, steps);",
+    "fault": "((this.#named.length) >= (0))",
+    "reason": "It only saves working out the path's forms: without a glob none of them matches"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "Globs.#match",
+    "within": "|| «this.#byName.length > 0» && any(this.#byName, q.names, steps);",
+    "fault": "((this.#byName.length) >= (0))",
+    "reason": "It only saves working out the path's forms: without a glob none of them matches"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "Globs.#match",
+    "within": "if («kind === \"folders\"») this.#byPathWithContents ??= this.#asWritten.map(({ parts, bounded }) => new Pattern([...parts, CONTENTS], this.#how.ignoreCase, bounded));",
+    "fault": "((kind === \"folders\"), true)",
+    "reason": "The patterns are made before they are needed; only a question about folders is given to them"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "naming",
+    "within": "const ignored = new Asked(path, true, «true»), kept = new Asked(path, false, true);",
+    "fault": "false",
+    "reason": "It only saves looking for a '/' too many: whoever asks has taken them out of the path"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "naming",
+    "within": "const ignored = new Asked(path, true, true), kept = new Asked(path, false, «true»);",
+    "fault": "false",
+    "reason": "It only saves looking for a '/' too many: whoever asks has taken them out of the path"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "last",
+    "within": "const ignored = new Asked(entry, true, «true»), kept = new Asked(entry, false, true);",
+    "fault": "false",
+    "reason": "It only saves looking for a '/' too many: whoever asks has taken them out of the path"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "last",
+    "within": "const ignored = new Asked(entry, true, true), kept = new Asked(entry, false, «true»);",
+    "fault": "false",
+    "reason": "It only saves looking for a '/' too many: whoever asks has taken them out of the path"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "downTo",
+    "within": "for (let end = path.indexOf(\"/\", 1); «end > 0»; end = path.indexOf(\"/\", end + 1)) yield path.slice(0, end);",
+    "fault": "((end) >= (0))",
+    "reason": "It is looked for from the second character on, so it is never the first"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#singles",
+    "within": "for (const [i, line] of this.#lines.entries()) if («!line.opens») {",
+    "fault": "((!line.opens), true)",
+    "reason": "A list of lines that all open denies nothing, so one more of those changes no answer"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.eachInTurn",
+    "within": "out.push(alone({ oneWay: true, ignoreCase }), alone({ oneWay: «true», ignoreCase, reading: \"as-written\" }));",
+    "fault": "false",
+    "reason": "Only a list whose reading is that of a deny list looks at it, and this one's isn't"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.byItself",
+    "within": "if («one.#how.ignoreCase !== ignoreCase» || !one.#asks(\"entry\", entry, steps)) return false;",
+    "fault": "((one.#how.ignoreCase) === (ignoreCase))",
+    "reason": "Both ways are asked, now in the other order"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#untouched",
+    "within": "const globs = «names.length === 0 || last === \"\"» ? null : new Globs([last], { ignoreCase: true, oneWay: false, reading: \"denied\" });",
+    "fault": "((names.length === 0) && (last === \"\"))",
+    "reason": "A short cut: no name is asked about then, or a glob without a name, which matches none"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#asks",
+    "within": "if («kind !== \"entry\"») {",
+    "fault": "((kind !== \"entry\"), true)",
+    "reason": "An entry comes from a folder's listing, which has no empty name, no dot alone, no NUL and only valid text"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#eachLine",
+    "within": "if («opens.length > 0» && this.#lines.length - opens.length > 1) this.#exceptions = new Globs(opens.map(l => l.glob), EXCEPTION);",
+    "fault": "((opens.length) >= (0))",
+    "reason": "It only says sooner what the lines say one by one, and that they open nothing"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#eachLine",
+    "within": "if («opens.length > 0 && this.#lines.length - opens.length > 1») this.#exceptions = new Globs(opens.map(l => l.glob), EXCEPTION);",
+    "fault": "((opens.length > 0 && this.#lines.length - opens.length > 1), true)",
+    "reason": "It only says sooner what the lines say one by one, and that they open nothing"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#eachLine",
+    "within": "if («opens.length > 0 && this.#lines.length - opens.length > 1») this.#exceptions = new Globs(opens.map(l => l.glob), EXCEPTION);",
+    "fault": "((opens.length > 0) || (this.#lines.length - opens.length > 1))",
+    "reason": "It only says sooner what the lines say one by one, and that they open nothing"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#eachLine",
+    "within": "if (opens.length > 0 && «this.#lines.length - opens.length» > 1) this.#exceptions = new Globs(opens.map(l => l.glob), EXCEPTION);",
+    "fault": "((this.#lines.length) + (opens.length))",
+    "reason": "It only says sooner what the lines say one by one, and that they open nothing"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#eachLine",
+    "within": "if (opens.length > 0 && «this.#lines.length - opens.length > 1») this.#exceptions = new Globs(opens.map(l => l.glob), EXCEPTION);",
+    "fault": "((this.#lines.length - opens.length) >= (1))",
+    "reason": "It only says sooner what the lines say one by one, and that they open nothing"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#opened",
+    "within": "if (kind === \"entry\") return last(lines, q.path)?.opens ?? «false»;",
+    "fault": "true",
+    "reason": "It is asked only of what a line that protects names, so there is a last one"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#opened",
+    "within": "let opened = «false»;",
+    "fault": "true",
+    "reason": "It is asked only of a path that a line names by itself or by a folder above it, so it is set on the way down"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.deniedByEither",
+    "within": "if («!this.denied(path)») return false;",
+    "fault": "((!this.denied(path)), false)",
+    "reason": "A short cut: what the whole list doesn't deny, no line with the exceptions behind it does, and no glob"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.why",
+    "within": "if («this.#bounded.size > 0» && this.#isAlways(\"path\", q, steps)) return { by: \"project\" };",
+    "fault": "((this.#bounded.size) >= (0))",
+    "reason": "Without a project's globs the two questions before have asked all globs that no line opens"
+  },
+  {
     "file": "src/security/filepolicy.ts",
     "in": "FilePolicy.#mountFor",
     "within": "if («!P.isAbsolute(n)») return undefined;",

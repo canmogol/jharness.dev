@@ -92,6 +92,8 @@ of the machine, no large files written.
 **Survivors.** Write a test that notices it. When nobody could notice it, say why in `scripts/mutant-reasons.json`: that fault isn't tried at night any more. An entry is for exactly one
 place, named by its file, the classes and functions around it (`in`) and its line's text, with the code between « and ». Where a function has several alike, `nth` says which of how many
 (`2 of 2`). `test/mutantnights.test.ts` fails when an entry names no place, or more than one.
+What only macOS runs (`process.platform === "darwin"`) gets no reason: a test there may notice it, but faults are planted on Linux. It stays among the survivors and keeps
+the file's share below 1.
 
 **Runs that say nothing.** A run counts as noticed when tests failed, when it ended early, or when a fault kept the test file from loading. When Bun never started, as the user's
 systemd gave no scope, it is tried twice more, on CI in a new session, and then the job stops as broken. What it had done before is kept.
