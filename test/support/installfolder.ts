@@ -24,7 +24,7 @@ export function versionOf(at: string, which: "now" | "previous" = "now"): string
 export const others = (at: string): string[] => readdirSync(at).filter(f => !PROGRAMS.some(p => f === p || f === `.${p}.previous`));
 /** Puts the version "new" in place, or the earlier one. */
 export function change(f: InstallFolder, what: string): void {
-  if (what === "back") return f.back();
+  if (what === "back") { f.back(); return; }
   for (const p of PROGRAMS) { const to = f.stage(p); for (const part of program(p, "new").match(/.{1,9}|\n/g)!) to(Buffer.from(part)); }
   f.place();
 }

@@ -99,7 +99,7 @@ export const HOST_TYPES = {
   "update.checked": ["current", "latest", "key"],
   "update.downloaded": ["file", "bytes", "sha256"],
   "update.installed": ["from", "to", "path"],
-  "update.rolled_back": ["from", "to", "path"],
+  "update.rolled_back": ["from", "path"],
   "update.refused": ["reason"],
   "network.rule_added": ["file", "line", "reason"],
   "todo.updated": ["items", "by"],

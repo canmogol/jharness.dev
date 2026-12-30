@@ -11,8 +11,6 @@ import { main, type EventBus } from "../events/bus.ts";
 import * as Environment from "../events/environment.ts";
 import { isObject, parse } from "../events/json.ts";
 import { bytes } from "../events/safefs.ts";
-import { read } from "../events/sessionlog.ts";
-import { project } from "../events/sessionlogs.ts";
 import { VERSION } from "../events/version.ts";
 import type { HttpClient } from "../net/httpclient.ts";
 import { load } from "../net/networkrules.ts";
@@ -40,7 +38,7 @@ const TARGET = `${process.platform === "darwin" ? "macos" : process.platform}-${
 /** The most that the license files and the bill of materials may have together; they are held in memory. A release has 2 MB. */
 const MAX_TEXTS = 32_000_000;
 const BILL = "sbom.cdx.json", CHUNK = 1 << 18, ORIGIN = main(0);
-const RESTART = "Sessions that are still open must be started again: jharness --resume goes on with one.";
+const RESTART = "Sessions that are still open should be started again: jharness --resume goes on with one.";
 
 export const update: Run = async command => {
   const { given, options, home, out, err } = command, no = (why: string, code = 1): number => { say(err, "jharness update: " + why); return code; };
@@ -66,7 +64,7 @@ export const update: Run = async command => {
     catch (e) {
       const reason = u.reason(e);
       bus.publish(ORIGIN, "update.refused", { reason });
-      const now = u.mixed ? `the two programs in ${dirname(program!)} are of different versions, so this jharness can't run the agent's code until an update works`
+      const now = u.mixed ? `the two programs in ${dirname(program!)} may be of different versions now, which jharness update --rollback or the installer puts right (${INSTALLER})`
         : rollback ? "nothing was put back" : check ? "can't tell" : `JHarness ${current} stays`;
       return no(`${now}: ${reason}`);
     }
@@ -86,7 +84,7 @@ class Updating {
   constructor(command: Subcommand, seams: Seams) { this.#c = command; this.#s = seams; }
   get #folder(): string { return dirname(this.#s.program!); }
 
-  /** Whether two versions are left in place. */
+  /** Whether two versions may be left in place. */
   get mixed(): boolean { return this.#install?.mixed === true; }
   reason(e: unknown): string { return this.#signal?.aborted ? "interrupted" : (e as Error).message + this.#blocked; }
 
@@ -95,7 +93,7 @@ class Updating {
   #mended(folder: InstallFolder, bus: EventBus): boolean {
     const { version: current } = this.#s, { path } = folder;
     if (!folder.mend()) return false;
-    bus.publish(ORIGIN, "update.rolled_back", { from: current, to: current, path });
+    bus.publish(ORIGIN, "update.rolled_back", { from: current, path });
     say(this.#c.out, `A change that was cut off is undone: both programs in ${path} are of JHarness ${current}.`);
     return true;
   }
@@ -105,11 +103,11 @@ class Updating {
     ended();
     using folder = this.#open();
     if (this.#mended(folder, bus)) return 0;
-    const to = earlier(this.#c.home, path, current);
-    folder.back();
-    bus.publish(ORIGIN, "update.rolled_back", { from: current, to, path });
-    say(out, `${to === UNKNOWN ? "The JHarness from before the last change" : "JHarness " + to} is back in ${path}, in the place of ${current}.`, RESTART,
-      `The same command again brings ${current} back.`);
+    const kept = folder.back();
+    bus.publish(ORIGIN, "update.rolled_back", { from: current, path });
+    // Which version that is only the program itself says, and nothing is started here.
+    say(out, `The JHarness from before the last change is back in ${path}, in the place of ${current}. jharness --version tells which one it is.`, RESTART,
+      ...kept ? [`The same command again brings ${current} back.`] : []);
     this.#others();
     return 0;
   }
@@ -122,13 +120,9 @@ class Updating {
     if (folder !== null) this.#mended(folder, bus);
     return await throughProxy({ rules: () => rulesFor(source, users), projectRules: rules, bus }, async client => {
       const { release, key } = await manifest(client, source, this.#s.keys, wanted, this.#signal), { version } = release;
-      bus.publish(ORIGIN, "update.checked", { current: current, latest: version, key: key.id });
-      // With another version's engine beside it, this one needs its own release once more.
-      if (version === current && !this.mixed) say(out, wanted === null ? `JHarness ${current} is the newest release.` : `This is JHarness ${current} already.`);
-      else if (wanted === null && version !== current && !newer(version, current)) {
-        say(out, `There is no newer release: the newest is ${version}, and this is ${current}.`);
-        if (this.mixed) say(out, `The two programs in ${this.#folder} are of different versions. This puts ${version} in place: jharness update --version ${version}`);
-      }
+      bus.publish(ORIGIN, "update.checked", { current, latest: version, key: key.id });
+      if (version === current) say(out, wanted === null ? `JHarness ${current} is the newest release.` : `This is JHarness ${current} already.`);
+      else if (wanted === null && !newer(version, current)) say(out, `There is no newer release: the newest is ${version}, and this is ${current}.`);
       else {
         const name = `jharness-${TARGET}.tar.gz`, file = fileOf(release, name);
         if (folder === null) say(out, `JHarness ${version} is out, and this is ${current}. This installs it: jharness update`);
@@ -203,19 +197,4 @@ function versionIn(bill: Buffer | undefined): string | null {
   try { v = parse(bill?.toString() ?? ""); } catch { return null; }
   for (const k of ["metadata", "component"]) v = isObject(v) ? v[k] : null;
   return isObject(v) && v["name"] === "jharness" && typeof v["version"] === "string" ? v["version"] : null;
-}
-
-const UNKNOWN = "unknown";
-/**
- * The version that the last change in a folder replaced, as its event says: the programs themselves aren't started to be asked. A change that ran with another
- * home isn't in this log, so the event counts only when it put `current` in place.
- */
-function earlier(home: string, folder: string, current: string): string {
-  for (const { file } of project(home, folder)) {
-    let all: unknown[];
-    try { all = read(file); } catch { continue; }
-    const e = all.findLast(x => isObject(x) && (x["type"] === "update.installed" || x["type"] === "update.rolled_back") && x["path"] === folder && x["from"] !== x["to"]);
-    if (isObject(e)) return e["to"] === current ? String(e["from"]) : UNKNOWN;
-  }
-  return UNKNOWN;
 }

@@ -89,33 +89,41 @@ describe("UpdateFolderTest", () => {
       expect([versionOf(at), versionOf(at, "previous"), others(at)]).toEqual([now!, before!, []]);
     }
   });
-  test("aChangeThatCantBeUndoneIsKnownAndIsNoVersionToGoBackTo", () => {
+  test("anotherUsersCutOffChangeIsNotUndone", () => {
     // Another user's update was killed between the renames, so what it kept isn't this user's.
     const at = installed("old", "old");
     writeFileSync(join(at, "jharness-engine"), "jharness-engine of newer\n");
     const as = spyOn(process, "getuid").mockReturnValue(process.getuid!() + 1);
     try {
       using f = InstallFolder.open(at);
-      expect([f.mend(), f.mixed]).toEqual([false, true]);
+      expect(f.mend()).toBe(false);
       expect(() => f.back()).toThrow("isn't a plain file of yours");
       expect(versionOf(at)).toBe("newer and old");
       change(f, "place");
-      expect(f.mixed).toBe(false);
     } finally { as.mockRestore(); }
-    expect([versionOf(at), versionOf(at, "previous"), others(at)]).toEqual(["new", null, []]);
+    expect([versionOf(at), versionOf(at, "previous"), others(at)]).toEqual(["new", "newer and old", []]);
   });
-  test("withoutAnEngineNoCutOffChangeBecomesAVersion", () => {
+  test("withoutAnEngineACutOffChangeEndsWithTheNextOne", () => {
     for (let n = 0, over = false; !over; n++) for (const on of [false, true]) {
       const at = installed("old", "older"), count = { n: 0 };
       rmSync(join(at, "jharness-engine"));
       changed(at, "place", failing(n, on, undefined, count));
       over = count.n <= n;
-      { using f = InstallFolder.open(at); f.mend(); expect(f.mixed || versionOf(at) !== "new and old", `step ${n}`).toBe(true); }
       expect(changed(at, "place"), `step ${n}`).toBeNull();
       expect(versionOf(at), `step ${n}`).toBe("new");
-      expect(["new", null], `step ${n}`).toContain(versionOf(at, "previous"));
+      // Of two versions at worst, which run with a notice (test/engine/beside.test.ts).
+      expect(["new", "new and old", null], `step ${n}`).toContain(versionOf(at, "previous"));
       expect(others(at), `step ${n}`).toEqual([]);
     }
+  });
+  test("nothingOnTheDiskSaysThatHealthyProgramsAreOfTwoVersions", () => {
+    const at = installed("old");
+    rmSync(join(at, "jharness-engine"));
+    let saves = 0;
+    expect(changed(at, "place", what => { if (what === "save ." && ++saves === 2) throw new Error("the disk says no"); })).toBeNull();
+    expect([versionOf(at), versionOf(at, "previous"), others(at)]).toEqual(["new", null, []]);
+    expect(changed(at, "place")).toBeNull();
+    expect(versionOf(at, "previous"), "the next change keeps what it replaces").toBe("new");
   });
   test("twoVersionsAreMadeOneAgain", () => {
     // As when it was killed between the two renames: the engine is new, and jharness is what is kept.

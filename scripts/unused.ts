@@ -16,7 +16,7 @@ const FOR_TESTS: Readonly<Record<string, readonly string[]>> = {
     "src/config/modelprofiles.ts profileOf", "src/config/settings.ts defaults", "src/config/settings.ts parse", "src/process/hiding.ts deniedInWorkspace", "src/process/policy.ts policy",
     "src/process/tooldefinition.ts parse", "src/process/tooldefinitions.ts defaults", "src/agent/mentions.ts find", "src/cli/highlighter.ts tokens"],
   "reads back what the program wrote or gave": [
-    "src/cli/output.ts Kept", "src/events/pieces.ts words", "src/mcp/mcpclient.ts texts", "src/process/runner.ts stillRuns", "src/security/userfiles.ts mode"],
+    "src/cli/output.ts Kept", "src/events/pieces.ts words", "src/events/sessionlog.ts read", "src/mcp/mcpclient.ts texts", "src/process/runner.ts stillRuns", "src/security/userfiles.ts mode"],
   "states a rule or a list that the tests hold the rest to": [
     "src/config/theme.ts SYNTAX_CONTRAST", "src/process/gitrequest.ts operations", "src/process/reviewbudget.ts expectedMs"],
   "is a gate that answers without a user": ["src/security/permissions.ts allowAll", "src/security/permissions.ts defaultGate"],

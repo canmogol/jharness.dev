@@ -39,7 +39,7 @@ describe("UpdateCommandTest", () => {
     using c = new Update();
     expect(await c.update(), c.err).toBe(0);
     expect([...c.versions, ...others(c.bin)]).toEqual([NEXT, VERSION]);
-    expect(c.out).toStartWith(`Downloading JHarness ${NEXT}; this is ${VERSION}.\nJHarness ${NEXT} is installed in ${c.bin}, in the place of ${VERSION}.\nSessions that are still open must be started again: jharness --resume goes on with one.\nTo go back: jharness update --rollback\n`);
+    expect(c.out).toStartWith(`Downloading JHarness ${NEXT}; this is ${VERSION}.\nJHarness ${NEXT} is installed in ${c.bin}, in the place of ${VERSION}.\nSessions that are still open should be started again: jharness --resume goes on with one.\nTo go back: jharness update --rollback\n`);
     expect(c.releases.asked).toEqual(["latest/download/release.json", "latest/download/release.json.sig", `download/v${NEXT}/${NAME}`]);
     expect(isProxied(), "the proxy is gone").toBe(false);
     const a = packed(NEXT);
@@ -52,8 +52,11 @@ describe("UpdateCommandTest", () => {
     c.releases.asked.length = 0;
     expect(await c.update(["--rollback"], { version: NEXT }), c.err).toBe(0);
     expect(c.versions).toEqual([VERSION, NEXT]);
-    expect(c.out).toContain(`JHarness ${VERSION} is back in ${c.bin}`);
-    expect(c.logged("update.rolled_back")).toMatchObject([{ from: NEXT, to: VERSION, path: c.bin }]);
+    expect(c.out).toStartWith(`The JHarness from before the last change is back in ${c.bin}, in the place of ${NEXT}. jharness --version tells which one it is.\n`);
+    expect(c.out).toContain(`The same command again brings ${NEXT} back.\n`);
+    const [back] = c.logged("update.rolled_back");
+    expect(back).toMatchObject({ from: NEXT, path: c.bin });
+    expect(back).not.toHaveProperty("to");
     expect(await c.update(["--rollback"], {}, ["--offline"]), c.err).toBe(0);
     expect(c.versions).toEqual([NEXT, VERSION]);
     expect(c.releases.asked).toEqual([]);
@@ -202,20 +205,13 @@ describe("UpdateCommandTest", () => {
     expect(c.err).toBe(`jharness update: nothing was put back: there is no earlier version in ${c.bin} to go back to\n`);
     expect(c.logged("update.refused")).toHaveLength(1);
   });
-  test("aRollbackWithoutALogDoesNotGuessTheVersion", async () => {
+  test("aRollbackThatKeepsNothingPromisesNoWayBack", async () => {
     using c = new Update();
-    expect(await c.update(["--rollback"])).toBe(0);
+    rmSync(join(c.bin, "jharness-engine"));
+    expect(await c.update(["--rollback"]), c.err).toBe(0);
+    expect(c.versions).toEqual(["0.0.1", null]);
     expect(c.out).toStartWith("The JHarness from before the last change is back in ");
-    expect(c.logged("update.rolled_back")).toMatchObject([{ from: VERSION, to: "unknown" }]);
-    expect(c.versions).toEqual(["0.0.1", VERSION]);
-  });
-  test("aLogThatIsOfAnotherChangeNamesNoVersion", async () => {
-    using c = new Update();
-    expect(await c.update(), c.err).toBe(0);
-    // The last change ran with another home, so this one's log ends with the one before.
-    expect(await c.update(["--rollback"], { version: "7.0.2" }), c.err).toBe(0);
-    expect(c.out).toStartWith("The JHarness from before the last change is back in ");
-    expect(c.logged("update.rolled_back")).toMatchObject([{ from: "7.0.2", to: "unknown" }]);
+    expect(c.out).not.toContain("The same command again");
   });
   test("whoeverOwnsTheProgramsTheUpdateGoesBack", async () => {
     using c = new Update();
@@ -235,22 +231,19 @@ describe("UpdateCommandTest", () => {
     expect(await c.update([], { step: gone })).toBe(1);
     expect(versionOf(c.bin)).toBe(`${NEXT} and ${VERSION}`);
     expect(c.err).not.toContain("stays");
-    expect(c.err).toContain(`the two programs in ${c.bin} are of different versions, so this jharness can't run the agent's code until an update works`);
+    const now = `jharness update: the two programs in ${c.bin} may be of different versions now, which jharness update --rollback or the installer puts right (`;
+    expect(c.err).toContain(now);
     expect(await c.update(["--rollback"]), c.err).toBe(0);
     expect(c.versions).toEqual([VERSION, null]);
-    // Without an engine nothing is kept to undo it by, and the release of the same version may be put in place once more.
+    // Without an engine nothing is kept to undo it by.
     rmSync(join(c.bin, "jharness-engine"));
     broken = false;
     expect(await c.update([], { step: gone })).toBe(1);
-    expect(versionOf(c.bin)).toBe(`${NEXT} and ${VERSION}`);
-    expect(await c.update(["--rollback"])).toBe(1);
-    expect(c.err).toContain("are of different versions");
-    c.releases.publish("0.0.8", packed("0.0.8"));
-    expect(await c.update(), c.err).toBe(0);
-    expect(c.out).toEndWith(`The two programs in ${c.bin} are of different versions. This puts 0.0.8 in place: jharness update --version 0.0.8\n`);
-    expect(await c.update([], { version: "0.0.8" }), c.err).toBe(0);
-    expect(c.out).not.toContain("To go back");
-    expect([...c.versions, ...others(c.bin)]).toEqual(["0.0.8", null]);
+    expect(c.err).toContain(now);
+    // It is said of the change that failed, and not of what comes after it.
+    c.releases.files.clear();
+    expect(await c.update()).toBe(1);
+    expect(c.err).toStartWith(`jharness update: JHarness ${VERSION} stays: `);
   });
   test("aChangeThatWasCutOffIsUndoneFirst", async () => {
     using c = new Update();
@@ -261,7 +254,7 @@ describe("UpdateCommandTest", () => {
     expect(c.versions).toEqual([VERSION, null]);
     cut();
     expect(await c.update(), c.err).toBe(0);
-    expect(c.logged("update.rolled_back"), "each time").toMatchObject([1, 2].map(() => ({ from: VERSION, to: VERSION, path: c.bin })));
+    expect(c.logged("update.rolled_back"), "each time").toMatchObject([1, 2].map(() => ({ from: VERSION, path: c.bin })));
     expect(c.out).toStartWith(`A change that was cut off is undone: both programs in ${c.bin} are of JHarness ${VERSION}.\n`);
     expect(c.versions).toEqual([NEXT, VERSION]);
   });

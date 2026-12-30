@@ -213,7 +213,7 @@
     "update.checked": {"required": ["current", "latest", "key"], "properties": {"current": {"type": "string"}, "key": {"type": "string"}, "latest": {"type": "string"}}},
     "update.downloaded": {"required": ["file", "bytes", "sha256"], "properties": {"bytes": {"type": "integer"}, "file": {"type": "string"}, "sha256": {"type": "string"}}},
     "update.installed": {"required": ["from", "to", "path"], "properties": {"from": {"type": "string"}, "path": {"type": "string"}, "to": {"type": "string"}}},
-    "update.rolled_back": {"required": ["from", "to", "path"], "properties": {"from": {"type": "string"}, "path": {"type": "string"}, "to": {"type": "string"}}},
+    "update.rolled_back": {"required": ["from", "path"], "properties": {"from": {"type": "string"}, "path": {"type": "string"}}},
     "update.refused": {"required": ["reason"], "properties": {"reason": {"type": "string"}}},
     "network.rule_added": {"required": ["file", "line", "reason"], "properties": {"file": {"type": "string"}, "line": {"type": "string"}, "reason": {"type": "string"}}},
     "todo.updated": {"required": ["items", "by"], "properties": {"by": {"type": "string"}, "items": {"type": "array"}}},
