@@ -1,6 +1,6 @@
 # Spec 218 — Signed releases and `jharness update`
 
-Status: Planned · Phase: Context and release (v0.1) · Created: 2026-12-21 · Rewritten for Bun: 2026-12-30 · Decision: D-253
+Status: Done · Phase: Context and release (v0.1) · Created: 2026-12-21 · Rewritten for Bun: 2026-12-30 · Decision: D-253
 
 ## Summary
 

@@ -1,6 +1,39 @@
 # Changelog
 
-<!-- last-commit: 0b670c3d7cd18f9eeb64888942dcc3de34e41046 -->
+<!-- last-commit: 62bc134b07dca0165ac8af2f6b451073c9728219 -->
+
+## 2026-12-30 · 260 /diffs show|short|hide
+
+- `/diffs` sets how much of a changed file the terminal shows, whatever `/events` says: `show`, its diff, as before; `short`, one line such as `▸ edited src/app.ts (+12 −3)`; `hide`, nothing. It holds for the session, in the main view and in `/follow`.
+- `"ui": {"diffs": "short"}` in your own settings sets it for each start. A project's settings can't.
+- A question about an edit always shows the full diff, and `/diff` and the session log keep everything.
+- The event `file.changed` names the old path of a moved file in `movedFrom`, and has `edited` when a language server changed its text too.
+- Fix: after a question about an edit that you answered with no, or whose call failed, the next change of that file showed no diff.
+
+## 2026-12-30 · 259 Colors in /agents and /usage
+
+- `/agents` and `/usage` use the theme's colors, as the other commands do: a subagent that waits for you, or that failed, stands out.
+- A subagent's task takes the room that the window has, and is no longer cut at 60 characters.
+
+## 2026-12-30 · 258 Protected files that you can edit
+
+- The built-in list of files that the agent can't open is a file of yours now, `~/.jharness/protected-files`: one glob a line, `#` for comments, and `!` to open again what a line above it protects. The first start writes it. `~/.jharness/projects/PROJECT/protected-files` adds lines for one project.
+- **`.env.example`, `.env.sample` and `.env.template` are open to the agent**, to read and to write. To protect them again, take their lines with `!` out of the file.
+- `.git/`, model body logs, `~/.jharness` and the credential files in your home stay protected, whatever the files say. A repository can still only protect more, and no line opens what `files.deny` names.
+- `/extensions reload` reads the files again during a session. When the agent is refused a file, JHarness tells you which line it was and how to open that one file.
+- A file with a line that can't be read, or that others can write, stops the start with its name.
+
+## 2026-12-30 · 257 /reviewer on|off
+
+- `/reviewer off` switches the action reviewer's scores off for the running session, and `/reviewer on` switches them on again. The fixed checks, for CI files, deleted tests and pushes, still ask. Only you can switch it, never the agent, and the settings file isn't touched.
+- In a session that began without the reviewer, `/reviewer on` starts the one that your settings name, also when you have only just downloaded its model.
+
+## 2026-12-30 · 218 Signed releases and jharness update
+
+- From the next release on, the macOS programs are signed with a Developer ID and notarized by Apple, and each release is signed as a whole with a key of JHarness's own.
+- `jharness update` finds the newest release, checks its signature with the keys built into the program, and installs it; `--check` only looks, `--version X.Y.Z` takes a certain one, `--rollback` goes back to the programs from before. It runs only when you type it, and leaves an install of Homebrew's to `brew`. It can take releases from the first signed one on.
+- **The installer refuses a release whose signature is wrong or missing**, where `openssl` 3.0 or later can check it; `--require-signature` installs nothing without that check. 0.0.7, the last release without a signature, installs when `JHARNESS_VERSION=0.0.7` names it. 0.0.1 to 0.0.6 have installers of their own, which the message names.
+- On macOS the signed `jharness` may use the microphone, for dictation. The engine, which runs the agent's code, may not.
 
 ## 2026-12-30 · 255 One check for git's words
 
