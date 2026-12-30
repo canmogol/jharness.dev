@@ -54,6 +54,8 @@ const LOCAL_DEFAULTS: ReviewerSettings = {
 export const askBelow = (r: ReviewerSettings, kind: string): number => r.askBelowByKind.get(kind) ?? r.askBelow;
 /** Whether reviews run in the local model helper instead of a System One server. */
 export const isLocal = (r: ReviewerSettings): boolean => r.model === LOCAL;
+/** Whether the settings say which reviewer runs, also when it is disabled: then /reviewer on can start it (spec 257). */
+export const isNamed = (r: ReviewerSettings): boolean => isLocal(r) || r.url !== null;
 
 export function parse(n: Node | undefined, source: string): ReviewerSettings {
   if (n === undefined) return DEFAULTS;

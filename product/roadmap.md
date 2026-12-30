@@ -347,3 +347,4 @@ JHarness goes on in TypeScript on Bun (D-310). Rows above that are still open an
 - [x] The built-in list of protected files moves to a file that the user can edit, with exceptions and one more file for each project; `.env.example` is open (user, 2026-12-30; D-318, spec 258)
 - [x] One check for every word of git's that may name a hidden file, with the word tables of spec 235's tests (spec 255)
 - [x] Colors in the rest of the slash commands: `/checks`, `/lsp`, `/network`, `/plugins`, `/processes`, `/reviewer` and `/view` show states, names and the control link's warning in the theme's roles; the same text without color (user, 2026-12-27; spec 243)
+- [x] `/reviewer on|off`: the reviewer's scores can be switched off and on during a session; the rule checks stay on (user, 2026-12-30; spec 257)

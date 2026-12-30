@@ -19,10 +19,11 @@ interface Options {
   readonly bus: EventBus;
   readonly origin: () => Origin;
   readonly workspace: string;
+  readonly requests?: ReadonlyMap<string, string>;
   /** With --log-model-bodies (spec 206), where each request and answer is logged, without the key. */
   readonly bodies?: () => BodyLog | null;
 }
-export function systemOneReviewer({ settings, apiKey, bus, origin, workspace, bodies }: Options): DecisionReviewer {
+export function systemOneReviewer({ settings, apiKey, bus, origin, workspace, requests, bodies }: Options): DecisionReviewer {
   // Made here, so that its connections are the session's own, whichever agent's action is reviewed.
   const http = client(), { timeout } = settings;
   const headers: Header[] = [["Content-Type", "application/json"], ["Accept", "application/json"], ...apiKey === null ? []
@@ -52,7 +53,7 @@ export function systemOneReviewer({ settings, apiKey, bus, origin, workspace, bo
       if (status !== 200) throw new Failure(`HTTP ${status}${detailOf(text)}`);
       try { return parse(text); } catch { throw new Failure("its answer is not JSON"); }
     },
-  }, bus, origin, workspace);
+  }, bus, origin, workspace, requests);
 }
 /** Why a request failed: a timeout says so, one while connecting too; anything else names the cause. */
 export const failure = (e: Error, timeout: number): string => e instanceof TimedOut || e.message === CONNECT_TIMED_OUT ? `no answer within ${timeout} ms`

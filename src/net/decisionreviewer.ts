@@ -38,15 +38,23 @@ export interface Model {
   send(body: string, waited: (ms: number) => void): Promise<unknown>;
 }
 
+/** Each agent's latest request, from now on: the user's message for main, the task for a subagent. */
+export function requestsOf(bus: EventBus): ReadonlyMap<string, string> {
+  const all = new Map<string, string>();
+  // An auto turn's prompt is a placeholder, not the user's; the last real one stays (spec 153).
+  bus.subscribe(({ type, agent, body }) => { if (type === "turn.started" && (body["prompt"] ?? null) !== null
+    && !asBool(body["auto"])) all.set(agent, asText(body["prompt"])); });
+  return all;
+}
+
 export class DecisionReviewer implements ActionReviewer {
-  /** Each agent's latest request: the user's message for main, the task for a subagent. */
-  readonly #requests = new Map<string, string>();
-  /** @param workspace the workspace folder's name, sent as context */
-  constructor(readonly settings: ReviewerSettings, readonly model: Model, readonly bus: EventBus, readonly origin: () => Origin, readonly workspace: string) {
-    // An auto turn's prompt is a placeholder, not the user's; the last real one stays (spec 153).
-    bus.subscribe(({ type, agent, body }) => { if (type === "turn.started" && (body["prompt"] ?? null) !== null
-      && !asBool(body["auto"])) this.#requests.set(agent, asText(body["prompt"])); });
-  }
+  readonly #requests: ReadonlyMap<string, string>;
+  /**
+   * @param workspace the workspace folder's name, sent as context
+   * @param requests kept since the session opened, for a reviewer that starts later
+   */
+  constructor(readonly settings: ReviewerSettings, readonly model: Model, readonly bus: EventBus, readonly origin: () => Origin, readonly workspace: string,
+    requests = requestsOf(bus)) { this.#requests = requests; }
   #publish(agent: string, type: "review.check" | "review.failed" | "review.verdict", op: Operation, more: Fields): void {
     this.bus.publish({ agent, turn: this.origin().turn }, type, { api: op.api, kind: op.kind, ...more });
   }

@@ -63,3 +63,5 @@
 {"id":"e064","ts":"2026-12-14T10:01:04Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"checks.still_failing","checks":["tests"],"tries":2}
 {"id":"e065","ts":"2026-12-14T10:01:05Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"checks.toggled","on":false,"by":"user"}
 {"id":"e066","ts":"2026-12-14T10:01:06Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"context.let_go","results":14,"tokensBefore":82000,"tokensAfter":31000,"reason":"pause"}
+{"id":"e067","ts":"2026-12-14T10:01:07Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"reviewer.toggled","on":false,"by":"user","checks":true}
+{"id":"e068","ts":"2026-12-14T10:01:08Z","session":"s-fixture","agent":"main","turn":1,"source":"host","type":"review.skipped","api":"editFile","kind":"write","reason":"switched off"}

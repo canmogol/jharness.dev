@@ -161,6 +161,13 @@ describe("ViewerEventsTest", () => {
     }
     has(app, 'case "context.let_go":\n        step(ev, jharnessLetGoLine(ev));');
   });
+  test("/reviewer on and off", () => {
+    const says = page["jharnessReviewerLine"]!;
+    expect([says({ on: true, checks: true }), says({ on: true, checks: false })]).toEqual(["reviewer on", "reviewer on"]);
+    expect(says({ on: false, checks: true })).toBe("reviewer's scores off for this session; the rule checks still ask");
+    expect(says({ on: false, checks: false })).toBe("reviewer's scores off for this session; no rule checks run either");
+    has(app, 'case "reviewer.toggled":\n        onMain(step(ev, jharnessReviewerLine(ev)));');
+  });
   test("checkLines", () => {
     for (const [e, says] of [[{ check: "maven test", outcome: "failed", exitCode: 1, durationMs: 2100, summary: "[ERROR] boom" },
       "check maven test: failed (exit 1, 2.1 s) — [ERROR] boom"],

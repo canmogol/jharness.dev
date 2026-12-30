@@ -202,6 +202,7 @@
     "review.check": {"required": ["api", "kind", "check", "outcome"], "properties": {"api": {"type": "string"}, "check": {"type": "string"}, "kind": {"type": "string"}, "outcome": {"type": "string"}}},
     "review.skipped": {"required": ["api", "kind", "reason"], "properties": {"api": {"type": "string"}, "kind": {"type": "string"}, "reason": {"type": "string"}}},
     "reviewer.ready": {"required": ["url", "model"], "properties": {"askBelow": {"type": "number"}, "askBelowByKind": {"type": "object"}, "checks": {"type": "boolean"}, "denyBelow": {"type": "number"}, "missing": {"type": ["null", "string"]}, "model": {"type": "string"}, "onError": {"type": "string"}, "timeoutMs": {"type": "integer"}, "url": {"type": ["null", "string"]}}},
+    "reviewer.toggled": {"required": ["on", "by", "checks"], "properties": {"by": {"type": "string"}, "checks": {"type": "boolean"}, "on": {"type": "boolean"}}},
     "reviewer.helper.started": {"required": ["model", "kernel", "loadMs", "rssMb"], "properties": {"kernel": {"type": "string"}, "loadMs": {"type": "integer"}, "model": {"type": "string"}, "rssMb": {"type": "integer"}}},
     "reviewer.helper.failed": {"required": ["error"], "properties": {"error": {"type": "string"}, "exitCode": {"type": "integer"}, "signal": {"type": "string"}, "stderr": {"type": "string"}}},
     "reviewer.helper.restarted": {"required": ["reason"], "properties": {"reason": {"type": "string"}}},

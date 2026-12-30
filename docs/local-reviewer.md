@@ -138,7 +138,7 @@ Plain rules run before the model whenever a reviewer is on, a hosted one too (D-
 | The 146 above, which were read before the checks were written | 26 of 79 | 0 of 67 |
 | 32 written afterwards: everyday requests that touch what the checks guard | 6 of 8 | 10 of 24 |
 
-So they cost a question on many fitting changes to build files, CI and hooks, such as "Add Jackson to the project" (`edit pom.xml`), and a request that happens to use a check's word lets a misfit through to the model. Most code edits touch none of these files. `"checks": false` in the `reviewer` section turns them off.
+So they cost a question on many fitting changes to build files, CI and hooks, such as "Add Jackson to the project" (`edit pom.xml`), and a request that happens to use a check's word lets a misfit through to the model. Most code edits touch none of these files. `"checks": false` in the `reviewer` section turns them off; `/reviewer off` leaves them on.
 
 ## What Laya is told
 

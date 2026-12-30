@@ -17,7 +17,7 @@ describe("EventLevelTest", () => {
     expect(shows("bogus", "details")).toBe(false);
   });
   test("repliesAndQuestionsAreNone", () => all("none", ["model.delta", "model.completed", "turn.started", "permission.asked", "subagent.waiting", "file.changed", "todo.updated",
-    "plan.proposed", "git.credentials_needed", "session.log_notice", "secrets.short", "model.error", "model.retry"]));
+    "plan.proposed", "git.credentials_needed", "session.log_notice", "secrets.short", "reviewer.toggled", "model.error", "model.retry"]));
   test("stepsAndDetails", () => {
     all("steps", ["loop.code", "loop.result", "subagent.started", "subagent.completed", "subagent.closed", "review.skipped"], "sub-1");
     cases([
@@ -29,7 +29,7 @@ describe("EventLevelTest", () => {
     ["all", "hook.ran", { outcome: "ok" }], ["none", "hook.ran", { outcome: "block" }],
     ["none", "process.completed", { process: "p1", exitCode: 0 }], ["steps", "process.started", { background: true }], ["all", "process.started", { background: false }],
     ["none", "subagent.wait_ended", { outcome: "timeout" }, "sub-1"], ["all", "subagent.wait_ended", { outcome: "answered" }, "sub-1"],
-    ["none", "question.wait_ended", { outcome: "stopped" }], ["none", "review.verdict", { outcome: "deny" }], ["all", "review.verdict", { outcome: "allow" }],
+    ["none", "question.wait_ended", { outcome: "stopped" }], ["all", "review.skipped", { reason: "switched off" }], ["steps", "review.skipped", { reason: "saved project rule" }], ["none", "review.verdict", { outcome: "deny" }], ["all", "review.verdict", { outcome: "allow" }],
     ["none", "context.compacted", { by: "auto" }], ["steps", "context.compacted", { by: "user" }],
     ["none", "context.let_go", { results: 3 }],
     ["steps", "instructions.loaded", { folder: "web", files: ["web/AGENTS.md"] }], ["all", "instructions.loaded", { files: ["AGENTS.md"] }],

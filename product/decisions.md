@@ -5239,6 +5239,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q294 | Message threads for Claude now? | Leave them for now | The user, 2026-12-29 | D-316 |
 | Q295 | On Linux, are `.ENV`, `Server.KEY` or a folder `Vault` hidden when the list says `.env`, `*.key`, `vault`? | Yes, as on macOS, at the price that a source folder `Secrets/` is hidden too when the list says `secrets` | The user, 2026-12-26, spec 256 | D-317 |
 | Q296 | May the signed `jharness` carry the microphone entitlement on macOS, without which dictation in a signed program would record silence? | Yes, `jharness` alone; the engine, which runs the agent's code, never | The user, 2026-12-30, spec 218 | D-253 |
+| Q297 | What does `/reviewer off` silence, for how long, and who can type it? | The model's scores only: the rule checks still ask. For this session; the settings file isn't touched. Only the user, in the terminal | The user, 2026-12-30, spec 257 | D-031, D-110 |
 | Q298 | May the user change the built-in deny list, which keeps the agent from `.env.example`? | Yes: it moves to `~/.jharness/protected-files`, with a second file for each project and `!` for exceptions; `.git`, body logs, `~/.jharness` and the home's credential files stay fixed, and a repository only adds | The user, 2026-12-30, spec 258 | D-318 |
 
 ---

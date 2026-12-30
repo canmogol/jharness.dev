@@ -63,7 +63,7 @@ import * as Mentions from "./mentions.ts";
 import type { MountStore } from "./mountstore.ts";
 import type { PlanState } from "./planstate.ts";
 import type { Holding, SessionParts, SessionPlugins, SessionSubagents } from "./sessionparts.ts";
-import { describe as describeReviewing, type Reviewing } from "./sessionreviewer.ts";
+import { describe as describeReviewing, type ReviewerSwitch, type Switched } from "./sessionreviewer.ts";
 import type { Resume } from "./sessionstate.ts";
 import type { SessionTemp } from "./sessiontemp.ts";
 import type { SkillLibrary } from "./skilllibrary.ts";
@@ -122,7 +122,7 @@ export interface Made extends Places {
   readonly folders: FolderInstructions | null;
   readonly mcp: McpServers;
   readonly lsp: LanguageServers;
-  readonly reviewing: Reviewing | null;
+  readonly reviewing: ReviewerSwitch;
   readonly theme: { readonly theme: Theme; readonly problem: string | null };
   readonly resumed: Resume | null;
   readonly contextNotice: string | null;
@@ -235,7 +235,7 @@ export class Session implements SessionParts {
   /** Spec 066: a line about the model's context window, for the start or after /model, or null. */
   get contextNotice(): string | null { return this.#contextNotice; }
   /** The line about the action reviewer at the start, or null when there is none. */
-  get reviewerLine(): string | null { return this.#made.reviewing && describeReviewing(this.#made.reviewing); }
+  get reviewerLine(): string | null { const { now } = this.#made.reviewing; return now && describeReviewing(now); }
   /** Publishes a host event in the main agent's turn. */
   publish(type: HostType, body: Fields): void { this.bus.publish(this.turns.origin(), type, body); }
 
@@ -387,7 +387,7 @@ export class Session implements SessionParts {
   /** /mode NAME and Shift+Tab (spec 069); false when it already was that mode. Throws when a custom agent sets the mode. */
   switchMode(name: string, by: string): boolean { return this.plans.switchTo(modeOf(name), by); }
 
-  // ---- What /todos, /processes, /checks, /lsp and /a-NAME do
+  // ---- What /todos, /processes, /checks, /reviewer, /lsp and /a-NAME do
 
   /** Spec 091: changes an agent's todo list for the user and tells the agent; says what changed. */
   changeTodos(agent: string, action: string, arg: string | null): string {
@@ -402,6 +402,8 @@ export class Session implements SessionParts {
     this.loop.checks?.turn(on, "user");
     return this.loop.checks !== null;
   }
+  /** Spec 257: /reviewer on|off for this session. Throws when a reviewer that the settings name can't start. */
+  switchReviewer(on: boolean): Switched { return this.#made.reviewing.turn(on, "user"); }
   /** Spec 072: the custom agents the user can start, by name, each with its description. */
   async customAgents(): Promise<Map<string, string>> {
     const all = (await Agents.find(this.home, this.workspace, this.trusted, this.definitionDeny)).filter(Agents.loads), out = new Map<string, string>();
@@ -523,7 +525,7 @@ export class Session implements SessionParts {
     await within(SYSTEM, END_MS, this.loop.idle());
     // Background processes, before their proxy and temp folder go (spec 092).
     await close(() => this.builds.close());
-    await close(() => reviewing?.helper?.close());
+    await close(() => reviewing.now?.helper?.close());
     await close(() => this.hooks.close());
     await close(() => this.lsp.close());
     await close(() => this.mcp.close());
