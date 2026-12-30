@@ -1,6 +1,16 @@
 # Changelog
 
-<!-- last-commit: 4045a4e9389be86a7936b4e9555e878e8a93c2fc -->
+<!-- last-commit: 913f25e33baaac9f8a81fb5a811526f7418501bb -->
+
+## 2026-12-30 · 254 A denied link and its file are one
+
+- When `.env` is a link to `config/dev.env`, both are hidden now: from the agent's calls, searches, git's output, `@` mentions, instruction files and a project's skills, commands, agents and functions, and from builds. Before, the agent could open `config/dev.env` by its own name. You no longer have to name the real file in `files.deny`.
+- The file stays hidden until you start JHarness again, also when a build removes the link or leads it elsewhere. JHarness tells you, and not the agent, which link hides a file, the first time it makes a difference.
+- A denied link into a real `target` or `node_modules`, to your home, to a device such as `/dev/null` or to the system's certificates hides nothing. Before, one to the certificates broke TLS in every build.
+- A tool's `reads` can give back a file that only a link hides.
+- Fix: the refusal of a path that leads through a link into a mounted folder no longer names the file behind the link.
+- Fix: `--resume last` could take an older session for the newest when both were saved within a second.
+- The search for hidden files takes about a third of the time it took: 60 ms for 20,000 files on a Linux server. A session in such a project opens 20 to 35 ms later than before.
 
 ## 2026-12-30 · 253 The file rules agree everywhere
 

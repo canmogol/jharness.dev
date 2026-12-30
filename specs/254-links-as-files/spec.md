@@ -1,6 +1,6 @@
 # Spec 254 — A denied link and its file are one
 
-Status: Draft · Phase: Bun · Created: 2026-12-30
+Status: Done · Phase: Bun · Created: 2026-12-30
 
 ## Summary
 
