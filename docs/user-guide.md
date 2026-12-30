@@ -56,6 +56,30 @@ brew install canmogol/jharness/jharness
 
 Homebrew checks the archive against the SHA-256 in the formula, but a changed tap would change both. To check the attestation of what Homebrew downloaded: `gh attestation verify "$(brew --cache jharness)" --repo canmogol/jharness.dev --signer-workflow canmogol/jharness.dev/.github/workflows/release.yml`. Any release file can be checked the same way. macOS binaries aren't signed or notarized yet.
 
+### Updating
+
+```bash
+jharness update
+```
+
+It looks for the newest release and installs it where this `jharness` lies, only when you run it. 0.0.7 and earlier don't have the command: run the installer once more there.
+
+| Command | What it does |
+| --- | --- |
+| `jharness update` | Installs the newest release, if it is newer than yours |
+| `jharness update --check` | Only says whether there is a newer one |
+| `jharness update --version 0.0.8` | Installs that release, an older one too |
+| `jharness update --rollback` | Puts back what the last update replaced; once more goes forth again. Needs no network |
+| `jharness update --keys` | Prints the IDs of the keys that releases are checked with |
+
+- **What is checked.** Each release has a file, `release.json`, with its version and the SHA-256 and size of its archives, and a signature over that file. `jharness` has two public keys built in, and nothing else counts: no setting, option or variable adds one. The archive is downloaded only when the signature is right, and unpacked only when its size and checksum are. A release without a signature isn't installed.
+- **The network.** It asks `github.com` and `release-assets.githubusercontent.com` through JHarness's own proxy, and no other server, whatever your `network.rules` allow; a `deny` line there holds. It adds no rule. With `--offline` or `"offline": true` it asks nothing; `--rollback` still works.
+- **One step.** Both programs are replaced or none, also when the disk is full. Ctrl-C during the download changes nothing. When it is killed at the very end, the next `jharness update` or `jharness update --rollback` puts the version before in order first; there is no earlier one to go back to then.
+- **One version back.** The programs that an update replaced stay beside the new ones as `.jharness.previous` and `.jharness-engine.previous` (about 330 MB); delete both if you don't want them.
+- **Open sessions** must be started again: `jharness --resume` goes on with one. Until then they run no more of the agent's code, and say so.
+- **Where it can't.** With Homebrew it says `brew upgrade jharness` and changes nothing. In a folder that you can't write in it says how to install one of your own; it never uses `sudo`. An update never starts the new program.
+- **Its log.** `jharness log --cwd ~/.local/bin` lists the updates of the `jharness` there: what was checked, downloaded, installed or refused, and why.
+
 Every process JHarness starts (git, `rg`, Maven, Gradle, npm, Go, MCP servers) runs in an OS sandbox: Seatbelt on macOS (built in), bubblewrap 0.5 or later on Linux (`sudo apt install bubblewrap`). Without bubblewrap on Linux neither the agent's code nor any process runs. The hard limit on the agent code's memory needs Linux with a systemd user session. Without it JHarness watches the memory itself; on Linux it says so, and on macOS there is never a hard limit. `rg` (ripgrep) is used when installed; without it JHarness searches by itself. What the sandbox hides is under [Build tools](#build-tools).
 
 Ubuntu 24.04 blocks the user namespaces bubblewrap needs. Allow them for bwrap only:
@@ -700,7 +724,7 @@ allow localhost:8080
 - **`/network`** lists the rules, and `/network allow X`, `deny X`, `remove X` and `reload` change them; `--project` changes the project's file (a trusted project, and not through a link) instead of yours.
 - **Offline.** `jharness --offline` (or `"offline": true`) denies everything no `allow` rule matches, and allows only model endpoints on this machine or your LAN. A cloud model then fails at once: `sonnet at api.anthropic.com isn't allowed in offline mode, …`. Maven runs with `-o`, Gradle with `--offline`, npm and Go from their caches, and git `fetch`, `pull`, `push` and `clone` fail at once.
 - **Refusals are logged.** A request the proxy turns away before its rules (no or wrong proxy credentials, a request it can't read) is logged as `network.refused` with its status and where it went, at most 20 a minute for each status and reason and then one line with how many more there were and up to 3 of the hosts they went to (`hosts`); an allowed host that can't be reached as `network.failed` (a client's own broken request isn't). `jharness log --type network.` shows them.
-- **No phoning home.** JHarness never checks for updates.
+- **No phoning home.** JHarness never checks for updates by itself, only when you run [`jharness update`](#updating).
 
 ## git
 

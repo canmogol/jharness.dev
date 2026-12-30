@@ -21,7 +21,7 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-21 · Rewritten for Bun: 
 - [x] T012 The archive's reader (AC-06)
 - [x] T013 Install folder, swap, lock, rollback, with each step made to fail (AC-05, AC-07, AC-09)
 - [x] T014 The command, its help and events (AC-05, AC-06, AC-09)
-- [ ] T015 `update-check.sh` on the built program, in the `programs` job; guide, threat model row, test docs (AC-11, AC-14)
+- [x] T015 `update-check.sh` on the built program, in the `programs` job; guide, threat model row, test docs (AC-11, AC-14)
 
 ## After both
 - [ ] T016 A trial on `master` with the real secrets; then the user sets `REQUIRE_SIGNING` (AC-01, AC-02, AC-04, AC-12)

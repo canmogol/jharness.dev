@@ -239,6 +239,10 @@ jobs:
       - name: Release scripts
         run: scripts/release-check.sh bin/here "$TARGET"
 
+      # Spec 218: a program that takes releases from a server on this machine updates itself to these programs, goes back, and refuses a changed archive.
+      - name: Update
+        run: scripts/update-check.sh bin/here "$TARGET"
+
       # Spec 104: the archive a release or its candidate is made of, exactly as this run built and checked it.
       - name: Candidate archive
         run: |

@@ -63,6 +63,7 @@ Command line:
 | `jharness log` | List this folder's sessions, or show one's events (`--bodies` with the logged model bodies) |
 | `jharness models` | List, download or remove the local reviewer's model (`jharness models pull laya`) |
 | `jharness tools` | List, show, check, reset or update the tool definitions |
+| `jharness update` | Install the newest release, or go back one version (`--check`, `--version X.Y.Z`, `--rollback`); only the user runs it |
 | `jharness usage` | Show tokens and cost of recent sessions |
 | `jharness view` | Show a session in the browser, read-only |
 | `--help`, `--version` | Help and version |
