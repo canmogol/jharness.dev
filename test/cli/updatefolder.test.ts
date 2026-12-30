@@ -35,14 +35,14 @@ describe("UpdateFolderTest", () => {
     const [before, after, earlier] = what === "place" ? ["old", "new", "older"] : ["old", "older", "older"];
     let n = 0;
     for (; ; n++) {
-      const at = installed(before!, earlier), count = { n: 0 }, wrong = changed(at, what, failing(n, false, links, count));
-      if (count.n <= n) { expect([wrong, versionOf(at)]).toEqual([null, after!]); break; }
+      const at = installed(before, earlier), count = { n: 0 }, wrong = changed(at, what, failing(n, false, links, count));
+      if (count.n <= n) { expect([wrong, versionOf(at)]).toEqual([null, after]); break; }
       // Without a link it is a copy, and the last step only asks for what is done to be saved now.
       const now = versionOf(at);
-      expect(now, `step ${n}: ${wrong}`).toBe(wrong === null ? after! : before!);
+      expect(now, `step ${n}: ${wrong}`).toBe(wrong === null ? after : before);
       expect(others(at), `step ${n}`).toEqual([]);
       const then = versionOf(at, "previous");
-      expect([earlier!, now === before ? null : before!, wrong === null ? before! : earlier!], `step ${n}`).toContain(then);
+      expect([earlier, now === before ? null : before, wrong === null ? before : earlier], `step ${n}`).toContain(then);
       if (then !== null) { expect(changed(at, "back")).toBeNull(); expect([versionOf(at), versionOf(at, "previous")]).toEqual([then, now]); }
     }
     expect(n).toBeGreaterThan(10);
@@ -58,7 +58,7 @@ describe("UpdateFolderTest", () => {
   });
   /** After whatever happened, the next change begins from one version, and leaves one. */
   function mended(at: string, n: number, next = "place"): void {
-    let now: string | null = "";
+    let now: string | null;
     { using f = InstallFolder.open(at); f.mend(); now = versionOf(at); }
     expect(["old", "older", "new"], `step ${n}`).toContain(now!);
     expect(others(at), `step ${n}`).toEqual([]);

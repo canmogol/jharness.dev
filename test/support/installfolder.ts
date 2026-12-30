@@ -1,5 +1,5 @@
 // A folder with two small programs that say their version (spec 218).
-import { readdirSync, readFileSync } from "node:fs";
+import { chmodSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PROGRAMS, type InstallFolder } from "../../src/cli/updatefolder.ts";
 import { dir, file, temp } from "./help.ts";
@@ -9,8 +9,8 @@ export const program = (name: string, version: string): string => `${name} of ${
 export function installed(version: string, previous?: string): string {
   const at = dir(temp(), "bin");
   for (const p of PROGRAMS) {
-    file(join(at, p), program(p, version));
-    if (previous !== undefined) file(join(at, `.${p}.previous`), program(p, previous));
+    chmodSync(file(join(at, p), program(p, version)), 0o755);
+    if (previous !== undefined) chmodSync(file(join(at, `.${p}.previous`), program(p, previous)), 0o755);
   }
   return at;
 }

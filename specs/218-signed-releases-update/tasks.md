@@ -20,7 +20,7 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-21 · Rewritten for Bun: 
 - [x] T011 Fetching through the proxy, its hosts, redirects, offline (AC-06, AC-08)
 - [x] T012 The archive's reader (AC-06)
 - [x] T013 Install folder, swap, lock, rollback, with each step made to fail (AC-05, AC-07, AC-09)
-- [ ] T014 The command, its help and events (AC-05, AC-06, AC-09)
+- [x] T014 The command, its help and events (AC-05, AC-06, AC-09)
 - [ ] T015 `update-check.sh` on the built program, in the `programs` job; guide, threat model row, test docs (AC-11, AC-14)
 
 ## After both

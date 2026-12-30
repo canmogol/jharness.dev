@@ -60,7 +60,7 @@ const names = (v: unknown): number => typeof v !== "object" || v === null ? 0
  * signed bytes may keep the first, so a name that is there twice is refused: in valid JSON a string before a colon is a name, and each must have arrived.
  */
 function json(bytes: Uint8Array): Fields {
-  let v: unknown, lost = 0;
+  let v: unknown, lost: number;
   try {
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
     v = JSON.parse(text);

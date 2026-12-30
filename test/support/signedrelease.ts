@@ -47,3 +47,32 @@ export function archive(target: string, version: string, programs: Readonly<Reco
     { name: top + "third-party-licenses/bun/", type: "5" }, { name: top + "third-party-licenses/bun/LICENSE.md", body: "bun's" }, ...more,
   ]));
 }
+
+/** This system as the archives name it. */
+export const TARGET = `${process.platform === "darwin" ? "macos" : "linux"}-${process.arch === "arm64" ? "aarch64" : "amd64"}`, NAME = `jharness-${TARGET}.tar.gz`;
+/** The files of releases, as GitHub gives them: by what follows /releases/ in the address. */
+export class Releases implements Disposable {
+  readonly files = new Map<string, Uint8Array | string | { readonly to: string }>();
+  readonly asked: string[] = [];
+  /** Runs when a file is asked for. */
+  before: (path: string) => unknown = () => {};
+  readonly #server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 0, fetch: async r => {
+    const path = new URL(r.url).pathname.slice(1), f = this.files.get(path);
+    this.asked.push(path);
+    await this.before(path);
+    if (f === undefined) return new Response(null, { status: 404 });
+    return typeof f === "object" && "to" in f ? new Response(null, { status: 302, headers: { Location: f.to } }) : new Response(new Uint8Array(Buffer.from(f as string)));
+  } });
+  readonly by = signer();
+  get source(): { base: string; servers: string[] } { const base = `http://127.0.0.1:${this.#server.port}`; return { base, servers: [base] }; }
+  /** Puts a version out as the newest, and under its own address. `text` changes the manifest before it is signed. */
+  publish(version: string, packed: Uint8Array, text: (m: Record<string, unknown>) => unknown = m => m, by = this.by): void {
+    const m = JSON.stringify(text({ name: "jharness", version, channel: "stable", published: "2027-01-05T10:00:00Z", files: { [NAME]: { sha256: sha256(packed), bytes: packed.length } } }));
+    for (const at of ["latest/download/", `download/v${version}/`]) {
+      this.files.set(at + "release.json", m);
+      this.files.set(at + "release.json.sig", signed(m, by));
+      this.files.set(at + NAME, packed);
+    }
+  }
+  [Symbol.dispose](): void { void this.#server.stop(true); }
+}
