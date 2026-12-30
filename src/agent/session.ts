@@ -285,7 +285,7 @@ export class Session implements SessionParts {
   /** @param wait whether the list of what deny-listed links lead to has to be up to date first */
   async readInstructions(profile: string | null, wait = true): Promise<InstructionFiles.Loaded> {
     if (wait) await this.#made.links.fresh(Cancel.current());
-    return InstructionFiles.read(this.#made.ws, this.home, this.settings.files.deny, this.models.instructions(profile), this.settings.files.projectDeny);
+    return InstructionFiles.read(this.files, this.models.instructions(profile));
   }
   /** The blocks of the main agent's prompt from these parts. */
   systemPrompt = async ({ context, tools, instructions: { files }, userMd }: PromptParts): Promise<readonly string[]> =>
@@ -429,7 +429,7 @@ export class Session implements SessionParts {
       if (this.#closing) throw new Error("the session is closed");
       const { home, workspace, trusted } = this, project = trusted && ProjectFolder.loads(home, workspace, "commands"), signal = Cancel.current();
       const stamp = await inSlices(stamping("user", home, "commands", false)) +
-        (project ? "\n\n" + await inSlices(stamping("project", workspace, "commands", false)) : "");
+        (project ? "\n\n" + await inSlices(stamping("project", workspace, "commands", false)) + this.definitionDeny.version : "");
       if (this.#commands?.stamp === stamp) return this.#commands.runner;
       const stops = this.#stops, runner = await this.#loadingCommands.run(true, () =>
         CommandRunner.load({ home, workspace, trusted, deny: this.definitionDeny }, this.#runScript,

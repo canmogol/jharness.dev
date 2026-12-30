@@ -1,9 +1,9 @@
 // Spec 254: when the workspace is searched for deny-listed links, and that no call answers before that is done.
-import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LinkWalk } from "../../src/agent/linkwalk.ts";
-import { sessionPolicy } from "../../src/process/policy.ts";
+import { sessionPolicy, type Policy } from "../../src/process/policy.ts";
 import { allowAll } from "../../src/security/permissions.ts";
 import { repository, sh } from "../support/git.ts";
 import { cleanUp, file, temp } from "../support/help.ts";
@@ -170,6 +170,23 @@ describe("a session", () => {
     expect(waited).toBe(before + 1);
     await s.session.readInstructions(null, false);
     expect(waited).toBe(before + 1);
+  });
+  test("the opening waits for it too, for half a second at most", async () => {
+    const within = spyOn(LinkWalk.prototype, "within"), given: number[] = [];
+    // One that finds the link only after a while.
+    within.mockImplementation(async function (this: LinkWalk, ms: number) {
+      given.push(ms);
+      await Bun.sleep(50);
+      (this as unknown as { policy: Policy }).policy.linked.add(join(root, "AGENTS.md"), ".env");
+    });
+    const tmp = temp(), root = join(tmp, "ws");
+    try {
+      await using s = await session(["Ended."], { tmp, before: p => { file(join(p.root, "AGENTS.md"), "SECRET"); } });
+      await s.turn("go");
+      expect(given).toEqual([500]);
+      expect(JSON.stringify(s.replay.requests[0])).not.toMatch(/SECRET|AGENTS\.md\\"/);
+      expect(s.session.instructions.refused.map(r => r.path)).toEqual(["AGENTS.md"]);
+    } finally { within.mockRestore(); }
   });
   test("/undo and the end of a background process make the next call look again", async () => {
     await using s = await session([js("api.writeFile('a.txt', 'x')"), "Ended."], { before: p => { put(p.root, "tools/nap.json", tool("sleep", "0.3")); } });

@@ -9,7 +9,7 @@ import * as P from "../events/paths.ts";
 import { inSlices } from "../events/slices.ts";
 import type { ChatMessage } from "../llm/modelprovider.ts";
 import { asText, items } from "../net/jsonfields.ts";
-import { FilePolicy } from "../security/filepolicy.ts";
+import type { FilePolicy } from "../security/filepolicy.ts";
 import * as Spelling from "../security/spelling.ts";
 import type { Workspace } from "../security/workspace.ts";
 import { one, type Refused } from "./instructionfiles.ts";
@@ -53,12 +53,9 @@ class State {
 
 export class FolderInstructions {
   readonly #agents = new Map<string, State>();
-  /**
-   * @param home the session's home, whose .jharness no file reaches (spec 212), or null
-   * @param enabled when false nothing is marked or loaded
-   */
-  constructor(private readonly ws: Workspace, private readonly home: string | null, private readonly deny: readonly string[], readonly enabled: boolean,
-    private readonly projectDeny: readonly string[] = []) {}
+  readonly #ws: Workspace;
+  /** @param enabled when false nothing is marked or loaded */
+  constructor(private readonly policy: FilePolicy, readonly enabled: boolean) { this.#ws = policy.workspace; }
 
   /** Starts a record for an agent. `listed` is its profile's `instructions` list, asked for at each take (a /model switch changes it). */
   register(agent: string, listed: () => readonly string[]): void { if (this.enabled) this.#agents.set(agent, new State(listed)); }
@@ -82,7 +79,7 @@ export class FolderInstructions {
     if (st) for (const { role, content } of conversation) if (role === "user") for (const { folder, path } of labels(content)) {
       // Each folder up to this one was looked at when it loaded.
       for (const f of chain(folder)) st.checked.add(f);
-      const real = realOf(this.ws, path);
+      const real = realOf(this.#ws, path);
       if (real !== null) st.seen.add(real);
       st.loaded.push({ folder, path, chars: 0, bytes: 0, cut: false });
     }
@@ -101,9 +98,9 @@ export class FolderInstructions {
     return inSlices(this.#taking(st, marked));
   }
   *#taking(st: State, marked: readonly string[]): Generator<void, Take> {
-    const listed = st.listed(), names = namesIn(listed), policy = new FilePolicy(this.ws, { deny: this.deny, projectDeny: this.projectDeny, home: this.home }), found: Found[] = [];
+    const listed = st.listed(), names = namesIn(listed), found: Found[] = [];
     /** The listed files, which the system prompt already holds. */
-    const inPrompt = new Set(listed.flatMap(n => realOf(this.ws, n) ?? []));
+    const inPrompt = new Set(listed.flatMap(n => realOf(this.#ws, n) ?? []));
     let text = "";
     for (const folder of marked.flatMap(chain)) {
       if (st.checked.has(folder)) continue;
@@ -112,7 +109,7 @@ export class FolderInstructions {
       const files: LoadedFile[] = [], refused: Refused[] = [];
       for (const name of names) {
         yield;
-        const path = `${folder}/${name}`, r = one(this.ws, policy, path);
+        const path = `${folder}/${name}`, r = one(this.policy, path);
         if (r === null) continue;
         if ("reason" in r) { refused.push(r); continue; }
         if (P.isBlank(r.text) || inPrompt.has(r.real) || st.seen.has(r.real)) continue;

@@ -468,12 +468,12 @@ async function step(s: any, home: string, ws: string, trusted: boolean, bus: Eve
         list(await Plugins.projectPlugins(home, ws)) + list(await Plugins.projectNames(home, ws));
     }
     case "instructions": {
-      const l = await Instructions.read(new Workspace(ws), home, s.deny, s.listed);
+      const l = await Instructions.read(new FilePolicy(new Workspace(ws), { deny: s.deny, home }), s.listed);
       return [l.files.map(f => `File[name=${f.name}, text=${f.text}]`), l.missing,
         l.refused.map(r => `Refused[path=${r.path}, reason=${r.reason}]`)].map(list).join("|");
     }
     case "folders": {
-      const f = new Folders.FolderInstructions(new Workspace(ws), home, s.deny, true);
+      const f = new Folders.FolderInstructions(new FilePolicy(new Workspace(ws), { deny: s.deny, home }), true);
       f.register("main", () => s.listed);
       f.restored("main", [{ role: "user", content: s.restored }]);
       let b = "";

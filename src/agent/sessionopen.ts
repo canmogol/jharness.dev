@@ -271,7 +271,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
     return wide === null;
   });
   const files = new FilePolicy(ws, { mounts, deny, projectDeny, onSpent, home, linked: sandboxPolicy.linked });
-  builds.useDenyList(files.denyList);
+  builds.useDenyList(files.denyList, files.linked);
   const search = makeSearch(ws, runner, settings.timeouts, files.denyList, () => files.mounts, { places: () => files.hiddenPlaces(),
     hidden: p => files.hidden(p) });
 
@@ -302,8 +302,8 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   const lsp = new LanguageServers({ settings: settings.languageServers, runner, workspace, home, trusted, bus, origin, readable: p => files.readsPlain(p),
     hidden: p => files.hiddenAt(p) });
   opening.keep(() => lsp.close());
-  const definitionDeny = new DefinitionDeny(settings.files, onSpent), definitions = { ...at, deny: definitionDeny }, functions = new FunctionLibrary(definitions), skills = new SkillLibrary(definitions, bus, origin),
-    folders = settings.folderInstructions ? new FolderInstructions(ws, home, deny, true, projectDeny) : null;
+  const definitionDeny = new DefinitionDeny(settings.files, onSpent, { files: files.linked, workspace }), definitions = { ...at, deny: definitionDeny }, functions = new FunctionLibrary(definitions), skills = new SkillLibrary(definitions, bus, origin),
+    folders = settings.folderInstructions ? new FolderInstructions(files, true) : null;
 
   const s = new Session({
     ...at, settings, secrets, bus, log, bodies, turns, clock, interactive, profile: first?.name ?? null, agent, permissions, startMode, ws, files, links, proxy, temp,

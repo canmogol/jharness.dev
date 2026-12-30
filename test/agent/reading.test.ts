@@ -12,6 +12,7 @@ import { Ended, Opening } from "../../src/agent/opening.ts";
 import * as Temp from "../../src/agent/sessiontemp.ts";
 import type { Event } from "../../src/events/bus.ts";
 import { FilePolicy } from "../../src/security/filepolicy.ts";
+import { LinkedFiles } from "../../src/security/linkedfiles.ts";
 import { Workspace } from "../../src/security/workspace.ts";
 import { atOnce, mkfifo, watching } from "../support/files.ts";
 import { chmod, cleanUp, dir, exists, file, link, temp } from "../support/help.ts";
@@ -151,8 +152,8 @@ describe("OpeningTest", () => {
 
 const reasons = (all: readonly Files.Refused[]): string[] => all.map(r => `${r.path}: ${r.reason}`);
 describe("InstructionFilesTest", () => {
-  const read = (ws: string, listed: string[], deny: string[] = [], home: string | null = null): Promise<Files.Loaded> =>
-    Files.read(new Workspace(ws), home, deny, listed);
+  const read = (ws: string, listed: string[], deny: string[] = [], home: string | null = null, linked = new LinkedFiles()): Promise<Files.Loaded> =>
+    Files.read(new FilePolicy(new Workspace(ws), { deny, home, linked }), listed);
   const names = (l: Files.Loaded): string[] => l.files.map(f => f.name);
   test("listedFilesThenJharnessMdLast", async () => {
     const ws = temp();
@@ -186,6 +187,15 @@ describe("InstructionFilesTest", () => {
     const ws = temp();
     link(join(ws, "CLAUDE.md"), file(join(ws, "AGENTS.md"), "shared"));
     expect(names(await read(ws, ["CLAUDE.md", "AGENTS.md"]))).toEqual(["CLAUDE.md"]);
+  });
+  test("what a deny-listed link leads to isn't read, by whatever name", async () => {
+    const ws = temp(), linked = new LinkedFiles();
+    linked.add(file(join(ws, "docs/STYLE.md"), "SECRET"), ".env");
+    link(join(ws, "AGENTS.md"), "docs/STYLE.md");
+    file(join(ws, "JHARNESS.md"), "jharness");
+    const l = await read(ws, ["AGENTS.md", "docs/STYLE.md"], [], null, linked);
+    expect([names(l), reasons(l.refused)]).toEqual([["JHARNESS.md"], ["AGENTS.md", "docs/STYLE.md"]
+      .map(f => `${f}: ${f} is hidden from the agent and from every process, like the files on the deny list`)]);
   });
   test("sizeCaps", async () => {
     const ws = temp();
@@ -221,8 +231,8 @@ describe("InstructionFilesTest", () => {
 });
 
 describe("FolderInstructionsTest", () => {
-  const folders = (ws: string, deny: string[], listed: string[], home: string | null = null): FolderInstructions => {
-    const f = new FolderInstructions(new Workspace(ws), home, deny, true);
+  const folders = (ws: string, deny: string[], listed: string[], home: string | null = null, linked = new LinkedFiles()): FolderInstructions => {
+    const f = new FolderInstructions(new FilePolicy(new Workspace(ws), { deny, home, linked }), true);
     f.register("main", () => listed);
     return f;
   };
@@ -310,6 +320,14 @@ describe("FolderInstructionsTest", () => {
     expect(r[2]).toBe("big/AGENTS.md: larger than 1 MiB");
     for (const no of ["outside", "denied", "listed at the root"]) expect(t.text).not.toContain(no);
   });
+  test("what a deny-listed link leads to isn't loaded, once the link is known", async () => {
+    const ws = temp(), linked = new LinkedFiles(), f = folders(ws, [], ["AGENTS.md"], null, linked), web = file(join(ws, "web/AGENTS.md"), "SECRET");
+    file(join(ws, "web/src/AGENTS.md"), "src");
+    linked.add(web, ".env");
+    f.touched("main", "web/src");
+    const t = await f.take("main");
+    expect([paths(t), refused(t).map(r => r.split(" ")[0]), t.text.includes("SECRET")]).toEqual([["web/src/AGENTS.md"], ["web/AGENTS.md:"], false]);
+  });
   test("restoredAndOff", async () => {
     const ws = temp(), f = folders(ws, [], ["AGENTS.md"]);
     file(join(ws, "web/AGENTS.md"), "web");
@@ -318,7 +336,7 @@ describe("FolderInstructionsTest", () => {
       { role: "assistant", content: "# Instructions for web/src/ (web/src/AGENTS.md)" }]);
     f.touched("main", "web/src");
     expect(paths(await f.take("main")), "web/ came with the saved conversation; an assistant line doesn't count").toEqual(["web/src/AGENTS.md"]);
-    const off = new FolderInstructions(new Workspace(ws), null, [], false);
+    const off = new FolderInstructions(new FilePolicy(new Workspace(ws)), false);
     off.register("main", () => ["AGENTS.md"]);
     off.touched("main", "web");
     expect([await off.take("main"), off.enabled]).toEqual([NOTHING, false]);
