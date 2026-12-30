@@ -111,8 +111,8 @@ export class ModelHelper {
   get args(): readonly string[] { return this.#o.args; }
   /** Whether the model is loaded and answering. */
   get ready(): boolean { return this.#state === "ready"; }
-  /** Whether it stopped or didn't load, and no review starts it again: its process has ended for good. */
-  get spent(): boolean { return this.#state === "failed" && this.#restarts >= MAX_RESTARTS; }
+  /** Whether it stopped or didn't load: its process is gone, and only a review would start it again. */
+  get failed(): boolean { return this.#state === "failed"; }
   /** The request text that fits the target on this machine, as the last calibration found; the floor before it. */
   get budget(): ReviewBudget { return this.#budget; }
   /** Reviews inside `ask` now, waiting or being answered; calibration waits while there are any. */
@@ -252,7 +252,7 @@ export class ModelHelper {
       if (signal?.aborted) throw new Error("interrupted");
       if (first && this.#state === "idle") this.#launch();
       else if (first && this.#state === "failed") {
-        if (this.spent) throw new Error(this.#failure + "; it was restarted once already");
+        if (this.#restarts >= MAX_RESTARTS) throw new Error(this.#failure + "; it was restarted once already");
         this.#restarts++;
         this.#launch();
       }
@@ -311,10 +311,10 @@ export class ModelHelper {
     await stopped;
   }
 
-  /** Stops the helper when the session ends, or when another takes the place of a spent one, which goes on telling its reviews why it failed. */
+  /** Stops the helper when the session ends. */
   async close(): Promise<void> {
     const was = this.#state === "ready" || this.#state === "loading", p = this.#run.process;
-    if (!this.spent) this.#enter("closed");
+    this.#enter("closed");
     await p?.close();
     if (was) this.#publish("reviewer.helper.stopped", { reason: "the session ended" });
   }

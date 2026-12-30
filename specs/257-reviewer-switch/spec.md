@@ -35,7 +35,7 @@ The action reviewer is read from the settings when a session starts. Whoever fin
 
 **A session that opened with the reviewer disabled.** `on` starts it when the settings name one: `"enabled": false` with `"model": "local"` or a `url`. It starts as at the opening: Laya's process, or the server's address allowed in the proxy and its key read. It knows the requests made before. Without one named, the answer says what to put into the settings.
 
-**A local reviewer that can't score** is looked for again by `on`, also when its scores were on: one that wasn't downloaded when the session opened, or whose process stopped for good, its one restart used up. It starts as at the opening, once, and what is left of the old one is closed. A review under way ends as it would have. When it still can't score, the answer to `on` is the line that says why.
+**A local reviewer that can't score** is looked for again by `on`, also when its scores were on: one that wasn't downloaded when the session opened, or whose process failed, whether or not a review would start it once more. It starts as at the opening, once. When what was missing still is, nothing starts and nothing is told, so `/reviewer` keeps its counts. A review under way ends as it would have. When it still can't score, the answer to `on` is the line that says why.
 
 **The local model's process** goes on while the scores are off, so that `on` works at once.
 
@@ -54,7 +54,7 @@ The action reviewer is read from the settings when a session starts. Whoever fin
 | AC-02 | The rule checks still ask while it is off, and with `"checks": false` they don't |
 | AC-03 | `off` allows nothing that the session without a reviewer would refuse or ask about: every mode and kind is decided the same |
 | AC-04 | A switch during a turn counts from the next change on; a review under way ends as it would have |
-| AC-05 | After `/reviewer on` the model scores again, with the same process of Laya's. One that was missing or failed for good is started anew, once; when that isn't possible the answer says why, and not that changes are scored |
+| AC-05 | After `/reviewer on` the model scores again, with the same process of Laya's. One that was missing or failed is started anew, once; when that isn't possible the answer says why, and not that changes are scored |
 | AC-06 | `on` in a session that opened with the reviewer disabled starts the one that the settings name, local or a server's: with the proxy's rule, the key, and the request of the turn under way. A missing key, or rules files that can't be read, are said and leave it off. With none named the answer says what to add |
 | AC-07 | Each switch is an event, a switch that changes nothing isn't, and `review.skipped` tells each change that wasn't scored; `/reviewer` shows from the log that it is switched off |
 | AC-08 | The answer to `off` says how to turn it on, that a resumed session follows the settings, and what the rule checks do; in auto mode one more line says that changes run without a question |

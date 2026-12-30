@@ -25,6 +25,8 @@ export interface Reviewing {
   readonly helper: ModelHelper | null;
   /** Why the local reviewer can't run (no weights, or no program that may run them), or null. */
   readonly missing: string | null;
+  /** Whether another start would change something: its process failed, or what was missing is there by now or something else is. */
+  outdated(): boolean;
 }
 interface Options {
   readonly settings: Pick<Settings, "reviewer" | "models">;
@@ -41,12 +43,15 @@ interface Options {
 export function reviewing({ home, workspace }: Pick<Places, "home" | "workspace">, { settings, key, runner, bodies, bus, origin, requests,
   locate = reviewerProgram }: Options): Reviewing {
   const r = settings.reviewer, name = basename(workspace) || workspace, local = isLocal(r);
+  const store = new ModelStore(folderOf(home)), find = (): Executable | string => {
+    if (!store.present(LAYA)) return "Laya is not downloaded (run jharness models pull laya)";
+    const exe = locate(workspace);
+    return typeof exe === "string" ? "Laya can't run: " + exe : exe;
+  };
   let helper: ModelHelper | null = null, missing: string | null = null, reviewer: DecisionReviewer;
   if (local) {
-    const store = new ModelStore(folderOf(home)), exe = locate(workspace);
-    if (!store.present(LAYA)) missing = "Laya is not downloaded (run jharness models pull laya)";
-    else if (typeof exe === "string") missing = "Laya can't run: " + exe;
-    else helper = modelHelperOf(runner, exe, store.path(LAYA), bus, origin);
+    const exe = find();
+    if (typeof exe === "string") missing = exe; else helper = modelHelperOf(runner, exe, store.path(LAYA), bus, origin);
     reviewer = localReviewer(r, {
       ask: async (line, timeout, waited) => { if (helper === null) throw new Error(missing!); return helper.ask(line, timeout, waited); },
       // Spec 153: the text that fits about 3 s here, from the helper's calibration.
@@ -58,7 +63,7 @@ export function reviewing({ home, workspace }: Pick<Places, "home" | "workspace"
   bus.publish(origin(), "reviewer.ready", { url: r.url, model: r.model, askBelow: r.askBelow, denyBelow: r.denyBelow, timeoutMs: r.timeout, onError: r.onError,
     checks: r.checks, askBelowByKind: Object.fromEntries(r.askBelowByKind), ...local && { missing } });
   helper?.start();
-  return { reviewer, helper, missing };
+  return { reviewer, helper, missing, outdated: () => helper?.failed ?? (missing !== null && find() !== missing) };
 }
 
 /** What a switch did: `missing` when it is on and can't score, `none` when the settings name no reviewer to start. */
@@ -81,23 +86,20 @@ export class ReviewerSwitch {
   }
   /** The reviewer that runs, its scores on or off; null when none was started. */
   get now(): Reviewing | null { return this.#now; }
-  /** Whether there is none that can score, now or after its next start: the weights may be there by now, or the program mended. */
-  get #lacking(): boolean { return this.#now === null || this.#now.missing !== null || this.#now.helper?.spent === true; }
+  /** One that it replaces has no process any more: a missing one had none, and a failed one's is closed when it fails. */
   #begin(): void {
-    const { permissions, start } = this.#o, old = this.#now?.helper;
-    if (permissions === null) return;
-    permissions.reviewer = (this.#now = start()).reviewer;
-    // Its process has ended already; a failure to tidy up after it is nobody's concern.
-    old?.close().catch(() => {});
+    const { permissions, start } = this.#o;
+    if (permissions !== null) permissions.reviewer = (this.#now = start()).reviewer;
   }
   turn(on: boolean, by: string): Switched {
-    const { permissions, settings, publish } = this.#o, was = this.#now !== null && permissions!.scores, starts = on && this.#lacking;
-    if (on === was && !starts) return "unchanged";
+    const { permissions, settings, publish } = this.#o, was = this.#now !== null && permissions!.scores;
+    if (!on && !was) return "unchanged";
+    const starts = on && (this.#now?.outdated() ?? true);
     if (permissions === null || starts && !isNamed(settings)) return "none";
     if (starts) this.#begin();
     permissions.scores = on;
     if (on !== was) publish("reviewer.toggled", { on, by, checks: settings.checks });
-    return !on ? "off" : this.#now!.missing !== null ? "missing" : starts ? "started" : "on";
+    return !on ? "off" : this.#now!.missing !== null ? "missing" : starts ? "started" : was ? "unchanged" : "on";
   }
 }
 

@@ -193,7 +193,9 @@ describe("a local reviewer that can't score", () => {
       await s.turn("Write a.txt");
       expect([there(s, "a.txt"), ask.ops.length]).toEqual([[false], 1]);
       if (off) s.session.switchReviewer(false);
-      expect(s.session.switchReviewer(true), "still missing").toBe("missing");
+      expect([s.session.switchReviewer(true), s.session.switchReviewer(true)], "still missing").toEqual(["missing", "missing"]);
+      expect(s.of("reviewer.ready"), "nothing new to tell").toHaveLength(1);
+      expect(ReviewerStatus.of(logged(s)).lines().map(words).join("\n"), "the counts stay").toContain("1 failed and asked you");
       weights(s);
       if (off) s.session.switchReviewer(false);
       expect([s.session.switchReviewer(true), s.session.switchReviewer(true)]).toEqual(["started", "unchanged"]);
@@ -204,21 +206,30 @@ describe("a local reviewer that can't score", () => {
       expect(ReviewerStatus.of(logged(s)).lines().map(words)[0]).toContain("ready");
     }
   });
-  test("its process failed for good: on starts another and closes the old one; one with a restart left goes on", async () => {
-    const tmp = temp(), ask = new Asking("deny");
-    let exe = script(tmp, "exit 3", "broken");
-    const s = await open({ tmp, settings: LOCAL(true), prompter: ask.prompter, modelHelper: () => exe, before: weights,
-      replies: [write("a.txt"), "1", write("b.txt"), "2"] });
-    await until("its load to fail", () => s.of("reviewer.helper.failed").length === 1);
-    expect(s.session.switchReviewer(true), "the next review starts it once more").toBe("unchanged");
-    await s.turn("Write a.txt");
-    expect([ask.ops.length, processes(s)]).toEqual([1, 2]);
-    exe = script(tmp, SCORES);
-    expect([s.session.switchReviewer(true), s.session.switchReviewer(true)]).toEqual(["started", "unchanged"]);
-    await s.turn("Write b.txt");
-    expect([there(s, "a.txt", "b.txt"), ask.ops.length, processes(s)]).toEqual([[false, true], 1, 3]);
-    await s.close();
-    expect(s.of("reviewer.helper.stopped"), "the one that ran").toHaveLength(1);
+  test("missing for another reason: the answer says the new one", async () => {
+    let exe: Executable | string = "";
+    await using s = await open({ settings: LOCAL(true), prompter: new Asking("deny").prompter, modelHelper: () => exe });
+    exe = "others can change /opt/bin/jharness";
+    weights(s);
+    expect(s.session.switchReviewer(true)).toBe("missing");
+    expect(s.session.reviewerLine).toStartWith("Action reviewer: Laya can't run: others can change /opt/bin/jharness, so every review asks you");
+  });
+  test("its process failed: on starts another at once, its restart left or used up", async () => {
+    for (const reviews of [0, 1]) {
+      const tmp = temp(), ask = new Asking("deny");
+      let exe = script(tmp, "exit 3", "broken");
+      const s = await open({ tmp, settings: LOCAL(true), prompter: ask.prompter, modelHelper: () => exe, before: weights,
+        replies: [...reviews === 0 ? [] : [write("a.txt"), "1"], write("b.txt"), "2"] });
+      await until("its load to fail", () => s.of("reviewer.helper.failed").length === 1);
+      if (reviews === 1) await s.turn("Write a.txt");
+      expect([ask.ops.length, processes(s)]).toEqual([reviews, 1 + reviews]);
+      exe = script(tmp, SCORES);
+      expect([s.session.switchReviewer(true), s.session.switchReviewer(true)]).toEqual(["started", "unchanged"]);
+      await s.turn("Write b.txt");
+      expect([there(s, "a.txt", "b.txt"), ask.ops.length, processes(s)]).toEqual([[false, true], reviews, 2 + reviews]);
+      await s.close();
+      expect(s.of("reviewer.helper.stopped"), "the one that ran").toHaveLength(1);
+    }
   });
   test("a question about a change stays when on starts another", async () => {
     const tmp = temp(), exe = script(tmp, SCORES), done: string[] = [], ask = new Asking(() => { weights(s); done.push(s.session.switchReviewer(true)); return "deny"; });

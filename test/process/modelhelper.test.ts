@@ -281,26 +281,13 @@ os._exit(137)`);
     for (let i = 1; i <= 2; i++) {
       await ask(h); // the second time, this starts it again
       expect(fakes.length).toBe(i);
+      expect(h.failed, "not while it runs").toBeFalse();
       expect(await fails(h)).toBe("the model helper stopped");
-      await until("its end to be seen", () => !h.ready);
+      await until("its end to be seen", () => h.failed);
     }
     expect(await fails(h)).toBe("the model helper stopped (exit code 0); it was restarted once already");
     expect(fakes.length).toBe(2);
     expect(["started", "failed"].map(t => bodies(t).length)).toEqual([2, 2]);
-  });
-  test("one that failed for good says so, and says the same after its end to whoever still asks it", async () => {
-    const h = started([{ dieAfter: 1 }]), spent: boolean[] = [];
-    for (let i = 1; i <= 2; i++) {
-      await ask(h);
-      spent.push(h.spent);
-      await fails(h);
-      await until("its end to be seen", () => !h.ready);
-      spent.push(h.spent);
-    }
-    expect(spent, "its restart counts while it runs").toEqual([false, false, false, true]);
-    await h.close();
-    expect(await fails(h)).toBe("the model helper stopped (exit code 0); it was restarted once already");
-    expect(fakes.length).toBe(2);
   });
   test("aHelperThatCantStartFails", async () => {
     const h = made(new ModelHelper({ launch: () => { throw new OperationException("cannot run jharness: no OS sandbox (bwrap is missing)"); },
