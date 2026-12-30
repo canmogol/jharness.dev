@@ -139,7 +139,7 @@ Exit codes: 0 done or nothing to do, 1 it failed or was refused, 2 a wrong comma
 - `install.sh` comes from the release itself, so its check helps against a changed archive, not against a changed `install.sh`.
 - An update that is killed or fails after it began to put the programs in place leaves the version that was there, but the one before that is gone: `--rollback` then says that there is no earlier one. The same for a `--rollback` that is killed: it leaves the version it began with.
 - A change that another user's update left cut off isn't undone, as only files of one's own are put back. The next update puts a whole release in place.
-- After such a change, or one that was cut off in a folder without an engine, the next update may keep programs of two versions as the earlier one. They run, with a notice that they may not fit each other.
+- After such a change, or one that was cut off in a folder without an engine, the next update may keep programs of two versions as the earlier one. They run, with a notice that they may not fit each other. If the installer then puts exactly that `jharness` back, the next update or rollback takes it for a change that was cut off and puts the kept engine beside it; that runs with the notice too, and the installer or a newer release puts it right.
 - `--rollback` puts back the two programs only: the license files in `share/doc/jharness` stay those of the newer version.
 - An archive that `tar` on macOS wrote with extended attributes (`._` files, pax headers) is refused, as those of 0.0.7 have none. What packs the signed programs must leave them out.
 - Notarization isn't stapled: programs in an archive can't carry the ticket, so a browser's download needs the network at its first run.

@@ -231,7 +231,7 @@ describe("UpdateCommandTest", () => {
     expect(await c.update([], { step: gone })).toBe(1);
     expect(versionOf(c.bin)).toBe(`${NEXT} and ${VERSION}`);
     expect(c.err).not.toContain("stays");
-    const now = `jharness update: the two programs in ${c.bin} may be of different versions now, which jharness update --rollback or the installer puts right (`;
+    const now = `jharness update: the two programs in ${c.bin} may be of different versions now. The installer puts that right, with JHARNESS_INSTALL_DIR set to that folder where it isn't ~/.local/bin (curl `;
     expect(c.err).toContain(now);
     expect(await c.update(["--rollback"]), c.err).toBe(0);
     expect(c.versions).toEqual([VERSION, null]);

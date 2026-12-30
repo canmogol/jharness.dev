@@ -64,7 +64,7 @@ export const update: Run = async command => {
     catch (e) {
       const reason = u.reason(e);
       bus.publish(ORIGIN, "update.refused", { reason });
-      const now = u.mixed ? `the two programs in ${dirname(program!)} may be of different versions now, which jharness update --rollback or the installer puts right (${INSTALLER})`
+      const now = u.mixed ? `the two programs in ${dirname(program!)} may be of different versions now. The installer puts that right, with JHARNESS_INSTALL_DIR set to that folder where it isn't ~/.local/bin (${INSTALLER})`
         : rollback ? "nothing was put back" : check ? "can't tell" : `JHarness ${current} stays`;
       return no(`${now}: ${reason}`);
     }
