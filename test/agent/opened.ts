@@ -28,6 +28,8 @@ export interface Setup extends Partial<Omit<SessionOptions, "settings" | "home" 
   readonly claims?: Claims;
   /** Another model than one that plays replies; null for the settings' own profile. */
   readonly provider?: ((bus: EventBus, origin: () => Origin) => ModelProvider) | null;
+  /** Other settings than `settings`: as the program layers them, say. */
+  readonly settingsOf?: () => SessionOptions["settings"];
   /** Writes what has to be there before the session opens. */
   readonly before?: (p: Places) => void;
 }
@@ -46,7 +48,7 @@ export interface Opened extends AsyncDisposable, Places {
 }
 /** What tests pass to every engine: they run in Bun, which can't start itself as one. */
 export const TEST_ENGINE = { program: ENGINE, cgroup: "none" } as const;
-export async function open({ settings = "{}", replies = [], claims, provider, before, tmp = temp(), home = join(tmp, "home"), root = join(tmp, "ws"), ...o }: Setup = {}): Promise<Opened> {
+export async function open({ settings = "{}", replies = [], claims, provider, before, settingsOf, tmp = temp(), home = join(tmp, "home"), root = join(tmp, "ws"), ...o }: Setup = {}): Promise<Opened> {
   const places = { tmp, home: dir(home), root: dir(root) }, events: Event[] = [];
   file(join(root, "src/App.java"), "class App {\n  int answer() { return 41; }\n}\n");
   before?.(places);
@@ -56,7 +58,7 @@ export async function open({ settings = "{}", replies = [], claims, provider, be
     replay = new ReplayProvider(replies.map(r => typeof r === "string" ? { reply: r } : r), bus, origin, claims);
     return provider?.(bus, origin) ?? replay;
   };
-  const session = await openSession({ home, workspace: root, settings: parse(settings, "test"), engine: TEST_ENGINE, ...provider !== null && { provider: model },
+  const session = await openSession({ home, workspace: root, settings: settingsOf?.() ?? parse(settings, "test"), engine: TEST_ENGINE, ...provider !== null && { provider: model },
     ...o, ...!o.gate && o.prompter === undefined && { gate: defaultGate } });
   if (provider === null) session.bus.subscribe(e => { events.push(e); });
   const { loop, bus } = session, close = (): Promise<void> => session.close();

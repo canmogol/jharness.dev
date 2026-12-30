@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-12-27
+Last updated: 2026-12-30
 
 ---
 
@@ -342,6 +342,7 @@ JHarness goes on in TypeScript on Bun (D-310). Rows above that are still open an
 - [x] Letting go of old results: file texts and command output that the agent has used are replaced by a short note that says how to get them again, rarely and in large steps, as each time loses the cache from there on (D-314, spec 248)
 - [ ] Message threads for Claude: only new messages are sent while Anthropic keeps the conversation for a short time, with a full resend when it is gone (Anthropic's beta). Not for now: a thread keeps the thinking that JHarness leaves out, and saves no money (D-316)
 - [x] The file rules agree everywhere: a home, a folder above it or `/` in `files.mounts` is refused as `/mount` refuses it; deny-listed links that lead upwards or to the system's programs don't stop processes; an unreadable folder is named as that; a test that all places agree on what is hidden (from spec 236; spec 253)
-- [ ] A deny-listed link and the file it leads to are one: the file stays hidden from the agent and from processes whatever happens to the link (user, 2026-12-22; D-257, F-26; specs 236 and 237 as planned for Java, in one)
+- [x] A deny-listed link and the file it leads to are one: the file stays hidden from the agent and from processes whatever happens to the link (user, 2026-12-22; D-257, F-26; specs 236 and 237 as planned for Java, in one; spec 254)
+- [ ] Deny globs ignore case on Linux too, as on macOS: `.ENV` is hidden when the list says `.env`; a tool's `reads` and the build folders keep case (user, 2026-12-26)
 - [ ] One check for every word of git's that may name a hidden file, with the word tables of spec 235's tests
 - [x] Colors in the rest of the slash commands: `/checks`, `/lsp`, `/network`, `/plugins`, `/processes`, `/reviewer` and `/view` show states, names and the control link's warning in the theme's roles; the same text without color (user, 2026-12-27; spec 243)

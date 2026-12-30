@@ -3,6 +3,7 @@ import type { Checked } from "./checked.ts";
 import { inspect } from "node:util";
 import { DenyList } from "../security/denylist.ts";
 import * as HiddenHome from "../security/hiddenhome.ts";
+import { LinkedFiles } from "../security/linkedfiles.ts";
 import * as P from "../events/paths.ts";
 import { realOrAbsolute, underReplaced, unnamed, userHome } from "./hostpaths.ts";
 
@@ -29,9 +30,11 @@ export interface Policy {
    * child's root holds nothing else.
    */
   readonly readable: readonly string[];
+  /** What deny-listed links were found to lead to (spec 254), hidden from children too; the session's file policy has the same list. */
+  readonly linked: LinkedFiles;
 }
 export const policy = (workspace: string, tmp: string, hidden: readonly string[], more: Partial<Policy> = {}): Policy =>
-  ({ workspace, tmp, hidden, deny: more.deny ?? new DenyList([]), state: more.state ?? null, readable: more.readable ?? [] });
+  ({ workspace, tmp, hidden, deny: more.deny ?? new DenyList([]), state: more.state ?? null, readable: more.readable ?? [], linked: more.linked ?? new LinkedFiles() });
 
 /**
  * Spec 186: whether a path the environment names can be hidden. Not when it, with its links resolved, is or holds the home or
@@ -57,7 +60,8 @@ export function sessionPolicy(
   // Spec 212 (D-248): the real user's JHarness folder too, when the session has another home (the test option --home).
   for (const e of [P.resolve(userHome(), ".jharness"), ...(env ? HiddenHome.envHidden(env) : HiddenHome.HOST_ENV)])
     if (!hidden.includes(e) && hideable(e, home, workspace)) hidden.push(e);
-  return { workspace, tmp, hidden, deny: new DenyList(deny, { bounded: projectDeny, onSpent }), state: P.resolve(home, ".jharness"), readable: [] };
+  return { workspace, tmp, hidden, deny: new DenyList(deny, { bounded: projectDeny, onSpent }), state: P.resolve(home, ".jharness"), readable: [],
+    linked: new LinkedFiles() };
 }
 
 /** Spec 177 (D-213): hidden paths one run may read anyway, read-only. */

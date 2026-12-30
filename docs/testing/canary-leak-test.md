@@ -31,6 +31,7 @@ A text may never come out. A name may in these cases:
 | The model's code and the user's prompt, where they are repeated | Their own words |
 | Events of git runs | D-250: the listing and its exclusions name hidden files |
 | The arguments of `rg` in its start event | They are the deny list's own globs. The home's hidden places aren't named there, only counted (row "events of searches") |
+| The notice that a deny-listed link hides a file (`session.log_notice`) | Spec 254: it tells the user which link it is. What the model is sent may not have it |
 | What a child prints of the names it sees (row "names a child sees") | D-213: a hidden file is an empty one to a child on Linux, one it can't open on macOS |
 
 ## Old results
@@ -52,7 +53,7 @@ Don't write a mark's first word (`TEXT` and `NAME` in `leaksearch.ts`) whole in 
 
 ## Known gaps
 
-The rows "gap F-NN" (F-12, F-19, F-23, F-25, F-26 of [threat-model.md](threat-model.md)) expect their leak. When one stops leaking its row fails: mark the gap fixed there and make the row an ordinary one.
+The rows "gap F-NN" (F-12, F-19, F-23, F-25 of [threat-model.md](threat-model.md)) expect their leak. When one stops leaking its row fails: mark the gap fixed there and make the row an ordinary one.
 
 ## When it finds a leak
 

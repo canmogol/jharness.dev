@@ -9,7 +9,7 @@ import { asBool, asInt, asText, at, items } from "../../net/jsonfields.ts";
 import { suggestedSecret, unmapped } from "../../process/forge.ts";
 import * as Git from "../../process/gitoperations.ts";
 import { OperationException } from "../../process/operationexception.ts";
-import type { ProcessResult } from "../../process/runner.ts";
+import { endAfter, type ProcessResult } from "../../process/runner.ts";
 import type { Target } from "../../security/filepolicy.ts";
 import type { Kind } from "../../security/operation.ts";
 import { endedLate, goesOn, type Left } from "../../process/gitclosing.ts";
@@ -77,7 +77,7 @@ export async function git(c: Call, request: string | null): Promise<Answer> {
     for (const p of [asText(a["dir"], target), target]) files.write(p);
   }
   // Spec 114: staging and unstaging only record files as they are, so project configuration may be staged.
-  const stages = op === "add" || op === "restore" && asBool(a["staged"]), turn = pacer();
+  const stages = op === "add" || op === "restore" && asBool(a["staged"]), brings = CHANGES_FILES.has(op) && !stages, turn = pacer();
   Git.checkCount(a["paths"]);
   for (const p of items(a["paths"])) {
     await turn();
@@ -105,7 +105,14 @@ export async function git(c: Call, request: string | null): Promise<Answer> {
     let r: ProcessResult;
     // The question comes along: git does what it said, or nothing.
     try { r = await c.outside(() => git.run(a, hidden, undo, asked, l => { left = l; })); }
-    finally { undo?.done(); }
+    catch (e) {
+      // One that couldn't be ended may still bring files.
+      if (brings) void endAfter(e)?.then(() => c.s.links?.changed());
+      throw e;
+    } finally {
+      undo?.done();
+      if (brings) c.s.links?.changed();
+    }
     // Spec 134: a missing or refused token says how the user fixes it, to the agent and in the user's view.
     const hint = r.exitCode !== 0 && Git.network(a) ? await c.outside(() => git.credentialHint(a, r)) : null;
     if (hint) credentialsNeeded(c, hint);
@@ -119,7 +126,7 @@ export async function git(c: Call, request: string | null): Promise<Answer> {
       const letGo = await lock(["git " + c.root], c.signal);
       try { return await ran(); }
       finally { letGo(); }
-    }, 0, () => noted(goesOn(op, CHANGES_FILES.has(op) && !stages)));
+    }, 0, () => noted(goesOn(op, brings)));
   }, () => left ? noted(left) : {});
 }
 

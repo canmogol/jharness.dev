@@ -57,6 +57,7 @@ import type { FolderInstructions } from "./folderinstructions.ts";
 import type { FunctionLibrary } from "./functionlibrary.ts";
 import type { HookRunner } from "./hookrunner.ts";
 import * as InstructionFiles from "./instructionfiles.ts";
+import type { LinkWalk } from "./linkwalk.ts";
 import * as Mentions from "./mentions.ts";
 import type { MountStore } from "./mountstore.ts";
 import type { PlanState } from "./planstate.ts";
@@ -101,6 +102,7 @@ export interface Made extends Places {
   readonly startMode: Mode;
   readonly ws: Workspace;
   readonly files: FilePolicy;
+  readonly links: LinkWalk;
   readonly proxy: EgressProxy;
   readonly temp: SessionTemp;
   readonly childTmp: string;
@@ -280,8 +282,10 @@ export class Session implements SessionParts {
     const { context, userMd, tools } = this.promptParts, { files } = await this.readInstructions(profile);
     return SystemPrompt.build({ context, tools, files, userMd, saved: await this.#savedText(), agent, subagent: true });
   }
-  readInstructions(profile: string | null): Promise<InstructionFiles.Loaded> {
-    return InstructionFiles.read(this.#made.ws, this.home, this.settings.files.deny, this.models.instructions(profile), this.settings.files.projectDeny);
+  /** @param wait whether the list of what deny-listed links lead to has to be up to date first */
+  async readInstructions(profile: string | null, wait = true): Promise<InstructionFiles.Loaded> {
+    if (wait) await this.#made.links.fresh(Cancel.current());
+    return InstructionFiles.read(this.files, this.models.instructions(profile));
   }
   /** The blocks of the main agent's prompt from these parts. */
   systemPrompt = async ({ context, tools, instructions: { files }, userMd }: PromptParts): Promise<readonly string[]> =>
@@ -309,6 +313,7 @@ export class Session implements SessionParts {
   }
   async #main<T>(turn: () => Promise<T>): Promise<T> {
     this.#mainTurns++;
+    this.#made.links.turnStarts();
     try { return await turn(); }
     finally {
       const next = this.#pendingReload;
@@ -318,7 +323,10 @@ export class Session implements SessionParts {
       }
     }
   }
-  mentions(prompt: string): Promise<Mentions.Result> { return Mentions.attach(prompt, this.files, Mentions.budget(this.loop.provider.contextWindow), Cancel.current()); }
+  async mentions(prompt: string): Promise<Mentions.Result> {
+    if (prompt.includes("@")) await this.#made.links.fresh(Cancel.current());
+    return Mentions.attach(prompt, this.files, Mentions.budget(this.loop.provider.contextWindow), Cancel.current());
+  }
   /** Tab completion for an @path word. */
   completeMention(word: string): Promise<string[]> { return Mentions.complete(word, this.files); }
   /**
@@ -421,7 +429,7 @@ export class Session implements SessionParts {
       if (this.#closing) throw new Error("the session is closed");
       const { home, workspace, trusted } = this, project = trusted && ProjectFolder.loads(home, workspace, "commands"), signal = Cancel.current();
       const stamp = await inSlices(stamping("user", home, "commands", false)) +
-        (project ? "\n\n" + await inSlices(stamping("project", workspace, "commands", false)) : "");
+        (project ? "\n\n" + await inSlices(stamping("project", workspace, "commands", false)) + this.definitionDeny.version : "");
       if (this.#commands?.stamp === stamp) return this.#commands.runner;
       const stops = this.#stops, runner = await this.#loadingCommands.run(true, () =>
         CommandRunner.load({ home, workspace, trusted, deny: this.definitionDeny }, this.#runScript,
@@ -497,6 +505,7 @@ export class Session implements SessionParts {
     /** The rest still goes when one fails. */
     const close = async (step: () => unknown): Promise<void> => { try { await step(); } catch (e) { failed.push(e); } };
     this.#pendingReload = null;
+    this.#made.links.close();
     this.branch.close();
     this.loop.cancel();
     this.stopCommands();

@@ -2,9 +2,12 @@
 import { DenyList } from "../security/denylist.ts";
 import * as F from "../events/files.ts";
 import * as P from "../events/paths.ts";
+import type { LinkedFiles } from "../security/linkedfiles.ts";
 import type { Kind, Loaded, Places, Scope } from "./extensionfiles.ts";
 import { sorted } from "./javatext.ts";
 
+/** What deny-listed links in the workspace lead to. */
+interface Linked { readonly files: LinkedFiles; readonly workspace: string }
 /**
  * Whose list names a definition. Only the user's own globs, and the built-in ones, are asked about the user's own definitions: a project, trusted or not, turns
  * off none of them (D-309). Its globs count for its own.
@@ -12,10 +15,24 @@ import { sorted } from "./javatext.ts";
 export class DefinitionDeny {
   readonly #users: DenyList;
   readonly #projects: DenyList | null;
-  /** @param deny all globs of the settings; `projectDeny` those that only the project's file has */
-  constructor({ deny, projectDeny = [] }: { readonly deny: readonly string[]; readonly projectDeny?: readonly string[] }, onSpent?: () => void) {
+  readonly #linked: Linked | null;
+  /**
+   * @param deny all globs of the settings; `projectDeny` those that only the project's file has
+   * @param linked what deny-listed links lead to (spec 254). It counts for the project's definitions alone, as the links are the project's
+   */
+  constructor({ deny, projectDeny = [] }: { readonly deny: readonly string[]; readonly projectDeny?: readonly string[] }, onSpent?: () => void, linked: Linked | null = null) {
+    this.#linked = linked;
     this.#users = new DenyList(deny.filter(g => !projectDeny.includes(g)));
     this.#projects = projectDeny.length === 0 ? null : new DenyList(projectDeny, { builtIn: false, bounded: projectDeny, onSpent });
+  }
+
+  /** Changes when a definition that was read may be hidden now. */
+  get version(): string { return this.#linked === null ? "" : `\n${this.#linked.files.size} linked`; }
+  /** Whether a deny-listed link leads to it. One that leads to all definitions of a kind turns none off, as a glob that names their folder doesn't. */
+  #isLinked(kind: Kind, path: string): boolean {
+    if (this.#linked === null) return false;
+    const { files, workspace } = this.#linked, folder = P.resolve(workspace, ".jharness/" + kind), at = P.resolve(folder, path), over = files.over(at);
+    return over !== null && over.path !== folder && P.startsWith(over.path, folder) && files.hides(at);
   }
 
   /**
@@ -28,7 +45,8 @@ export class DefinitionDeny {
     const folder = ".jharness/" + kind, project = scope === "project";
     if (yield* this.#users.namesEntry(folder, path, project))
       return (yield* BUILT_IN.namesEntry(folder, path, project)) ? "is on the built-in deny list, so it doesn't load" : of("~/.jharness/settings.json");
-    return project && this.#projects && (yield* this.#projects.namesEntry(folder, path, true)) ? of("the project's .jharness/settings.json") : null;
+    if (project && this.#projects && (yield* this.#projects.namesEntry(folder, path, true))) return of("the project's .jharness/settings.json");
+    return project && this.#isLinked(kind, path) ? "is hidden like the files on the deny list, so it doesn't load" : null;
   }
   /**
    * The same for the definition that is the folder `name` of `base`'s, or for one of `files` that it has. For a change that writes `written` and removes the
@@ -44,7 +62,8 @@ export class DefinitionDeny {
   /** Whether a file inside a definition's folder is denied: by its path there, or for a project's in the workspace. */
   file(scope: Scope, path: string, inWorkspace: string): boolean {
     const lists = scope === "project" && this.#projects ? [this.#users, this.#projects] : [this.#users];
-    return lists.some(l => l.denied(path) || scope === "project" && l.denied(inWorkspace));
+    return lists.some(l => l.denied(path) || scope === "project" && l.denied(inWorkspace))
+      || scope === "project" && this.#linked !== null && this.#linked.files.hides(P.resolve(this.#linked.workspace, inWorkspace));
   }
 }
 const BUILT_IN = new DenyList([]), of = (settings: string): string => `is on the deny list (files.deny in ${settings}), so it doesn't load`;

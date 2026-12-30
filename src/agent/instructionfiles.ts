@@ -7,9 +7,9 @@ import * as P from "../events/paths.ts";
 import { decode } from "../events/readtext.ts";
 import { inSlices } from "../events/slices.ts";
 import { openForReading } from "../host/plainfiles.ts";
-import { FilePolicy } from "../security/filepolicy.ts";
+import type { FilePolicy } from "../security/filepolicy.ts";
 import * as Spelling from "../security/spelling.ts";
-import { PathError, type Workspace } from "../security/workspace.ts";
+import { PathError } from "../security/workspace.ts";
 import { cut, JHARNESS_MD, MAX_BYTES, type InstructionFile } from "./systemprompt.ts";
 
 /** The most characters the listed files (not JHARNESS.md) put in the prompt together. */
@@ -29,16 +29,12 @@ export interface Loaded {
   readonly refused: readonly Refused[];
 }
 
-/**
- * Reads the listed files and then JHARNESS.md from the workspace.
- * @param home the session's home, whose .jharness no file reaches (spec 212), or null
- */
-export const read = (ws: Workspace, home: string | null, deny: readonly string[], listed: readonly string[],
-  projectDeny: readonly string[] = []): Promise<Loaded> => inSlices((function* () {
-  const policy = new FilePolicy(ws, { deny, projectDeny, home }), files: InstructionFile[] = [], missing: string[] = [], refused: Refused[] = [], seen = new Set<string>();
+/** Reads the listed files and then JHARNESS.md from the workspace, as the session's file policy lets the agent. */
+export const read = (policy: FilePolicy, listed: readonly string[]): Promise<Loaded> => inSlices((function* () {
+  const files: InstructionFile[] = [], missing: string[] = [], refused: Refused[] = [], seen = new Set<string>();
   /** The file's text the first time it comes, or null. */
   const fresh = (path: string): string | null => {
-    const r = one(ws, policy, path);
+    const r = one(policy, path);
     if (r === null) { if (path !== JHARNESS_MD) missing.push(path); }
     else if ("reason" in r) refused.push(r);
     else if (!P.isBlank(r.text) && !seen.has(r.real)) { seen.add(r.real); return r.text; }
@@ -64,8 +60,8 @@ export const read = (ws: Workspace, home: string | null, deny: readonly string[]
 })());
 
 /** A file read: its real path and its whole text; or why it isn't; or null for one that doesn't exist. */
-export function one(ws: Workspace, policy: FilePolicy, path: string): { readonly real: string; readonly text: string } | Refused | null {
-  const refuse = (reason: string): Refused => ({ path, reason });
+export function one(policy: FilePolicy, path: string): { readonly real: string; readonly text: string } | Refused | null {
+  const refuse = (reason: string): Refused => ({ path, reason }), ws = policy.workspace;
   let rel: string;
   try { rel = P.of(path); }
   catch { return refuse("not a valid path"); }

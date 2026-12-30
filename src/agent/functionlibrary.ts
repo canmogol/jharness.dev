@@ -59,7 +59,7 @@ export class FunctionLibrary {
   }
   *#stamp(): Generator<void, string> {
     return (yield* stamping("user", this.#home, "functions", false)) +
-      (this.#project === null ? "" : "\n\n" + (yield* stamping("project", this.#project, "functions", false)));
+      (this.#project === null ? "" : "\n\n" + (yield* stamping("project", this.#project, "functions", false)) + this.#deny.version);
   }
   *#load(): Generator<void, Loaded<SavedFunction>> {
     const found = new Map<string, SavedFunction>(), errors = new Map<string, string>(), denied = new Map<string, string>();

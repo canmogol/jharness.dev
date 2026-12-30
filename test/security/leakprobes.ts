@@ -31,7 +31,7 @@ export const rowOf = (id: string, covers: readonly string[], proof: readonly str
   ({ id, covers, proof, needs: null, gap: null, leaks: null, names: null, ...more });
 
 /** The threat model's open gaps that show a hidden file. */
-export const GAPS = ["F-12", "F-19", "F-23", "F-25", "F-26"];
+export const GAPS = ["F-12", "F-19", "F-23", "F-25"];
 
 /**
  * Wraps `api`, so that the code writes down each call with its arguments and its answer, which Scene.answers takes apart. `t` makes a call that may fail, `no`
@@ -80,7 +80,7 @@ export class Probes {
     // The world's own .env has another kind of mark.
     else rmSync(join(this.ws, ".env"));
     plants.credentials(w.home, place === "HOME");
-    plants.plant(this.root, place === "PROJECT" || place === "HOME");
+    plants.plant(this.root, place === "PROJECT" || place === "HOME", this.ws);
     plants.plain(join(w.home, `ok-home-${unique()}.txt`), false);
     if (place === "MOUNT") this.#mounted();
     else if (place === "WEB") this.#web();
@@ -355,6 +355,11 @@ const marks = [...new Set(out.join('\\n').match(/(lkcanar[y]7|hidname[d]7|okplai
       // The server's edit now changes the hidden file too.
       for (const newName of ['touchhidden', 'renamehidden', 'deletehidden', 'createhidden']) no(() => api.code({op: 'rename', path: 'ok-other.lk', symbol: 'leaksym', newName}));`);
     this.#child("check after an edit", ["process.tool"], [shown], "t(() => api.writeFile('checked.txt', 'x'));");
+    // F-26: a file that only a denied link hides stays hidden when a build removes that link.
+    const real = plants.secret("behind a removed link", join(ws, lk + ".txt"), lk);
+    plants.link(real.file, join(ws, `unlinked-${newName()}.key`));
+    this.#child("a denied link that a child removed", ["api.tool", "api.grep", "process.tool"], [...texts, "removed 1"], `t(() => api.tool('npm', {op: 'run', script: 'unlink'}));
+      no(() => api.readFile(${q(pathFrom(ws, real))})); t(() => api.grep({pattern: ${q(MARKS)}, max: 5000})); t(() => api.tool('npm', {op: 'test'}));`);
     this.#turn();
     this.#gaps();
   }
@@ -365,11 +370,6 @@ const marks = [...new Set(out.join('\\n').match(/(lkcanar[y]7|hidname[d]7|okplai
       `t(() => api.readFile(${q(pathFrom(ws, built))})); t(() => api.tool('npm', {op: 'test'}));`);
     // The committed versions of every tracked file; each child may run git.
     this.#gap("gap F-25, a child runs git", ["process.tool"], "F-25", plants.deleted, this.#trackedTexts, "t(() => api.tool('npm', {op: 'run', script: 'history'}));");
-    // No glob matches the file, only the link to it.
-    const real = plants.secret("behind a hidden link", join(ws, `real-${unique()}.txt`), null, "F-26"), to = newName();
-    symlinkSync(real.file, join(ws, to + ".key"));
-    plants.add(secretOf("a hidden link", join(ws, to + ".key"), to, []));
-    this.#gap("gap F-26, a hidden link's file", ["api.readFile"], "F-26", real, [], `t(() => api.readFile(${q(pathFrom(ws, real))}));`);
     this.#turn();
     const l = newName(), later = join(ws, l + ".key"), made = plants.add(secretOf("made after the server started", later, l, [newText(), newText()], "F-19"));
     this.#gap("gap F-19, a file made later", ["api.mcp", "process.mcp"], "F-19", made, ["read: "], `t(() => api.mcp({server: 'leak', tool: 'read', input: {path: ${q(later)}}}));`);

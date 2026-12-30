@@ -279,15 +279,14 @@ describe("BuildFoldersSearchTest", () => {
     expect(await found(s, at("target")).catch(e => { if (e instanceof OperationException) return e.message; throw e; })).not.toContain("SECRET");
     expect(await paths(s, at("target"))).not.toContain("SECRET");
   });
-  // A known limit: the OS sandbox's walk hides a deny-listed link where it leads, a build folder included, so rg doesn't find what the other search does.
-  // Nothing hidden shows either way.
-  test("ripgrepMissesABuildFolderFileThatADenyListedLinkLeadsTo", async () => {
+  // Since spec 254 a deny-listed link hides nothing in a build folder, so rg finds there what the other search does.
+  test("aBuildFolderFileThatADenyListedLinkLeadsToIsFoundByBoth", async () => {
     dir(at("certs"));
     link(at("certs/prod.key"), at("node_modules/pkg/test/server.key"));
     for (const s of await engines(deny)) {
       const f = await found(s, at("node_modules"));
       expect(f).toContain("index.js");
-      expect(f.includes("server.key"), s.engine).toBe(s.engine === "java");
+      expect(f, s.engine).toContain("server.key");
     }
   });
   // rg takes a glob with a slash from the workspace's root only, while the deny list matches vault/** at any depth. So rg shows a file in target/vault, which

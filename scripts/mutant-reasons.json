@@ -484,6 +484,13 @@
     "reason": "The root itself is on no deny list and in no build folder, by its name and without one"
   },
   {
+    "file": "src/security/linkedfiles.ts",
+    "in": "LinkedFiles.over",
+    "within": "if («this.#keys.size === 0») return null;",
+    "fault": "((this.#keys.size === 0), false)",
+    "reason": "In an empty list nothing is found either way; the shortcut only saves working out the path's key, for each result of a search"
+  },
+  {
     "file": "src/security/permissions.ts",
     "in": "stricter",
     "within": "export const stricter = (a: Mode, b: Mode | undefined): Mode => b !== undefined && «MODES.indexOf(b) < MODES.indexOf(a)» ? b : a;",

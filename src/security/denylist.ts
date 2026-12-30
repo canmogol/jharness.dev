@@ -101,7 +101,10 @@ function foldGlob(glob: string): string {
 const plainI = (s: string): string => s.replace(/[\u0130\u0131]/g, "i");
 /** The same of a glob, but for its classes, where it would move the end of a range: a Pattern that ignores case has an i there for all of them. */
 const plainIs = (glob: string): string => glob.replace(/\\[^]|\[[^\]]*\]|[\u0130\u0131]/g, m => m.startsWith("[") ? m : plainI(m));
-const any = (patterns: readonly Pattern[], forms: readonly string[], steps: Steps | null): boolean => patterns.some(m => forms.some(f => m.matches(f, steps)));
+function any(patterns: readonly Pattern[], forms: readonly string[], steps: Steps | null): boolean {
+  for (const m of patterns) for (const f of forms) if (m.matches(f, steps)) return true;
+  return false;
+}
 /** In any folder, and with everything in it. */
 const BELOW: Part = { either: [[anything, slash], []] }, CONTENTS: Part = { either: [[slash, anything], []] };
 
@@ -188,6 +191,14 @@ export class DenyList {
   static only(globs: readonly string[]): DenyList { return new DenyList(globs, { builtIn: false, reading: "as-written" }); }
   /** This list's globs so. */
   asWritten(): DenyList { return new DenyList(this.globs, { builtIn: false, reading: "as-written", bounded: [...this.#bounded], onSpent: this.#onSpent }); }
+
+  /** Whether some of its globs are a project's, which may be slow to match on purpose. */
+  get bounded(): boolean { return this.#bounded.size > 0; }
+  /** This list as two: the built-in globs with the user's, which a project's take nothing away from by saying the same, and the project's. */
+  apart(): { readonly own: DenyList; readonly projects: DenyList } {
+    const one = { builtIn: false, ignoreCase: this.#ignoreCase, reading: this.#reading }, bounded = [...this.#bounded];
+    return { own: new DenyList(this.globs.filter(g => BUILT_IN.includes(g) || !this.#bounded.has(g)), one), projects: new DenyList(bounded, { ...one, bounded, onSpent: this.#onSpent }) };
+  }
 
   /**
    * One list for each glob: as this list reads it, and as written. For asking whether some glob by itself denies an entry
@@ -307,8 +318,9 @@ export class DenyList {
    * across a '/', so a path's forms hold those of each name in it.
    */
   #forms(name: string): string[] {
-    const n = nfc(name);
-    return [...new Set(this.#ignoreCase ? [name, n, fold(name), fold(n)].map(f => canonical(plainI(f))) : [name, n])];
+    // Most names have one form, and a walk asks about each file of the workspace.
+    const n = nfc(name), given = n === name ? [name] : [name, n];
+    return this.#ignoreCase ? [...new Set([...given, ...given.map(fold)].map(f => canonical(plainI(f))))] : given;
   }
 
   /**

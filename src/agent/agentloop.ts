@@ -527,7 +527,9 @@ export class AgentLoop {
     earliest(this.#compactedThrough, "were compacted into a summary");
     const undone = this.turns.filter(t => t > n);
     if (undone.length === 0) return outcome();
-    const r = await this.checkpoints?.restore(n, force) ?? outcome({ turns: undone });
+    let r: Restore;
+    try { r = await this.checkpoints?.restore(n, force) ?? outcome({ turns: undone }); }
+    finally { this.services.links?.changed(); }
     if (!r.done) {
       if (r.again.length > 0) this.#undoNote = partialUndo(r);
       return r;

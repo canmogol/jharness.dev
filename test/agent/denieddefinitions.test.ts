@@ -1,6 +1,6 @@
 // Spec 220: a skill, command, function or agent that the deny list names doesn't load; the user sees why, the agent nothing.
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync, unlinkSync } from "node:fs";
+import { readFileSync, symlinkSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { resolve } from "../../src/agent/agentdefinition.ts";
 import { DefinitionDeny } from "../../src/agent/denieddefinitions.ts";
@@ -243,6 +243,67 @@ test("a skill's file on the deny list is neither listed nor read, by its path in
     o.join('\\n')`, s => {
     const no = (file: string): string => `err ${file} is on the deny list (secrets, keys and .git internals are off limits)`;
     expect(s.result).toContain(["ok SKILL.md,in/ok.md,ok.md", "ok TEXT-ok.md", no("a.key"), no("in/b.md"), "ok SKILL.md,in/ok.md", no("ok.md"), no("a.key"), no("in/b.md")].join("\n"));
+  });
+});
+
+describe("a definition that a deny-listed link leads to", () => {
+  const HIDDEN = "is hidden like the files on the deny list, so it doesn't load";
+  const linkTo = (f: Folders, name: string, to: string): void => { symlinkSync(to, join(f.ws, name)); };
+  test("doesn't load, whichever file of it is the one, and the agent hears nothing of the link", async () => {
+    const f = folders();
+    define(f.ws, "theirs", "TEXT-HIDDEN");
+    define(f.ws, "fine", "shown");
+    ["skills/theirs/SKILL.md", "commands/theirs.md", "functions/theirs.js", "agents/theirs"].forEach((p, i) => linkTo(f, `LINK${i}.key`, ".jharness/" + p));
+    await session(f, [], TRY + `t(() => api.skills()); t(() => api.commands()); t(() => api.functions()); t(() => api.customAgents());
+      t(() => api.saveFunction({name: 'theirs', description: 'd', code: 'function theirs() {}'})); t(() => api.deleteCommand('theirs')); o.join('\\n')`, async s => {
+      expect(s.model).not.toContain("TEXT-HIDDEN");
+      expect(s.model).not.toContain("LINK");
+      expect(await loading(s, "fine")).toEqual(KINDS);
+      expect(await loading(s, "theirs")).toEqual([]);
+      expect(await Promise.all(KINDS.map(async k => JSON.stringify(await extensions(s.session, k)).includes(HIDDEN)))).toEqual([true, true, true, true]);
+      expect(s.result).toContain("err the function theirs is on the deny list, so JHarness neither loads nor changes it");
+      expect(s.result).toContain("err there is no command theirs");
+    });
+    expect(read(jh(f.ws, "commands/theirs.md"))).toContain("TEXT-HIDDEN");
+  });
+  test("goes when a link comes to it during the session, and a skill's file with it", async () => {
+    const f = folders();
+    define(f.ws, "theirs", "text");
+    define(f.ws, "whole", "text");
+    file(jh(f.ws, "skills/theirs/more.md"), "TEXT-MORE");
+    await using s = await open({ tmp: f.tmp, trusted: true, prompter: new Asking().prompter, replies: [js("fn.theirs() + JSON.parse(api.skill('theirs')).files.join()"), "done",
+      js("let f; try { f = fn.theirs(); } catch (e) { f = e.message; } f + JSON.parse(api.skill('theirs')).files.join()"), "done"] });
+    await s.turn("go");
+    expect(s.asked(1)).toContain("1SKILL.md,more.md");
+    expect(await s.session.commands().then(c => [...c.commands.keys()])).toContain("theirs");
+    expect(await loading({ ...s, model: "", result: "", asked2: "" }, "whole")).toContain("skills");
+    ["functions/theirs.js", "skills/theirs/more.md", "commands/theirs.md", "skills/whole/SKILL.md"].forEach((p, i) => linkTo(f, `${i}.key`, ".jharness/" + p));
+    // The functions of a block are those of its start, and the first call of this one waits for the walk.
+    await s.loop.services.links!.fresh();
+    s.loop.services.links!.changed();
+    await s.loop.services.links!.fresh();
+    await s.turn("again");
+    expect(s.asked(3)).toContain("api.functions() lists the saved onesSKILL.md");
+    expect(s.asked(3)).not.toContain("more.md");
+    expect(await loading({ ...s, model: "", result: "", asked2: "" }, "whole")).not.toContain("skills");
+    expect(await s.session.commands().then(c => [...c.commands.keys()])).not.toContain("theirs");
+  });
+  test("stays when the link leads to the folder of all of them, or to the user's own", async () => {
+    const f = folders();
+    define(f.home, "mine", "x");
+    define(f.ws, "theirs", "x");
+    KINDS.forEach((k, i) => linkTo(f, `${i}.key`, ".jharness/" + k));
+    linkTo(f, "mine.key", jh(f.home, "skills/mine"));
+    linkTo(f, "mine2.key", jh(f.home, "functions/mine.js"));
+    // The user's own of the name of a hidden one of the project's.
+    define(f.home, "both", "the user's");
+    define(f.ws, "both", "the project's");
+    linkTo(f, "both.key", ".jharness/functions/both.js");
+    await session(f, [], "1", async s => {
+      expect(JSON.stringify(await extensions(s.session, "functions"))).toContain("the user's");
+      expect(await loading(s, "theirs")).toEqual(KINDS);
+      expect(await loading(s, "mine")).toEqual(KINDS);
+    });
   });
 });
 

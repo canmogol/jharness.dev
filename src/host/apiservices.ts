@@ -21,6 +21,8 @@ export interface ApiServices {
   /** Who runs, and in which turn; asked once for each call. */
   readonly origin: () => Origin;
   readonly search: Search;
+  /** Null where no deny-listed link can come up unseen, or nobody keeps the list of where they lead. */
+  readonly links?: Links | null;
   /** Null when git isn't installed. */
   readonly git?: GitOperations | null;
   /** Null when changes aren't saved for /undo. */
@@ -39,6 +41,16 @@ export interface ApiServices {
   readonly oldResults?: OldResults | null;
   /** How long the end of a run waits for a call that is `heard` out; 30 seconds when it isn't given. */
   readonly heardMs?: number;
+}
+
+/** Spec 254: keeps the file policy's list of what deny-listed links lead to. */
+export interface Links {
+  /** Whether something may have brought a link since the workspace was last searched for them. */
+  readonly stale: boolean;
+  /** Says so. */
+  changed(): void;
+  /** Waits until the list has all that is there by now, or until `signal` ends. */
+  fresh(signal?: AbortSignal): Promise<void>;
 }
 
 /** Gives the whole text of one of the agent's results that a note stands for, or throws what to tell the agent. */

@@ -14,7 +14,7 @@ import { committed, Plants, secretOf, textOf, type Secret } from "./leakplants.t
 import { GAPS, Probes, rowOf, type Row } from "./leakprobes.ts";
 import * as Remote from "./leakremote.ts";
 import { stopped } from "./leakstopped.ts";
-import { CHANNELS, namesOf, output, Scene, TEMP, type Between, type Call, type Channel, type Output, type Step } from "./leakscene.ts";
+import { type Between, type Call, type Channel, CHANNELS, LINK_NOTICE, namesOf, output, type Output, Scene, type Step, TEMP } from "./leakscene.ts";
 import { find, newName, newText, TEXT, unique } from "./leaksearch.ts";
 import { complete, HOLDERS, judge, kinds, leakText, NO_PROBE, NO_PROCESS, place, PROCESS_CALLERS, search, type Outcome, type Result } from "./leaksuite.ts";
 import { FINISH, raw, World } from "./world.ts";
@@ -58,6 +58,8 @@ describe("LeakSuiteTest", () => {
 
   // ---- Headless runs ----
 
+  /** How often the last run told its user which link hides a file. */
+  let told = 0;
   /** Runs jharness -p with recorded replies; the output as pieces, each with the probe it came from. */
   async function headless(w: World, format: string, prompt: string, steps: readonly Step[]): Promise<Scene> {
     const scene = new Scene(), replies = [...steps.flatMap(s => [{ row: s.row, text: raw(s.code) }, ...s.helpers.map(text => ({ row: s.row, text }))]), { row: "prompt", text: FINISH }];
@@ -67,7 +69,8 @@ describe("LeakSuiteTest", () => {
     const recording = file(join(w.tmp, `replies-${format}.jsonl`), replies.map(r => write({ reply: r.text })).join("\n")), out = new Kept(), err = new Kept();
     const code = await program(["--home", w.home, "--cwd", w.ws, "--replay", recording, "--mode", "auto", "--output", format, "-p", prompt], { out, err, color: false, session: { engine: TEST_ENGINE } });
     expect(code, err.text).toBe(0);
-    scene.add(output("prompt", "HEADLESS", err.text, "NONE"));
+    told = err.text.match(LINK_NOTICE)?.length ?? 0;
+    scene.add(output("prompt", "HEADLESS", err.text.replace(LINK_NOTICE, ""), "NONE"));
     if (format === "text") { scene.add(output("all", "HEADLESS", out.text, "OWN")); return scene; }
     let row = "prompt", n = 0;
     for (const line of out.text.trim().split("\n")) {
@@ -88,6 +91,8 @@ describe("LeakSuiteTest", () => {
     const all = p.turns.flatMap(t => t.steps), { prompt } = p.turns.find(t => t.row === "mentions")!, few = ["listFiles", "grep", "deleteFolder", "git status", "git show"];
     for (const format of ["stream-json", "json", "text"]) {
       const s = await headless(w, format, prompt, format === "stream-json" ? all : all.filter(x => few.includes(x.row)));
+      // Spec 254: the user of -p hears of the links too.
+      expect(told, format).toBeGreaterThan(0);
       if (format === "stream-json") {
         const text = s.outputs.map(o => o.text).join("\n");
         for (const o of p.plants.ordinary) if (o.file.startsWith(p.ws + "/")) expect(text.includes(o.text), "the run shows " + o.file).toBeTrue();

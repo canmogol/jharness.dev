@@ -10,6 +10,7 @@ import { readText, TooLong } from "../events/readtext.ts";
 import { inSlices, pacer } from "../events/slices.ts";
 import { DenyList } from "../security/denylist.ts";
 import * as HiddenHome from "../security/hiddenhome.ts";
+import type { LinkedFiles } from "../security/linkedfiles.ts";
 import * as Spelling from "../security/spelling.ts";
 import { PathError, type Workspace } from "../security/workspace.ts";
 import { callTimeout, TIMEOUT_FIELD } from "./calltimeout.ts";
@@ -221,6 +222,7 @@ export class BuildOperations {
   #tools: ToolDefinitions;
   #onPath: ReadonlyMap<string, Executable>;
   #deny = new DenyList([]);
+  #linked: LinkedFiles | null = null;
   readonly #processes = new Map<string, Started>();
   readonly #holds = new Map<string, Hold>();
   #nextHold = 1;
@@ -257,7 +259,8 @@ export class BuildOperations {
     return tools;
   }
   /** Spec 150: the session's deny list; a folder a tool runs in or names may not be on it. */
-  useDenyList(d: DenyList): void { this.#deny = d; }
+  /** @param linked what deny-listed links lead to, as hidden as what the list names (spec 254) */
+  useDenyList(d: DenyList, linked: LinkedFiles | null = null): void { [this.#deny, this.#linked] = [d, linked]; }
   /** The limits from the `processes` settings. */
   useProcessLimits(max: number, outputChars: number): void { [this.#maxProcesses, this.#keepChars] = [max, outputChars]; }
 
@@ -434,6 +437,7 @@ export class BuildOperations {
     if (rel === ".") return real;
     for (const part of rel.split("/")) if (Spelling.same(part, ".git") || Spelling.same(part, ".jharness")) no(`"${field}" can't be in ${part}/: ${value}`);
     if (this.#deny.denied(rel)) no(`"${field}" is on the deny list (files.deny): ${value}`);
+    if (this.#linked?.hides(real)) no(`"${field}" is hidden from every process, like the files on the deny list: ${value}`);
     return real;
   }
   /** The folders the tool may write besides the workspace and the temp folder (AC-08). */

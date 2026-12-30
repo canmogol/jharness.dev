@@ -100,7 +100,9 @@ export async function list(home: string, workspace: string): Promise<SessionStat
     try { out.push(await parse(readText(join(dir, e.name), { limit: MAX_BYTES }))); }
     catch { /* not one we can resume */ }
   }
-  return out.sort((a, b) => a.updated > b.updated ? -1 : a.updated < b.updated ? 1 : 0);
+  // Not as texts: a time on a full second has no fraction, and its Z comes after the "." of the later ones.
+  const at = (x: SessionState): number => Date.parse(x.updated) || 0;
+  return out.sort((a, b) => at(b) - at(a));
 }
 /**
  * The session to resume or fork: `last` (or null) for the newest, else an id or a unique start of one. An Error for the user when there is none, or several.

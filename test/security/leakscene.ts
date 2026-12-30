@@ -74,9 +74,13 @@ export const OWN_TEMP = "the session's temporary files";
 const MAX_TEMP_FILE = 10 << 20;
 const added = <K, V>(m: Map<K, V[]>, k: K, v: V): number => { const all = m.get(k) ?? []; m.set(k, all); return all.push(v); };
 
+/** The whole of what tells the user that a denied link hides a file. */
+export const LINK_NOTICE = /\S+ is hidden from the agent and from processes: the deny-listed link \S+ (?:leads to it\.|led to it, and it stays hidden until you start JHarness again\. To keep it hidden, add \S+ to files\.deny\.)/g;
 /** Whose names an event may repeat. */
 export function namesOf(type: string, body: Fields): Names {
   const program = body["executable"];
+  // Spec 254: tells the user, and nobody else, which link hides a file. The model's requests are searched on their own.
+  if (type === "session.log_notice" && String(body["notice"]).replace(LINK_NOTICE, "") === "") return "ALL";
   if (type.startsWith("process.") && program === "git" || type === "process.started" && program === "rg") return "ALL";
   // The call's own words, and the refusal's, which repeat them.
   if (["permission.asked", "permission.decided", "api.call"].includes(type)) return "CALL";
@@ -149,7 +153,7 @@ export class Scene {
     const viewer = new SessionViewer(feed, 0);
     try {
       this.#log = s.logPath;
-      for (const n of s.takeStartNotices()) this.add(output("opening", "USER", n, "NONE"));
+      for (const n of s.takeStartNotices()) this.add(output("opening", "USER", n, namesOf("session.log_notice", { notice: n })));
       const startsTurn: number[] = [];
       for (const t of turns) {
         this.#now = t.row;
@@ -202,7 +206,7 @@ export class Scene {
     let names = namesOf(e.type, e.body);
     if ((plugin || hook) && names === "CALL") names = "OWN";
     this.add(output(row, e.type.startsWith("plugins.") ? "PLUGIN" : "EVENT", toLine(e), names, this.#doneCalls(row)));
-    if (e.type === "session.log_notice") this.add(output(row, "USER", String(e.body["notice"]), "NONE"));
+    if (e.type === "session.log_notice") this.add(output(row, "USER", String(e.body["notice"]), names));
     if (e.type !== "api.call" || plugin || hook) return;
     const { api, summary, status } = e.body as Record<string, string>;
     added(this.seen, row, { agent: e.agent, api: api!, gitOp: api === "git" ? summary?.split(" ")[1] ?? null : null, ok: status === "ok" });

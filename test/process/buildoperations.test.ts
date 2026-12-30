@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { chmodSync, statSync } from "node:fs";
 import type { Fields } from "../../src/events/json.ts";
 import { DenyList } from "../../src/security/denylist.ts";
+import { LinkedFiles } from "../../src/security/linkedfiles.ts";
 import { hiddenOnes, keychainHint, mavenSettings, property, type BuildOperations } from "../../src/process/buildoperations.ts";
 import { callTimeout } from "../../src/process/calltimeout.ts";
 import { resolve } from "../../src/process/executables.ts";
@@ -668,6 +669,11 @@ describe("ToolFolderTest", () => {
       [".git/hooks", "can't be in .git/"], ["to-git", "can't be in .git/"], [".jharness", "can't be in .jharness/"], ["secrets", "deny list"],
         ["-C", "can't start with '-'"], ["", "non-empty string"], [3, "non-empty string"], ["a\0", "NUL"]] as const) expect(await fails("go",
         { op: "vet", folder }), String(folder)).toContain(says);
+    const linked = new LinkedFiles();
+    linked.add(root + "/api", ".env");
+    ops.useDenyList(new DenyList([]), linked);
+    expect(await fails("go", { op: "vet", folder: "to-api" })).toBe('"folder" is hidden from every process, like the files on the deny list: to-api');
+    ops.useDenyList(new DenyList([]));
     expect(await fails("gofmt", { op: "check", folder: "api" })).toContain("does not take \"folder\"");
     expect(await fails("go", { op: "vet", dir: "api" })).toContain("takes: folder, packages, timeoutMs");
   });
