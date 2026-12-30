@@ -5415,7 +5415,7 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 | What counts as the same | As on macOS until now: full folding, so `paßwords` is `passwords` |
 | What a list hid with case kept | Stays hidden: a class that leaves letters out (`[!a-z]*`), and a link in a folder that only another case names, are asked with case kept too |
 
-**Why:** one rule on every system, and it only hides more: nothing that was hidden opens. `Server.KEY` is as secret as `server.key`.
+**Why:** one rule on every system, and it only hides more: nothing that was hidden opens, but for one rare case on macOS that the spec names. `Server.KEY` is as secret as `server.key`.
 
 **Price:** a source folder `Secrets/` is hidden when the list says `secrets`. A glob with a path, such as `/secrets`, hides less.
 

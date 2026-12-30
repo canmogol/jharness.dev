@@ -1,6 +1,6 @@
 # Plan 256 — Deny globs ignore case everywhere
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-30
+Spec: `spec.md` · Status: Done · Created: 2026-12-30
 
 ## Constitution check
 
