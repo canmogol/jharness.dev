@@ -5,3 +5,27 @@ Reviews: none yet
 Details: jharness log last --type review. --type reviewer.
 ---
 The action reviewer is off. Turn it on in ~/.jharness/settings.json, such as "reviewer": {"enabled": true, "model": "local"} (user guide: MCP servers and the reviewer).
+---
+The reviewer's scores are off for this session, and a resumed one follows the settings; /reviewer on turns them on again.
+In auto mode changes now run without a question.
+The rule checks still ask, such as about CI files, setup scripts, deleted tests and pushes.
+---
+Action reviewer: Laya on this machine, not downloaded (run jharness models pull laya)
+  Scores off for this session; /reviewer on turns them on again
+  asks below 0.60 (0.15 for build, write), denies below 0.02 · rule checks on
+  timeoutMs 10000 · onError ask
+Reviews: none yet
+Details: jharness log last --type review. --type reviewer.
+---
+The action reviewer is already off.
+---
+The reviewer scores changes again, from the next one on.
+---
+Usage: /reviewer [on|off]
+---
+The action reviewer is off in the settings; /reviewer on starts it for this session.
+---
+The action reviewer is on for this session, from the next change on.
+Action reviewer: Laya is not downloaded (run jharness models pull laya), so every review asks you
+---
+The settings name no action reviewer. Add one to ~/.jharness/settings.json, such as "reviewer": {"enabled": true, "model": "local"}, and start JHarness again; jharness --resume goes on with this session.

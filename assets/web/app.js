@@ -1302,6 +1302,9 @@ function jharnessFollowing(following, y, lastY, gap) {
       case "review.check":
         step(ev, "rule check " + ev.check + " asks about " + ev.api, "ask");
         break;
+      case "reviewer.toggled":
+        onMain(step(ev, "reviewer " + (ev.on ? "on" : "off for this session, only its rule checks ask")));
+        break;
       case "review.skipped":
         step(ev, ev.api + ": " + ev.reason + ", reviewer's model skipped");
         break;

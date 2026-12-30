@@ -65,7 +65,7 @@ export async function argChoices(cmd: string, before: readonly string[], here: P
     }
     case "/copy": return once("code", ...blocks.map(String));
     case "/mode": return once(...MODES);
-    case "/checks": case "/lsp": return once("off", "on");
+    case "/checks": case "/lsp": case "/reviewer": return once("off", "on");
     case "/processes": return n === 0 ? ["stop"] : n === 1 && first === "stop" && s !== null ? [...s.processes.filter(p => p.process.alive).map(p => p.id),
       "all"] : [];
     case "/plugins": {

@@ -1,11 +1,13 @@
 // The action reviewer of a session (specs 038 and 075, D-031): a server, or Laya in a process of jharness itself on this machine.
 import { basename } from "node:path";
-import { isLocal, type ReviewerSettings } from "../config/reviewersettings.ts";
+import { isLocal, isNamed, type ReviewerSettings } from "../config/reviewersettings.ts";
 import type { Settings } from "../config/settings.ts";
 import { rounded } from "../config/units.ts";
 import { read as readUri } from "../config/uri.ts";
 import type { BodyLog } from "../events/bodylog.ts";
 import type { EventBus, Origin } from "../events/bus.ts";
+import type { HostType } from "../events/eventtypes.ts";
+import type { Fields } from "../events/json.ts";
 import type { DecisionReviewer } from "../net/decisionreviewer.ts";
 import { localReviewer } from "../net/localreviewer.ts";
 import { folderOf, LAYA, ModelStore } from "../net/modelstore.ts";
@@ -14,6 +16,7 @@ import { systemOneReviewer } from "../net/systemonereviewer.ts";
 import { reviewerProgram, type Executable } from "../process/executables.ts";
 import { modelHelperOf, type ModelHelper } from "../process/modelhelper.ts";
 import type { ProcessRunner } from "../process/runner.ts";
+import type { PermissionEngine } from "../security/permissions.ts";
 import type { Places } from "./extensionfiles.ts";
 
 export interface Reviewing {
@@ -24,17 +27,18 @@ export interface Reviewing {
   readonly missing: string | null;
 }
 interface Options {
-  readonly settings: Settings;
+  readonly settings: Pick<Settings, "reviewer" | "models">;
   readonly key: string | null;
   readonly runner: ProcessRunner;
   readonly bodies: BodyLog;
   readonly bus: EventBus;
   readonly origin: () => Origin;
+  readonly requests: ReadonlyMap<string, string>;
   /** Finds the program that runs the model, or says why there is none; tests give one of their own, as the running program there is Bun. */
   readonly locate?: ((workspace: string) => Executable | string) | undefined;
 }
 /** The reviewer that the settings name. The local one's model starts to load at once, so that the load overlaps the session's start. */
-export function reviewing({ home, workspace }: Pick<Places, "home" | "workspace">, { settings, key, runner, bodies, bus, origin,
+export function reviewing({ home, workspace }: Pick<Places, "home" | "workspace">, { settings, key, runner, bodies, bus, origin, requests,
   locate = reviewerProgram }: Options): Reviewing {
   const r = settings.reviewer, name = basename(workspace) || workspace, local = isLocal(r);
   let helper: ModelHelper | null = null, missing: string | null = null, reviewer: DecisionReviewer;
@@ -47,14 +51,49 @@ export function reviewing({ home, workspace }: Pick<Places, "home" | "workspace"
       ask: async (line, timeout, waited) => { if (helper === null) throw new Error(missing!); return helper.ask(line, timeout, waited); },
       // Spec 153: the text that fits about 3 s here, from the helper's calibration.
       requestChars: () => helper === null || helper.budget.fixedMs < 0 ? -1 : helper.budget.chars,
-    }, bus, origin, name);
+    }, bus, origin, name, requests);
   // Spec 206: a reviewer has no profile, so only --log-model-bodies logs what it sends and gets.
-  } else reviewer = systemOneReviewer({ settings: r, apiKey: key, bus, origin, workspace: name, bodies: () => settings.models.allBodiesLogged ?
+  } else reviewer = systemOneReviewer({ settings: r, apiKey: key, bus, origin, workspace: name, requests, bodies: () => settings.models.allBodiesLogged ?
     bodies : null });
   bus.publish(origin(), "reviewer.ready", { url: r.url, model: r.model, askBelow: r.askBelow, denyBelow: r.denyBelow, timeoutMs: r.timeout, onError: r.onError,
     checks: r.checks, askBelowByKind: Object.fromEntries(r.askBelowByKind), ...local && { missing } });
   helper?.start();
   return { reviewer, helper, missing };
+}
+
+/** What a switch did: `none` when the settings name no reviewer to start. */
+export type Switched = "on" | "off" | "started" | "unchanged" | "none";
+interface SwitchOptions {
+  /** Null for a session whose gate is a test's. */
+  readonly permissions: PermissionEngine | null;
+  readonly settings: ReviewerSettings;
+  /** Starts the reviewer that the settings name, or says why it can't. */
+  readonly start: () => Reviewing;
+  readonly publish: (type: HostType, body: Fields) => void;
+}
+/** The session's reviewer, and /reviewer on|off (spec 257), which only what the user types in the terminal reaches. */
+export class ReviewerSwitch {
+  readonly #o: SwitchOptions;
+  #now: Reviewing | null = null;
+  constructor(o: SwitchOptions) {
+    this.#o = o;
+    if (o.settings.enabled) this.#begin();
+  }
+  /** The reviewer that runs, its scores on or off; null when none was started. */
+  get now(): Reviewing | null { return this.#now; }
+  #begin(): void {
+    const { permissions, start } = this.#o;
+    if (permissions !== null) permissions.reviewer = (this.#now = start()).reviewer;
+  }
+  turn(on: boolean, by: string): Switched {
+    const { permissions, settings, publish } = this.#o, first = this.#now === null;
+    if (on === (!first && permissions!.scores)) return "unchanged";
+    if (permissions === null || first && !isNamed(settings)) return "none";
+    if (first) this.#begin();
+    permissions.scores = on;
+    publish("reviewer.toggled", { on, by });
+    return first ? "started" : on ? "on" : "off";
+  }
 }
 
 const share = (n: number): string => rounded(n, 2);

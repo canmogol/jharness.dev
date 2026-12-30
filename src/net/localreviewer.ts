@@ -28,7 +28,8 @@ export interface Link {
  */
 export const FLOOR_CHARS = 200, CEILING_CHARS = 1000;
 
-export function localReviewer(settings: ReviewerSettings, link: Link, bus: EventBus, origin: () => Origin, workspace: string): DecisionReviewer {
+export function localReviewer(settings: ReviewerSettings, link: Link, bus: EventBus, origin: () => Origin, workspace: string,
+  requests?: ReadonlyMap<string, string>): DecisionReviewer {
   return new DecisionReviewer(settings, {
     summary: summaryFor, sendsDetail: false,
     /** Main's request gets the whole budget. A subagent's request and task get half each, and what one doesn't need goes to the other. */
@@ -47,7 +48,7 @@ export function localReviewer(settings: ReviewerSettings, link: Link, bus: Event
       if (error !== null) throw new Failure("the model helper: " + cut(asText(error), 200));
       return a;
     },
-  }, bus, origin, workspace);
+  }, bus, origin, workspace, requests);
 }
 
 const isHigh = (c: number): boolean => c >= 0xd800 && c < 0xdc00, isLow = (c: number): boolean => c >= 0xdc00 && c < 0xe000;

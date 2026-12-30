@@ -65,7 +65,11 @@ test("/processes", async () => {
   same("/processes", none!, ...rest);
 });
 test("/reviewer", async () => {
-  same("/reviewer", ...await printed(["/reviewer"], { more: { reviewer: { enabled: true, model: "local" } } }), ...await printed(["/reviewer"]));
+  const local = (enabled: boolean): Fields => ({ reviewer: { enabled, model: "local" } });
+  same("/reviewer", ...await printed(["/reviewer"], { more: local(true) }), ...await printed(["/reviewer"]),
+    // Since spec 257.
+    ...await printed(["/reviewer off", "/reviewer", "/reviewer off", "/reviewer on", "/reviewer no"], { more: local(true) }),
+    ...await printed(["/reviewer", "/reviewer on"], { more: local(false) }), ...await printed(["/reviewer on"]));
 });
 test("/view", async () => {
   const remote = { remote: { path: "/j", url: "https://box.example/j/?t=w", controlUrl: "https://box.example/j/?t=c" } };

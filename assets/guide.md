@@ -40,7 +40,7 @@ Commands in the terminal UI (the user types them; the agent can't):
 | `/todos` | Show or change an agent's todo list (`/todos sub-2`, `/todos add TEXT`, `done N`, `remove N`) |
 | `/plugins [NAME]` | List the plugins or show one; `/plugins NAME ACTION` picks an action (a "send" one only fills the input), `/plugins off\|on NAME`, `/plugins reload` |
 | `/processes` | List the background processes the agent started, or stop them (`/processes stop ID\|all`) |
-| `/reviewer` | Show the action reviewer, its state and this session's reviews: counts, times, the last failure (read-only) |
+| `/reviewer [on\|off]` | Show the action reviewer, its state and this session's reviews: counts, times, the last failure; or turn its scores off or on for the session (its rule checks stay on) |
 | `/undo` | Undo the last turn's file changes and remove it from the conversation |
 | `/unmount PATH` | Remove a read-only mount now and from the settings that hold it |
 | `/usage` | Show this session's tokens and cost, for each agent |

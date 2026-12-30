@@ -5217,6 +5217,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q293 | A formatter for TypeScript? | No, only the linter | The user, 2026-12-29, spec 249 | D-315 |
 | Q294 | Message threads for Claude now? | Leave them for now | The user, 2026-12-29 | D-316 |
 | Q295 | On Linux, are `.ENV`, `Server.KEY` or a folder `Vault` hidden when the list says `.env`, `*.key`, `vault`? | Yes, as on macOS, at the price that a source folder `Secrets/` is hidden too when the list says `secrets` | The user, 2026-12-26, spec 256 | D-317 |
+| Q297 | What does `/reviewer off` silence, for how long, and who can type it? | The model's scores only: the rule checks still ask. For this session; the settings file isn't touched. Only the user, in the terminal | The user, 2026-12-30, spec 257 | D-031, D-110 |
 
 ---
 

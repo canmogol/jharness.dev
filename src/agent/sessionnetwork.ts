@@ -35,17 +35,18 @@ export const mcpEndpoints = (mcp: McpSettings): Rule[] => [...mcp.values()].flat
 /** And the reviewer (D-031). */
 export const reviewerEndpoint = (r: ReviewerSettings): Rule[] => !r.enabled || isLocalReviewer(r) ? [] : endpoint(r.url!, "action reviewer");
 
+/** @param reviewer asked at each load of the rules, as /reviewer on may start one later */
 export async function startProxy({ home, workspace, trusted }: Places, settings: Settings, prompter: Prompter | null, bus: EventBus,
-  origin: () => Origin): Promise<EgressProxy> {
+  origin: () => Origin, reviewer: () => ReviewerSettings): Promise<EgressProxy> {
   const { offline } = settings, general = generalRules(home), project = projectRules(workspace);
   // Offline, only endpoints on this machine or a private network are allowed by themselves (D-055).
-  const automatic = [...modelEndpoints(settings.models), ...mcpEndpoints(settings.mcp), ...reviewerEndpoint(settings.reviewer)]
+  const automatic = (): Rule[] => [...modelEndpoints(settings.models), ...mcpEndpoints(settings.mcp), ...reviewerEndpoint(reviewer())]
     .filter(r => !offline || isLocal(targetText(r.target)));
   // In the home folder the project's rules are the general ones: counted once.
   const own = ProjectFolder.isUsers(home, workspace, "network.rules");
   const proxy = await EgressProxy.start({
     // Asked at each load, a reload included: behind a link only deny lines and a stricter default count.
-    rules: () => ({ general: load(general), project: own ? empty(project) : loadProject(project), automatic, offline, stricterDefault: trusted,
+    rules: () => ({ general: load(general), project: own ? empty(project) : loadProject(project), automatic: automatic(), offline, stricterDefault: trusted,
       trusted: trusted && (own || ProjectFolder.link(project) === null) }),
     prompter, bus, origin, projectRules: project,
   });
@@ -71,7 +72,7 @@ export function gitTokens(settings: Settings, secrets: Secrets): Record<string, 
   return tokens;
 }
 /** The reviewer's bearer token (spec 038), or null for a server without one. */
-export function reviewerKey({ reviewer: r }: Settings, secrets: Secrets): string | null {
+export function reviewerKey({ reviewer: r }: Pick<Settings, "reviewer">, secrets: Secrets): string | null {
   if (!r.enabled || r.apiKeyEnv === null) return null;
   const v = secrets.get(r.apiKeyEnv);
   return v === null || isBlank(v) ? fail(`reviewer.apiKeyEnv: secret ${r.apiKeyEnv} is not set (set it in the environment or in ~/.jharness/secrets, or turn ` +

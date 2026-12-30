@@ -494,6 +494,16 @@ describe("ReviewerStatusTest", () => {
     get lines(): string[] { return this.status.lines().map(words); }
   }
   const LATE = "no answer within 10000 ms";
+  test("switched off for the session, and on again (spec 257)", () => {
+    const l = new Log().ready("jev-latest", "https://api.example.com/v1/systemone"), before = l.lines, off = "  Scores off for this session; /reviewer on turns them on again";
+    l.add("reviewer.toggled", { on: false, by: "user" });
+    expect(l.lines).toEqual([before[0]!, off, ...before.slice(1)]);
+    l.add("reviewer.toggled", { on: true, by: "user" });
+    expect(l.lines).toEqual(before);
+    l.add("reviewer.toggled", { on: false, by: "user" });
+    l.ready("jev-latest", "https://api.example.com/v1/systemone");
+    expect(l.lines, "a resumed session starts it anew").toEqual(before);
+  });
   test("offWithoutAReadyEvent", () => { expect(new Log().lines).toEqual(["The action reviewer is off."]); });
   test("aServerWithCountsAndTimes", () => {
     const l = new Log().ready("jev-latest", "https://api.example.com/v1/systemone");
