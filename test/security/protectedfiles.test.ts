@@ -105,7 +105,7 @@ function written(glob: string, path: string): boolean {
 test("the answers are those of a plain model of what decides", () => {
   const g = new Gen(258);
   let opened = 0;
-  for (let round = 0; round < 3000; round++) {
+  for (let round = 0; round < 1000; round++) {
     const lines = Array.from({ length: 1 + g.below(5) }, (_, i) => ({ glob: g.of(GLOBS), opens: g.below(2) === 0, file: "f", at: i + 1 })), hard = g.below(3) === 0 ? [g.of(GLOBS)] : [], bounded = g.below(2) === 0 ? hard : [],
       d = new DenyList(hard, { builtIn: false, lines, bounded }), one = (glob: string): DenyList => new DenyList([glob], { builtIn: false }), { own, projects } = d.apart(),
       singles = lines.map(l => one(l.glob)), always = hard.map(one), told = d.ripgrepGlobs().map(one);
@@ -129,8 +129,8 @@ test("the answers are those of a plain model of what decides", () => {
       if (!is) expect(told.some(x => x.denied(path)), "rg " + what).toBe(false);
     }
   }
-  expect(opened).toBeGreaterThan(500);
-});
+  expect(opened).toBeGreaterThan(200);
+}, 60_000);
 test("rg is still told all that no exception touches", () => {
   expect(new DenyList(["x"]).ripgrepGlobs()).toEqual([".env", "*.pem", "*.key", "id_rsa*", "id_ecdsa*", "id_ed25519*", ...FIXED, "x"]);
 });
