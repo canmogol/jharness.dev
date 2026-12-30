@@ -1,6 +1,6 @@
 # Spec 253 — The file rules agree everywhere
 
-Status: Draft · Phase: Bun · Created: 2026-12-29
+Status: Done · Phase: Bun · Created: 2026-12-29
 
 ## Summary
 
