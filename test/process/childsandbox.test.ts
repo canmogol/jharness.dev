@@ -612,10 +612,11 @@ describe("ChildSandboxTest", () => {
   // A folder read back that holds a home credential, in a folder a denied link hides: showing it again would show the credential too.
   test("aFolderHoldingACredentialIsNotReadBackInsideAHiddenOne", () => {
     plantCredentials();
-    link(b.base + "/x.key", "home");
-    const h = hidden(sessionPolicy(b.base, b.childTmp, b.home, ["home/.config"]), reading([], ["home/.config"]), false);
-    expect(h.paths).toContain(b.home);
-    expect(h.paths).toContain(b.home + "/.config/gh");
+    file(b.home + "/.config/git/credentials");
+    link(b.base + "/x.key", "home/.config");
+    const h = hidden(sessionPolicy(b.base, b.childTmp, b.home, ["home/.config/git"]), reading([], ["home/.config/git"]), false);
+    expect(h.paths).toContain(b.home + "/.config");
+    expect(h.paths).toContain(b.home + "/.config/git/credentials");
     expect(h.back).toEqual([]);
   });
 

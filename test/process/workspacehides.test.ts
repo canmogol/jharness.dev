@@ -52,12 +52,21 @@ const hiddenNow = (h: Hidden, f: string): boolean => {
   return at > 0 && at >= Math.max(deepest(f, h.back), deepest(f, h.readOnly));
 };
 
-/** The walk as it was before D-255, reduced to what these trees need: every glob as written, a denied folder skipped. */
+/** Whether a path is a real build folder of the workspace or lies in one, where a link hides nothing since spec 254. */
+const built = (ws: string, x: string): boolean => {
+  for (let up = x; up !== ws; up = dirname(up)) if (BUILD_FOLDERS.some(b => up.endsWith("/" + b)) && lstatSync(up).isDirectory()) return true;
+  return false;
+};
+/**
+ * The walk as it was before D-255, reduced to what these trees need: every glob as written, a denied folder skipped. A link counts as since spec 254: a reads
+ * glob gives back what it leads to.
+ */
 function before(ws: string, denied: readonly string[], reads: readonly string[]): { hide: string[]; back: string[] } {
   const deny = DenyList.only(denied), read = DenyList.only(reads), hide: string[] = [], back: string[] = [];
   const add = (x: string): void => {
     const real = realpathSync(x);
-    (real === x && read.denied(relative(ws, x)) ? back : hide).push(real);
+    if (real !== x && built(ws, real)) return;
+    (read.denied(relative(ws, real)) ? back : hide).push(real);
   };
   const walk = (d: string): void => {
     for (const e of readdirSync(d, { withFileTypes: true })) {
