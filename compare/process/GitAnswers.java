@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.jharness.events.EventBus;
 import dev.jharness.events.Origin;
+import dev.jharness.security.AnyCase;
 import dev.jharness.security.FilePolicy;
 import dev.jharness.security.Workspace;
 import java.io.BufferedWriter;
@@ -108,7 +109,7 @@ public final class GitAnswers {
     static Object real(JsonNode q) throws Exception {
         Path root = Path.of(q.get("root").asText());
         Path ws = Path.of(q.get("ws").asText());
-        FilePolicy policy = new FilePolicy(new Workspace(ws), List.of(), strings(q.get("deny")), Path.of(q.get("home").asText()));
+        FilePolicy policy = AnyCase.policy(new Workspace(ws), List.of(), strings(q.get("deny")), Path.of(q.get("home").asText()));
         GitOperations g = ops(ws, box(root.toString(), q.get("home").asText(), q.get("tmp").asText()));
         ObjectNode req = (ObjectNode) q.get("req");
         List<Object> out = new ArrayList<>();

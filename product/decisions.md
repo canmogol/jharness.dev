@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-29
+Last updated: 2026-12-30
 
 ---
 
@@ -291,6 +291,7 @@ Last updated: 2026-12-29
 | D-314 | Old, large results of the agent's code are replaced by a short note, rarely and many at once; `api.oldResult(n)` gives each back | Accepted |
 | D-315 | No formatter: the compact style stays, and `bun lint` is the only check of how code is written | Accepted |
 | D-316 | Claude's message threads aren't used for now | Accepted |
+| D-317 | The deny list ignores case on every system; what gives something back keeps it on Linux (amends the case rule of spec 216, D-250) | Accepted |
 
 ---
 
@@ -2234,6 +2235,8 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 - **What can be mounted.** An absolute folder that exists, not `/`, not the home folder or one holding it, not in the workspace, not `~/.jharness`. The deny list applies inside, as before. Reads through a link to a mounted folder find their mount, since mounts are kept as real paths; the macOS build found it (`/var` is `/private/var`).
 - **The model asks.** `api.requestMount({path, reason})` is checked the same way, then always asks the user as a `CONFIG` change with the reason; after a yes it's added with the default scope. A read outside the workspace and every mount names it in the error.
 - **Live.** The session's `FilePolicy` changes at once; `files.mount_changed` records it, and the main agent's next message carries a note.
+
+**Amended by spec 253** (2026-12-30): `files.mounts` in the settings follows the rule of `/mount` for `/`, a home and a folder that holds one: such an entry isn't mounted, a notice says why, and the session starts with the other mounts.
 
 **Why.** "If a user wants to add a folder to .jharness/settings.json as a read-only mount, not only can they do it manually, but they also need to restart the jharness … Can we make a CRUD API for a trusted project's read-only mounts?" (user, 2026-12-02). A mount widens what the agent can read, so the user decides each one (D-102 keeps settings out of the model's hands); the model may ask, with its reason.
 
@@ -4782,6 +4785,8 @@ The procedure is in `docs/adversarial-review.md`.
 | Links in a denied folder | A link a glob matches by itself, not only through the folder's glob, still hides the file it leads to, so denying a folder never shows a file; one that leads to a folder holding the denied one hides nothing more. A path `files.deny` names as written and `reads` gives back wins over a denied link to it. A folder in both lists that holds a home credential stays hidden, with its other files, when a denied link hides a folder above it |
 | Build folders | Unchanged (D-249, D-251): `target/classes` hides nothing in a real `target`; a denied folder at or above a build folder keeps it denied |
 
+**Amended by spec 253** (2026-12-30): a denied link that leads to the workspace, to a folder of the system's programs or of what they load, or to a folder that holds one of these, hides nothing from processes, as without them nothing starts. The link itself stays refused, and one to anything else, also inside those folders, hides what it leads to.
+
 **Why.** `a/vault` denied the path and nothing in it: listings and the sandbox stopped at the folder, but `api.readFile("a/vault/x")` read the file, while the user guide says a folder `files.deny` names is denied. The four spellings denied nothing in calls by name, without a word.
 
 **Rejected.** Adding `/**` to every path glob (`x/**` also matches below nested folders, so `a/vault` would deny `b/a/vault`). The wider reading for `reads` (it would show children files that are hidden today). Denying only folders for a trailing `/` (the answer would depend on what is on disk).
@@ -5211,6 +5216,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q292 | May a release publish the container image with high or critical holes that Debian hasn't mended? | Yes: they are listed, and a release stops when one has a fix | The user, 2026-12-29, spec 247 | D-313 |
 | Q293 | A formatter for TypeScript? | No, only the linter | The user, 2026-12-29, spec 249 | D-315 |
 | Q294 | Message threads for Claude now? | Leave them for now | The user, 2026-12-29 | D-316 |
+| Q295 | On Linux, are `.ENV`, `Server.KEY` or a folder `Vault` hidden when the list says `.env`, `*.key`, `vault`? | Yes, as on macOS, at the price that a source folder `Secrets/` is hidden too when the list says `secrets` | The user, 2026-12-26, spec 256 | D-317 |
 
 ---
 
@@ -5396,3 +5402,21 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 - No wait was seen that they would shorten: 177 requests of 36 to 91 KB waited 1.7 to 1.9 seconds for an answer, whatever their size.
 
 **Look again** when a thread can leave thinking out, or when large conversations over slow connections turn out to wait.
+
+## D-317 — The deny list ignores case everywhere
+**Status: Accepted by the user, 2026-12-26.** Spec 256.
+
+**Decision:** A deny glob matches a name in any case on Linux too, as it did on macOS. This changes the case rule of spec 216 (its AC-18: "ignores case on macOS only").
+
+| Part | Choice |
+| --- | --- |
+| Which globs | The built-in ones, the user's and a project's, by name and by path, for the agent's calls, searches, git's output and processes |
+| What keeps case on Linux | What gives something back or opens it: a tool's `reads`, and the build folders `node_modules` and `target` |
+| What counts as the same | As on macOS until now: full folding, so `paßwords` is `passwords` |
+| What a list hid with case kept | Stays hidden: a class that leaves letters out (`[!a-z]*`), and a link in a folder that only another case names, are asked with case kept too |
+
+**Why:** one rule on every system, and it only hides more: nothing that was hidden opens, but for one rare case on macOS that the spec names. `Server.KEY` is as secret as `server.key`.
+
+**Price:** a source folder `Secrets/` is hidden when the list says `secrets`. A glob with a path, such as `/secrets`, hides less.
+
+**Rejected:** case counts on Linux, as spec 216 set it: a list then hides less on the server than on the Mac where it was written.

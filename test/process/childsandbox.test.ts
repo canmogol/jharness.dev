@@ -547,6 +547,20 @@ describe("ChildSandboxTest", () => {
     lacks(j, `${standIn} ${settings}`, `${standIn} ${ws}/.env`);
   });
 
+  // Spec 256. What denies ignores case, what gives back doesn't where the disk keeps it.
+  test.skipIf(MAC)("readsGiveBackOnlyTheCaseTheySay", async () => {
+    for (const f of [".env", ".ENV", "a/Vault/plain.txt", "a/Vault/.env", "a/open.txt"]) file(`${b.ws}/${f}`, `IN-${f}-\n`);
+    const cat = async (deny: string[], reads: string[]): Promise<string[]> => Array.from((await output(await sandbox(policyOf(b, deny)),
+      "cat .env .ENV a/Vault/plain.txt a/Vault/.env a/open.txt 2>/dev/null", { grants: reading([], reads) })).matchAll(/IN-(.*)-/g), m => m[1]!);
+    expect(await cat(["a/vault"], [])).toEqual(["a/open.txt"]);
+    expect(await cat(["a/vault"], [".env"]), "not .ENV").toEqual([".env", "a/open.txt"]);
+    expect(await cat(["a/vault"], [".ENV"])).toEqual([".ENV", "a/open.txt"]);
+    expect(await cat(["a/vault"], ["a/vault", "vault"]), "not Vault").toEqual(["a/open.txt"]);
+    // A folder that files.deny names in another case comes back without the secrets in it, and only one that it names so comes back whole.
+    expect(await cat(["a/vault"], ["a/Vault"])).toEqual(["a/Vault/plain.txt", "a/open.txt"]);
+    expect(await cat(["a/Vault"], ["a/Vault"])).toEqual(["a/Vault/plain.txt", "a/Vault/.env", "a/open.txt"]);
+  });
+
   // A tool's reads glob is matched as written: naming a folder gives back no secret in it, whatever the spelling, also when files.deny
   // names that folder in one that used to deny nothing (D-255).
   test("readsOfAFolderGiveBackNoSecretInIt", async () => {

@@ -70,6 +70,15 @@ describe("DeniedDefinitionsTest", () => {
       expect((await s.session.customAgents()).has("theirs")).toBeFalse();
     });
   });
+  // Spec 256.
+  test("aListInAnotherCaseTurnsOneOff", async () => {
+    const f = folders();
+    for (const n of ["theirs", "fine"]) define(f.ws, n, "shown");
+    await session(f, ["Theirs", ".jharness/*/THEIRS.*"], "1", async s => {
+      expect([await loading(s, "theirs"), await loading(s, "fine")]).toEqual([[], KINDS]);
+      expect(s.model).not.toContain("theirs");
+    });
+  });
   test("aListThatNamesTheWholeFolderTurnsNothingOff", async () => {
     const f = folders();
     define(f.ws, "fine", "shown");

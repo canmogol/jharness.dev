@@ -177,11 +177,11 @@ describe("SearchTest", () => {
   test("ripgrepArgumentsNeverCarryBlockedFlags", async () => {
     const s = await rg(NONE, new Executable("rg", "/nonexistent/rg")), a = s.grepArgs("--pre=sh", ws.root, { glob: "--follow" });
     expect(a).toEqual(["--json", "--no-config", "--sort=path", "--no-messages", "-g", "--follow", ...a.slice(6, -4), "-e", "--pre=sh", "--", "."]);
-    for (const [i, x] of a.slice(0, -2).entries()) if (a[i - 1] !== "-e" && a[i - 1] !== "-g") expect(BLOCKED.has(x)).toBeFalse();
+    for (const [i, x] of a.slice(0, -2).entries()) if (!["-e", "-g", "--iglob"].includes(a[i - 1]!)) expect(BLOCKED.has(x)).toBeFalse();
     const l = s.listArgs(ws.root + "/src");
     expect(l.slice(0, 6)).toEqual(["--files", "--no-config", "--sort=path", "--null", "--no-messages", "--no-ignore-messages"]);
     expect(l.slice(-2)).toEqual(["--", "src"]);
-    expect(l[l.indexOf("!*.pem") - 1]).toBe("-g"); // deny globs become exclusions
+    expect(l[l.indexOf("!*.pem") - 1]).toBe("--iglob"); // deny globs become exclusions, in any case
   });
 
   // Spec 179 (D-215): its arguments exclude the deny-listed files, the host checks its folder and filters its results by the file policy.
@@ -320,6 +320,22 @@ describe("DenyListAgreementTest", () => {
       const p = policy(glob), raw = await found(await rg(p.denyList), ws.root), also = RG_ALSO_FINDS.get(glob) ?? [];
       expect(raw, glob).toEqual(FILES.filter(f => !denied.includes(f) || also.includes(f)));
       expect(raw.filter(f => !p.hidden(f)), glob).toEqual(without(denied)); // what the agent gets
+    }
+  });
+  // Spec 256. A folder that rg goes into costs a question for each file, and one that only rg leaves out would be missing.
+  test("bothSearchesLeaveOutTheSameNamesInAnyCase", async () => {
+    // A folder for each, as macOS's disk takes Secret and \u017fecret for one file. No glob but those meant to names the folders above.
+    const names = ["Vault/x", "vault2/x", "A/Server.KEY", "a/keys.txt", "_a", "Zed", "zed.TXT", "\u00c9t\u00e9", "\u017fecret", "Secret", "pa\u00dfword", "PASSWORD", "\u0130d", "ID", "K1", "\u212a2", "k3"]
+      .map((n, i) => `0x/${i}/${n}`);
+    for (const n of names) file(`${ws.root}/${n}`, "TEXT\n");
+    for (const glob of ["vault", "0x/*/VAULT", "/0X/*/a", "*.key", "[A-Z]*", "[!A-S0-9]*", "[!a-s0-9]*", "[_-b]*", "\u00c9T*", "\u00e9T\u00c9", "secret", "\u017f*", "PASS*", "pa\u00dfword", "i?", "\u0131*", "k?", "[K-L]?", "{Zed,ID}", "*.Txt"]) {
+      const p = policy(glob), at = ws.root + "/0x", walk = await found(new WalkSearch(ws, 60_000, p.denyList), at);
+      expect(walk, glob).toEqual(names.filter(f => !p.hidden(f)).sort());
+      expect(walk.length, glob).toBeWithin(1, names.length);
+      if (RG === null) continue;
+      const raw = await found(await rg(p.denyList), at);
+      expect(raw.filter(f => !p.hidden(f)), glob).toEqual(walk);
+      if (glob === "vault") expect(raw).not.toContain("0x/0/Vault/x");
     }
   });
   test("gitOutput", async () => {

@@ -10,6 +10,7 @@ import dev.jharness.events.Json;
 import dev.jharness.events.Origin;
 import dev.jharness.llm.ChatMessage;
 import dev.jharness.sandbox.RunResult;
+import dev.jharness.security.AnyCase;
 import dev.jharness.security.DenyList;
 import dev.jharness.security.FilePolicy;
 import dev.jharness.security.PermissionGate;
@@ -274,7 +275,7 @@ public final class Answers {
         String full = arg == null ? null : arg.replace("BASE", base.toString());
         boolean delete = s.path("remove").asBoolean();
         List<String> deny = texts(s.path("deny"));
-        DenyList list = new DenyList(deny);
+        DenyList list = AnyCase.deny(deny);
         return switch (s.get("do").asText()) {
             case "agents" -> {
                 StringBuilder b = new StringBuilder(agents(home, ws, trusted, list, bus).list());
@@ -362,7 +363,7 @@ public final class Answers {
                 yield b.toString();
             }
             case "mentions" -> {
-                var p = new FilePolicy(new Workspace(ws), List.of(base.resolve("mount")), deny, home);
+                var p = AnyCase.policy(new Workspace(ws), List.of(base.resolve("mount")), deny, home);
                 var r = Mentions.attach(full, p, s.get("budget").asInt());
                 StringBuilder b = new StringBuilder(r.text() + "|" + r.event());
                 texts(s.get("words")).forEach(w -> b.append('\n').append(Mentions.complete(w.replace("BASE", base.toString()), p)));

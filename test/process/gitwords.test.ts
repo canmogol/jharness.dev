@@ -53,6 +53,13 @@ describe("where a name starts and ends", () => {
     for (const label of ["error: ", "fatal: ", "warning: ", "hint: "]) await hides(["unable to read my secret.txt", "open(\"my secret.txt\"): Permission denied", "file 'sub/my secret.txt' is odd",
       "\"cl\\303\\251.txt\" is odd", "it \"is\" 5\" of \"cl\\303\\251.txt\"", `'${many}' is odd`, `it's '${many}'`], o, label);
   });
+  // Spec 256: the deny list ignores case, and a ref or the remote's address stays what it is in any.
+  test("in another case", async () => {
+    await hides([".ENV", "see Server.KEY.", "`Vault/x`", "https://git.test/o/r/blob/main/Config/Prod.yaml"], { deny: ["vault", "config/prod.yaml"] });
+    await shows(["https://git.test/a/Vault/pull/new/x"], { deny: ["vault"], given: ["https://git.test/a/Vault.git"] });
+    const refs = " * [new branch]      Vault -> origin/Vault\nerror: cannot lock ref 'refs/remotes/origin/Vault/x': 'refs/remotes/origin/Vault' exists\n";
+    expect(await said(refs, { deny: ["vault"] })).toBe(refs);
+  });
   test("in color codes and between carriage returns", async () => {
     await hides(["\x1b[31m.env\x1b[0m is not allowed", "\x1b[1;31mvault/x\x1b[m", ".\x1b[1men\x1b[mv", "see\x1b[31m.env\x1b[0m", "see .env        \rremote: done", "done\rremote: see .env"], { deny: ["vault"] });
   });
@@ -285,6 +292,10 @@ Automatic merge failed; fix conflicts and then commit the result.
 fatal: not a git repository (or any of the parent directories): .git
 fatal: bad config line 1 in file .git/config
 fatal: Unable to create '${ws}/.git/index.lock': File exists.
+remote: error: GH013: Repository rule violations found for refs/heads/main.
+remote:   - Push cannot contain secrets
+remote:     Secrets detected! See Key management.
+remote: GitLab: You are not allowed to push code to protected branches on this project.
 remote: Create a pull request for 'x' on GitHub by visiting:
 remote:      https://git.test/o/r/pull/new/x
 `;

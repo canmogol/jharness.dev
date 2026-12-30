@@ -94,8 +94,9 @@ const forRg = (d: DenyList, inMount: boolean): string[] => d.globs.flatMap(g => 
 });
 for (const q of lists) {
   const what = JSON.stringify(q);
+  // Ours also asks a class that leaves something out with case kept, which the original didn't.
   let d: DenyList, only: DenyList;
-  try { d = new DenyList(q.globs, { ignoreCase: q.ignoreCase }); only = DenyList.only(q.globs); }
+  try { d = new DenyList(q.globs, { ignoreCase: q.ignoreCase, oneWay: true }); only = DenyList.only(q.globs); }
   catch (e) {
     if (!(e instanceof GlobError)) throw e;
     answers.push([what, "bad glob"]);

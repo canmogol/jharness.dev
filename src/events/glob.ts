@@ -145,6 +145,8 @@ export function canonical(s: string): string {
 let cases: Map<number, number[]> | null = null;
 /** The characters whose form `c` is, itself included. */
 function casesOf(c: number): readonly number[] {
+  // The table takes a while to make, and most names need none of it.
+  if (c < 0x80) return c < 0x61 || c > 0x7a ? [c] : c === 0x6b ? [c, 0x4b, 0x212a] : c === 0x73 ? [c, 0x53, 0x17f] : [c, c - 0x20];
   if (cases === null) {
     cases = new Map();
     // Nothing above has a case.

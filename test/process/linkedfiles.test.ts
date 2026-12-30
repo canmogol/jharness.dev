@@ -282,6 +282,19 @@ describe("a search for links only", () => {
       expect(list()).toEqual([...files].sort());
     }
   });
+  // Links to a folder above a hidden one: whether they count hangs on what the globs say of the link's folders with case kept, which the project's are asked too.
+  test("gives a project's slow globs no more time for links that lead to a folder above", () => {
+    plant("k/dev.txt");
+    link("k/.env", "dev.txt");
+    for (let i = 0; i < 400; i++) link(`a/${long}/.ENV/d${i}/x.key`, "../../..");
+    p = sessionPolicy(ws, p.tmp, home, SLOW, undefined, SLOW);
+    const asked = spyOn(DenyList.prototype, "denied");
+    try {
+      expect(search().missed).toBe(TOO_LONG);
+      expect(asked.mock.contexts.filter(d => (d as DenyList).globs.includes(SLOW[0]!)).length).toBeLessThan(390);
+    } finally { asked.mockRestore(); }
+    expect(list(), "with nothing said of the folders, the user's list alone decides").toEqual(["a", "k/dev.txt"]);
+  });
   test("lets the user's own slow globs take none of the project's time", () => {
     for (let i = 0; i < 200; i++) mkdirSync(at(`a/${long}${i}`), { recursive: true });
     plant("dev.txt");
