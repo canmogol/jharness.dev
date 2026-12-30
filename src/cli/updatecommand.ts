@@ -86,7 +86,9 @@ class Updating {
   reason(e: unknown): string { return this.#signal?.aborted ? "interrupted" : (e as Error).message + this.#blocked; }
 
   back(bus: EventBus): number {
-    const { out } = this.#c, { version: current } = this.#s, path = this.#folder;
+    const { out, ended } = this.#c, { version: current } = this.#s, path = this.#folder;
+    // Nothing here waits, so a Ctrl-C from now on comes when both programs are in place.
+    ended();
     using folder = InstallFolder.open(path, this.#s.step);
     if (folder.mend()) {
       bus.publish(ORIGIN, "update.rolled_back", { from: current, to: current, path });

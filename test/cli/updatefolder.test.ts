@@ -1,5 +1,6 @@
 // The install folder of an update, with every step made to fail and the program killed at every step (spec 218).
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
 import { mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { InstallFolder, type Step } from "../../src/cli/updatefolder.ts";
@@ -124,6 +125,28 @@ describe("UpdateFolderTest", () => {
       expect([versionOf(at), versionOf(at, "previous"), others(at)], name).toEqual(["new", "old", []]);
     }
     expect(readFileSync(secret, "utf8")).toBe("untouched");
+  });
+  test("whatIsPlantedMeanwhileIsNotWrittenThrough", () => {
+    const secret = file(join(temp(), "theirs"), "untouched"), at = installed("old", "older");
+    const plant = (name: string): Step => what => { if (what === "create " + name) symlinkSync(secret, join(at, name)); };
+    for (const name of [".jharness.new", ".jharness.download"]) {
+      using f = InstallFolder.open(at, plant(name));
+      expect(() => name.endsWith("download") ? f.scratch() : change(f, "place")).toThrow(`cannot create ${join(at, name)}: File exists`);
+    }
+    expect([versionOf(at), versionOf(at, "previous"), others(at)]).toEqual(["old", "older", []]);
+    expect(readFileSync(secret, "utf8")).toBe("untouched");
+  });
+  test("anotherUsersProgramsAreNotPutBack", () => {
+    const at = installed("old", "older"), uid = process.getuid!(), as = spyOn(process, "getuid").mockReturnValue(uid + 1);
+    try { expect(changed(at, "back")).toBe(`${join(at, ".jharness-engine.previous")} isn't a plain file of yours, so it isn't put back`); }
+    finally { as.mockRestore(); }
+    expect([versionOf(at), versionOf(at, "previous"), others(at)]).toEqual(["old", "older", []]);
+  });
+  test("aProgramIsSavedToTheDiskBeforeItHasItsName", () => {
+    const at = installed("old"), done: string[] = [], real = fs.fsyncSync, saves = spyOn(fs, "fsyncSync").mockImplementation(fd => { done.push("saved"); real(fd); });
+    try { expect(changed(at, "place", what => done.push(what))).toBeNull(); } finally { saves.mockRestore(); }
+    // Both programs, the folder with the names of the earlier ones, and the folder with the new ones.
+    expect(done.filter(d => /^(saved|finish|rename \.jharness\S*\.new)/.test(d))).toEqual(["finish .jharness-engine.new", "saved", "finish .jharness.new", "saved", "saved", "rename .jharness-engine.new", "rename .jharness.new", "saved"]);
   });
   test("anEngineThatIsALinkOrAFolderIsNotReplaced", () => {
     const at = installed("old"), engine = join(at, "jharness-engine");

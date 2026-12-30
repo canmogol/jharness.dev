@@ -78,7 +78,7 @@ It looks for the newest release and installs it where this `jharness` lies, only
 - **One version back.** The programs that an update replaced stay beside the new ones as `.jharness.previous` and `.jharness-engine.previous` (about 330 MB); delete both if you don't want them.
 - **Open sessions** must be started again: `jharness --resume` goes on with one. Until then they run no more of the agent's code, and say so.
 - **Where it can't.** With Homebrew it says `brew upgrade jharness` and changes nothing. In a folder that you can't write in it says how to install one of your own; it never uses `sudo`. An update never starts the new program.
-- **Its log.** `jharness log --cwd ~/.local/bin` lists the updates of the `jharness` there: what was checked, downloaded, installed or refused, and why.
+- **Its log.** `jharness log last --cwd ~/.local/bin` shows the last update of the `jharness` there: what was checked, downloaded, installed or refused, and why.
 
 Every process JHarness starts (git, `rg`, Maven, Gradle, npm, Go, MCP servers) runs in an OS sandbox: Seatbelt on macOS (built in), bubblewrap 0.5 or later on Linux (`sudo apt install bubblewrap`). Without bubblewrap on Linux neither the agent's code nor any process runs. The hard limit on the agent code's memory needs Linux with a systemd user session. Without it JHarness watches the memory itself; on Linux it says so, and on macOS there is never a hard limit. `rg` (ripgrep) is used when installed; without it JHarness searches by itself. What the sandbox hides is under [Build tools](#build-tools).
 

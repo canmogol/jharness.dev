@@ -1,13 +1,14 @@
 // `jharness update` as from the command line, against releases of its own (spec 218).
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { help } from "../../src/cli/options.ts";
 import type { Seams } from "../../src/cli/updatecommand.ts";
 import { VERSION } from "../../src/events/version.ts";
 import { isProxied } from "../../src/net/httpclient.ts";
 import { KEYS } from "../../src/net/release.ts";
-import { cleanUp, dir, file, temp } from "../support/help.ts";
+import { cleanUp, dir, file, MAC, temp } from "../support/help.ts";
 import { installed, others, program, versionOf } from "../support/installfolder.ts";
 import { archive, NAME, Releases, sha256, signer, TARGET, type TarEntry } from "../support/signedrelease.ts";
 import { until } from "../support/until.ts";
@@ -247,6 +248,29 @@ describe("UpdateCommandTest", () => {
     c.releases.before = path => { if (path.endsWith(".tar.gz")) end.abort(); };
     expect(await c.update([], {}, [], end.signal)).toBe(1);
     expect(c.err).toBe(`jharness update: JHarness ${VERSION} stays: interrupted\n`);
+    expect([...c.versions, ...others(c.bin)]).toEqual(UNTOUCHED);
+  });
+  test("anUpdateThatTheUserEndsWhileItUnpacksChangesNothing", async () => {
+    using c = new Update();
+    const end = new AbortController();
+    expect(await c.update([], { step: what => { if (what === "create .jharness.new") end.abort(); } }, [], end.signal)).toBe(1);
+    expect(c.err).toContain(`JHarness ${VERSION} stays: interrupted`);
+    expect([...c.versions, ...others(c.bin)]).toEqual(UNTOUCHED);
+  });
+  /** Another process of the user's reaches the file, though it has no name. */
+  test.skipIf(MAC)("aDownloadThatChangesAfterItsChecksumIsRefused", async () => {
+    using c = new Update();
+    // Not compressed, so that both have the same length; and what is read ahead is the same in both.
+    const [good, bad] = ["a", "b"].map(x => gzipSync(gunzipSync(archive(TARGET, NEXT, { "jharness-engine": "e".repeat(5_000_000), jharness: x.repeat(600_000) })), { level: 0 })) as [Buffer, Buffer];
+    expect([bad.length, bad.equals(good)]).toEqual([good.length, false]);
+    c.releases.publish(NEXT, good);
+    const swap = (what: string): void => {
+      if (what !== "create .jharness-engine.new") return;
+      const fd = readdirSync("/proc/self/fd").find(f => { try { return readlinkSync("/proc/self/fd/" + f).includes(join(c.bin, ".jharness.download")); } catch { return false; } });
+      writeFileSync(`/proc/self/fd/${fd!}`, bad);
+    };
+    expect(await c.update([], { step: swap })).toBe(1);
+    expect(c.err).toContain("the download changed while it was unpacked");
     expect([...c.versions, ...others(c.bin)]).toEqual(UNTOUCHED);
   });
   test("theLicensesGoWhereTheInstallerPutThem", async () => {

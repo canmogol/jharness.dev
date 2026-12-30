@@ -6,7 +6,7 @@ import { gzipSync } from "node:zlib";
 import { Refused } from "../../src/net/release.ts";
 import { MAX_ENTRIES, MAX_UNPACKED, unpack } from "../../src/net/releasearchive.ts";
 import { archive, tar, type TarEntry } from "../support/signedrelease.ts";
-import { cleanUp, file, temp } from "../support/help.ts";
+import { cleanUp, file, MAC, temp } from "../support/help.ts";
 
 afterEach(cleanUp);
 const TOP = "jharness-linux-amd64";
@@ -28,14 +28,16 @@ const refused = async (entries: readonly TarEntry[], why: string): Promise<void>
 describe("ReleaseArchiveTest", () => {
   test("readsWhatTheSystemsTarWrites", async () => {
     const at = temp(), files: Record<string, string> = { jharness: "x".repeat(200_000), empty: "", exact: "y".repeat(512),
-      ["third-party-licenses/com.example/a-library/" + "long-".repeat(20) + "LICENSE"]: "long", ["third-party-licenses/" + "n".repeat(150)]: "longer" };
+      ["third-party-licenses/com.example/a-library/" + "long-".repeat(15) + "LICENSE"]: "long",
+      // Such a name fits no header of macOS's tar, which then writes one of pax's.
+      ...MAC ? {} : { ["third-party-licenses/" + "n".repeat(150)]: "longer" } };
     for (const [name, body] of Object.entries(files)) file(join(at, TOP, name), body);
     mkdirSync(join(at, TOP, "nothing"));
-    const p = Bun.spawnSync(["tar", "-C", at, "-czf", join(at, "a.tar.gz"), TOP], { env: { PATH: process.env["PATH"], COPYFILE_DISABLE: "1" } });
+    const p = Bun.spawnSync(["tar", "--no-xattrs", "-C", at, "-czf", join(at, "a.tar.gz"), TOP], { env: { PATH: process.env["PATH"], COPYFILE_DISABLE: "1" } });
     expect(p.exitCode).toBe(0);
     for (const size of [7, 700, 1 << 16]) expect(await read(readFileSync(join(at, "a.tar.gz")), undefined, size)).toEqual(files);
     symlinkSync("jharness", join(at, TOP, "link"));
-    Bun.spawnSync(["tar", "-C", at, "-czf", join(at, "b.tar.gz"), TOP], { env: { PATH: process.env["PATH"], COPYFILE_DISABLE: "1" } });
+    Bun.spawnSync(["tar", "--no-xattrs", "-C", at, "-czf", join(at, "b.tar.gz"), TOP], { env: { PATH: process.env["PATH"], COPYFILE_DISABLE: "1" } });
     await expect(read(readFileSync(join(at, "b.tar.gz")))).rejects.toThrow('link", which is neither a plain file nor a folder (type "2")');
   });
   test("readsTheFormOfMacOSToo", async () => {
