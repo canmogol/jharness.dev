@@ -198,9 +198,9 @@ test("which cover a start was lost at is read from bubblewrap's message", () => 
 
 describe.if(LINUX)("a receipt", () => {
   /** bubblewrap with the receipt's step after `before`, as in a child's arguments. */
-  function started(r: Receipt, program: readonly string[], before: readonly string[] = []): Child {
+  function started(r: Receipt, program: readonly string[], before: readonly string[] = [], pipeStdin = false): Child {
     const c = new Child([BWRAP, "--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64",
-      "/lib64", "--dev", "/dev", "--ro-bind", "/proc", "/proc", ...before, ...r.args(3), "--tmpfs", "/tmp", "--", ...program], { cwd: "/", env: {}, merge: true, descriptors: [r.theirs] });
+      "/lib64", "--dev", "/dev", "--ro-bind", "/proc", "/proc", ...before, ...r.args(3), "--tmpfs", "/tmp", "--", ...program], { cwd: "/", env: {}, pipeStdin, merge: true, descriptors: [r.theirs] });
     r.given();
     return c;
   }
@@ -219,12 +219,16 @@ describe.if(LINUX)("a receipt", () => {
   });
   test("a start that is killed didn't happen, and one that nobody wants is left to whoever called it off", async () => {
     using r = new Receipt(), q = new Receipt();
-    const killed = started(r, ["/bin/sleep", "60"]), unwanted = started(q, ["/bin/sleep", "60"]);
-    killed.kill();
+    // The first waits at the step before, for the end of an input that stays open: otherwise it may be past its receipt when the kill comes.
+    const killed = started(r, ["/bin/sleep", "60"], ["--file", "0", "/tmp/.held"], true), unwanted = started(q, ["/bin/sleep", "60"]);
+    await Bun.sleep(100);
+    expect(r.state).toBe("waiting");
+    await killed.killTree(true);
     expect(await killed.notStarted(r, yes)).toBe("bubblewrap ended");
     expect(await unwanted.notStarted(q, () => false)).toBeNull();
     expect(unwanted.alive).toBeTrue();
     await unwanted.killTree(true);
+    await killed.stdin!.end();
     for (const c of [killed, unwanted]) c.drop();
   });
   test("is too late when nobody takes it", async () => {
