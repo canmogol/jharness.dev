@@ -2,7 +2,7 @@
 
 Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-30
 
-- [ ] T001 The three measurements of the plan
+- [x] T001 The three measurements of the plan
 - [ ] T002 The list and the file policy that asks it, with the calls' tests (AC-01)
 - [ ] T003 The walk fills and asks it; what is spared; past 2,000 files (AC-02, AC-04, AC-05, AC-07)
 - [ ] T004 When it is renewed and who waits (AC-03, AC-09)
