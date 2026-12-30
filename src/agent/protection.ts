@@ -85,8 +85,8 @@ export class Protection implements Current {
     if (this.#heard.has(key)) return;
     this.#heard.add(key);
     const by = `A file was refused because of ${why.by === "line" ? `line ${why.line.at} of ${why.line.file}` : Protected.denies(why.by)}`;
-    // Not at once: a call is being decided.
+    // Not at once: a call is being decided. The examples name nothing that may be hidden itself: the log and the canary would take it for the file's name.
     setImmediate(() => this.#tell([why.by !== "line" ? by + "." : `${by}${folder ? ", which protects the whole folder that it is in. To open that folder" : ". To open it"}, add a line below that one: "!/" and its`
-      + ` path from the top of the project, such as ${folder ? "!/py/.env. What other lines protect in it stays protected. For a part of it alone add three: !/py/.env then /py/.env/* then !/py/.env/cfg" : "!/conf/dev.pem"}. Then type /extensions reload.`]));
+      + ` path from the top of the project, such as ${folder ? "!/app/secrets. What other lines protect in it stays protected. For a part of it alone add three: !/app/secrets then /app/secrets/* then !/app/secrets/a" : "!/conf/dev.pem"}. Then type /extensions reload.`]));
   };
 }

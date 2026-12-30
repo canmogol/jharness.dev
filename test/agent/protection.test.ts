@@ -29,20 +29,20 @@ const list = (s: { readonly home: string }, text: string): string => file(jh(s.h
 const READ = (...paths: string[]): string => tries(...paths.map(p => `api.readFile('${p}')`));
 
 const HOW = 'To open it, add a line below that one: "!/" and its path from the top of the project, such as !/conf/dev.pem. Then type /extensions reload.',
-  FOLDER = 'which protects the whole folder that it is in. To open that folder, add a line below that one: "!/" and its path from the top of the project, such as !/py/.env. What other lines protect in it stays protected.'
-    + " For a part of it alone add three: !/py/.env then /py/.env/* then !/py/.env/cfg. Then type /extensions reload.";
+  FOLDER = 'which protects the whole folder that it is in. To open that folder, add a line below that one: "!/" and its path from the top of the project, such as !/app/secrets. What other lines protect in it stays protected.'
+    + " For a part of it alone add three: !/app/secrets then /app/secrets/* then !/app/secrets/a. Then type /extensions reload.";
 
 test("whoever follows the words of a refusal opens that folder, or its part, and nothing else", async () => {
   const PATHS = ["py/.env/cfg", "py/.env/x", "py/.env/k.pem", ".env", ".env.local", "app/.env", "app/secrets/x", "secrets/a", "secrets/x"], reads = (...at: string[]): string => `for (const p of ${JSON.stringify(at)}) { try { api.readFile(p); o.push(p); } catch (e) { } }`,
     ask = js(`const o = []; ${reads(...PATHS)} 'OPEN ' + o.join(' ') + ' END'`), user = SHIPPED_TEXT + "secrets\n";
-  await using s = await open({ replies: [READ("py/.env/cfg"), "done", ...Array.from({ length: 4 }, () => [ask, "done"]).flat()], before: p => {
+  await using s = await open({ replies: [READ("py/.env/cfg"), "done", ...Array.from({ length: 5 }, () => [ask, "done"]).flat()], before: p => {
     for (const f of PATHS) file(join(p.root, f));
     list(p, user);
   } });
   await s.turn("go");
   await Bun.sleep(5);
   expect(notices(s).at(-1)).toBe(`A file was refused because of line ${user.split("\n").indexOf(".env") + 1} of ~/.jharness/protected-files, ${FOLDER}`);
-  for (const [lines, opened] of [["!/py/.env", "py/.env/cfg py/.env/x"], ["!/py/.env\n/py/.env/*\n!/py/.env/cfg", "py/.env/cfg"], ["!/secrets", "secrets/a secrets/x"], ["!/secrets\n/secrets/*\n!/secrets/a", "secrets/a"]] as const) {
+  for (const [lines, opened] of [["!/app/secrets", "app/secrets/x"], ["!/py/.env", "py/.env/cfg py/.env/x"], ["!/py/.env\n/py/.env/*\n!/py/.env/cfg", "py/.env/cfg"], ["!/secrets", "secrets/a secrets/x"], ["!/secrets\n/secrets/*\n!/secrets/a", "secrets/a"]] as const) {
     list(s, user + lines + "\n");
     await reload(s);
     await s.turn("go");

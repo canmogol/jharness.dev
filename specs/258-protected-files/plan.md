@@ -44,6 +44,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-30
 | A definition that a project's exception opens is refused by its path in its folder | Asked with the path in the workspace too |
 | A project's slow globs hold the one thread | They are asked once for each question, before the lines; past their steps the answer is denied |
 | A name with a `\` is read in one way by calls and in another by the walk | Both readings are asked in one place, for all questions |
+| Whoever follows a message or the guide opens more than one folder | No text tells the user to change a line that protects; a test follows the words of each, for a folder at the top and one further down, and asks about files elsewhere |
 | A list of thousands of lines holds up the first search | Each line is compiled once for all lists; at most 1,000 globs a file |
 
 ## Measured first (T001, 2026-12-30)
@@ -65,5 +66,6 @@ Linux server, 20,000 files in 400 folders, `files.deny` with two globs, medians 
 - A refused call costs more as it looks for the line to name to the user.
 - **What a project's slow globs say** is asked once for each question. 100 refusals under 500 slow globs of a project took 1,037 ms in the first version, which asked again for the reason, and take 8 now.
 - **A denied path of 2,000 folders** took 215 ms in the first version, which asked every line about each folder, and 1.3 ms before the spec. Now 2 to 4 ms, and up to 13 for lines with stars across folders.
+- **Each line by itself**, for links in protected folders: 1,000 lines held the thread 1.75 s and took 1 GB, as each had all later exceptions compiled anew; 83 ms with pauses and some 50 MB now. A skill's file under such a list: 370 ms, now 35.
 - **Many lines.** `rg`'s globs of 1,000 lines took 1,050 ms in the first version, as each pair was compiled, and take 27 to 39 now; of 5,000 lines 28.5 s and 0.32 to 0.38 s. All that a first search does with 5,000 lines takes 0.50 to 0.51 s, and each open path 0.8 ms, so a file may have 1,000 globs: 75 to 110 ms and 0.13 ms.
 - **Against 0.0.6** (`compare/security`, `agent`, `process`): of 192,910 and 84,872 answers about lists, paths and definitions none differs from the code before this spec but for the words that a refusal gained; searches (6,164) and tools (186,099) are the same as 0.0.6's.
