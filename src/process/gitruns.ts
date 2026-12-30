@@ -11,7 +11,7 @@ import { filterOverrides, LIST, settings, VALUES, type Setting } from "./gitconf
 import { type Clone, type GitClosing, type Head, type Made } from "./gitclosing.ts";
 import { checkGitFolder, type GitFolders } from "./gitfolder.ts";
 import { HASH } from "./gitoutputfilter.ts";
-import { filesNamed, hides, type Git, type HidesPath } from "./gitwords.ts";
+import { namesHidden, type Git, type HidesPath } from "./gitwords.ts";
 import { HARDENING, HARDENING_MAGIC } from "./gitrequest.ts";
 import { Tokens } from "./nestedrepositories.ts";
 import { GitSaid, inTime, OperationException, OutOfTime, SETTINGS } from "./operationexception.ts";
@@ -100,8 +100,7 @@ export class GitRuns {
     const f = await this.folders();
     if (f === null) return;
     const own = inTime(await this.asked("config", "--local", "--get", "core.worktree"), SETTINGS), worktree = own.exitCode === 0 ? P.strip(own.full) : null;
-    await inSlices(within(checkGitFolder(f, this.#cwd, worktree, hidden === null ? undefined : p =>
-      filesNamed(p).some(f => P.isAbsolute(f) ? hides(f, this.#cwd, hidden) : hidden(f))), performance.now() + this.checkTime), Cancel.current());
+    await inSlices(within(checkGitFolder(f, this.#cwd, worktree, hidden === null ? undefined : p => namesHidden(p, this.#cwd, hidden)), performance.now() + this.checkTime), Cancel.current());
   }
   /**
    * What an operation gets that writes in git's folder alone, such as a fetch or a commit: the workspace is read-only then, but for that folder. So a link that

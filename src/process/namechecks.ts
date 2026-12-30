@@ -45,7 +45,7 @@ export class NameChecks {
    * @param cutStart whether the text starts inside a line; that line can't be checked, since a name may be cut in two
    * @param cutEnd whether it ends inside one
    */
-  *lines(text: string, cutStart: boolean, cutEnd: boolean, shown: (line: string) => string | null | Generator<void, string | null>): Generator<void, string> {
+  *lines(text: string, cutStart: boolean, cutEnd: boolean, shown: (line: string, at: number) => string | null | Generator<void, string | null>): Generator<void, string> {
     const all = text.split(/(?<=\n)/), out: string[] = [];
     let unchecked = 0;
     const note = (): void => {
@@ -57,7 +57,7 @@ export class NameChecks {
       if (line === "") continue;
       this.missed = cutStart && i === 0 || cutEnd && i === all.length - 1 && !ends;
       yield;
-      const got = this.missed ? null : shown(ends ? line.slice(0, -1) : line), s = typeof got === "string" || got === null ? got : yield* got;
+      const got = this.missed ? null : shown(ends ? line.slice(0, -1) : line, i), s = typeof got === "string" || got === null ? got : yield* got;
       if (this.missed) {
         unchecked++;
         continue;

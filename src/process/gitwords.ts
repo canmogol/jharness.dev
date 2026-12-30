@@ -5,9 +5,9 @@ import { utf8 as bytes } from "../events/json.ts";
 import * as P from "../events/paths.ts";
 import * as RealPath from "../events/realpath.ts";
 import { inSlices } from "../events/slices.ts";
-import type { NameChecks } from "./namechecks.ts";
+import { MAX_LOOKS, NameChecks } from "./namechecks.ts";
 import { OperationException } from "./operationexception.ts";
-import type { Separate } from "./runner.ts";
+import { FULL_OUTPUT_CHARS, type Separate } from "./runner.ts";
 
 /** The file policy's `hidden`: whether it hides a workspace-relative path, or an absolute one outside the workspace. */
 export type HidesPath = (path: string) => boolean;
@@ -22,9 +22,14 @@ export interface Git {
 /** What stands for a file, and for a line of git's, that the agent may not see. */
 export const HIDDEN = "hidden from the agent";
 export const HIDDEN_LINE = "(a line about a file hidden from the agent)";
+export const SOMEWHERE_HIDDEN = "a place " + HIDDEN;
 /** Any character but those that end a line in Java's patterns. */
 const ANY = "[^\\n\\r\\x85\\u2028\\u2029]";
 const LINE_END = /[\n\r\x85\u2028\u2029]/;
+/** Whose words a line has, and what kind of message it is. */
+const LABELS = /^(?:(?:remote|fatal|error|warning|hint): ?)*/;
+/** What stands for a line of git's that names a hidden file: whose it was, and why git failed, is still told. */
+const insteadOf = (line: string): string => LABELS.exec(line)![0] + HIDDEN_LINE;
 /**
  * Whether an absolute path in one of git's messages is hidden: as git names it, and where it really is, as the workspace's folder may be named in
  * another way. The workspace and the folders above it aren't.
@@ -43,6 +48,30 @@ export function hides(abs: string, root: string, hidden: HidesPath): boolean {
   return real !== abs && !P.startsWith(root, real) && asked(real);
 }
 
+/** Whether a path of git's is hidden that is relative to this folder, or absolute. */
+export function hidesFrom(folder: string, path: string, root: string, hidden: HidesPath): boolean {
+  const rel = P.withoutSlashes(path);
+  if (rel === "") return false;
+  let abs: string;
+  try { abs = P.normalize(P.resolve(folder, rel)); }
+  catch { return true; }
+  // Outside the workspace (the repository holds it): as an absolute path, and by its path in the repository, so a deny-list path
+  // glob still counts.
+  return hides(abs, root, hidden) || !P.startsWith(abs, root) && !P.startsWith(root, abs) && hidden(rel);
+}
+/** Whether a path is hidden, goes through a hidden folder, or lies in what git keeps by a hidden name. */
+export const namesHidden = (path: string, root: string, hidden: HidesPath): boolean => filesNamed(path).some(f => hidesFrom(root, f, root, hidden));
+
+/** Whether a remote's address is a path, as it is or with its escapes undone, that is hidden. One with a host names nothing of the user's. */
+export function hidesAddress(address: string, root: string, hidden: HidesPath): boolean {
+  // file:// is a path, and so is what follows the name of a helper of git's.
+  const at = address.replace(/^(?:[\w+.-]+::)?(?:file:\/\/)?/i, "");
+  if (/^[^/]*:/.test(at)) return false;
+  let plain = at;
+  try { plain = decodeURIComponent(at); } catch { /* it has no escapes */ }
+  return [at, plain].some(p => namesHidden(p, root, hidden));
+}
+
 /** The NUL-terminated tokens of -z output; refuses text after the last NUL unless the output was cut. */
 export function tokens(b: Buffer, cut: boolean, what: string): Buffer[] {
   const out: Buffer[] = [];
@@ -54,18 +83,76 @@ export function tokens(b: Buffer, cut: boolean, what: string): Buffer[] {
   if (start < b.length && !cut) throw new OperationException(what + " printed a listing that can't be read, so nothing is shown");
   return out;
 }
-/**
- * The line without a name that the call itself gave, where git repeats it whole: in quotes, behind a colon at the end, or as the start or the end of a link. The
- * agent knows it.
- */
-export function withoutGiven(line: string, given: readonly string[]): string {
-  for (const g of given) {
-    if (line.includes("https://") && line.includes(g)) line = /^https:\/\/[^/]+\/./.test(g) ? line.replaceAll(g + "/", "")
-      : line.replace(new RegExp(`(https://\\S*/)${RegExp.escape(g)}(?=\\s*$)`), "$1");
-    line = line.replaceAll(`'${g}'`, "''").replaceAll(`"${g}"`, "\"\"");
-    if (line.endsWith(": " + g)) line = line.slice(0, -g.length);
+/** What the call itself gave, which the agent knows, so that a message may keep it. */
+export interface Given {
+  /** A rev, a branch, a remote's name, a host. */
+  readonly words: readonly string[];
+  /** The remote's address, without the .git or slash at its end. */
+  readonly addresses: readonly string[];
+}
+const ADDRESS = /^https:\/\/[^/]+\/./;
+const givenBy = (all: readonly string[]): Given => ({
+  words: all.filter(g => !ADDRESS.test(g)), addresses: all.filter(g => ADDRESS.test(g)).map(a => P.withoutSlashes(a).replace(/\.git$/, "")),
+});
+const NOTHING_GIVEN = givenBy([]);
+
+/** The most characters of git's words that a refusal repeats. */
+export const MESSAGE_CHARS = 30_000;
+/** What the agent may read of git's words in one call. */
+export class GitWords {
+  readonly #git: Git;
+  readonly #hidden: HidesPath;
+  readonly #root: string;
+  readonly #given: Given;
+  /** The repository's top folder, once it is known; the workspace's where there is no repository, as a name can only be the workspace's then. */
+  top: string | null = null;
+  /**
+   * @param root the workspace's real root
+   * @param given what the call itself named, such as its rev, and the remote's address: a message may keep that
+   */
+  constructor(git: Git, hidden: HidesPath, root: string, given: readonly string[] = []) {
+    [this.#git, this.#hidden, this.#root, this.#given] = [git, hidden, root, givenBy(given)];
   }
-  return line;
+
+  async #top(): Promise<string | null> {
+    if (this.top !== null) return this.top;
+    try {
+      const r = await this.#git.run(true, ["rev-parse", "--show-toplevel"]), at = r.stdout.toString().split("\n", 1)[0]!;
+      if (r.timedOut) return null;
+      if (r.exitCode === 128) this.top = this.#root;
+      else if (r.exitCode === 0 && !r.stdoutCut && at !== "") this.top = P.absolute(at);
+    } catch (e) { if (!(e instanceof OperationException || e instanceof P.InvalidPath)) throw e; } // out of time, say
+    return this.top;
+  }
+  /**
+   * Gives what checks this text, or a part of it, within one call's bounds: each line that names a hidden file is replaced, or left out when it only lists a
+   * changed one. A line that can't be checked, within NameChecks' bounds or because git can't say where the repository is, is counted and not shown.
+   *
+   * @param target the branch that a switch goes to, whose files git may name too
+   * @param made the new folder of a clone, from which its names count
+   */
+  async over(text: string, target: string | null = null, made: string | null = null): Promise<(part: string, cutStart: boolean, cutEnd: boolean) => Promise<string>> {
+    const top = made ?? await this.#top(), folders = [...new Set([top ?? this.#root, this.#root])];
+    const checks = new NameChecks(p => folders.some(f => hidesFrom(f, p, this.#root, this.#hidden)), this.#git.deadline, top === null ? 0 : MAX_LOOKS);
+    const names = await namesIn(this.#git, text, p => checks.hides(p), thereIn(...folders), target);
+    return (part, cutStart, cutEnd) => inSlices(withoutNames(cutEnd ? asOneLine(part) : part, cutStart, cutEnd, checks, this.#given, names));
+  }
+  /**
+   * The end of git's words, as a refusal may repeat them, and a line break: without the names git had listed, each of which ends in NUL. No line is cut.
+   *
+   * @param cutStart whether the text starts inside a line
+   * @param cutEnd whether it ends inside one
+   */
+  async message(text: string, cutStart = false, cutEnd = false): Promise<string> {
+    let from = Math.max(0, text.length - MESSAGE_CHARS), cut = from === 0 ? cutStart : text[from - 1] !== "\n";
+    const listed = text.lastIndexOf("\0") + 1;
+    if (listed > from) [from, cut] = [listed, false];
+    const last = text.slice(from);
+    if (P.isBlank(last)) return last;
+    const said = await (await this.over(last))(last, cut, cutEnd || text.length >= FULL_OUTPUT_CHARS), shown = said.endsWith("\n") ? said : said + "\n";
+    // What stands for a line can be longer than the line.
+    return shown.length <= MESSAGE_CHARS ? shown : shown.slice(shown.indexOf("\n", shown.length - MESSAGE_CHARS - 1) + 1);
+  }
 }
 
 /** What stands for a name in a list of git's that goes on behind a line break. */
@@ -79,7 +166,7 @@ const WITH_STATE = /^\t[a-z ]+: /;
 /** A message that names files as they are, and what starts another. */
 const MESSAGE = /^(?:error|warning|fatal): /, ANOTHER = /^(?:Aborting|error: |warning: |fatal: |hint: )/;
 /** Whether what git says next starts with this line, and not the rest of a message. */
-const isNext = (line: string): boolean => line === "" || line.startsWith("\t") || ANOTHER.test(line) || NOT_ABOUT_FILES.test(line) || fileNames(line).length > 0
+const isNext = (line: string): boolean => line === "" || line.startsWith("\t") || ANOTHER.test(line) || NOT_ABOUT_FILES.test(line) || REJECTED.test(line) || fileNames(line).length > 0
   || /^ \d+ files? changed/.test(line);
 const QUOTES = "'\"", MAX_NAME = 4096;
 
@@ -90,7 +177,7 @@ const QUOTES = "'\"", MAX_NAME = 4096;
  * @param given names that the call gave: a message may keep them
  * @param servers whether these are a server's words, without git's own mark of whose they are
  */
-export function* withoutBrokenNames(text: string, hides: HidesPath, names: Names, given: readonly string[], servers = false): Generator<void, string> {
+function* withoutBrokenNames(text: string, hides: HidesPath, names: Names, given: Given, servers = false): Generator<void, string> {
   const lines = text.split("\n"), out: string[] = [];
   /** A server words its messages as it likes, so there any quote that closes in one of the next lines holds a name. */
   const quotes = (i: number): boolean => {
@@ -111,10 +198,10 @@ export function* withoutBrokenNames(text: string, hides: HidesPath, names: Names
 const SERVERS = /^remote: ?/;
 /** What a server says of a file that is too large, as GitHub does: the only words in which it's certain where the name ends. */
 const TOO_LARGE_FILE = /^((?:error|warning): File )((?:(?!\n(?:error|warning): )[^]){1,4096}?)( is [\d.]+ MB; this (?:exceeds|is larger than) GitHub's [^\n]*)$/gm;
-/** A branch that wasn't pushed, up to the reason, which the server words. */
-const REJECTED = /^( ! \[[^\]]+\] +\S+ -> \S+ \()(.*)\)$/;
+/** A branch that wasn't pushed or fetched, up to the reason, which a server words; the bracket at its end is missing when that goes on in the next line. */
+const REJECTED = /^( ! \[[^\]]+\] +[^ ]+(?: +-> +[^ ]+)? +\()(.*?)(\)?)$/;
 /** The text with what a server says freed of hidden names that go on over several of its lines, and with the reason kept where only the name has to go. */
-function* withoutServersNames(text: string, hides: HidesPath, names: Names, given: readonly string[]): Generator<void, string> {
+function* withoutServersNames(text: string, hides: HidesPath, names: Names, given: Given): Generator<void, string> {
   const lines = text.split("\n"), out: string[] = [];
   for (let i = 0; i < lines.length;) {
     yield;
@@ -133,7 +220,7 @@ function* withoutServersNames(text: string, hides: HidesPath, names: Names, give
  * A text that was cut off, with the lines at its end that may belong to one name as one line, which then isn't shown: without the rest of the name nobody can
  * say what they are.
  */
-export function asOneLine(text: string): string {
+function asOneLine(text: string): string {
   const lines = text.split("\n");
   let from = lines.length - 1;
   while (from > 0 && lines.length - from <= MAX_BREAKS && !isNext(lines[from]!)) from--;
@@ -160,7 +247,7 @@ const MAX_NEIGHBOURS = 20;
  *
  * @param onDisk whether there is something of this name on the disk
  */
-export async function namesIn(git: Git, text: string, hides: HidesPath, onDisk: (name: string) => boolean, target: string | null): Promise<Names> {
+async function namesIn(git: Git, text: string, hides: HidesPath, onDisk: (name: string) => boolean, target: string | null): Promise<Names> {
   const names = await inSlices(toAsk(text, hides, onDisk)), known = new Set<string>();
   if (names === null) return { there: onDisk, asked: false };
   const ask: string[] = [];
@@ -249,13 +336,13 @@ function* listOf(lines: readonly string[], at: number, out: string[], hides: Hid
 }
 /** One of git's messages, from line `at`, with the lines that go on with it, or as far as its quotes go when `quoted`; gives the line after them. */
 function* messageOf(lines: readonly string[], at: number, out: string[], hides: HidesPath, there: (name: string) => boolean,
-  given: readonly string[], quoted: boolean): Generator<void, number> {
+  given: Given, quoted: boolean): Generator<void, number> {
   let end = at + 1, quote = openQuote(lines[at]!, null);
   // Inside quotes anything may be a line of the name, up to where they close; when they never do, up to the next message.
   while (end < lines.length && (quote !== null || !quoted && !isNext(lines[end]!))) {
     if (quote !== null && !lines.slice(end, end + MAX_BREAKS * 8).some(l => openQuote(l, quote) !== quote)) {
       while (end < lines.length && !ANOTHER.test(lines[end]!) && !(end === lines.length - 1 && lines[end] === "")) end++;
-      out.push(HIDDEN_LINE);
+      out.push(insteadOf(lines[at]!));
       return end;
     }
     quote = openQuote(lines[end++]!, quote);
@@ -268,9 +355,9 @@ function* messageOf(lines: readonly string[], at: number, out: string[], hides: 
     name += "\n" + lines[j]!;
     if (j >= end && there(name) && hides(name)) end = j + 1;
   }
-  const whole = lines.slice(at, end).map(l => withoutGiven(l, given)).join("\n");
+  const whole = lines.slice(at, end).join("\n");
   // A name in one of the lines alone is that line's matter.
-  if (end - at > MAX_BREAKS + 1 || end - at > 1 && (whole.length > MAX_NAME || (yield* mentions(whole, p => p.includes("\n") && hides(p)))) || unsure(whole, there)) out.push(HIDDEN_LINE);
+  if (end - at > MAX_BREAKS + 1 || end - at > 1 && (whole.length > MAX_NAME || (yield* mentions(whole, p => p.includes("\n") && hides(p), given))) || unsure(whole, there, given)) out.push(insteadOf(lines[at]!));
   else out.push(...lines.slice(at, end));
   return end;
 }
@@ -278,43 +365,55 @@ function* messageOf(lines: readonly string[], at: number, out: string[], hides: 
 function openQuote(line: string, open: string | null): string | null {
   for (let i = 0; i < line.length; i++) {
     const c = line[i]!;
-    if (open === null) { if (QUOTES.includes(c) && (i === 0 || BEFORE_A_NAME.includes(line[i - 1]!))) open = c; }
-    else if (c === open && (i + 1 === line.length || (AFTER_A_NAME + ".?").includes(line[i + 1]!))) open = null;
+    if (open === null) { if (QUOTES.includes(c) && (i === 0 || kindAt(line, i - 1) !== NAME)) open = c; }
+    else if (c === open && (i + 1 === line.length || kindAt(line, i + 1) !== NAME)) open = null;
   }
   return open;
 }
 /** Whether a quoted name in the message has a '?', which git also writes for a control character, and there is no such file. */
-function unsure(message: string, there: (name: string) => boolean): boolean {
-  for (const [, , name] of message.matchAll(/(["'])([^"']*\?[^"']*)\1/g)) if (!name!.includes("://") && !there(name!)) return true;
+function unsure(message: string, there: (name: string) => boolean, given: Given): boolean {
+  for (const [, , name] of message.matchAll(/(["'])([^"']*\?[^"']*)\1/g)) if (!name!.includes("://") && !given.words.includes(name!) && !there(name!)) return true;
   return /: [^\s'"]*\?[^\s'"]+$/.test(message) && !message.includes("://");
 }
 /** Whether one of the folders, from which git may name files, has something of this name. */
-export const thereIn = (...folders: readonly string[]) => (name: string): boolean => folders.some(f => {
+const thereIn = (...folders: readonly string[]) => (name: string): boolean => folders.some(f => {
   try { return lstatSync(P.resolve(f, name), { throwIfNoEntry: false }) !== undefined; }
   catch { return false; }
 });
 
 /**
- * Lines that hold a commit's subject, a branch or a URL and no file name; they stay whatever they mention. Every other line that mentions
+ * Lines of git's own that hold a commit's subject, a branch or a URL and no file name; they stay whatever they mention. Every other line that mentions
  * a hidden file goes: git words its messages in too many ways to list those that could.
  */
 const NOT_ABOUT_FILES = new RegExp(`^(?:\\[${ANY}+ [0-9a-f]{4,64}\\] |HEAD is now at |Previous HEAD position was |On branch |Switched to |Already on |Your branch |Reset branch `
-  + `|branch '|Fast-forwarded |(?:From|To) https:| [*+!t-] \\[|   [0-9a-f]+\\.\\.| \\* (?:branch|tag) |  [0-9a-f]{4,64} )${ANY}*$`);
+  + `|branch '|Fast-forwarded |(?:From|To) https:| [*+t=-] \\[|   [0-9a-f]+\\.\\.| \\+ [0-9a-f]+\\.\\.| \\* (?:branch|tag) |  [0-9a-f]{4,64} )${ANY}*$`);
+/** Where a server's own words go on without git's mark: git repeats an answer of several lines as it came. */
+const SERVERS_FIRST = /^(?:fatal: remote error: |error: remote )/;
+/**
+ * The line from which on all may be a server's, so that none passes for one of git's own: behind a `fatal:`, git's last word, or a reason that goes on in
+ * the next line.
+ */
+function serversFrom(lines: readonly string[]): number {
+  const at = lines.findIndex(l => SERVERS_FIRST.test(l) || l.startsWith("fatal: ") || REJECTED.exec(l)?.[3] === "");
+  return at < 0 ? Infinity : SERVERS_FIRST.test(lines[at]!) ? at : at + 1;
+}
 /** A file git lists under "would be overwritten by checkout:", or in the status a commit of nothing prints. */
 const LISTED_LINE = new RegExp(`^\\t${ANY}+$`);
 
-export function* withoutNames(text: string, cutStart: boolean, cutEnd: boolean, checks: NameChecks, given: readonly string[],
-  there: Names): Generator<void, string> {
+/** The text as the agent may read it. Lines that list changed files go without a word when one of those is hidden; another line is replaced. */
+function* withoutNames(text: string, cutStart: boolean, cutEnd: boolean, checks: NameChecks, given: Given, there: Names): Generator<void, string> {
   const hides = (p: string): boolean => checks.hides(p);
-  return yield* checks.lines(yield* withoutBrokenNames(yield* withoutServersNames(text, hides, there, given), hides, there, given), cutStart, cutEnd, function* (l) {
-    const [, ref, why] = REJECTED.exec(l) ?? [];
-    if (why !== undefined && (!checks.fits(l) || (yield* mentions(why, hides)))) return `${ref!}for a reason that names a file ${HIDDEN})`;
-    if (NOT_ABOUT_FILES.test(l)) return l;
+  const whole = yield* withoutBrokenNames(yield* withoutServersNames(text, hides, there, given), hides, there, given), servers = serversFrom(whole.split("\n"));
+  return yield* checks.lines(whole, cutStart, cutEnd, function* (l, at) {
+    // A carriage return is a server's, which draws its progress with it.
+    const own = at < servers && !SERVERS.test(l) && !l.includes("\r"), [, ref, why] = own ? REJECTED.exec(l) ?? [] : [];
+    if (why !== undefined) return !checks.fits(l) || (yield* mentions(why, hides, given, true)) ? `${ref!}for a reason that names a file ${HIDDEN})` : l;
+    if (own && NOT_ABOUT_FILES.test(l)) return l;
     if (!checks.fits(l)) return null;
-    if (fileNames(l).length > 0) return namesHiddenFile(l, p => checks.hides(p)) ? null : l;
-    if (l === BROKEN_NAME || !(yield* mentions(withoutGiven(l, given), p => checks.hides(p)))) return l;
+    if (own && fileNames(l).length > 0) return namesHiddenFile(l, hides) ? null : l;
+    if (l === BROKEN_NAME || !(yield* mentions(l, hides, given, own))) return l;
     // git refused because of this file; without a word on it the refusal would name no reason.
-    return LISTED_LINE.test(l) ? BROKEN_NAME : HIDDEN_LINE;
+    return LISTED_LINE.test(l) ? BROKEN_NAME : insteadOf(l);
   });
 }
 
@@ -376,62 +475,160 @@ function allSides(p: string): string[] | null {
     closes.filter(c => c > arrow).flatMap(close => inBraces(p, open, arrow, close)))]);
 }
 
-const BEFORE_A_NAME = " \t'\"(,:{=>", AFTER_A_NAME = " \t'\"),:;}";
+/** What a character says of where a name starts and ends. */
+const NAME = 0, /** In a name between two others, else next to it. */ EITHER = 1, /** Around names, though one may hold it. */ AROUND = 2, BLANK = 3;
+type Kind = typeof NAME | typeof EITHER | typeof AROUND | typeof BLANK;
+const kindOf = (c: string): Kind => /[\p{L}\p{N}\p{M}_]/u.test(c) ? NAME : "-+.@~/".includes(c) ? EITHER : c === "\t" || /\p{Z}/u.test(c) ? BLANK : AROUND;
+const ASCII = Uint8Array.from({ length: 128 }, (_, i) => kindOf(String.fromCharCode(i)));
+const isSecondHalf = (line: string, at: number): boolean => at > 0 && line.charCodeAt(at) >> 10 === 0x37 && line.charCodeAt(at - 1) >> 10 === 0x36;
+function kindAt(line: string, at: number): Kind {
+  const c = line.charCodeAt(at);
+  return c < 128 ? ASCII[c] as Kind : kindOf(String.fromCodePoint(line.codePointAt(isSecondHalf(line, at) ? at - 1 : at)!));
+}
+
+/** A branch or tag by its full name, as git takes one: no part of it starts with a full stop. */
+const REF = /refs\/(?:heads|remotes|tags)(?:\/(?!\.)(?:(?!\.\.)[^\s~^:?*[\\'"(),;/])+)+/g;
+/** Before the branch in a link that opens a pull request. */
+const PULL = "/pull/new";
+interface Wall { readonly from: number; readonly to: number }
+/**
+ * What in a line is known to be no file's name, so that no name goes over it: the remote's address, a word of the request where git puts it by itself, and in
+ * git's own words a ref. In the order of the line, none over another.
+ */
+function wallsIn(line: string, given: Given, own: boolean): Wall[] {
+  const found: Wall[] = [];
+  const each = (what: string, wall: (at: number) => Wall | null): void => {
+    for (let at = line.indexOf(what); at >= 0; at = line.indexOf(what, at + what.length)) { const w = wall(at); if (w) found.push(w); }
+  };
+  /** Whether nothing of a name goes on here. */
+  const ends = (at: number): boolean => {
+    while (at < line.length && kindAt(line, at) === EITHER) at++;
+    return at === line.length || kindAt(line, at) !== NAME;
+  };
+  for (const a of given.addresses) each(a, from => {
+    let to = from + a.length;
+    if (line.startsWith(".git", to) && (line[to + 4] === "/" || ends(to + 4))) to += 4;
+    return line[to] !== "/" && !ends(to) ? null : { from, to: line.startsWith(PULL + "/", to) ? to + PULL.length : to };
+  });
+  for (const w of given.words) {
+    for (const q of QUOTES) each(q + w + q, from => ({ from, to: from + w.length + 2 }));
+    if (line.endsWith(": " + w) || line.endsWith(" ref " + w)) found.push({ from: line.length - w.length, to: line.length });
+  }
+  if (own && line.includes("refs/")) for (const m of line.matchAll(REF)) {
+    const from = m.index, to = from + m[0].length;
+    if ((from === 0 || kindAt(line, from - 1) >= AROUND) && ends(to)) found.push({ from, to });
+  }
+  let last = 0;
+  return found.sort((a, b) => a.from - b.from || b.to - a.to).filter(w => w.from >= last && (last = w.to) >= 0);
+}
+
+/** The most ends tried for one start: a name holds a few of the characters at most that could end it. */
+const ENDS = 24;
+/** What colors a server's text. */
+const COLOR = /\x1b\[[0-9;?]*[@-~]/g;
 /**
  * Whether one of git's messages names a hidden file. git words them in many ways (`modified:   .env`, `open(".env")`, `file '.env' would
- * be`), so every stretch of the line that could be a name is tried, spaces inside it included. git's own folder doesn't count: "not a git
- * repository" and a lock file's message name it. The folder it is in does, and so does the repository whose git folder is kept in .git/modules.
+ * be`), so every stretch of the line that could be a name is tried, spaces inside it included: one starts and ends next to any character that a text puts
+ * around names, and goes on over it as well. git's own folder doesn't count: "not a git repository" and a lock file's message name it. The folder it is in
+ * does, and so do the names of the repositories and working trees that git keeps in it.
+ *
+ * @param own whether these are git's own words and not a server's
  */
-export function* mentions(line: string, hides: HidesPath): Generator<void, boolean> {
-  const hidden = (p: string): boolean => filesNamed(p).some(hides);
-  for (const q of cQuoted(line)) {
+export function* mentions(line: string, hides: HidesPath, given = NOTHING_GIVEN, own = false): Generator<void, boolean> {
+  if (!line.includes("\x1b")) return yield* mentionsPlain(line, hides, given, own);
+  // A color can stand next to a name or in it.
+  return (yield* mentionsPlain(line.replace(COLOR, " "), hides, given, own)) || (yield* mentionsPlain(line.replace(COLOR, ""), hides, given, own));
+}
+function* mentionsPlain(line: string, hides: HidesPath, given: Given, own: boolean): Generator<void, boolean> {
+  /** For each place in a word of the request where that ends: a stretch in it tells the agent nothing new. */
+  const known = new Uint16Array(line.length + 1), walls = wallsIn(line, given, own);
+  for (const w of given.words) for (let at = line.indexOf(w); at >= 0; at = line.indexOf(w, at + w.length)) for (let i = at; i < at + w.length; i++)
+    known[i] = Math.max(known[i]!, at + w.length);
+  const tried = new Set<string>(), hidden = (from: number, to: number, name = line.slice(from, to)): boolean =>
+    to > known[from]! && !tried.has(name) && filesNamed(tried.add(name) && name).some(hides);
+  for (const [quote, from, to] of quoted(line)) {
     yield;
-    if (hidden(unescaped(q))) return true;
+    if (!walls.some(w => w.from < to && w.to > from) && hidden(from, to, quote === '"' ? unescaped(line.slice(from, to)) : undefined)) return true;
   }
-  const starts: number[] = [], ends: number[] = [];
-  for (let i = 0; i < line.length; i++) {
-    if (i === 0 || BEFORE_A_NAME.includes(line[i - 1]!)) starts.push(i);
-    if (AFTER_A_NAME.includes(line[i]!)) ends.push(i);
+  let from = LABELS.exec(line)![0].length, behind = false;
+  for (const { from: to, to: next } of [...walls, { from: line.length, to: line.length }]) {
+    if (yield* triesIn(line, from, to, behind, hidden)) return true;
+    // Before a name a link has parts of its host's, such as blob/main/.
+    behind = line[next] === "/";
+    from = behind ? next + 1 : next;
   }
-  ends.push(line.length);
-  // A name holds a few of these characters at most, so a long line costs no more than its length.
-  let next = 0;
+  return false;
+}
+/** @param link whether the stretch starts with the rest of a link to the remote, where a name may start behind any slash */
+function* triesIn(line: string, from: number, to: number, link: boolean, hidden: (from: number, to: number) => boolean): Generator<void, boolean> {
+  const kinds = new Uint8Array(Math.max(0, to - from)), ends: number[] = [], starts: number[] = [];
+  for (let i = from; i < to; i++) kinds[i - from] = kindAt(line, i);
+  const kind = (i: number): number => kinds[i - from]!;
+  // A full stop or a dash ends a name only where nothing of one follows.
+  for (let i = to, over = true; i > from; i--) {
+    if (i < to) over = kind(i) === EITHER ? over : kind(i) !== NAME;
+    if (over && kind(i - 1) !== BLANK && (i === to || !(kind(i) === EITHER && kind(i - 1) === EITHER) && !isSecondHalf(line, i))) ends.push(i);
+  }
+  ends.reverse();
+  // Behind a dash or a slash a name starts only where one may start before it.
+  for (let i = from, may = true; i < to; i++) {
+    const before = i === from ? BLANK : kind(i - 1);
+    if (link && (kind(i) === BLANK || QUOTES.includes(line[i]!))) link = false;
+    may = link && (i === from || line[i - 1] === "/") || (before === EITHER ? may && line[i - 1] !== "." : before !== NAME);
+    if (!may || kind(i) === BLANK || isSecondHalf(line, i) || before === EITHER && kind(i) === EITHER && line[i] !== ".") continue;
+    starts.push(i);
+    // The two sides of a diff.
+    if ((line[i] === "a" || line[i] === "b") && line[i + 1] === "/" && i + 2 < to) starts.push(i + 2);
+  }
+  let next = 0, letter = from;
   for (const start of starts) {
-    while (next < ends.length && ends[next]! <= start) next++;
-    for (const end of ends.slice(next, next + 24)) {
+    // Quotes and dots alone are no name.
+    while (letter < to && (letter < start || kind(letter) !== NAME)) letter++;
+    while (next < ends.length && ends[next]! <= Math.max(start, letter)) next++;
+    for (let e = next; e < Math.min(ends.length, next + ENDS); e++) {
       yield;
-      if (hidden(line.slice(start, end))) return true;
+      if (hidden(start, ends[e]!)) return true;
     }
   }
   return false;
 }
-/** What a name in a message says of the user's files: itself, or for one in git's own folder what is around that. */
-export function filesNamed(name: string): string[] {
+/** What git keeps in its folder by names of the user's. */
+const OF_OTHERS: readonly string[] = ["modules", "worktrees"];
+/**
+ * What a name in a message says of the user's files: itself and each folder that it goes into and leaves with `..`, or for one in git's own folder what is
+ * around that, and whose folder in it that is.
+ */
+function filesNamed(name: string): string[] {
   if (P.isBlank(name)) return [];
-  const parts: string[] = [];
+  const root = name.startsWith("/") ? "/" : "", parts: string[] = [], files = new Set<string>();
+  const reached = (): void => {
+    const git = parts.indexOf(".git");
+    files.add(root + (git < 0 ? parts : parts.slice(0, git)).join("/"));
+    if (git >= 0) for (let i = git + 1; i + 1 < parts.length; i++) if (OF_OTHERS.includes(parts[i]!)) {
+      const inside = parts.slice(i + 1);
+      files.add(inside.join("/")).add(inside.filter(x => !OF_OTHERS.includes(x)).join("/"));
+    }
+  };
+  let into = true;
   for (const part of name.split("/")) {
-    if (part === ".." && parts.length > 0 && parts.at(-1) !== "..") parts.pop();
-    else if (part !== "" && part !== ".") parts.push(part);
+    if (part === ".." && parts.length > 0 && parts.at(-1) !== "..") {
+      if (into) reached();
+      parts.pop();
+      into = false;
+    } else if (part !== "" && part !== ".") { parts.push(part); into = true; }
   }
-  const git = parts.indexOf(".git"), files = [(name.startsWith("/") ? "/" : "") + (git < 0 ? parts : parts.slice(0, git)).join("/")];
-  if (git >= 0 && parts[git + 1] === "modules") {
-    // A repository in another has its folder in the other's modules/.
-    const inside = parts.slice(git + 2);
-    files.push(inside.join("/"), inside.filter(x => x !== "modules").join("/"));
-  }
-  return files.filter(f => !P.isBlank(f) && f !== "/");
+  reached();
+  return [...files].filter(f => !P.isBlank(f) && f !== "/");
 }
-/** What stands between double quotes in a line, where a backslash takes the next character with it. In one pass, from the end. */
-function cQuoted(line: string): string[] {
-  const n = line.length, close = new Int32Array(n + 2).fill(-1), out: string[] = [];
-  if (!line.includes('"')) return out;
-  for (let i = n - 1; i >= 0; i--) close[i] = line[i] === '"' ? i : line[i] !== "\\" ? close[i + 1]! : i + 1 < n && !LINE_END.test(line[i + 1]!) ? close[i + 2]!
-    : -1;
-  for (let i = line.indexOf('"'); i >= 0; i = line.indexOf('"', i + 1)) {
-    const end = close[i + 1]!;
-    if (end < 0) continue;
-    out.push(line.slice(i + 1, end));
-    i = end;
+/** What stands between two quotes that follow each other, and between the first and the last of a kind, as places in the line: a name of any length. */
+function quoted(line: string): (readonly [quote: string, from: number, to: number])[] {
+  const out: (readonly [string, number, number])[] = [];
+  for (const q of QUOTES) {
+    const at: number[] = [];
+    // Between git's double quotes a backslash takes the next character with it.
+    for (let i = line.indexOf(q); i >= 0 && i < line.length; i++) if (line[i] === q) at.push(i); else if (q === '"' && line[i] === "\\") i++;
+    for (let i = 1; i < at.length; i++) out.push([q, at[i - 1]! + 1, at[i]!]);
+    if (at.length > 2) out.push([q, at[0]! + 1, at.at(-1)!]);
   }
   return out;
 }

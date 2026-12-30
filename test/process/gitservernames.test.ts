@@ -2,9 +2,11 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync } from "node:fs";
 import type { Fields } from "../../src/events/json.ts";
+import { pullRead } from "../../src/process/gitoperations.ts";
 import { boxOf, commitFile, gitIn, noTimeFor, ok, policyFor, repository, sh, stub } from "../support/git.ts";
 import { GitServer } from "../support/gitserver.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
+import { failure } from "../support/sandbox.ts";
 
 setDefaultTimeout(120_000);
 const HIDDEN = "a file hidden from the agent";
@@ -65,7 +67,7 @@ describe("hidden names in what a git server says", () => {
     expect(r.output.length).toBeLessThanOrEqual(30_000);
     expect(r).toMatchObject({ truncated: true });
     expect(r.output).toEndWith("(a line about a file hidden from the agent)\nfatal: the end\n");
-    expect(r.output, "it starts with a line").toStartWith("(a line about");
+    expect(r.output, "it starts with a line").toStartWith("remote: (a line about");
   });
   // The agent and the user know them, and the link is what they need next.
   test("a link to the pushed branch stays, whatever the branch and the repository are called", async () => {
@@ -113,6 +115,48 @@ describe("hidden names in what a git server says", () => {
     const g = await srv.ops(ws, { tokens: { [srv.hostKey]: "wrong" } }), req: Fields = { op: "push" }, r = await g.run(req, policyFor(ws, home, ["**/repo*", "https*"]));
     expect(r.full).toContain("'https://" + srv.hostKey);
     expect((await g.credentialHint(req, r))?.refused).toBeTrue();
+  });
+});
+
+describe("a remote that is a folder", () => {
+  let srv: GitServer, ws: string, home: string;
+  beforeEach(async () => {
+    [srv, home] = [await GitServer.open(), dir(temp(), "home")];
+    ws = repository(srv.ws + "/r");
+    commitFile(ws, "a.txt");
+  });
+  afterEach(() => { srv.close(); cleanUp(); });
+  const REQUESTS: readonly Fields[] = [{ op: "fetch" }, { op: "push", ref: "main" }, { op: "pull", ref: "main" }, { op: "pr", title: "t", base: "x" }, { op: "prList" }, { op: "prView", number: 1 }];
+  /** All that these operations say of a remote with this address, to the question and to the call. */
+  async function said(address: string, hidden: ((p: string) => boolean) | null): Promise<string[]> {
+    sh(ws, "config", "remote.other.url", address);
+    const g = await srv.ops(ws), out: string[] = [];
+    for (const r of REQUESTS) {
+      const req = { ...r, remote: "other" }, calls: (() => Promise<unknown>)[] = [() => g.question(req, hidden),
+        () => r["op"] === "pr" ? g.pullRequest(req, hidden) : pullRead(req) ? g.pullTarget(req, hidden) : g.run(req, hidden)];
+      for (const call of calls) out.push(JSON.stringify(req) + " " + (await failure(call)).message);
+    }
+    return out;
+  }
+  test("isn't named when it is hidden, by any operation that takes a remote", async () => {
+    const hidden = policyFor(ws, home, ["vault"]);
+    for (const address of [ws + "/vault/r.git", "../vault/r.git", "file://" + ws + "/vault/r.git", "file://" + ws + "/v%61ult/r.git", "vault/a b", ws + "/vault/../r.git"]) for (const s of await said(address, hidden)) {
+      expect(s, address).toContain('remote "other" is a place hidden from the agent; ');
+      expect(s, address).not.toMatch(/vault|v%61ult|r\.git|a b/);
+    }
+    for (const address of [ws + "/seen/r.git", "ssh://git.test/a/vault.git", "http://git.test/vault/r.git", "git.test:vault/r.git"])
+      for (const s of await said(address, hidden)) expect(s, address).toContain(`remote "other" is ${address}; `);
+    // Pushing to several names each.
+    sh(ws, "config", "--add", "remote.other.pushurl", "https://git.test/a.git");
+    sh(ws, "config", "--add", "remote.other.pushurl", ws + "/vault/r.git");
+    expect((await failure(async () => (await srv.ops(ws)).run({ op: "push", remote: "other", ref: "main" }, hidden))).message)
+      .toContain("has 2 URLs to push to (https://git.test/a.git, a place hidden from the agent); ");
+  });
+  // Whoever forgets to ask learns less.
+  test("isn't in a refusal that nobody checked", async () => {
+    sh(ws, "config", "remote.other.url", "/srv/seen/r.git");
+    const e = await failure(async () => (await srv.ops(ws)).remoteUrl("other", false, 10_000));
+    expect(e.message).toBe('remote "other" is another place; git network operations use https:// remotes only');
   });
 });
 

@@ -15,11 +15,11 @@
 //   ls-tree, without the hidden entries. A blob or tree by its hash is refused: its path is unknown.
 import * as P from "../events/paths.ts";
 import { inSlices } from "../events/slices.ts";
-import { asOneLine, type Git, HIDDEN_LINE, hides, type HidesPath, mentions, type Names, namesHiddenFile, namesIn, thereIn, tokens, withoutBrokenNames, withoutGiven, withoutNames } from "./gitwords.ts";
-import { MAX_LOOKS, NameChecks } from "./namechecks.ts";
+import { type Git, GitWords, hidesFrom, type HidesPath, tokens } from "./gitwords.ts";
+import { NameChecks } from "./namechecks.ts";
 import { cutOff, inTime, OperationException } from "./operationexception.ts";
 import { utf8 } from "./otherspellings.ts";
-import { FULL_OUTPUT_CHARS, type ProcessResult, type Separate } from "./runner.ts";
+import type { ProcessResult, Separate } from "./runner.ts";
 
 /** The most hidden paths one call leaves out; more would make the argument list too long. */
 export const MAX_EXCLUDED = 1000;
@@ -43,17 +43,16 @@ export class GitOutputFilter {
   readonly #hidden: HidesPath;
   readonly #root: string;
   readonly #outputChars: number;
+  readonly #words: GitWords;
   #top = "";
   #prefix = "";
-  #outside = false;
 
-  readonly #given: readonly string[];
   /**
    * @param root the workspace's real root
    * @param given what the call itself named, such as its rev: a message may keep that
    */
   constructor(git: Git, hidden: HidesPath, root: string, outputChars: number, given: readonly string[] = []) {
-    this.#given = given;
+    this.#words = new GitWords(git, hidden, root, given);
     this.#git = git;
     this.#hidden = hidden;
     this.#root = root;
@@ -70,30 +69,15 @@ export class GitOutputFilter {
       timedOut: r.timedOut, durationMs: r.durationMs, unlisted: [],
     };
   }
-  /**
-   * The output of a run that printed what the model gets: git's standard output as it is. One that failed or timed out is refused,
-   * with git's message unless that names a hidden path.
-   */
+  /** The output of a run that printed what the model gets: git's standard output as it is. One that failed or timed out is refused, with git's words. */
   async #printed(what: string, run: Promise<Separate>): Promise<ProcessResult> {
     const r = await run;
     if (r.exitCode !== 0 || r.timedOut) throw await this.#failed(what, r);
     return this.#result(r, r.stdout.toString(), r.stdoutCut);
   }
   async #failed(what: string, r: Separate): Promise<OperationException> {
-    const checks = new NameChecks(p => this.hides(p), this.#git.deadline, MAX_LOOKS), err = P.strip(r.stderr);
-    return inSlices(this.#why(what, r, err, checks, await this.#names(err, checks, null)));
-  }
-  #names(text: string, checks: NameChecks, target: string | null): Promise<Names> {
-    return namesIn(this.#git, text, p => checks.hides(p), thereIn(this.#top || this.#root, this.#root), target);
-  }
-  *#why(what: string, r: Separate, err: string, checks: NameChecks, known: Names): Generator<void, OperationException> {
-    // Whole or not at all: one line that names a hidden file, or can't be checked, keeps the message out.
-    let names = checks.missed || cutOff(r, r.stderr) || (yield* withoutBrokenNames(err, p => checks.hides(p), known, this.#given)) !== err;
-    for (const line of err.split("\n")) {
-      if (names) break;
-      names = !checks.fits(line) || (yield* mentions(withoutGiven(line, this.#given), p => checks.hides(p))) || checks.missed;
-    }
-    return new OperationException(what + (r.timedOut ? " ran out of time" : ` failed (exit ${r.exitCode})`) + (err === "" || names ? "" : ": " + err));
+    const said = P.strip(await this.#words.message(r.stderr, false, cutOff(r, r.stderr)));
+    return new OperationException(what + (r.timedOut ? " ran out of time" : ` failed (exit ${r.exitCode})`) + (said === "" ? "" : ": " + said));
   }
 
   // ---- The repository and paths ----
@@ -105,38 +89,22 @@ export class GitOutputFilter {
   async #repository(): Promise<ProcessResult | null> {
     const r = await this.#git.run(true, ["rev-parse", "--show-toplevel", "--show-prefix"]);
     if (r.exitCode !== 0 || r.stdoutCut || r.timedOut) {
-      this.#outside = r.exitCode === 128 && !r.timedOut;
       // Without a repository the names in git's message can only be the workspace's.
-      if (this.#outside) [this.#top, this.#prefix] = [this.#root, ""];
-      const checks = new NameChecks(p => this.hides(p), this.#git.deadline, this.#outside ? MAX_LOOKS : 0);
-      const cut = r.stderr.length >= FULL_OUTPUT_CHARS || cutOff(r, r.stderr);
-      const said = P.strip(await inSlices(checks.lines(P.strip(cut ? asOneLine(r.stderr) : r.stderr), false, cut,
-        l => this.#line(l, checks)))), found = r.timedOut ? "git was still looking for the repository" : "git found no repository";
+      if (r.exitCode === 128 && !r.timedOut) this.#words.top = this.#root;
+      const said = P.strip(await this.#words.message(r.stderr, false, cutOff(r, r.stderr))), found = r.timedOut ? "git was still looking for the repository" : "git found no repository";
       return answer(r.exitCode === 0 ? 128 : r.exitCode, (said || found) + "\n", r.timedOut);
     }
     const [top = "", prefix] = r.stdout.toString().split("\n", 2);
     try {
       if (prefix === undefined || top === "") throw new P.InvalidPath();
-      this.#top = P.absolute(top);
+      this.#words.top = this.#top = P.absolute(top);
     } catch { return answer(128, "git rev-parse gave no repository folder\n", false); }
     this.#prefix = prefix;
     return null;
   }
 
-  *#line(l: string, checks: NameChecks): Generator<void, string> {
-    return !checks.fits(l) || (yield* mentions(withoutGiven(l, this.#given), p => checks.hides(p))) ? HIDDEN_LINE : l;
-  }
   /** Whether a path git names (relative to the repository's top, '/'-separated) is hidden by the file policy. */
-  hides(fromTop: string): boolean {
-    const rel = P.withoutSlashes(fromTop);
-    if (rel === "") return false;
-    let abs: string;
-    try { abs = P.normalize(P.resolve(this.#top, rel)); }
-    catch { return true; }
-    // Outside the workspace (the repository holds it): as an absolute path, and by its path in the repository, so a deny-list path
-    // glob still counts.
-    return hides(abs, this.#root, this.#hidden) || !P.startsWith(abs, this.#root) && !P.startsWith(this.#root, abs) && this.#hidden(rel);
-  }
+  hides(fromTop: string): boolean { return hidesFrom(this.#top, fromTop, this.#root, this.#hidden); }
 
   // ---- status ----
 
@@ -194,37 +162,21 @@ export class GitOutputFilter {
   }
 
   /**
-   * The output of a commit, switch or pull without the lines that name a hidden path. Lines in the forms git prints about changed files
-   * go without a word (` create mode 100644 src/.env`, `M\t.env`, a stat line ` .env | 2 +-`, ` rename src/{a => .env} (100%)`); another
-   * line that mentions one is replaced, except those that hold a commit's subject or a branch (`[main 1a2b3c] ...`). These ops print no
-   * file text. A line that can't be checked, within NameChecks' bounds or because git can't say where the workspace is, isn't shown.
+   * The output of an operation without the lines that name a hidden path (gitwords.ts). These ops print no file text.
    *
    * @param target the branch that a switch goes to, whose files git may name too
    * @param made the new folder of a clone, from which its names count
    */
   async withoutHiddenNames(r: ProcessResult, target: string | null = null, made: string | null = null): Promise<ProcessResult> {
-    let found = made !== null;
-    if (made !== null) this.#top = made;
-    else {
-      try { found = await this.#repository() === null; }
-      catch (e) { if (!(e instanceof OperationException)) throw e; } // out of time
-    }
-    // No repository: git's message, whose names can only be the workspace's.
-    if (this.#outside) found = true;
-    const checks = new NameChecks(p => this.hides(p) || made !== null && this.#hidden(p), this.#git.deadline, found ? MAX_LOOKS : 0), all = r.full;
-    const cut = cutOff(r, all), text = (s: string): string => cut ? asOneLine(s) : s;
-    const same = !r.truncated && r.output === all, at = all.length - r.output.length;
+    const all = r.full, cut = cutOff(r, all), same = !r.truncated && r.output === all, at = all.length - r.output.length;
     const whole = !r.truncated || !r.fullTruncated && at > 0 && all.endsWith(r.output) && all[at - 1] === "\n";
-    const there = await this.#names(all, checks, target), part = same ? null : await inSlices(withoutNames(text(r.output), !whole, cut, checks, this.#given, there));
-    const full = await inSlices(withoutNames(text(all), false, r.fullTruncated || cut, checks, this.#given, there)), shown = part ?? full;
+    const check = await this.#words.over(all, target, made), part = same ? null : await check(r.output, !whole, cut);
+    const full = await check(all, false, r.fullTruncated || cut), shown = part ?? full;
     // What stands for a line can be longer than the line.
     const from = Math.max(0, shown.length - Math.max(this.#outputChars, r.output.length)), lastLine = shown.lastIndexOf("\n", shown.length - 2) + 1;
     const output = from === 0 ? shown : shown.slice(Math.min(shown.indexOf("\n", from - 1) + 1 || lastLine, lastLine));
     return full === all && output === r.output ? r : { ...r, output, truncated: r.truncated || from > 0, full };
   }
-
-  /** Whether a line of commit, switch or pull output names a hidden path, in the forms git prints them. */
-  namesHiddenFile(line: string): boolean { return namesHiddenFile(line, p => this.hides(p)); }
 
   // ---- diff ----
 
