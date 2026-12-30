@@ -552,6 +552,7 @@ describe("GitSwitchChecksTest", () => {
     for (const [at, own] of [[top + "/one", main + "/.git/worktrees/one"], [top + "/two", other + "/.git/worktrees/prod.key"]] as const) {
       const g = await gitIn(at, { sandbox: box }), said = async (): Promise<string> =>
         (await failure(() => g.run({ op: "commit", message: "x" }, policyFor(at, home, ["vault"])))).message;
+      rmSync(own + "/ORIG_HEAD", { force: true });
       symlinkSync("/etc/hostname", own + "/ORIG_HEAD");
       expect(await said()).toStartWith("ORIG_HEAD in a place hidden from the agent is a link to /etc/hostname, and git would write through it");
       rmSync(own + "/ORIG_HEAD");
