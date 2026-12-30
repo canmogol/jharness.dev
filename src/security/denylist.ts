@@ -516,7 +516,7 @@ export class DenyList implements Current {
     return read !== null && this.#decides(kind === "entry" ? "path" : kind, new Asked(read, this.#how.ignoreCase), steps);
   }
   #decides(kind: Kind, q: Asked, steps: Steps | null): boolean {
-    if (kind === "entry" && q.name === "") return false;
+    if (kind === "entry" && q.path === "/") return false;
     const always = this.#isAlways(kind, q, steps);
     if (steps !== null && steps.left < 0) {
       this.#onSpent?.();
