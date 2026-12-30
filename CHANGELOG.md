@@ -1,6 +1,14 @@
 # Changelog
 
-<!-- last-commit: ae1becd3f6daeb8c96670512c9218467ef82cae6 -->
+<!-- last-commit: 0b670c3d7cd18f9eeb64888942dcc3de34e41046 -->
+
+## 2026-12-30 · 255 One check for git's words
+
+- When a git call fails, the agent learns why more often: only the line that names a hidden file is replaced, `fatal: (a line about a file hidden from the agent)`, and no longer the whole message of a failed `status`, `diff` or `show`. git's own last lines are looked at first, so its reason is shown however much a server sends.
+- Names of hidden files are found in more forms: next to any punctuation, in brackets, backticks, color codes and links to the remote, on paths that lead through a hidden folder, and in what git keeps for linked working trees. A remote in a hidden folder of yours is `a place hidden from the agent`. A file's text never showed there.
+- git's usual lines about a branch that is named like a hidden file stay; a few rarer errors about one are still replaced.
+- A server can't pass its lines off as git's own any more, and text that is slow to check costs a call a few seconds at most.
+- Fix: a key pressed in the very moment JHarness ends could make an open question crash.
 
 ## 2026-12-30 · 256 The deny list ignores case everywhere
 
