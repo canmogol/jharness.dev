@@ -394,9 +394,9 @@
   },
   {
     "file": "src/security/denylist.ts",
-    "in": "DenyList.#unless",
-    "within": "if (steps === null || «steps.left >= 0») return answer;",
-    "fault": "((steps.left) > (0))",
+    "in": "DenyList.#decides",
+    "within": "if (steps !== null && «steps.left < 0») {",
+    "fault": "((steps.left) <= (0))",
     "reason": "It differs only when the matching took exactly the last step that is allowed; then the path counts as one that took one more, which shows less"
   },
   {
@@ -415,13 +415,6 @@
   },
   {
     "file": "src/security/denylist.ts",
-    "in": "DenyList.deniedInWorkspace",
-    "within": "if (!plain && (this.#reading === \"denied\" || !this.#folderAboveDenied(parts, «parts.length - 1», steps))) return false;",
-    "fault": "((parts.length) + (1))",
-    "reason": "Asked only when the path itself isn't denied, so with its own name the answer is that of the folders above it"
-  },
-  {
-    "file": "src/security/denylist.ts",
     "in": "DenyList.inBuildFolder",
     "within": "if («relative === \"\" || relative === \".\"») return false;",
     "fault": "((relative === \"\" || relative === \".\"), false)",
@@ -433,20 +426,6 @@
     "within": "if («relative === \"\" || relative === \".\"») return false;",
     "fault": "((relative === \"\") && (relative === \".\"))",
     "reason": "A short cut: the one part of these two is odd, so the same false follows"
-  },
-  {
-    "file": "src/security/denylist.ts",
-    "in": "DenyList.#folderAboveDenied",
-    "within": "if («last === \"\"») return false;",
-    "fault": "((last === \"\"), false)",
-    "reason": "It is empty only for a path of one name, which no build folder is above, so its own answer counts whatever is said here"
-  },
-  {
-    "file": "src/security/denylist.ts",
-    "in": "DenyList.#folderAboveDenied",
-    "within": "if (last === \"\") return «false»;",
-    "fault": "true",
-    "reason": "It is empty only for a path of one name, which no build folder is above, so its own answer counts whatever is said here"
   },
   {
     "file": "src/security/filepolicy.ts",

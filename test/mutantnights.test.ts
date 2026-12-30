@@ -2,7 +2,7 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { costs, FOLDERS, jobs, JOBS, NIGHTS, nightOf, nights, PLANTING_MS, result, sharesOf, sumOf, WORKERS } from "../scripts/mutant-nights.ts";
+import { costs, CUT, FOLDERS, jobs, JOBS, NIGHTS, nightOf, nights, PLANTING_MS, result, sharesOf, sumOf, WORKERS } from "../scripts/mutant-nights.ts";
 import type { Part, Shares } from "../scripts/mutant-nights.ts";
 import { listed, reasonsOf, stale, type Fault, type FileResult } from "../scripts/mutants.ts";
 
@@ -28,7 +28,8 @@ test("each file has its turn once in a round, and its faults are shared out amon
       const pieces = mine.flatMap(m => m.get(f) ?? []);
       expect(pieces.flatMap(p => p.mine).sort((a, b) => a - b), f).toEqual(Array.from({ length: pieces[0]!.of }, (_, i) => i));
     }
-    expect(Math.max(...load), files.join()).toBeLessThanOrEqual(load.reduce((a, b) => a + b, 0) / JOBS * 1.5 + 1);
+    // A night may be left with one small file, which is not cut.
+    expect(Math.max(...load), files.join()).toBeLessThanOrEqual(Math.max(CUT, load.reduce((a, b) => a + b, 0) / JOBS * 1.5 + 1));
   }
 });
 test("no job is given more than it has time for, by what is stored; when this fails, a round needs more nights", () => {

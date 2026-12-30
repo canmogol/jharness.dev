@@ -51,7 +51,7 @@ Last updated: 2026-12-30
 | D-038 | Session logs live in the user folder, not the project | Accepted; folder and file names changed by D-070 |
 | D-039 | Until the egress proxy (P2), git runs local operations only | Accepted |
 | D-040 | Permanent approvals are saved in the user folder per project, never in the repository | Accepted |
-| D-041 | Permission modes ask, accept-edits, plan and bypass; the file policy applies in every mode | Accepted; amended by D-148 (git may stage `.jharness/`) and D-249 (a build folder holding deny-listed files may be deleted) |
+| D-041 | Permission modes ask, accept-edits, plan and bypass; the file policy applies in every mode | Accepted; amended by D-148 (git may stage `.jharness/`), D-249 (a build folder holding deny-listed files may be deleted) and D-318 (the user may change the built-in list) |
 | D-042 | Secrets come from the environment, then `~/.jharness/secrets` (KEY=value, 0600 only) | Accepted |
 | D-043 | Trust answers in `~/.jharness/trusted.json`; settings layers user, project, session; untrusted projects only tighten | Accepted |
 | D-044 | Checkpoints hold file contents per turn; `/undo` and `/rewind` restore files and the conversation, not git history | Accepted |
@@ -293,6 +293,7 @@ Last updated: 2026-12-30
 | D-315 | No formatter: the compact style stays, and `bun lint` is the only check of how code is written | Accepted |
 | D-316 | Claude's message threads aren't used for now | Accepted |
 | D-317 | The deny list ignores case on every system; what gives something back keeps it on Linux (amends the case rule of spec 216, D-250) | Accepted |
+| D-318 | The built-in list of protected files is a file of the user's, with exceptions, and one more for each project; a repository only adds (amends D-041) | Accepted |
 
 ---
 
@@ -815,7 +816,7 @@ With `auto` or `on`, agent engines allow experimental options, an exception to D
 | `plan` (read-only) | allowed | denied | denied |
 | `bypass` | allowed | allowed | allowed |
 
-The file policy applies in every mode, `bypass` included: paths stay inside the workspace or a mounted folder; mounted folders (`files.mounts`, absolute paths) are read-only; deny-list files can't be read or written and are left out of `listFiles` and `grep`. The built-in deny list is `.env` and `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ecdsa*`, `id_ed25519*` and `.git/**`; `files.deny` adds globs, and none can be removed. Writes to `.jharness/**` are always denied, so the agent can't change project settings. When no one can answer (headless), `ask` denies.
+The file policy applies in every mode, `bypass` included: paths stay inside the workspace or a mounted folder; mounted folders (`files.mounts`, absolute paths) are read-only; deny-list files can't be read or written and are left out of `listFiles` and `grep`. The built-in deny list is `.env` and `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ecdsa*`, `id_ed25519*` and `.git/**`; `files.deny` adds globs, and none can be removed (changed by D-318: the user may edit all of the built-in list but `.git/**` and `*.bodies.jsonl`). Writes to `.jharness/**` are always denied, so the agent can't change project settings. When no one can answer (headless), `ask` denies.
 
 **Note (D-102, spec 069).** `bypass` is now called `auto`; `bypass` is no longer a mode. `/mode NAME` and Shift+Tab switch the mode during a session, and a subagent or custom agent may run stricter, never looser.
 
@@ -4754,7 +4755,7 @@ The procedure is in `docs/adversarial-review.md`.
 | Keys | Two public keys in the program and in `install.sh`: the workflow's (a secret of the environment `release`, for `v*` tags and `master` only) and a backup that the user keeps offline. Either signs a valid release, so one can replace the other. Nothing else adds a key |
 | `jharness update` | On request only, stable releases only, through the egress proxy, refused offline; everything is checked before it is unpacked; two renames in the install folder, one earlier version kept; the new program isn't started by it; never `sudo`; an event for each step |
 | Homebrew | An install of Homebrew's is left alone: update says `brew upgrade jharness` and exits 0 |
-| `install.sh` | Checks the signature when `openssl` can, says so when it can't; `--require-signature` installs nothing without it |
+| `install.sh` | Checks the signature when `openssl` can, says so when it can't; `--require-signature` installs nothing without it. Since 2026-12-30, once `REQUIRE_SIGNING` was set: where `openssl` can check, a release from the web without a signature isn't installed, but for 0.0.7, the last one without, when that version is named; a `file://` folder may still have none |
 | Missing secrets | None: the step is left out with a warning. Some: the release fails. With the repository variable `REQUIRE_SIGNING` = `true` a missing one fails too |
 
 **Why.** The v0.1 gate asks for signed programs on Linux and macOS. One Ed25519 check needs no package and no `gh`, and the attestations stay as a second proof. The backup key survives a leaked first key without a new install for everyone. Checking on request only keeps D-033's promise of no network use unasked.
@@ -5239,6 +5240,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q295 | On Linux, are `.ENV`, `Server.KEY` or a folder `Vault` hidden when the list says `.env`, `*.key`, `vault`? | Yes, as on macOS, at the price that a source folder `Secrets/` is hidden too when the list says `secrets` | The user, 2026-12-26, spec 256 | D-317 |
 | Q296 | May the signed `jharness` carry the microphone entitlement on macOS, without which dictation in a signed program would record silence? | Yes, `jharness` alone; the engine, which runs the agent's code, never | The user, 2026-12-30, spec 218 | D-253 |
 | Q297 | What does `/reviewer off` silence, for how long, and who can type it? | The model's scores only: the rule checks still ask. For this session; the settings file isn't touched. Only the user, in the terminal | The user, 2026-12-30, spec 257 | D-031, D-110 |
+| Q298 | May the user change the built-in deny list, which keeps the agent from `.env.example`? | Yes: it moves to `~/.jharness/protected-files`, with a second file for each project and `!` for exceptions; `.git`, body logs, `~/.jharness` and the home's credential files stay fixed, and a repository only adds | The user, 2026-12-30, spec 258 | D-318 |
 | Q299 | How can the user hide the diffs of changed files, which show at every `/events` level? | `/diffs show\|short\|hide` and `ui.diffs`: the diff (default), one line, or nothing, whatever `/events` says. A question about an edit always shows the full diff; `/diff` and the session log keep everything. A project's settings can't choose it | The user, 2026-12-30, spec 260 | D-147, D-212 |
 
 ---
@@ -5443,3 +5445,27 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 **Price:** a source folder `Secrets/` is hidden when the list says `secrets`. A glob with a path, such as `/secrets`, hides less.
 
 **Rejected:** case counts on Linux, as spec 216 set it: a list then hides less on the server than on the Mac where it was written.
+
+## D-318 — The list of protected files is the user's
+**Status: Accepted by the user, 2026-12-30.** Spec 258. Changes D-041, by which none of the built-in globs could be removed.
+
+**Decision:**
+
+| Part | Choice |
+| --- | --- |
+| Where | `~/.jharness/protected-files` for all projects, `~/.jharness/projects/PROJECT/protected-files` on top of it for one. One glob a line, `#` for comments |
+| What it begins as | The list that was built in, and three exceptions: `!.env.example`, `!.env.sample`, `!.env.template` |
+| Exceptions | `!` opens again. The last line that matches decides, the project's file after the general one. In a folder that is denied as a whole nothing is opened |
+| How lines are read | One that protects as `files.deny` (D-255, D-317); one that opens as it is written only, in its case on Linux, but for a `/` at its start, which says from the top as in `.gitignore`: `!/.env` opens that one entry, `!.env` every entry of that name |
+| The way to open a folder | `!/PATH` in the project's own file; for a part also `/PATH/*` and `!/PATH/PART`. No text tells the user to make a protecting line narrower, as that opens other files |
+| Fixed in the program | `.git/**`, `*.bodies.jsonl`, `~/.jharness`, the home's credential files |
+| `files.deny` | Stays, the user's and a project's, and only adds: no line opens what it names. A repository opens nothing |
+| A file that is missing, or that nobody edited | The list this JHarness ships; the second is updated with it (as D-184 for tools) |
+| An edited one | Left alone. The start tells once which shipped lines it lacks. An invalid line, or a file that others can write, stops the start |
+| During a session | `/extensions reload` reads both again. A broken file changes nothing |
+
+**Why:** the agent couldn't write `.env.example`, a file that is meant to be committed, and the user had no way to change that. Who owns the machine decides what is secret on it; what would open JHarness itself, or the logins in the home, isn't a project's matter and stays closed.
+
+**Price:** a user can open `.env` to the agent. It takes an edit of a file that neither the agent, nor a process, nor a repository can write.
+
+**Rejected:** exceptions in `files.deny` (a project's list would then have to be told apart, line by line, from the user's). Exceptions for a single session (they are forgotten, and the next session asks again). A list in `settings.json` (globs as JSON strings, and no place for comments).

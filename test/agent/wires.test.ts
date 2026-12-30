@@ -44,7 +44,7 @@ describe("the limits of a session", () => {
       file(jh(p.home, "tools/here.json"), tool("pwd", ["-P"], { folder: { description: "where" } }));
     } });
     await s.turn("go");
-    expect(s.asked(1)).toContain('"folder" is on the deny list (files.deny): private');
+    expect(s.asked(1)).toContain('"folder" is on the deny list: private');
   });
   test("a custom agent's mode makes a session stricter, never looser", async () => {
     for (const [settings, own, is] of [["ask", "auto", "ask"], ["plan", "accept-edits", "plan"], ["auto", "plan", "plan"], ["auto", "ask", "ask"]] as const) {

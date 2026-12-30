@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { HOST_TYPES } from "../../src/events/eventtypes.ts";
 import * as Environment from "../../src/events/environment.ts";
 import { ENVELOPE } from "../../src/events/bus.ts";
+import { projectFolder } from "../../src/events/sessionlog.ts";
 import { write, type Fields } from "../../src/events/json.ts";
 import * as Http from "../../src/net/httpclient.ts";
 import * as Address from "../../src/net/address.ts";
@@ -69,7 +70,7 @@ describe("EventStreamGoldenTest", () => {
       validLog(s.session.logPath);
       // Three things differ by machine: which sandbox the system has, the estimate over a system prompt that names it, and a memory limit.
       const lines = readFileSync(s.session.logPath, "utf8").split("\n").filter(l => !/"type":"(?:sandbox\.os|memory\.limit)"/.test(l));
-      Golden.check(join(import.meta.dir, "golden-events"), name + ".jsonl", Golden.events(lines, [[s.root, "<ws>"], [s.home, "<home>"], [s.tmp, "<tmp>"]], ["contextTokens"]));
+      Golden.check(join(import.meta.dir, "golden-events"), name + ".jsonl", Golden.events(lines, [[s.root, "<ws>"], [s.home, "<home>"], [s.tmp, "<tmp>"], [projectFolder(s.root), "<project>"]], ["contextTokens"]));
     }
   });
 });

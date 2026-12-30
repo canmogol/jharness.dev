@@ -61,6 +61,7 @@ import { MountStore, tooWide } from "./mountstore.ts";
 import { Opening } from "./opening.ts";
 import { PlanState } from "./planstate.ts";
 import { plugins } from "./pluginrunner.ts";
+import { Protection } from "./protection.ts";
 import { cantWork, instructionsEvent, Session } from "./session.ts";
 import { forges, gitTokens, mcpSecrets, reviewerKey, startProxy, tellShortSecrets } from "./sessionnetwork.ts";
 import type { PluginsFactory, SubagentsFactory } from "./sessionparts.ts";
@@ -136,7 +137,9 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   let { resume = null } = o;
   const { home, settings, trusted = false, agent = null, prompter = null, clock = SYSTEM, interactive = false } = o,
     engineOptions = o.engine ?? {};
-  const ws = new Workspace(o.workspace), workspace = ws.root, at = { home, workspace, trusted }, { files: { deny, projectDeny } } = settings;
+  const ws = new Workspace(o.workspace), workspace = ws.root, at = { home, workspace, trusted },
+    // Spec 258: a broken file of protected files stops the start before anything is made.
+    protection = new Protection(home, workspace, settings.files, () => onSpent());
   const secrets = loadSecrets(home, o.env ?? Environment.get), lookup: Lookup = n => secrets.get(n), tokens = gitTokens(settings, secrets);
   const knownForges = forges(settings), key = reviewerKey(settings, secrets), first = o.provider ? null : settings.models.resolve(o.profile ?? null);
 
@@ -207,7 +210,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   const childTmp = join(temp.dir, "tmp"), net = join(temp.dir, "net");
   for (const d of [childTmp, net]) mkdirSync(d, { mode: 0o700 });
   // Its checks are processes that are waited for: the tools are read meanwhile. Should that fail, nobody asks for the sandbox any more.
-  const sandboxPolicy = { ...sessionPolicy(workspace, childTmp, home, deny, undefined, projectDeny, onSpent), readable: readablePaths(settings.processes, home) };
+  const sandboxPolicy = { ...sessionPolicy(workspace, childTmp, home), deny: protection, readable: readablePaths(settings.processes, home) };
   // Spec 254: beside the checks, as what the prompt says of the workspace waits for it.
   const links = new LinkWalk(sandboxPolicy, notice);
   opening.keep(() => links.close());
@@ -273,10 +276,11 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
     if (wide !== null) notice(`files.mounts in the settings has a folder that isn't mounted: ${wide}`);
     return wide === null;
   });
-  const files = new FilePolicy(ws, { mounts, deny, projectDeny, onSpent, home, linked: sandboxPolicy.linked });
+  const files = new FilePolicy(ws, { mounts, list: protection, home, linked: sandboxPolicy.linked });
+  files.onRefuse = protection.refused;
   files.linked.onHide = tellsOfLinks(workspace, notice);
-  builds.useDenyList(files.denyList, files.linked);
-  const search = makeSearch(ws, runner, settings.timeouts, files.denyList, () => files.mounts, { places: () => files.hiddenPlaces(),
+  builds.useDenyList(protection, files.linked);
+  const search = makeSearch(ws, runner, settings.timeouts, protection, () => files.mounts, { places: () => files.hiddenPlaces(),
     hidden: p => files.hidden(p) });
 
   // ---- Who decides. A custom agent's mode only makes the session stricter (spec 069).
@@ -314,19 +318,20 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   const lsp = new LanguageServers({ settings: settings.languageServers, runner, workspace, home, trusted, bus, origin, readable: p => files.readsPlain(p),
     hidden: p => files.hiddenAt(p) });
   opening.keep(() => lsp.close());
-  const definitionDeny = new DefinitionDeny(settings.files, onSpent, { files: files.linked, workspace }), definitions = { ...at, deny: definitionDeny }, functions = new FunctionLibrary(definitions), skills = new SkillLibrary(definitions, bus, origin),
+  const definitionDeny = new DefinitionDeny({ ...settings.files, lines: protection.lines }, onSpent, { files: files.linked, workspace }), definitions = { ...at, deny: definitionDeny }, functions = new FunctionLibrary(definitions), skills = new SkillLibrary(definitions, bus, origin),
     folders = settings.folderInstructions ? new FolderInstructions(files, true) : null;
 
   const s = new Session({
     ...at, settings, secrets, bus, log, bodies, turns, clock, interactive, profile: first?.name ?? null, agent, permissions, startMode, ws, files, links, proxy, temp,
       childTmp,
-    runner, dictationRunner, tools, toolUpdates, projectTools, builds, plans, functions, skills, definitionDeny, folders, mcp, lsp, reviewing, theme, resumed: resume,
+    runner, dictationRunner, tools, toolUpdates, projectTools, builds, plans, functions, skills, definitionDeny, protection, folders, mcp, lsp, reviewing, theme, resumed: resume,
       contextNotice,
     branch, serverWrites, engineOptions: { without, ...engineOptions },
     pluginsOff: !o.plugins ? "plugins are off for this session (--no-plugins, or a -p run)"
       : !settings.plugins.enabled ? 'plugins are off in settings ("plugins": {"enabled": false})' : null,
   });
   s.owns(provider);
+  protection.starts({ publish, definitions: definitionDeny, linked: files.linked, links, tellAgent: note => plans.addNote(note) });
   s.startNotices(kept);
 
   // ---- What each agent's calls get

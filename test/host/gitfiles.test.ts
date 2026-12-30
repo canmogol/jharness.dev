@@ -203,13 +203,13 @@ describe("GitFileSafetyTest", () => {
   /** Files the user staged are the user's: the commit keeps them, and the question and the result say so. */
   test("aCommitSaysThatItHoldsHiddenFilesTheUserStaged", async () => {
     write("a.txt", "a\n");
-    write(".env.example", "K=\n");
-    host("add", "-f", ".env.example", "a.txt");
+    write(".env.shared", "K=\n");
+    host("add", "-f", ".env.shared", "a.txt");
     expect(await question("api.git({op: 'commit', message: 'Example'})")).toBe('git commit "Example" (2 files, 1 of them hidden from the agent)');
     const out = await git("{op: 'commit', message: 'Example'}");
     expect(out).toContain("1 file in this commit is hidden from the agent");
     expect(out).not.toContain(".env");
-    expect(lines(host("ls-files"))).toEqual([".env.example", "a.txt"]);
+    expect(lines(host("ls-files"))).toEqual([".env.shared", "a.txt"]);
   });
   test("unstagingAFolderKeepsTheHiddenFilesTheUserStaged", async () => {
     write("a.txt", "a\n");

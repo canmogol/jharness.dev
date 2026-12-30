@@ -111,7 +111,10 @@ Exit codes: 0 done or nothing to do, 1 it failed or was refused, 2 a wrong comma
 | --- | --- |
 | `openssl` that can check Ed25519 (3.0 or later) | Checks the signature with the two keys written into it, then the archive against `release.json`; installs nothing when either fails |
 | No such `openssl`; macOS's own is none | Says that the signature wasn't checked, and goes on with the checksum and the attestation, as today |
-| A release without a signature (0.0.7 and earlier) | The same. A download that fails for another reason than "not found" ends the install |
+| It could check, but the release at a web address has no signature | Installs nothing: a release after 0.0.7 always has one (since 2026-12-30, once `REQUIRE_SIGNING` was set). A download that fails for another reason than "not found" ends the install too |
+| The same, and `JHARNESS_VERSION` names 0.0.7, the last release without one | Says that the release has none, and goes on. Never for the newest release, also when what comes back is 0.0.7 |
+| `JHARNESS_VERSION` names 0.0.1 to 0.0.6, at a web address, whatever `openssl` there is | Fetches nothing, and names that release's own installer: this one takes no archive that doesn't say its version, and theirs don't |
+| It could check, but a `file://` folder has no signature | Says so, and goes on: builds, candidates and trials of other branches have none |
 | `--require-signature`, `JHARNESS_SIGNATURE=require` | Installs nothing unless the check passes |
 
 ## Acceptance criteria
@@ -130,13 +133,15 @@ Exit codes: 0 done or nothing to do, 1 it failed or was refused, 2 a wrong comma
 | AC-10 | Only the keys of `assets/release-keys.txt` are trusted. A check in the `lint` job holds `install.sh` and `docs/releasing.md` to the same two |
 | AC-11 | The built program updates itself on all three systems from a folder's server on 127.0.0.1, goes back, and refuses a changed archive. Its test keys and address come from an entry point under `test/`, which no release has |
 | AC-12 | Missing secrets do what the table says: a check in the `lint` job runs the step's script with stand-ins for none, some, all, and `REQUIRE_SIGNING` |
-| AC-13 | `install.sh` does what its table says: cases in `scripts/install-check.sh` |
+| AC-13 | `install.sh` does what its table says, a missing signature included: cases in `scripts/install-check.sh` |
 | AC-14 | Guide, `docs/releasing.md`, the release test, the website's install section, the threat model (a new row for update; T-60, T-61, F-04) and `product/decisions.md` say all this |
 
 ## Limits
 
 - Whoever can answer for GitHub can hold back a new release: `jharness update` then says that there is none. It can't bring an older one.
 - `install.sh` comes from the release itself, so its check helps against a changed archive, not against a changed `install.sh`.
+- Whoever can answer for GitHub can give `install.sh` an older release as the newest when that one is signed: its signature holds. The last lines name the version that was installed.
+- 0.0.7 has no signature, so a changed one that is asked for by its version is noticed by the attestation alone. So is any changed release where `openssl` can't check, as on a Mac as it comes.
 - An update that is killed or fails after it began to put the programs in place leaves the version that was there, but the one before that is gone: `--rollback` then says that there is no earlier one. The same for a `--rollback` that is killed: it leaves the version it began with.
 - A change that another user's update left cut off isn't undone, as only files of one's own are put back. The next update puts a whole release in place.
 - After such a change, or one that was cut off in a folder without an engine, the next update may keep programs of two versions as the earlier one. They run, with a notice that they may not fit each other. If the installer then puts exactly that `jharness` back, the next update or rollback takes it for a change that was cut off and puts the kept engine beside it; that runs with the notice too, and the installer or a newer release puts it right.

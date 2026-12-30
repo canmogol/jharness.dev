@@ -19,7 +19,7 @@ Commands:
   /exit           quit (also /quit, /q, or Ctrl-D)
   /extensions [KIND [NAME]]  list custom agents, commands (/c-NAME), functions (fn.NAME), skills (/s-NAME), hooks, plugins, MCP servers and git tokens, one \
 kind, or one whole
-  /extensions reload  pick up extensions changed since start: plugins now; MCP servers, tools and instruction files when the turn ends
+  /extensions reload  pick up extensions changed since start: plugins now; protected files, MCP servers, tools and instruction files when the turn ends
   /follow [NAME]  watch a subagent's steps and diffs live; the main view shows only main's (Esc stops watching)
   /follow all     watch main and every subagent in one stream, each subagent's lines tagged; the prompt stays (Esc or /follow main ends it)
   /help           show this help (or type / and press Tab)

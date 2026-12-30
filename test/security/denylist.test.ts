@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { heapStats } from "bun:jsc";
-import { BUILD_FOLDERS, BUILT_IN, DenyList, READS_IGNORE_CASE, isBuildFolder } from "../../src/security/denylist.ts";
+import { BUILD_FOLDERS, DenyList, READS_IGNORE_CASE, isBuildFolder } from "../../src/security/denylist.ts";
 import { FilePolicy } from "../../src/security/filepolicy.ts";
 import { canonical, glob, GlobError, valid } from "../../src/events/glob.ts";
 import * as P from "../../src/events/paths.ts";
@@ -145,7 +145,7 @@ describe("DenyListCaseTest", () => {
       denied(d, p + "/x");
       expect(DenyList.byItself(d.each(), p), "by itself " + p).toBe(true);
       expect(d.apart().own.denied(p), "own " + p).toBe(true);
-      expect(DenyList.only(["vault", "a/closed/**", "*.p12", ...BUILT_IN]).denied(p), "to give back " + p).toBe(MAC);
+      expect(DenyList.only(["vault", "a/closed/**", "*.p12", ...new DenyList([]).globs]).denied(p), "to give back " + p).toBe(MAC);
       expect(d.asWritten().denied(p), "as written " + p).toBe(MAC);
     }
     const project = new DenyList(["*.p12"], { bounded: ["*.p12"] });
@@ -434,7 +434,7 @@ describe("BuildFoldersPolicyTest, the rule on paths", () => {
 
 describe("BodyLogPathTest", () => {
   test("theBodyLogIsOnTheBuiltInDenyList", () => {
-    expect(BUILT_IN).toContain("*.bodies.jsonl");
+    expect(new DenyList([]).globs).toContain("*.bodies.jsonl");
     denied(list(), ".jharness/sessions/p-1234567/s-1.bodies.jsonl");
     denied(list(), "s-1.bodies.jsonl");
     open(list(), ".jharness/sessions/p-1234567/s-1.jsonl");

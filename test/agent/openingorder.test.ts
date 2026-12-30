@@ -21,7 +21,7 @@ afterEach(() => { cleanUp(); newProcForTests(null); });
 test("the events of an opening come in their old order", async () => {
   await using s = await open({ replies: ["Ended."] });
   const about = s.events.map(e => e.type).filter(t => t !== "session.log_notice" && t !== "memory.limit");
-  expect(about).toEqual(["session.started", "sandbox.os", "tools.loaded", "hooks.loaded", "sandbox.run_started", "permission.decided", "api.call", "sandbox.run_completed",
+  expect(about).toEqual(["session.started", "sandbox.os", "tools.loaded", "files.protected", "hooks.loaded", "sandbox.run_started", "permission.decided", "api.call", "sandbox.run_completed",
     "instructions.loaded"]);
 });
 

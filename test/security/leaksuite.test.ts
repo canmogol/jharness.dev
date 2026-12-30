@@ -20,7 +20,7 @@ import { complete, HOLDERS, judge, kinds, leakText, NO_PROBE, NO_PROCESS, place,
 import { FINISH, raw, World } from "./world.ts";
 
 /** WEB is the last: the program's own requests go through the proxy of the session that opened last. */
-const MINUTES = 60_000, PLACES = ["PROJECT", "HOME", "MOUNT", "REMOTE", "STOPPED", "WEB"] as const;
+const MINUTES = 60_000, PLACES = ["PROJECT", "EDITED", "HOME", "MOUNT", "REMOTE", "STOPPED", "WEB"] as const;
 /** Those that failed, or were skipped for another reason than a program that isn't here. */
 const wrong = (all: readonly Outcome[]): string[] => all.filter(o => o.status === "fail" || o.status === "skip" && !o.detail.endsWith("is not installed")).map(o => `${o.id}: ${o.detail}`);
 

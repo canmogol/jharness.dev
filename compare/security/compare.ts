@@ -74,9 +74,10 @@ const policies = [["ws", ["docs"], []], ["ws", ["docs"], ["vault", "/a/f.txt", "
   ([ws, mounts, deny]) => ({ workspace: join(base, ws as string), mounts: (mounts as string[]).map(m => join(base, m)), deny: deny as string[], home: base + "/ws/home/me",
     paths: ["", " ", ".", "/", "..", ...Array.from({ length: 2500 * k }, () => g.of(START) + many(1, 5, PART).join("/"))] }));
 
+// Without the words of D-318 in a refusal.
 const tried = (f: () => string): string => {
   try { return f(); }
-  catch (e) { return e instanceof PathError ? "no: " + e.message : "error"; }
+  catch (e) { return e instanceof PathError ? "no: " + e.message.replace("; only the user can open it, and JHarness tells them how", "") : "error"; }
 };
 const show = (t: Target): string => `${t.path} ${t.display} ${t.relative} ${t.mounted}`, bit = (b: boolean): number => b ? 1 : 0;
 const answers: [string, string][] = [];

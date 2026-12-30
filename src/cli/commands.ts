@@ -588,8 +588,8 @@ export class Commands {
     if (now.length === 0 && script === null) tui.say("Plugins, hooks and the status line script: nothing changed since they loaded.");
     const until = [...waitsFor.includes("main") ? ["this turn ends"] : [],
       ...others.length > 0 ? [`${others.join(", ")} ${others.length === 1 ? "ends its step" : "end their steps"}`] : []].join(" and ");
-    this.#one(until === "" ? "MCP servers, tools and instruction files: reloading; a line says what changed."
-      : `MCP servers, tools and instruction files reload when ${until}; a line says what changed.`);
+    this.#one(until === "" ? "Protected files, MCP servers, tools and instruction files: reloading; a line says what changed."
+      : `Protected files, MCP servers, tools and instruction files reload when ${until}; a line says what changed.`);
   }
   async #plugins(s: Session, arg: string): Promise<void> {
     const { tui } = this, [first, second, ...more] = words(arg), all = s.plugins?.list() ?? [],

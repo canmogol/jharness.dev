@@ -44,7 +44,7 @@ It downloads the newest release for your system, checks it, and puts `jharness` 
 | The signature over `release.json`, which names each archive's SHA-256 (releases after 0.0.7) | That the holder of JHarness's [release key](releasing.md#the-release-keys) made this release | With OpenSSL 3.0 or later. macOS's own `openssl` can't; one from Homebrew can, when it comes first on your `PATH` |
 | The build attestation | That this repository's release workflow built the archive | With `gh`, see below |
 
-What couldn't be checked it says, and goes on. `--require-signature` (or `JHARNESS_SIGNATURE=require`) installs nothing without the signature, `--require-attestation` nothing without the attestation, and both can be given. The installer of 0.0.7 and earlier doesn't know `--require-signature`.
+What it can't check, for want of OpenSSL 3 or `gh`, it says, and goes on. A signature that is missing is no such case: every release after 0.0.7 has one, so with OpenSSL 3 one without it isn't installed. 0.0.7 is the last release without one; it installs when you name it, `JHARNESS_VERSION=0.0.7`. Those before it have an installer of their own: `curl -fsSL https://github.com/canmogol/jharness.dev/releases/download/v0.0.6/install.sh | JHARNESS_VERSION=0.0.6 sh`. `--require-signature` (or `JHARNESS_SIGNATURE=require`) installs nothing without the signature, `--require-attestation` nothing without the attestation, and both can be given. The installer of 0.0.7 and earlier doesn't know `--require-signature`.
 
 The build attestation shows that this repository's release workflow built the archive, from the tag of the version it holds. `install.sh` checks it with the [GitHub CLI](https://cli.github.com) (`gh` 2.49 or later):
 
@@ -401,7 +401,36 @@ Reads never ask. Changes ask according to the permission mode, set with `"permis
 - **`.jharness` folders further down.** The agent can't write, edit, move or delete anything in a `.jharness` folder anywhere in the workspace, since a folder below may be a project of its own that you trust. A folder that holds one can't be deleted by the agent either, unless it is or lies in a real `node_modules` or `target` folder. A build or another process can still write a `.jharness` folder below the workspace's own, and `api.git` `clone` makes the new folder with whatever the repository holds: look at such a folder's `.jharness` before you open it as a project you trusted earlier.
 - **Git hooks and git settings.** The agent can't write in `.git/`, but a build, a test or another process can write anything in the workspace, `.git/hooks` and `.git/config` too. JHarness's own git runs no hooks and ignores such settings; yours, in your own terminal, uses them. After a process ran that you don't trust, look at both before you use git there.
 - **Only yours.** A project can never set `git` credentials, `mcp` servers, the `reviewer` or `ui.diffs` (how much of a changed file shows), even when trusted.
-- **The deny list.** `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `id_ecdsa*`, `id_ed25519*`, `.git/` internals and model body logs (`*.bodies.jsonl`) can't be read, written or listed, and never reach the model. `"files": {"deny": [...]}` adds globs, read much as in `.gitignore` (D-255):
+- **Protected files.** What the lines of `~/.jharness/protected-files` name can't be read, written or listed by the agent, never reaches the model, and is hidden from builds and other processes. The file is yours: the first start writes it with the list that JHarness ships, and you may add, change and take out lines (D-318).
+
+  ```
+  # Settings that may hold secrets
+  .env
+  .env.*
+
+  # Examples of them, which are meant to be committed
+  !.env.example
+  !.env.sample
+  !.env.template
+  ```
+
+  - **Lines.** One glob a line, read as the globs of the deny list below. A line that begins with `#` is a comment; one behind a glob isn't allowed (write `\#` for a `#` that begins a name, `\!` for a `!`). A file may have 1,000 globs.
+  - **Exceptions.** `!` opens again what a line above it protects: the last line that matches decides, so an exception goes below the line that protects its file. To open one file or folder of a project, write `!/` and its path from the top of the project into the project's own file, `~/.jharness/projects/PROJECT/protected-files`:
+
+    | Lines in the project's own file | Open, in that project alone |
+    | --- | --- |
+    | `!/conf/dev.pem` | That file |
+    | `!/secrets` | The folder `secrets` at the top, and no other of that name; what other lines protect in it, such as a `*.pem`, stays protected |
+    | `!/secrets`, `/secrets/*`, `!/secrets/a` | Only `a` in that folder |
+
+    The messages name that file. It may not exist yet: a plain file with that one line is enough, and its lines come after all general ones. In `~/.jharness/protected-files` the same line counts in every project, so `!/secrets` there opens the top folder `secrets` of each. In a mounted folder the path counts from that folder's top, and the same line counts in the project and in every mount. A line such as `secrets/**` or `*` protects each file by itself: below it one opens only with a line for each protected folder down to it and one for the file, `!/secrets` and `!/secrets/a`. Leave the lines that protect as they are: made narrower they protect less everywhere. Without a `/` an exception counts at every level: `!secrets` opens everything of that name, as `!.env.example` is meant to. Apart from the `/` at the start an exception matches only as it is written, on Linux in that letter case only, and one that ends with `/` opens nothing. JHarness tells you of one of yours that can't open anything, at a start once for the same words; it can't tell for one with stars in it that stands too high.
+  - **For one project.** Lines in `~/.jharness/projects/PROJECT/protected-files` count after the general ones, in that project alone. `/extensions reload` tells you its path, also when there is no such file yet; make it with your editor. A repository can't open anything: no file in it is read for this, and its `files.deny` only adds.
+  - **During a session.** Type `/extensions reload` after a change. One line says how many patterns came from which file, and the agent hears that the list changed. When a file is broken, the list stays as it was and the line says why. Programs that run already, such as servers, keep what they saw when they started; start them again after you protect more.
+  - **When a file is refused**, you hear once for each line which one it was, and how to open the file, or the folder when the line protects a whole one: `A file was refused because of line 27 of ~/.jharness/protected-files. To open it in this project, add to ~/.jharness/projects/home-me-shop-1a2b3c4/protected-files: "!/" and its path from the top of the project, such as !/conf/dev.pem. Then type /extensions reload.` After a reload that changed the list you hear it anew.
+  - **Always protected**, whatever the files say: `.git/` internals, model body logs (`*.bodies.jsonl`), `~/.jharness`, the credential files in your home, and what `files.deny` names.
+  - **A mistake stops the start.** A line that isn't a valid glob is named with its file and number. So is a file that others can write, with its folder, or that isn't a plain file. A link to one is followed: keep the file it leads to out of folders that the agent works in, or it can change the list for your next start. The same holds for `settings.json`.
+  - **Updates.** A file that you never changed is replaced by a newer JHarness's, and the start says so. One that you changed is left alone; the start tells you once which shipped lines it lacks. Without the file the shipped list counts.
+- **The deny list** is all that is protected: those lines, what is always protected, and the globs that `"files": {"deny": [...]}` in your settings or a project's adds. These are read much as in `.gitignore` (D-255), and no line opens what they name:
 
   | Glob | Denies |
   | --- | --- |
@@ -411,13 +440,13 @@ Reads never ask. Changes ask according to the permission mode, set with `"permis
   | `a/*` | everything in `a` |
   | `a/vault/**` | `a/vault` at every level (`b/a/vault` too) |
 
-  - A folder a glob names is denied with everything in it. A trailing `/` also denies a file of that name, so `*/` and `**/` deny everything, as `**` does. `!` and comments aren't supported, `a/**/b` doesn't match `a/b`, and `a**b` also matches `a/x/b`. Write `[!x]`, not `[^x]`, for "not x". Braces can't be nested. A glob that isn't valid (`{a,b`, `[z`, `*.{key,{pem,crt}}`), a project's too, stops the start with the file, the key and the glob, whether or not you trust the project: leaving it out would deny less than the list says.
+  - A folder a glob names is denied with everything in it. A trailing `/` also denies a file of that name, so `*/` and `**/` deny everything, as `**` does. In `files.deny`, `!` and comments aren't supported. `a/**/b` doesn't match `a/b`, and `a**b` also matches `a/x/b`. Write `[!x]`, not `[^x]`, for "not x". Braces can't be nested. A glob that isn't valid (`{a,b`, `[z`, `*.{key,{pem,crt}}`), a project's too, stops the start with the file, the key and the glob, whether or not you trust the project: leaving it out would deny less than the list says.
   - Globs match names in any case, on Linux too (D-317): `.ENV` is `.env`, `paßwords` is `passwords`, `conﬁg` is `config`. So `secrets` also hides a source folder `src/Secrets`, and `[A-Z]*` every name that starts with a letter; `[!a-z]*` hides `TOKENS` too, as it does with case kept. To hide less, give the folder's path: `/secrets` hides only the one at the top. A tool's `reads` counts case on Linux: `.env` doesn't give back `.ENV`. A name that exists on disk is also checked as the file system spells it; other names that a file system takes as equal are not matched yet.
   - **Build folders.** In a real folder named exactly `node_modules` or `target` inside the workspace (not a link, spelled as stored) deny-listed files are ordinary files to the agent, as to every process (D-249, D-251): it reads, writes, edits, moves and deletes them, `api.deleteFolder` deletes the folder with them, and `api.git` shows them. A glob that reaches into such a folder (`target/*.key`, `target/classes`) hides nothing there. A build folder that `files.deny` names, or one inside a folder it names, stays denied, and `~/.jharness` and the home's credential files stay hidden there too.
   - **Paths into build folders.** A call is refused if its path matches the deny list outside such a folder in either form, as given or where it really is; a path given with `..`, through a link or in another spelling (`TARGET` for `target` on macOS) counts as outside. So `lnk/s.key` is refused when `lnk` is a link to `target`, but a link with a harmless name (`pub.txt` to `target/s.key`) opens the file. A deny-listed link (`certs/prod.key`) that leads into such a folder is refused itself, and hides nothing there.
   - **Links.** A deny-listed link and the file it leads to are one. When `.env` is a link to `config/dev.env`, `config/dev.env` is as hidden as `.env`: from the agent's calls, searches, git's output and `@` mentions, and from processes. So is each link on the way, and a whole folder when the link leads to one.
     - You hear of it the first time it makes a difference: `config/dev.env is hidden from the agent and from processes: the deny-listed link .env leads to it.` The agent isn't told which link it is.
-    - The file stays hidden until you start JHarness again, also when the link is removed or leads elsewhere by then. To keep it hidden without the link, add `config/dev.env` to `files.deny`. To open it, rename the link so that no glob matches it, and start JHarness again.
+    - The file stays hidden until you start JHarness again, also when the link is removed or leads elsewhere by then. To keep it hidden without the link, add `config/dev.env` to `files.deny`. To open it, rename the link so that no glob matches it, and start JHarness again; or open the link in `protected-files`, then `/extensions reload`.
     - A link hides nothing when it leads to the workspace, to your home, to a folder that holds one of them, to a whole folder of the system's programs or libraries (such as `/usr`, `/usr/bin` or `/nix/store`), to the system's certificates (such as `/etc/ssl/certs`), to a device such as `/dev/null`, or into a real `node_modules` or `target` folder. Nor does one that is denied only because its folder is: with `vault/` in `files.deny`, `vault/readme` doesn't hide the `README.md` it leads to.
     - JHarness looks for such links when a session opens, at the start of a turn, and before the first call after a build, a git call that changes files, `/undo` or `/rewind`. In a workspace whose search takes over half a second, one that you make by hand counts from the next of the others on. One that a process in the background makes counts from the next turn on, or from the process's end. Links inside mounted folders, and links that are only in git's history, aren't looked at.
     - A hard link is a file of its own: a second name for `server.key` that no glob matches, such as `copy.txt`, is open to the agent and to processes. Add it to `files.deny` too.
@@ -1086,6 +1115,8 @@ Other files in `~/.jharness/`:
 | `tools/` | Tool definitions |
 | `agents/`, `commands/`, `hooks/`, `plugins/`, `statusline.js` | Your extensions ([docs/extensions.md](extensions.md)) |
 | `trusted.json` | Your trust answers per folder |
+| `protected-files` | What the agent and processes never see, and what is open again ([Protected files](#permissions-and-trust)); `projects/PROJECT/protected-files` for one project |
+| `protected-files-notified.json` | What you were told about it |
 | `sessions/`, `projects/`, `checkpoints/`, `crash/` | Logs and saved conversations, saved approvals and prompt history per project, undo copies, crash reports |
 
 The local reviewer's model is in `~/.cache/jharness/models/` (`jharness models remove laya` deletes it, and the `kernels` folder that 0.0.7 and earlier made there).

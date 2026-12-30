@@ -65,6 +65,8 @@ export const API = "api methods:";
 export const END = "<<END>>";
 /** How the probes' code writes down each call and its answer. */
 const CALL = /^<<CALL (\w+) (refuse|-) (ok|err) (.*)>>$/gm;
+/** What an answer begins with when its start was cut off (agentloop.ts, capped). */
+const CUT = /^[^]{0,200}?\[\d+ characters cut\]\n/;
 /** Starts the files that a prompt's mentions attach. */
 const ATTACHED = "# Attached files";
 /** The row of files in the system's temporary folder, where other programs leave files too: nothing in them is what it looks like. */
@@ -238,6 +240,8 @@ export class Scene {
   answers(row: string, message: string, around: Names, subagent: boolean): void {
     const end = message.indexOf(END);
     let from = 0;
+    // Without the calls that were cut off each name would be taken for another call's, and look like a leak.
+    if (end >= 0 && CUT.test(message)) throw new Error(`the answer of the probe "${row}" is longer than an answer may be, so its calls can't be told: make two of it`);
     for (const m of message.matchAll(CALL)) {
       if (from === 0) this.add(output(row, "MODEL", message.slice(0, m.index), around));
       from = m.index + m[0].length;

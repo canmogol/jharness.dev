@@ -10,6 +10,16 @@ afterEach(cleanUp);
 const SAYS = "is hidden from the agent and from every process";
 
 describe("the list", () => {
+  test("for a new deny list only what a link that is still denied led to stays, told of by that link (spec 258)", () => {
+    const l = new LinkedFiles();
+    for (const [path, link] of [["/w/a", ".env"], ["/w/a", "x.key"], ["/w/a", ".env"], ["/w/b", ".env"], ["/w/c", "x.key"]] as const) l.add(path, link);
+    expect(l.all()).toEqual([{ path: "/w/a", link: ".env" }, { path: "/w/b", link: ".env" }, { path: "/w/c", link: "x.key" }]);
+    l.keep(link => link === "x.key");
+    expect(l.all()).toEqual([{ path: "/w/a", link: "x.key" }, { path: "/w/c", link: "x.key" }]);
+    expect([l.over("/w/a/in"), l.over("/w/b"), l.size]).toEqual([{ path: "/w/a", link: "x.key" }, null, 2]);
+    l.keep(() => false);
+    expect([l.over("/w/a"), l.over("/w/c"), l.size]).toEqual([null, null, 0]);
+  });
   test("a folder counts with all that it holds, and nothing beside it", () => {
     const l = new LinkedFiles();
     expect(l.over("/w/keys/a.txt")).toBeNull();
