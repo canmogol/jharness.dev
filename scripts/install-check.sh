@@ -420,6 +420,7 @@ while [ $# -gt 0 ]; do
   case "$1" in -o) to=$2; shift ;; https://*) name=${1##*/} ;; esac
   shift
 done
+echo "$name" >> "$DIST/asked"
 if [ "$name" = "$FAILS" ]; then printf '%s' "$HTTP"; echo "curl: no $name" >&2; exit "$EXIT"; fi
 cp "$DIST/$name" "$to" && printf 200
 EOF
@@ -436,6 +437,12 @@ EOF
   net
   installed || fail "a signed release from a server didn't install: $err"
   says "from a server" "Checked the release's signature"
+  # Nothing but the two small files is fetched before the signature holds.
+  sign other
+  rm "$dist/asked"
+  net
+  refused || fail "a release signed with an unknown key was installed from a server"
+  [ "$(tr '\n' ' ' < "$dist/asked")" = "release.json.sig release.json " ] || fail "fetched before the signature was checked: $(cat "$dist/asked")"
   sign k1 trial
   net
   refused || fail "a trial was installed from a server"
@@ -455,6 +462,7 @@ EOF
   net
   refused || fail "a signature whose release.json is gone was passed over"
   unset DIST FAILS HTTP EXIT
+  rm "$dist/asked"
   # In a folder too: a file that is there and can't be read isn't one that is missing.
   if [ "$(id -u)" != 0 ]; then
     chmod 000 "$dist/release.json.sig"
