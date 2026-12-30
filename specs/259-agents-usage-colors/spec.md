@@ -1,6 +1,6 @@
 # Spec 259 — Colors in `/agents` and `/usage`
 
-Status: In progress · Phase: Bun · Created: 2026-12-30
+Status: Done · Phase: Bun · Created: 2026-12-30
 
 ## Summary
 
