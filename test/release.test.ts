@@ -42,6 +42,40 @@ test("the version is set and read in package.json, and a tag must match it and h
   file(join(at, "docs/releases/v9.3.0-SNAPSHOT.md"), "Notes.");
   expect(sh("release-version.sh", "v9.3.0-SNAPSHOT").out, "what lies between releases isn't one").toContain("isn't vX.Y.Z");
 });
+test("a release is made of a commit that master has", () => {
+  const at = temp(), up = join(at, "up"), here = join(at, "here"), git = (cwd: string, ...args: string[]): string => {
+    const r = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "init.defaultBranch=master", "-c", "commit.gpgSign=false", "-c", "protocol.file.allow=always", ...args],
+      { cwd, env: { ...env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } });
+    expect(r.exitCode, args.join(" ") + r.stderr.toString()).toBe(0);
+    return r.stdout.toString().trim();
+  }, commit = (what: string): string => { git(up, "commit", "-q", "--allow-empty", "-m", what); return git(up, "rev-parse", "HEAD"); };
+  file(join(up, "x"), "");
+  git(up, "init", "-q");
+  const first = commit("one"), head = commit("two");
+  git(up, "checkout", "-q", "-b", "other");
+  const aside = commit("aside");
+  git(up, "tag", "-a", "v9.9.9", "-m", "x");
+  git(up, "checkout", "-q", "master");
+  git(at, "clone", "-q", up, here);
+  const asked = (cwd: string, commitOrTag: string): ReturnType<typeof ran> => { git(cwd, "checkout", "-q", "--detach", commitOrTag); return ran(["bash", join(ROOT, "scripts/release-on-master.sh")], cwd); };
+  expect(asked(here, head)).toEqual({ code: 0, out: "" });
+  expect(asked(here, first), "behind master's head").toEqual({ code: 0, out: "" });
+  for (const t of [aside, "v9.9.9"]) expect(asked(here, t), t).toEqual({ code: 1, out: expect.stringContaining(`${aside} isn't on master`) });
+  // A local branch or a tag of the name isn't what the server has.
+  git(here, "tag", "origin/master", aside);
+  git(here, "branch", "-f", "master", aside);
+  expect(asked(here, aside).code).toBe(1);
+  const why = expect.stringContaining("can't be told");
+  // As much as a checkout has when nobody asks for more.
+  git(at, "clone", "-q", "--depth", "1", "file://" + up, join(at, "shallow"));
+  expect(asked(join(at, "shallow"), head)).toEqual({ code: 1, out: why });
+  git(here, "update-ref", "-d", "refs/remotes/origin/master");
+  expect(asked(here, head)).toEqual({ code: 1, out: why });
+  file(join(at, "none/x"), "");
+  // Also where the temporary folder lies in a checkout.
+  const none = Bun.spawnSync(["bash", join(ROOT, "scripts/release-on-master.sh")], { cwd: join(at, "none"), env: { ...env, GIT_CEILING_DIRECTORIES: at } });
+  expect([none.exitCode, none.stderr.toString()]).toEqual([1, expect.stringContaining("there is no repository")]);
+});
 test("the bill of materials names the pinned Bun, and nothing else, as there is nothing else", () => {
   expect(pkg).not.toHaveProperty("dependencies");
   const at = join(temp(), "s.json"), bun = /^B=([0-9.]+);/m.exec(text("scripts/setup.sh"))![1]!;
@@ -221,8 +255,8 @@ describe("WorkflowSafetyTest", () => {
     expect(r.stdout.toString()).toContain("has the wrong checksum");
     expect(existsSync(join(at, "unpacked"))).toBe(false);
   });
-  interface Step { name?: string; run?: string; uses?: string; env?: Record<string, string>; with?: Record<string, unknown> }
-  interface Job { needs?: string | string[]; if?: string; uses?: string; permissions?: Record<string, string>; steps?: Step[] }
+  interface Step { id?: string; name?: string; if?: string; run?: string; uses?: string; env?: Record<string, string>; with?: Record<string, unknown> }
+  interface Job { needs?: string | string[]; if?: string; outputs?: Record<string, string>; uses?: string; permissions?: Record<string, string>; environment?: string; steps?: Step[] }
   interface Workflow { on: Record<string, unknown>; permissions: Record<string, string>; jobs: Record<string, Job> }
   const workflow = (f: string): Workflow => Bun.YAML.parse(read(f)) as Workflow;
   test("the workflow that the installer asks for is there, publishes for a tag only, and builds each system", () => {
@@ -230,15 +264,26 @@ describe("WorkflowSafetyTest", () => {
       y = workflow(path), all = read(path), step = (job: string): string => y.jobs[job]!.steps!.map(t => t.run ?? "").join("\n");
     expect(y.on, "a pushed tag, or a trial by hand").toEqual({ push: { tags: ["v[0-9]+.[0-9]+.[0-9]+"] }, workflow_dispatch: expect.anything() });
     expect(y.permissions).toEqual({ contents: "read" });
+    // Who has the keys, and that a job with them runs nothing that was built: neither checks out more than its scripts, and neither may write.
+    expect(Object.entries(y.jobs).filter(([, j]) => j.environment !== undefined).map(([n, j]) => [n, j.environment, j.permissions])).toEqual([["sign-macos", "release", undefined], ["sign-release", "release", undefined]]);
+    for (const n of ["sign-macos", "sign-release"]) {
+      const [checkout] = y.jobs[n]!.steps!;
+      expect(checkout!.with, n).toMatchObject({ "sparse-checkout-cone-mode": false });
+      expect(String(checkout!.with!["sparse-checkout"]).trim().split("\n"), n).toEqual(n === "sign-macos" ? ["/scripts/release-secrets.sh", "/scripts/archive-headers.py", "/scripts/macos-*.sh", "/scripts/macos/"]
+        : ["/scripts/release-secrets.sh", "/scripts/release-sign.sh", "/scripts/release-manifest.py", "/assets/release-keys.txt"]);
+      expect(step(n), n).not.toMatch(/bin\/|--version|smoke|build\.sh|set -x/);
+    }
+    expect(y.jobs["sign-macos"]!.steps!.find(t => t.run?.includes("macos-keychain.sh delete"))!.if).toBe("always()");
+    expect(y.jobs["sign-macos"]!.steps!.at(-2)!.run, "what is uploaded next").toContain("scripts/archive-headers.py signed/jharness-macos-aarch64.tar.gz macos-aarch64\n");
     // Who may write: one job attests, one pushes the image, another publishes; none builds.
     expect(Object.fromEntries(Object.entries(y.jobs).filter(([, j]) => Object.values(j.permissions ?? {}).includes("write")).map(([n, j]) => [n, j.permissions])))
       .toEqual({ attest: { contents: "read", "id-token": "write", attestations: "write" }, release: { contents: "write" },
         "publish-image": { contents: "read", packages: "write", "id-token": "write", attestations: "write" } });
     // A trial ends before them.
     for (const n of ["attest", "publish-image", "release", "homebrew"]) expect(y.jobs[n]!.if, n).toBe("needs.check.outputs.publish == 'true'");
-    expect(Object.fromEntries(Object.entries(y.jobs).map(([n, j]) => [n, j.needs]))).toEqual({ check: undefined, build: "check", files: ["check", "build"],
-      install: ["check", "files"], image: ["check", "files"], attest: ["check", "install"], "publish-image": ["check", "install", "image"],
-      release: ["check", "attest", "publish-image"], homebrew: ["check", "release"] });
+    expect(Object.fromEntries(Object.entries(y.jobs).map(([n, j]) => [n, j.needs]))).toEqual({ check: undefined, build: "check", "sign-macos": ["check", "build"],
+      files: ["check", "build", "sign-macos"], "sign-release": ["check", "files"], install: ["check", "sign-macos", "files", "sign-release"], image: ["check", "files"],
+      attest: ["check", "sign-release", "install"], "publish-image": ["check", "install", "image"], release: ["check", "sign-macos", "sign-release", "attest", "publish-image"], homebrew: ["check", "release"] });
     expect(step("check").match(/publish=true/g)).toHaveLength(1);
     expect(step("check")).toContain(`if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then\n  version=$(scripts/release-version.sh "$GITHUB_REF_NAME")\n  publish=true\n`);
     expect(text("scripts/install.sh"), "what it is attested for is what the installer asks for").toContain("\nref=refs/tags/v$holds\n");
@@ -253,6 +298,191 @@ describe("WorkflowSafetyTest", () => {
     expect(publish).toHaveLength(1);
     expect(publish[0]).toMatch(/^gh release create .* --verify-tag /);
     for (const f of files.filter(f => f !== path)) expect(read(f).replace(/^\s*#.*$/gm, ""), f + " starts no release").not.toMatch(/release\.yml|gh release (create|edit|upload)|gh workflow run/);
+  });
+  describe("signing", () => {
+    const y = workflow("workflows/release.yml"), jobs = y.jobs, list = (n: string): string[] => [jobs[n]!.needs ?? []].flat();
+    /** What a run comes to, as GitHub decides it: a job without a status function in its `if` needs every job before it, however far, to have succeeded. */
+    function run(outputs: Record<string, string>, failed: string[] = []): Record<string, string> {
+      const got: Record<string, string> = {}, before = (n: string): string[] => [...new Set(list(n).flatMap(m => [m, ...before(m)]))];
+      let current = "";
+      const of = (e: string): string => {
+        const [, job, what] = /^needs\.([\w-]+)\.(result|outputs\.\w+)$/.exec(e)!;
+        expect(list(current), `${current} asks for ${job}`).toContain(job!);
+        return what === "result" ? got[job!]! : outputs[what!.slice("outputs.".length)]!;
+      }, term = (t: string): boolean => {
+        const [, not, same] = /^(yes|no)$|^(\S+ == '.*')$/.exec(t) ?? [];
+        if (not) return not === "yes";
+        if (!same) throw new Error("not read: " + t);
+        const [left, right] = same.split(" == ");
+        return `'${of(left!)}'` === right;
+      }, flat = (e: string): string => e.split("||").some(o => o.split("&&").every(t => term(t.trim()))) ? "yes" : "no";
+      const holds = (e: string): boolean => {
+        let t = e.replaceAll("!cancelled()", "yes").replace(/contains\(([^(),]*), '([^']*)'\)/g, (_, where: string, what: string) => of(where).includes(what) ? "yes" : "no");
+        for (let was = ""; was !== t;) { was = t; t = t.replace(/\(([^()]*)\)/g, (_, inner: string) => flat(inner)); }
+        return flat(t) === "yes";
+      };
+      for (const n of Object.keys(jobs)) {
+        current = n;
+        const cond = jobs[n]!.if ?? "yes", ready = cond.includes("cancelled()") || before(n).every(m => got[m] === "success");
+        got[n] = !ready || !holds(cond) ? "skipped" : failed.includes(n) ? "failure" : "success";
+      }
+      return got;
+    }
+    const mac = '[{"target": "macos-aarch64"}]', tag = { publish: "true", sign: "true", targets: mac }, trial = { ...tag, publish: "false" },
+      publishing = ["attest", "publish-image", "release", "homebrew"], skipped = (r: Record<string, string>): string[] => Object.keys(r).filter(n => r[n] === "skipped");
+    test("a tag signs and publishes, a trial signs, and one of another branch goes on without", () => {
+      expect(skipped(run(tag))).toEqual([]);
+      expect(skipped(run(trial))).toEqual(publishing);
+      expect(skipped(run({ ...trial, targets: "[]" })), "without macOS").toEqual(["sign-macos", ...publishing]);
+      expect(skipped(run({ ...trial, sign: "false" })), "another branch").toEqual(["sign-macos", "sign-release", ...publishing]);
+    });
+    test("a job that fails ends the release", () => {
+      const after: Record<string, string[]> = { check: Object.keys(jobs).slice(1), build: Object.keys(jobs).slice(2), "sign-macos": ["files", "sign-release", "install", "image", ...publishing],
+        files: ["sign-release", "install", "image", ...publishing], "sign-release": ["install", ...publishing], install: publishing, image: ["publish-image", "release", "homebrew"] };
+      for (const [n, rest] of Object.entries(after)) for (const kind of [tag, trial]) {
+        const r = run(kind, [n]);
+        expect(r[n], n).toBe("failure");
+        expect(skipped(r).filter(m => kind === tag || !publishing.includes(m)), n).toEqual(rest.filter(m => kind === tag || !publishing.includes(m)));
+        for (const p of ["release", "homebrew"]) expect(r[p], `${n} failed`).toBe("skipped");
+      }
+    });
+    test("a tag whose signing was skipped publishes nothing", () => { for (const p of [...publishing, "files", "install"]) expect(run({ ...tag, sign: "false" })[p], p).toBe("skipped"); });
+    test("only master and version tags ask for the keys, with a commit that master has", () => {
+      const block = /^case "\$GITHUB_REF" in$[^]*?^esac$/m.exec(jobs["check"]!.steps!.map(t => t.run ?? "").join("\n"))![0];
+      for (const [ref, sign] of [["refs/heads/master", "true"], ["refs/tags/v0.0.8", "true"], ["refs/heads/master2", "false"], ["refs/heads/v1", "false"], ["refs/pull/1/merge", "false"], ["refs/tags/x", "false"]]) {
+        for (const on of [0, 1]) {
+          const at = temp();
+          Bun.spawnSync(["chmod", "+x", file(join(at, "scripts/release-on-master.sh"), `#!/bin/sh\nexit ${on}\n`)]);
+          // As GitHub runs it: with -e alone.
+          const r = Bun.spawnSync(["bash", "-e", "-c", block + '\necho "=$sign"'], { cwd: at, env: { ...env, GITHUB_REF: ref!, GITHUB_STEP_SUMMARY: join(at, "summary") } });
+          // Not on master: the run ends before anything is built.
+          if (on === 1 && sign === "true") { expect([r.exitCode, r.stdout.toString()], ref).toEqual([1, ""]); continue; }
+          expect(r.stdout.toString(), ref).toEndWith(`=${sign}\n`);
+          expect(existsSync(join(at, "summary")), "it says so").toBe(sign === "false");
+        }
+      }
+      expect(jobs["check"]!.steps![0]!.with, "the whole history").toMatchObject({ "fetch-depth": 0 });
+    });
+    test("everything is made of the signed macOS archive, once there is one", () => {
+      const steps = jobs["files"]!.steps!, pick = steps.findIndex(t => t.env?.["SIGNED_SHA256"]), sha = (t: string): string => new Bun.CryptoHasher("sha256").update(t).digest("hex"),
+        files = (signed: string, sum: string): { code: number; held: string } => {
+          const at = temp(), name = "jharness-macos-aarch64.tar.gz";
+          file(join(at, "dist", name), "unsigned");
+          if (signed === "true") file(join(at, "signed", name), "signed");
+          const r = Bun.spawnSync(["bash", "-e", "-c", steps[pick]!.run!], { cwd: at, env: { ...env, PATH: path(at), SIGNED: signed, SIGNED_SHA256: sum } });
+          return { code: r.exitCode ?? -1, held: readFileSync(join(at, "dist", name), "utf8") };
+        };
+      expect(files("true", sha("signed"))).toEqual({ code: 0, held: "signed" });
+      for (const sum of [sha("unsigned"), ""]) expect(files("true", sum).code, "other bytes than those that were signed").not.toBe(0);
+      expect(files("false", "")).toEqual({ code: 0, held: "unsigned" });
+      // Before it only downloads, after it nothing takes an archive from elsewhere, and what is uploaded is what the checksums were made of.
+      expect(steps.slice(0, pick).filter(t => t.run).map(t => t.name)).toEqual(["What was signed"]);
+      const rest = steps.slice(pick + 1);
+      expect(rest.filter(t => t.uses?.includes("download-artifact"))).toEqual([]);
+      for (const w of ["sbom-$t.cdx.json", "tee SHA256SUMS", "release-manifest.py write", "homebrew-formula.sh"]) expect(rest.map(t => t.run ?? "").join("\n")).toContain(w);
+      // The artifact of the build is taken in two places, to be signed and to be passed on.
+      expect(Object.entries(jobs).flatMap(([n, j]) => (j.steps ?? []).filter(t => String(t.with?.["name"] ?? t.with?.["pattern"]).startsWith("candidate-")).map(() => n))).toEqual(["sign-macos", "files"]);
+    });
+    test("no failure is passed over, in any job", () => {
+      expect(read("workflows/release.yml")).not.toMatch(/^[^#\n]*continue-on-error/m);
+      // What else than the step's own result could decide: `||`, `set +e`, a list that goes on, another shell.
+      const over = Object.entries(jobs).flatMap(([n, j]) => (j.steps ?? []).flatMap(t => (t.run ?? "").split("\n").filter(l => !/^\s*#/.test(l) && /\|\||\bset \+|;\s*(true|:)\s*$|\bif !|\bwhile\b|\buntil\b/.test(l)).map(l => `${n}: ${l.trim()}`)));
+      expect(over).toEqual(['check: scripts/release-version.sh "v$version" || echo "::warning::a tag v$version would be refused (the line above says why)"']);
+      expect(read("workflows/release.yml")).not.toMatch(/^[^#\n]*\bshell:/m);
+    });
+    test("a job with the keys does this and nothing else", () => {
+      const has = "steps.has.outputs.sign == 'true'", did = (n: string): unknown[] => jobs[n]!.steps!.slice(1).map(t => [t.if, t.run?.trim() ?? t.uses!.split("@")[0]! + " " + String(t.with!["name"])]);
+      expect(did("sign-macos")).toEqual([
+        [undefined, `scripts/release-secrets.sh "The macOS programs" MACOS_CERTIFICATE_P12 MACOS_CERTIFICATE_PASSWORD NOTARY_API_KEY_P8 \\\n  NOTARY_API_KEY_ID NOTARY_API_ISSUER_ID >> "$GITHUB_OUTPUT"`],
+        [has, "actions/download-artifact candidate-macos-aarch64"],
+        [has, `identity=$(scripts/macos-keychain.sh create "$KEYCHAIN")\nscripts/macos-sign.sh unsigned/jharness-macos-aarch64.tar.gz "$identity" signed`],
+        ["always()", `scripts/macos-keychain.sh delete "$KEYCHAIN"`],
+        [has, "scripts/macos-notarize.sh signed/jharness-macos-aarch64.tar.gz"],
+        [has, `python3 -I scripts/archive-headers.py signed/jharness-macos-aarch64.tar.gz macos-aarch64\necho "sha256=$(shasum -a 256 signed/jharness-macos-aarch64.tar.gz | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"\n` +
+          `echo "- The macOS programs: signed with a Developer ID and notarized" >> "$GITHUB_STEP_SUMMARY"`],
+        [has, "actions/upload-artifact signed-macos-aarch64"]]);
+      expect(did("sign-release")).toEqual([
+        [undefined, `scripts/release-secrets.sh "release.json" RELEASE_SIGNING_KEY >> "$GITHUB_OUTPUT"`], [has, "actions/download-artifact release-manifest"], [has, "scripts/release-sign.sh manifest"],
+        [has, `echo "- release.json: signed with the release key" >> "$GITHUB_STEP_SUMMARY"`], [has, "actions/upload-artifact release-signature"]]);
+      for (const n of ["sign-macos", "sign-release"]) expect(jobs[n]!.steps![1]!.env!["REQUIRE_SIGNING"], n).toBe("${{ vars.REQUIRE_SIGNING }}");
+    });
+    /** A PATH with sha256sum, which not every Mac has. */
+    const path = (at: string): string => {
+      if (Bun.which("sha256sum") === null) Bun.spawnSync(["chmod", "+x", file(join(at, "tools/sha256sum"), '#!/bin/sh\nexec shasum -a 256 "$@"\n')]);
+      return `${join(at, "tools")}:${env.PATH}`;
+    };
+    test("release.json is a release's for a tag alone, and all that is published is attested", () => {
+      const step = jobs["files"]!.steps!.find(t => t.run?.includes("release-manifest.py write"))!, at = temp(), dist = join(at, "dist");
+      expect(step.env).toEqual({ CHANNEL: "${{ needs.check.outputs.publish == 'true' && 'stable' || 'trial' }}" });
+      for (const f of ["scripts/sbom.py", "scripts/release-manifest.py", "scripts/install.sh", "scripts/setup.sh", "scripts/bun.sha256", "package.json", "THIRD-PARTY-NOTICES.md"]) file(join(at, f), text(f));
+      for (const t of ["linux-amd64", "linux-aarch64", "macos-aarch64"]) {
+        file(join(at, `jharness-${t}/sbom.cdx.json`), ran(["python3", "-I", "scripts/sbom.py", "write", t]).out);
+        file(join(dist, "x"), "");
+        expect(ran(["tar", "-C", at, "-czf", join(dist, `jharness-${t}.tar.gz`), `jharness-${t}`]).code).toBe(0);
+      }
+      Bun.spawnSync(["rm", join(dist, "x")]);
+      const r = Bun.spawnSync(["bash", "-e", "-c", step.run!], { cwd: at, env: { ...env, PATH: path(at), VERSION: pkg.version, PUBLISH: "true", CHANNEL: "stable" } });
+      expect(r.exitCode, r.stderr.toString()).toBe(0);
+      expect(JSON.parse(readFileSync(join(dist, "release.json"), "utf8"))).toMatchObject({ version: pkg.version, channel: "stable" });
+      expect(jobs["release"]!.steps!.at(-1)!.run).toContain('gh release create "$GITHUB_REF_NAME" dist/* ');
+      const published = [...readdirSync(dist), "release.json.sig"], attested = String(jobs["attest"]!.steps!.at(-1)!.with!["subject-path"]).trim().split("\n").map(p => new Bun.Glob(p));
+      expect(published.length).toBeGreaterThan(9);
+      expect(published.filter(f => !attested.some(g => g.match("dist/" + f)))).toEqual([]);
+    });
+    test("what is signed is installed as signed", () => {
+      const { run: script } = jobs["install"]!.steps!.find(t => t.name === "Install over 0.0.6")!, program = (f: string, version: string): string => `printf '#!/bin/sh\\necho jharness ${version}\\n' > "${f}"; chmod +x "${f}"\n`,
+        installed = (os: string, signed: string, mac: string, holds = 0): { code: number; did: string[] } => {
+          const at = temp(), bin = join(at, "bin"), log = join(at, "did"), sh = (f: string, body: string): void => void Bun.spawnSync(["chmod", "+x", file(join(at, f), "#!/bin/sh\n" + body)]);
+          file(join(at, "old"), `mkdir -p "${bin}"\n` + program(join(bin, "jharness"), "0.0.6") + program(join(bin, "jharness-model-helper"), "0.0.6"));
+          sh("tools/curl", `cp "${at}/old" old-install.sh\n`);
+          sh("files/install.sh", `echo "install $*" >> "${log}"\nrm "${bin}/jharness-model-helper"\n` + program(join(bin, "jharness"), "9.9.9"));
+          sh("scripts/macos-sign.sh", `echo "macos-sign $1 \${2##*/}" >> "${log}"\nexit ${holds}\n`);
+          sh("scripts/smoke.sh", `echo smoke >> "${log}"\n`);
+          const r = Bun.spawnSync(["bash", "-e", "-c", script!], { cwd: at, env: { ...env, PATH: `${join(at, "tools")}:${env.PATH}`, RUNNER_TEMP: at, RUNNER_OS: os, VERSION: "9.9.9", SIGNED: signed, SIGNED_MACOS: mac } });
+          return { code: r.exitCode ?? -1, did: readFileSync(log, "utf8").trim().split("\n").map(l => l.trim()) };
+        };
+      expect(installed("Linux", "true", "true")).toEqual({ code: 0, did: ["install --require-signature", "smoke"] });
+      expect(installed("macOS", "true", "true")).toEqual({ code: 0, did: ["install", "macos-sign --check bin", "smoke"] });
+      expect(installed("macOS", "true", "true", 1)).toEqual({ code: 1, did: ["install", "macos-sign --check bin"] });
+      for (const os of ["Linux", "macOS"]) expect(installed(os, "", ""), os).toEqual({ code: 0, did: ["install", "smoke"] });
+      expect(jobs["install"]!.steps!.find(t => t.name === "Install over 0.0.6")!.env).toEqual({ SIGNED: "${{ needs.sign-release.outputs.signed }}", SIGNED_MACOS: "${{ needs.sign-macos.outputs.signed }}" });
+    });
+    test("whether something was signed is said, and asked before anything is made of it", () => {
+      expect(jobs["sign-macos"]!.outputs).toEqual({ signed: "${{ steps.has.outputs.sign }}", sha256: "${{ steps.signed.outputs.sha256 }}" });
+      expect(jobs["sign-release"]!.outputs).toEqual({ signed: "${{ steps.has.outputs.sign }}" });
+      const ids = (n: string): unknown[] => jobs[n]!.steps!.map(t => t.id).filter(Boolean), asks = (n: string): Step => jobs[n]!.steps!.find(t => t.name === "What was signed")!;
+      expect([ids("sign-macos"), ids("sign-release")]).toEqual([["has", "signed"], ["has"]]);
+      const P = "${{ needs.check.outputs.publish }}", of = (job: string, as: string): Record<string, string> => ({ [as + "_RESULT"]: `\${{ needs.${job}.result }}`, [as]: `\${{ needs.${job}.outputs.signed }}` });
+      expect(asks("files").env).toEqual({ PUBLISH: P, ...of("sign-macos", "MACOS") });
+      expect(asks("install").env).toEqual({ PUBLISH: P, ...of("sign-release", "RELEASE") });
+      expect(asks("release").env).toEqual({ PUBLISH: P, ...of("sign-macos", "MACOS"), ...of("sign-release", "RELEASE") });
+      // Right after the checkout; in `release`, once the files are there and before they go out.
+      for (const n of ["files", "install"]) expect(jobs[n]!.steps![1], n).toBe(asks(n));
+      expect(jobs["release"]!.steps!.at(-2)).toBe(asks("release"));
+      // An output that is empty by a slip, in each of the three.
+      const run = (n: string, vars: Record<string, string>, sig = ""): number => {
+        const at = temp();
+        Bun.spawnSync(["chmod", "+x", file(join(at, "scripts/release-signed.sh"), text("scripts/release-signed.sh"))]);
+        file(join(at, "dist/release.json"), "{}");
+        if (sig) file(join(at, "dist/release.json.sig"), sig);
+        return Bun.spawnSync(["bash", "-e", "-c", asks(n).run!], { cwd: at, env: { ...env, PUBLISH: "true", MACOS_RESULT: "success", MACOS: "true", RELEASE_RESULT: "success", RELEASE: "true", ...vars } }).exitCode ?? -1;
+      };
+      for (const n of ["files", "install", "release"]) expect(run(n, {}, "signature"), n).toBe(0);
+      for (const [n, output] of [["files", "MACOS"], ["install", "RELEASE"], ["release", "MACOS"], ["release", "RELEASE"]]) for (const publish of ["true", "false"])
+        expect(run(n!, { PUBLISH: publish, [output!]: "" }, "signature"), `${n}, ${output}, a tag: ${publish}`).toBe(1);
+      expect(run("release", {}), "signed, and no signature").toBe(1);
+      expect(run("release", { RELEASE: "false" })).toBe(0);
+      for (const n of ["files", "install"]) expect(run(n, { PUBLISH: "false", MACOS_RESULT: "skipped", MACOS: "", RELEASE_RESULT: "skipped", RELEASE: "" }), "a trial of another branch").toBe(0);
+    });
+    test("the signature goes where release.json goes", () => {
+      for (const n of ["install", "attest", "release"]) {
+        const got = jobs[n]!.steps!.filter(t => t.uses?.includes("download-artifact"));
+        expect(got.map(t => [t.with!["name"], t.if]), n).toEqual([["release-files", undefined], ["release-signature", "needs.sign-release.outputs.signed == 'true'"]]);
+        expect(got[0]!.with!["path"], n).toBe(got[1]!.with!["path"]);
+      }
+      expect(String(jobs["attest"]!.steps!.at(-1)!.with!["subject-path"])).toContain("dist/release.json*");
+      expect(jobs["release"]!.steps!.at(-1)!.run).toContain('release-manifest.py check "$VERSION" stable dist\ngh release create');
+    });
   });
   test("the image is made of the tested archives, and one job for a tag pushes it", () => {
     const y = workflow("workflows/release.yml"), image = workflow("workflows/image.yml"), steps = (j: Job): string => j.steps!.map(t => t.run ?? "").join("\n");
@@ -320,17 +550,23 @@ describe("WorkflowSafetyTest", () => {
     expect(kept).toEqual(["reserve", "record-spend", "record"].map(n => `workflows/live-eval.yml ${n} store write`));
   });
   // docs/testing/threat-model.md, T-71. scripts/live-eval-check.py, in the lint job, holds more about the live eval's.
-  test("onlyTheLiveEvalAndTheHomebrewStepNameASecret", () => {
+  test("onlyTheStepsThatNeedOneNameASecret", () => {
     const named: string[] = [];
     for (const f of files) {
       const y = Bun.YAML.parse(read(f)) as { jobs?: Record<string, Job>; runs?: Job };
       for (const [n, j] of Object.entries(y.jobs ?? { action: y.runs! })) for (const t of j.steps ?? [])
         for (const [k, v] of Object.entries(t.env ?? {})) if (/\bsecrets\b/i.test(String(v))) named.push(`${f} ${n} ${t.name}: ${k} ${v}`);
       // Nowhere else in the file: not in a job's env, a condition, an input or a script.
-      const lines = read(f).split("\n").filter(l => !/^\s*#/.test(l) && /\bsecrets\s*[.[:)]/i.test(l));
+      const lines = read(f).split("\n").filter(l => !/^\s*#/.test(l) && /(?<!release-)\bsecrets\s*[.[:)]/i.test(l));
       expect(lines, f).toHaveLength(named.filter(l => l.startsWith(f + " ")).length);
     }
+    // Whether a secret is set is no secret: the first step of a signing job is told that alone, and each secret goes to one step.
+    const asked = (job: string, ...names: string[]): string[] => names.map(s => `workflows/release.yml ${job} Which secrets there are: ${s} \${{ secrets.${s} != '' }}`),
+      given = (job: string, step: string, ...names: string[]): string[] => names.map(s => `workflows/release.yml ${job} ${step}: ${s} \${{ secrets.${s} }}`),
+      CERTIFICATE = ["MACOS_CERTIFICATE_P12", "MACOS_CERTIFICATE_PASSWORD"], NOTARY = ["NOTARY_API_KEY_P8", "NOTARY_API_KEY_ID", "NOTARY_API_ISSUER_ID"];
     expect(named).toEqual(["workflows/live-eval.yml eval Eval: ANTHROPIC_API_KEY ${{ secrets.ANTHROPIC_API_KEY }}",
+      ...asked("sign-macos", ...CERTIFICATE, ...NOTARY), ...given("sign-macos", "Sign", ...CERTIFICATE), ...given("sign-macos", "Notarize", ...NOTARY),
+      ...asked("sign-release", "RELEASE_SIGNING_KEY"), ...given("sign-release", "Sign", "RELEASE_SIGNING_KEY"),
       "workflows/release.yml homebrew Commit the formula to canmogol/homebrew-jharness: TAP_TOKEN ${{ secrets.HOMEBREW_TAP_TOKEN }}"]);
     expect(Object.keys(workflow("workflows/live-eval.yml").on).sort(), "never for a pull request").toEqual(["push", "schedule", "workflow_dispatch"]);
   });
