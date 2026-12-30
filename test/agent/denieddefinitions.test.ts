@@ -9,6 +9,7 @@ import { openSession } from "../../src/agent/sessionopen.ts";
 import { Kept } from "../../src/cli/output.ts";
 import { run as program } from "../../src/cli/program.ts";
 import { layered } from "../../src/config/settings.ts";
+import { projectFolder } from "../../src/events/sessionlog.ts";
 import { systemText } from "../../src/llm/modelprovider.ts";
 import { ReplayProvider } from "../../src/llm/replay.ts";
 import { TrustStore } from "../../src/security/truststore.ts";
@@ -252,6 +253,25 @@ test("a skill's file on the deny list is neither listed nor read, by its path in
     o.join('\\n')`, s => {
     const no = (file: string): string => `err ${file} is on the deny list (secrets, keys and .git internals are off limits)`;
     expect(s.result).toContain(["ok SKILL.md,in/ok.md,ok.md", "ok TEXT-ok.md", no("a.key"), no("in/b.md"), "ok SKILL.md,in/ok.md", no("ok.md"), no("a.key"), no("in/b.md")].join("\n"));
+  });
+});
+
+test("the user is told which line of which file it is, and an exception by the path in the workspace opens a project's (spec 258)", async () => {
+  const f = folders(), lines = (at: string, ...all: string[]): void => { put(f.home, at, all.join("\n") + "\n"); };
+  define(f.home, "mine", "x");
+  define(f.ws, "theirs", "x");
+  define(f.ws, "open", "x");
+  file(join(f.ws, ".jharness/skills/open/a.pem"));
+  file(join(f.ws, ".jharness/skills/open/b.pem"));
+  lines("protected-files", "# list", "mine*", "theirs*", "open*", "*.pem");
+  lines(`projects/${projectFolder(f.ws)}/protected-files`, "!.jharness/*/open", "!.jharness/*/open.*", "!.jharness/skills/open/a.pem");
+  await session(f, [], TRY + "t(() => JSON.parse(api.skill('open')).files.join()); o.join('\\n')", async s => {
+    for (const [n, is] of [["mine", []], ["theirs", []], ["open", KINDS]] as const) expect(await loading(s, n), n).toEqual([...is]);
+    const { errors } = await extensions(s.session, "commands");
+    expect(errors.join("\n")).toContain("is on the deny list (line 2 of ~/.jharness/protected-files), so it doesn't load");
+    expect(errors.join("\n")).toContain("(line 3 of ~/.jharness/protected-files)");
+    expect(s.result).toContain("ok SKILL.md,a.pem");
+    expect(s.result).not.toContain("b.pem");
   });
 });
 

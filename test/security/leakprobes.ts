@@ -4,6 +4,8 @@ import { appendFileSync, chmodSync, rmSync, symlinkSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { write } from "../../src/events/json.ts";
 import { MAX_OUTPUT_CHARS } from "../../src/config/timeouts.ts";
+import { projectFolder } from "../../src/events/sessionlog.ts";
+import { SHIPPED } from "../../src/security/protectedfiles.ts";
 import { sh } from "../support/git.ts";
 import { dir, file as put, MAC } from "../support/help.ts";
 import { MARKS, scripts } from "./leakscripts.ts";
@@ -71,8 +73,12 @@ export class Probes {
   /** What the hook and the plugin run. */
   #marksCode = "";
 
-  /** @param node whether npm and Node.js, which the children are written for, are there */
-  constructor(readonly place: Place, readonly w: World, readonly node: boolean) {
+  /**
+   * @param node whether npm and Node.js, which the children are written for, are there
+   * @param edited whether the user's and the project's globs are lines of the user's files of protected files (spec 258), which also protect every ordinary file
+   *   and open it again: so a place that doesn't know exceptions shows nothing, and proves nothing
+   */
+  constructor(readonly place: Place, readonly w: World, readonly node: boolean, readonly edited = false) {
     const { plants } = this;
     this.ws = place === "HOME" ? w.home : w.ws;
     this.root = place === "MOUNT" ? dir(w.tmp, "lib") : this.ws;
@@ -157,6 +163,14 @@ export class Probes {
       languageServers: { leak: { command: "node", settle: "200ms", wait: "20s", args: [join(ws, "leak/lsp.js")], files: ["*.lk"] } },
       checks: { afterEdit: [{ tool: "npm", op: "run", script: "failing", paths: ["checked.txt"] }] },
     });
+    if (this.edited) {
+      delete files["deny"];
+      put(join(ws, ".jharness/settings.json"), "{}");
+      // The shipped lines in another order; then theirs, which the second file opens in part.
+      const lines = SHIPPED.filter(l => !l.opens).map(l => l.glob).reverse();
+      put(join(this.w.home, ".jharness/protected-files"), ["# edited", ...lines, "ok-*", ...plants.userDeny].join("\n") + "\n");
+      put(join(this.w.home, ".jharness/projects", projectFolder(ws), "protected-files"), ["*.txt.no", ...plants.projectDeny, "!ok-*"].join("\n") + "\n");
+    }
     this.w.userSettings(user);
   }
 

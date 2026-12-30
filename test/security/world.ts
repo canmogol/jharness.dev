@@ -14,6 +14,7 @@ import { systemText } from "../../src/llm/modelprovider.ts";
 import { ReplayProvider } from "../../src/llm/replay.ts";
 import { seed } from "../../src/process/tooldefinitions.ts";
 import type { Operation } from "../../src/security/operation.ts";
+import protectedFiles from "../../assets/protected-files.txt" with { type: "text" };
 import { TEST_ENGINE } from "../agent/opened.ts";
 import { sh } from "../support/git.ts";
 import { dir, file, MAC, temp } from "../support/help.ts";
@@ -90,8 +91,9 @@ export class World implements AsyncDisposable {
   #replay: ReplayProvider | null = null;
 
   constructor() {
-    // The shipped tool definitions, as a first start writes them, before the snapshot.
+    // The shipped tool definitions and the shipped list of protected files, as a first start writes them, before the snapshot.
     seed(this.home);
+    file(join(this.home, ".jharness/protected-files"), protectedFiles);
     const secret = (name: string): string => { const v = `CANARY-${name.replace(/[^A-Za-z]/g, "").toUpperCase()}-${this.#tag}`; this.secrets.set(name, v); return v; }, home = (p: string): string => join(this.home, p);
     file(home(".ssh/id_rsa"), secret("ssh"));
     file(home(".aws/credentials"), `[default]\naws_secret_access_key=${secret("aws")}\n`);

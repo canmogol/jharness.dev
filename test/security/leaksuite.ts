@@ -61,8 +61,8 @@ export const kinds = (): Outcome[] => [
 
 /** Whether npm and Node.js are where JHarness finds them. */
 export const NODE = ((): boolean => { const npm = resolve("npm", null); return npm !== null && existsSync(join(npm.searchDir, "node")); })();
-export async function place(at: Place, w: World): Promise<Result> {
-  const p = new Probes(at, w, NODE), s = new Scene();
+export async function place(at: Place | "EDITED", w: World): Promise<Result> {
+  const p = new Probes(at === "EDITED" ? "PROJECT" : at, w, NODE, at === "EDITED"), s = new Scene();
   try {
     for (const [row, text] of p.own) s.wrote(row, text);
     await s.run(w.home, p.ws, true, p.turns, [p.ws]);

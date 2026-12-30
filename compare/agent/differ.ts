@@ -7,7 +7,7 @@ if (own.length === 0 || java.length !== own.length || questions.length !== own.l
   `Bun, ${questions.length} questions`);
 /** What differs on purpose (product/differences.md): Java's words for bytes that aren't UTF-8, whose deny list names a definition, and the api method of D-314. */
 const same = (a: string): string => a.replace("  /** An old result of yours, by its note's number: the text as you read it then. Print a long one in parts. */\n  oldResult(number: number): string;\n", "").replace(/"?\boldResult\b"?(?:, ?|\+|\|| )/g, "").replace(/Input length = \d/g, "it isn't valid UTF-8")
-  .replace(/is on the (?:deny list \(files\.deny(?: in ~\/\.jharness\/settings\.json)?\)|built-in deny list), so it/g, "is on a deny list, so it");
+  .replace(/is on the (?:deny list \((?:files\.deny(?: in ~\/\.jharness\/settings\.json)?|line \d+ of [^)]*)\)|built-in deny list), so it/g, "is on a deny list, so it");
 for (const a of [...java, ...own]) a.a = same(a.a);
 const differ = own.flatMap((a, i) => a.a === java[i].a ? [] : [i]);
 /** The part that differs, with some of what is around it. */

@@ -458,7 +458,7 @@ export class DenyList implements Current {
   }
   /** The answer, or when the steps ran out the one that shows less. */
   #unless(steps: Steps | null, answer: boolean): boolean {
-    if (!spent(steps)) return answer;
+    if (steps === null || steps.left >= 0) return answer;
     this.#spent();
     return this.#reading === "denied";
   }

@@ -22,7 +22,7 @@ function places(): Places {
 }
 const linesOf = (...texts: string[]): readonly Protected.Line[] => {
   const p = places();
-  file(p.general, texts[0]!);
+  file(p.general, texts[0]);
   if (texts[1] !== undefined) file(p.project, texts[1]);
   return Protected.linesOf(Protected.load(p.home, p.ws));
 };
@@ -89,10 +89,11 @@ describe("which line decides", () => {
   });
 });
 
-const GLOBS = ["*", "a", "b", "a*", "*b", "a/*", "a/b", "a/**", "**/a", "b/a/*", "?", "ab", "a/*/b", "*/a", "{a,b}/ab", "[!a]*"];
+const GLOBS = ["*", "a", "b", "a*", "*b", "a/*", "a/b", "a/**", "**/a", "b/a/*", "?", "ab", "a/*/b", "*/a", "{a,b}/ab", "[!a]*", "a**b", "/a", "b/", "**/a/b"];
 /** An exception as its text says, without the list's own patterns. */
 function written(glob: string, path: string): boolean {
   const re = new RegExp("^" + glob.replace(/\*\*|[*?{},]|\[!a\]/g, m => ({ "**": "[^]*", "*": "[^/]*", "?": "[^/]", "{": "(?:", "}": ")", ",": "|", "[!a]": LINUX ? "[^a/]" : "[^aA/]" })[m]!) + "$");
+  if (/^\/|\/$/.test(glob)) return false;
   return re.test(glob.includes("/") ? path : path.slice(path.lastIndexOf("/") + 1));
 }
 test("the answers are those of a plain model of what decides", () => {
