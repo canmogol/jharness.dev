@@ -38,11 +38,14 @@ cp "$bin/jharness-engine" "$at/jharness-engine"
 [ "$(uname -s)" = Darwin ] || echo "the engine before the update" >> "$at/jharness-engine"
 old=$(cksum < "$at/jharness") old_engine=$(cksum < "$at/jharness-engine") new=$(cksum < "$bin/jharness") new_engine=$(cksum < "$bin/jharness-engine")
 
-python3 -I -u -m http.server --bind 127.0.0.1 --directory "$work/releases" 0 > "$work/server" 2>&1 &
+bun test/support/folderserver.ts "$work/releases" > "$work/server" 2> "$work/server-errors" &
 server=$!
-for _ in $(seq 100); do grep -q "port [0-9]" "$work/server" && break; sleep 0.1; done
-port=$(sed -n 's/.*port \([0-9]*\).*/\1/p' "$work/server" | head -1)
-[ -n "$port" ] || fail "no server: $(cat "$work/server")"
+for _ in $(seq 100); do grep -q "^[0-9]" "$work/server" && break; sleep 0.1; done
+port=$(head -1 "$work/server")
+if [ -z "$port" ]; then
+  if kill -0 "$server" 2>/dev/null; then state="its process still runs"; else state="its process has ended"; fi
+  fail "no server after 10 seconds; $state: $(cat "$work/server-errors")"
+fi
 export UPDATE_CHECK_BASE="http://127.0.0.1:$port" UPDATE_CHECK_KEYS="$work/releases/keys.txt"
 
 # run CODE ARGS: `jharness update ARGS` ends with this code.
