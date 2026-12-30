@@ -1,6 +1,6 @@
 # Plan 260 — `/diffs show|short|hide`
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-30
+Spec: `spec.md` · Status: Done · Created: 2026-12-30
 
 ## Constitution check
 

@@ -8,4 +8,4 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-30
 - [x] T004 The three choices in the printer, with questions, levels and `/follow` (AC-01, AC-03, AC-04, AC-05)
 - [x] T005 `/diffs`, Tab, `/help` (AC-06)
 - [x] T006 Guide, roadmap, decisions' question row (AC-09)
-- [ ] T007 Planted faults, code checks, the whole suite
+- [x] T007 Planted faults, code checks, the whole suite

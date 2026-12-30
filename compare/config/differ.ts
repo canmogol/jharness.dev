@@ -7,6 +7,8 @@ const same = (a: string): string => a
   .replace(/,"projectDeny":\[(?:"(?:[^"\\]|\\.)*",?)*\]/g, "")
   // Only the port lets old results go (D-314).
   .replace(/"letGoAt":[\d.]+,/g, "").replace(/(is not a known setting \(known: [^)]*compactAt, )letGoAt, /g, "$1")
+  // Only the port has /diffs (spec 260).
+  .replace(/"diffs":"show",/g, "").replace(/(is not a known setting \(known: events, thinking, )diffs, /g, "$1")
   // Java's words for bytes that aren't UTF-8, and how many of them.
   .replace(/Input length = \d/g, "it isn't valid UTF-8")
   // A glob whose class doesn't end: the original shows what Java says of the regular expression it made of it.
