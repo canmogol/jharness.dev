@@ -1,0 +1,158 @@
+// The install folder of an update, with every step made to fail and the program killed at every step (spec 218).
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
+import { join } from "node:path";
+import { InstallFolder, type Step } from "../../src/cli/updatefolder.ts";
+import { cleanUp, file, mode, temp } from "../support/help.ts";
+import { change, installed, others, versionOf } from "../support/installfolder.ts";
+
+afterEach(cleanUp);
+const NO_LINKS = "no-links";
+/** Mends and changes a folder; says what went wrong, or null. */
+function changed(at: string, what: string, step: Step = () => {}): string | null {
+  try { using f = InstallFolder.open(at, step); f.mend(); change(f, what); return null; }
+  catch (e) { return (e as Error).message; }
+}
+/** Lets the step with this number fail, and with `on` every later one too, as when the disk is gone; then links too where there are none. */
+const failing = (n: number, on: boolean, links: string | undefined, count = { n: 0 }): Step => what => {
+  if (count.n++ === n || on && count.n > n) throw new Error("the disk says no");
+  if (links === NO_LINKS && what.startsWith("link ")) throw new Error("no links here");
+};
+const CASES = (["place", "back"] as const).flatMap(what => [undefined, NO_LINKS].map(links => [what, links] as const));
+
+describe("UpdateFolderTest", () => {
+  test("anUpdateKeepsWhatItReplacesAndGoesBackAndForth", () => {
+    const at = installed("old", "older");
+    expect(changed(at, "place")).toBeNull();
+    expect([versionOf(at), versionOf(at, "previous"), others(at)]).toEqual(["new", "old", []]);
+    expect([mode(join(at, "jharness")), mode(join(at, "jharness-engine"))]).toEqual(["755", "755"]);
+    for (const [now, before] of [["old", "new"], ["new", "old"], ["old", "new"]]) {
+      expect(changed(at, "back")).toBeNull();
+      expect([versionOf(at), versionOf(at, "previous"), others(at)]).toEqual([now!, before!, []]);
+    }
+  });
+  test.each(CASES)("everyStepMadeToFailLeavesOneVersion %s %s", (what, links) => {
+    const [before, after, earlier] = what === "place" ? ["old", "new", "older"] : ["old", "older", "older"];
+    let n = 0;
+    for (; ; n++) {
+      const at = installed(before!, earlier), count = { n: 0 }, wrong = changed(at, what, failing(n, false, links, count));
+      if (count.n <= n) { expect([wrong, versionOf(at)]).toEqual([null, after!]); break; }
+      // Without a link it is a copy, and the last step only asks for what is done to be saved now.
+      const now = versionOf(at);
+      expect(now, `step ${n}: ${wrong}`).toBe(wrong === null ? after! : before!);
+      expect(others(at), `step ${n}`).toEqual([]);
+      const then = versionOf(at, "previous");
+      expect([earlier!, now === before ? null : before!, wrong === null ? before! : earlier!], `step ${n}`).toContain(then);
+      if (then !== null) { expect(changed(at, "back")).toBeNull(); expect([versionOf(at), versionOf(at, "previous")]).toEqual([then, now]); }
+    }
+    expect(n).toBeGreaterThan(10);
+  });
+  test.each(CASES)("aDiskThatIsGoneFromAnyStepOnIsMendedLater %s %s", (what, links) => {
+    for (let n = 0; ; n++) {
+      const count = { n: 0 }, folder = (): string => { const at = installed("old", "older"); count.n = 0; changed(at, what, failing(n, true, links, count)); return at; };
+      const at = folder();
+      if (count.n <= n) break;
+      mended(at, n);
+      mended(folder(), n, "back");
+    }
+  });
+  /** After whatever happened, the next change begins from one version, and leaves one. */
+  function mended(at: string, n: number, next = "place"): void {
+    let now: string | null = "";
+    { using f = InstallFolder.open(at); f.mend(); now = versionOf(at); }
+    expect(["old", "older", "new"], `step ${n}`).toContain(now!);
+    expect(others(at), `step ${n}`).toEqual([]);
+    const earlier = versionOf(at, "previous"), wrong = changed(at, next);
+    if (next === "back" && earlier === null) expect(wrong).toContain("no earlier version");
+    else expect([wrong, versionOf(at), versionOf(at, "previous")], `step ${n}`).toEqual([null, next === "place" ? "new" : earlier, now]);
+  }
+  test.each(CASES)("aProgramKilledAtAnyStepIsMendedLater %s %s", async (what, links) => {
+    let over = false;
+    for (let n = 0; !over; n += 4) await Promise.all([0, 1, 2, 3].map(async i => {
+      const at = installed("old", "older");
+      const p = Bun.spawn([process.execPath, "--no-env-file", join(import.meta.dir, "../support/updatekill.ts"), at, what, String(n + i), ...links === undefined ? [] : [links]], { env: {}, stdout: "inherit", stderr: "inherit" });
+      await p.exited;
+      if (p.signalCode === null) { expect(p.exitCode).toBe(0); over = true; }
+      // Neither name was missing at any moment.
+      expect(versionOf(at), `step ${n + i}`).toMatch(/^(old|older|new)( and (old|older|new))?$/);
+      mended(at, n + i, i % 2 === 0 ? "place" : "back");
+    }));
+  }, 60_000);
+  test("twoVersionsAreMadeOneAgain", () => {
+    // As when it was killed between the two renames: the engine is new, and jharness is what is kept.
+    const at = installed("old", "old");
+    writeFileSync(join(at, "jharness-engine"), "jharness-engine of new\n");
+    writeFileSync(join(at, ".jharness.new"), "jharness of new\n");
+    using f = InstallFolder.open(at);
+    expect(f.mend()).toBe(true);
+    expect([versionOf(at), versionOf(at, "previous"), others(at)]).toEqual(["old", null, []]);
+    expect(f.mend()).toBe(false);
+    expect(() => f.back()).toThrow("there is no earlier version in");
+  });
+  test("whatIsWholeIsLeftAlone", () => {
+    const at = installed("old", "older");
+    using f = InstallFolder.open(at);
+    expect(f.mend()).toBe(false);
+    expect([versionOf(at), versionOf(at, "previous")]).toEqual(["old", "older"]);
+  });
+  test("oneOfTwoEarlierProgramsIsNoVersion", () => {
+    for (const p of ["jharness", "jharness-engine"]) {
+      const at = installed("old", "older");
+      rmSync(join(at, `.${p}.previous`));
+      expect(changed(at, "back")).toContain("no earlier version");
+      expect([versionOf(at), versionOf(at, "previous")]).toEqual(["old", null]);
+    }
+  });
+  test("aMissingEngineComesBackAndLeavesNothingToGoBackTo", () => {
+    const at = installed("old", "older");
+    rmSync(join(at, "jharness-engine"));
+    expect(changed(at, "place")).toBeNull();
+    expect([versionOf(at), versionOf(at, "previous")]).toEqual(["new", null]);
+  });
+  test("linksThatWerePlantedAreNeitherFollowedNorPutBack", () => {
+    const secret = file(join(temp(), "theirs"), "untouched");
+    for (const name of [".jharness.new", ".jharness-engine.new", ".jharness.old", ".jharness-engine.old", ".jharness.download", ".jharness.previous", ".jharness-engine.previous"]) {
+      const at = installed("old", "older");
+      rmSync(join(at, name), { force: true });
+      symlinkSync(secret, join(at, name));
+      const planted = name.endsWith(".previous");
+      if (planted) {
+        expect(changed(at, "back"), name).toContain(`${name} isn't a plain file of yours, so it isn't put back`);
+        expect([versionOf(at), others(at)]).toEqual(["old", []]);
+      }
+      expect(changed(at, "place"), name).toBeNull();
+      expect([versionOf(at), versionOf(at, "previous"), others(at)], name).toEqual(["new", "old", []]);
+    }
+    expect(readFileSync(secret, "utf8")).toBe("untouched");
+  });
+  test("anEngineThatIsALinkOrAFolderIsNotReplaced", () => {
+    const at = installed("old"), engine = join(at, "jharness-engine");
+    rmSync(engine);
+    symlinkSync("/bin/true", engine);
+    expect(changed(at, "place")).toBe(`${engine} isn't a plain file, so it isn't replaced`);
+    rmSync(engine);
+    mkdirSync(engine);
+    expect(changed(at, "place")).toContain("isn't a plain file");
+    expect(others(at)).toEqual([]);
+  });
+  test("oneAtATime", () => {
+    const at = installed("old", "older");
+    {
+      using f = InstallFolder.open(at);
+      expect(changed(at, "place")).toBe(`another jharness is changing the programs in ${at}; try again when it is done`);
+      f.stage("jharness");
+      expect(others(at)).toEqual([".jharness.new"]);
+    }
+    expect([versionOf(at), others(at)]).toEqual(["old", []]);
+    expect(changed(at, "place")).toBeNull();
+  });
+  test("aDownloadHasNoNameAndANewProgramIsTheUsersAlone", () => {
+    const at = installed("old");
+    using f = InstallFolder.open(at);
+    const fd = f.scratch();
+    expect(writeSync(fd, "x")).toBe(1);
+    expect(others(at)).toEqual([]);
+    f.stage("jharness");
+    expect(statSync(join(at, ".jharness.new")).mode & 0o777).toBe(0o600);
+  });
+});
