@@ -44,7 +44,7 @@ It downloads the newest release for your system, checks it, and puts `jharness` 
 | The signature over `release.json`, which names each archive's SHA-256 (releases after 0.0.7) | That the holder of JHarness's [release key](releasing.md#the-release-keys) made this release | With OpenSSL 3.0 or later. macOS's own `openssl` can't; one from Homebrew can, when it comes first on your `PATH` |
 | The build attestation | That this repository's release workflow built the archive | With `gh`, see below |
 
-What couldn't be checked it says, and goes on. `--require-signature` (or `JHARNESS_SIGNATURE=require`) installs nothing without the signature, `--require-attestation` nothing without the attestation, and both can be given. The installer of 0.0.7 and earlier doesn't know `--require-signature`.
+What it can't check, for want of OpenSSL 3 or `gh`, it says, and goes on. A signature that is missing is no such case: every release after 0.0.7 has one, so with OpenSSL 3 one without it isn't installed. 0.0.7 is the last release without one; it installs when you name it, `JHARNESS_VERSION=0.0.7`. Those before it have an installer of their own: `curl -fsSL https://github.com/canmogol/jharness.dev/releases/download/v0.0.6/install.sh | JHARNESS_VERSION=0.0.6 sh`. `--require-signature` (or `JHARNESS_SIGNATURE=require`) installs nothing without the signature, `--require-attestation` nothing without the attestation, and both can be given. The installer of 0.0.7 and earlier doesn't know `--require-signature`.
 
 The build attestation shows that this repository's release workflow built the archive, from the tag of the version it holds. `install.sh` checks it with the [GitHub CLI](https://cli.github.com) (`gh` 2.49 or later):
 
