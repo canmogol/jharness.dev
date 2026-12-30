@@ -53,7 +53,8 @@ export async function remote(): Promise<Result> {
   srv.bus.subscribe(event);
   const tmp = temp(), theirs = cloned(bare, join(tmp, "theirs")), ws = cloned(bare, srv.ws);
   sh(ws, "remote", "set-url", "origin", srv.url());
-  plants.plant(theirs, false);
+  // No denied links: here they would come with a pull, and what git says of that pull can't know them yet.
+  plants.plant(theirs, false, null);
   sh(theirs, "add", "-f", ".");
   sh(theirs, "commit", "-q", "-m", "more");
   sh(theirs, "push", "-q", "origin", "main");

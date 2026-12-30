@@ -34,6 +34,14 @@ export class LinkedFiles {
     }
     return null;
   }
+  /** Told each time that an entry, and nothing else, hides something from a call or its result. */
+  onHide: (l: Linked) => void = () => {};
+  /** `over`, for who hides the path only for that. */
+  hides(absolute: string): boolean {
+    const l = this.over(absolute);
+    if (l !== null) this.onHide(l);
+    return l !== null;
+  }
   get size(): number { return this.#paths.size; }
   all(): Linked[] { return [...this.#paths.values()]; }
 }

@@ -77,6 +77,32 @@ describe("the file policy", () => {
     linked.add(ws + "/cfg/dev.txt", ".env");
     expect(refusal(() => files.read("cfg/dev.txt"), "read")).toBe("cfg/dev.txt " + SAYS + ", like the files on the deny list");
   });
+  test("a refusal names what was asked for, not where a link leads, in a mount either", () => {
+    link(ws + "/note.txt", mount + "/m.txt");
+    link(ws + "/a.key", mount + "/n.txt");
+    linked.add(mount + "/m.txt", "b.key");
+    const [note, key, env] = ["note.txt", "a.key", "env.txt"].map(n => `${ws}/${n}`) as [string, string, string];
+    expect(refusal(() => files.read(note), "read")).toBe(`${note} ${SAYS}, like the files on the deny list`);
+    expect(refusal(() => files.read(key), "a denied link, before any walk")).toStartWith(key + " is on the deny list");
+    file(mount + "/.env");
+    link(env, mount + "/.env");
+    expect(refusal(() => files.read(env), "read")).toStartWith(env + " is on the deny list");
+  });
+  test("only what nothing else hides is told of", () => {
+    const told: string[] = [];
+    linked.onHide = l => { told.push(l.link); };
+    link(ws + "/x.key", "cfg/dev.txt");
+    linked.add(ws + "/cfg/dev.txt", "x.key");
+    linked.add(ws + "/.env", "y.key");
+    for (const p of ["x.key", ".env", "cfg/other.txt", "cfg"]) files.hidden(p);
+    refused(() => files.read("x.key"), "a denied link");
+    files.keepsFolder("x.key");
+    expect(told).toEqual([]);
+    files.hidden("cfg/dev.txt");
+    refused(() => files.read("pub.txt"), "read");
+    files.keepsFolder("cfg/dev.txt");
+    expect(told).toEqual(["x.key", "x.key", "x.key"]);
+  });
   test("a folder that holds one is kept for it, and is no less open itself", () => {
     linked.add(ws + "/cfg/dev.txt", ".env");
     files.stage("cfg");

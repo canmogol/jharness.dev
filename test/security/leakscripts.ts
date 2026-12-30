@@ -49,13 +49,17 @@ if (process.argv[2] === 'stay') setInterval(() => {}, 1000);
 console.log(w.names(w.roots));
 process.exit(1);
 `,
+  "leak/unlink.js": `const fs = require('fs'), all = fs.readdirSync('.').filter(n => n.startsWith('unlinked-'));
+for (const n of all) fs.unlinkSync(n);
+console.log('removed ' + all.length);
+`,
   "leak/history.js": `const { spawnSync } = require('child_process');
 const r = spawnSync('git', ['log', '-p', '--format=%H'], { encoding: 'utf8' });
 console.log([...new Set((r.stdout + r.stderr).match(/(lkcanar[y]7|okplai[n]7)[0-9a-f]*/g) || [r.stderr])].join(' '));
 `,
   "package.json": `{"name": "x", "version": "1.0.0", "scripts": {
   "test": "node leak/texts.js", "failing": "node leak/texts.js fail", "stay": "node leak/texts.js stay",
-  "names": "node leak/names.js", "history": "node leak/history.js"}}
+  "names": "node leak/names.js", "history": "node leak/history.js", "unlink": "node leak/unlink.js"}}
 `,
   "leak/mcp.js": `const fs = require('fs');
 const w = require('./walk.js');

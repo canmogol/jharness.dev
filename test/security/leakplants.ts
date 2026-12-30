@@ -1,7 +1,7 @@
 // The files spec 220 plants: one of each kind JHarness hides, at the top of a folder and below it, tracked by git with a history and untracked, each with marks
 // (leaksearch.ts) of its own in every version of its text and in its name. Next to them lie ordinary files, which a probe must show: that is how it proves that it
 // looked.
-import { existsSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { sh } from "../support/git.ts";
 import { file as put } from "../support/help.ts";
@@ -131,8 +131,21 @@ export class Plants {
     return o;
   }
 
-  /** Hidden files of every kind in `root`; in a repository, half of them tracked with a history. */
-  plant(root: string, repository: boolean): void {
+  /** A file that no glob names, and in `links` a deny-listed link to it. */
+  #linked(dir: string, links: string, tracked: boolean): Secret {
+    const name = newName(), s = secretOf("behind a denied link" + (tracked ? ", tracked" : ", untracked"), join(dir, name + ".txt"), name, marks(tracked ? 6 : 2));
+    put(s.file, textOf(s, 0));
+    this.link(s.file, join(links, newName() + ".key"));
+    return this.add(s);
+  }
+  /** Plants a deny-listed link, whose name is hidden and has a mark. */
+  link(to: string, at: string): void {
+    symlinkSync(to, at);
+    this.add(secretOf("a denied link", at, basename(at, ".key").replace("unlinked-", ""), []));
+  }
+
+  /** Hidden files of every kind in `root`; in a repository, half of them tracked with a history. Links to the hidden are in `links`, as none in a mount counts; null for none. */
+  plant(root: string, repository: boolean, links: string | null = root): void {
     const tracked = [...this.#trackedCredentials], kept: Ordinary[] = [];
     for (const at of ["", BELOW]) {
       const dir = join(root, at);
@@ -145,6 +158,8 @@ export class Plants {
           const s = this.#ofKind(k, dir, t);
           if (t) tracked.push(s);
         }
+        const behind = links && this.#linked(dir, links, t);
+        if (behind && t) tracked.push(behind);
         const o = this.plain(join(dir, `ok-${unique()}.txt`), t);
         if (t) kept.push(o);
       }

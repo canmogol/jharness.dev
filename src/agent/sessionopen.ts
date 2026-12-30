@@ -54,7 +54,7 @@ import { FunctionLibrary } from "./functionlibrary.ts";
 import { FunctionStore } from "./functionstore.ts";
 import { pluginAgent, toolsGate } from "./gates.ts";
 import { HookRunner } from "./hookrunner.ts";
-import { LinkWalk } from "./linkwalk.ts";
+import { LinkWalk, tellsOfLinks } from "./linkwalk.ts";
 import { memoryNotice } from "./memorynotice.ts";
 import { MountStore, tooWide } from "./mountstore.ts";
 import { Opening } from "./opening.ts";
@@ -271,6 +271,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
     return wide === null;
   });
   const files = new FilePolicy(ws, { mounts, deny, projectDeny, onSpent, home, linked: sandboxPolicy.linked });
+  files.linked.onHide = tellsOfLinks(workspace, notice);
   builds.useDenyList(files.denyList, files.linked);
   const search = makeSearch(ws, runner, settings.timeouts, files.denyList, () => files.mounts, { places: () => files.hiddenPlaces(),
     hidden: p => files.hidden(p) });
@@ -287,6 +288,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   }
   const plans = new PlanState(bus, permissions, prompter, agent?.mode != null);
   const checkpoints = new Checkpoints.Checkpoints(Checkpoints.rootFor(home, workspace, id), workspace, bus, origin), days = settings.files.checkpointDays;
+  checkpoints.hides = p => files.hiddenAt(p);
   // Before any are removed: what is told here is as new as today for the next line.
   const texts = KeptTexts.left(dirname(checkpoints.root), id, workspace, other => SessionLog.running(home, workspace, other));
   for (const { rel, path } of await opening.during(texts))

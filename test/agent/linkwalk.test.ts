@@ -9,7 +9,7 @@ import { repository, sh } from "../support/git.ts";
 import { cleanUp, file, temp } from "../support/help.ts";
 import { until } from "../support/until.ts";
 import { put, refusal } from "./help.ts";
-import { js, open, tries, type Opened, type Setup } from "./opened.ts";
+import { js, logged, open, tries, type Opened, type Setup } from "./opened.ts";
 
 afterEach(cleanUp);
 setDefaultTimeout(60_000);
@@ -198,6 +198,40 @@ describe("a session", () => {
     await links!.fresh();
     expect(await s.session.builds.run("nap", { op: "x" })).toMatchObject({ exitCode: 0 });
     expect(links!.stale).toBeTrue();
+  });
+  test("tells the user once which link hides a file, and once that it stays hidden without the link, and never the agent", async () => {
+    await using s = await session([tries(READ, READ, "api.listFiles()", "api.grep({pattern: 'S'})"), js(`${runs("unlink")}; 1`), tries(READ, READ), "Ended."], { before: linked });
+    await s.turn("go");
+    await until("the notices", () => s.of("session.log_notice").length > 1);
+    const notices = s.of("session.log_notice").map(b => b["notice"]);
+    expect(notices).toEqual(["config/dev.txt is hidden from the agent and from processes: the deny-listed link .env leads to it.",
+      "config/dev.txt is hidden from the agent and from processes: the deny-listed link .env led to it, and it stays hidden until you start JHarness again."
+        + " To keep it hidden, add config/dev.txt to files.deny."]);
+    expect(JSON.stringify(s.replay.requests)).not.toContain("deny-listed link");
+    expect(logged(s, "session.log_notice")).toHaveLength(2);
+  });
+  test("tells of five links one by one, and of the rest in one sentence", async () => {
+    const names = Array.from({ length: 9 }, (_, i) => `f${i}.txt`);
+    await using s = await session([js("JSON.parse(api.listFiles()).files.join()"), "Ended."], { before: p => {
+      for (const n of names) { file(join(p.root, n), "x"); symlinkSync(n, join(p.root, n + ".key")); }
+    } });
+    await s.turn("go");
+    expect(s.asked(1)).not.toMatch(/f\d\.txt/);
+    await until("the notices", () => s.of("session.log_notice").length > 5);
+    const notices = s.of("session.log_notice").map(b => String(b["notice"]));
+    expect([notices.length, notices.at(-1)]).toEqual([6, "More files are hidden from the agent and from processes, as deny-listed links lead to them."]);
+  });
+  test("/diff leaves out the text of a file that a link hides by now", async () => {
+    await using s = await session([js("api.writeFile('config/dev.txt', 'MORE SECRET\\n'); api.writeFile('plain.txt', 'x\\n')"), "Ended."]);
+    await s.turn("go");
+    expect(await s.loop.lastTurnDiff()).toContain("MORE SECRET");
+    linked(s);
+    s.loop.services.links!.changed();
+    await s.loop.services.links!.fresh();
+    const diff = await s.loop.lastTurnDiff();
+    expect(diff).toContain("config/dev.txt: hidden from the agent by now, no diff");
+    expect(diff).toContain("+x");
+    expect(diff).not.toContain("SECRET");
   });
   test("another one starts anew: with the link gone, the file is an ordinary one", async () => {
     const tmp = temp();

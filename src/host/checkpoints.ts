@@ -311,6 +311,9 @@ export class Checkpoints {
   readonly #oneFile = new Map<string, string>();
   readonly #disk = new DiskNames();
 
+  /** Whether a file is hidden by now, though it wasn't when its copy was saved (spec 254). */
+  hides: (file: string) => boolean = () => false;
+
   /** @param workspace the workspace the files are in: every read and write of them goes from here, without following a link */
   constructor(readonly root: string, private readonly workspace: string, private readonly bus: EventBus, private readonly origin: () => Origin) {}
 
@@ -948,6 +951,7 @@ export class Checkpoints {
   *#diffOf(e: Entry, gone: boolean): Generator<void, string | { none: string }> {
     if (e.tooLarge) return { none: "over 10 MB" };
     if (e.hidden) return { none: "on the deny list" };
+    if (this.hides(e.path)) return { none: "hidden from the agent by now" };
     let before: Buffer | null, after: Buffer | null;
     try { before = e.blob === null ? null : this.#copied(e); }
     catch { return { none: "its saved copy can't be read" }; }

@@ -31,8 +31,8 @@ export class DefinitionDeny {
   /** Whether a deny-listed link leads to it. One that leads to all definitions of a kind turns none off, as a glob that names their folder doesn't. */
   #isLinked(kind: Kind, path: string): boolean {
     if (this.#linked === null) return false;
-    const { files, workspace } = this.#linked, folder = P.resolve(workspace, ".jharness/" + kind), over = files.over(P.resolve(folder, path));
-    return over !== null && over.path !== folder && P.startsWith(over.path, folder);
+    const { files, workspace } = this.#linked, folder = P.resolve(workspace, ".jharness/" + kind), at = P.resolve(folder, path), over = files.over(at);
+    return over !== null && over.path !== folder && P.startsWith(over.path, folder) && files.hides(at);
   }
 
   /**
@@ -63,7 +63,7 @@ export class DefinitionDeny {
   file(scope: Scope, path: string, inWorkspace: string): boolean {
     const lists = scope === "project" && this.#projects ? [this.#users, this.#projects] : [this.#users];
     return lists.some(l => l.denied(path) || scope === "project" && l.denied(inWorkspace))
-      || scope === "project" && this.#linked !== null && this.#linked.files.over(P.resolve(this.#linked.workspace, inWorkspace)) !== null;
+      || scope === "project" && this.#linked !== null && this.#linked.files.hides(P.resolve(this.#linked.workspace, inWorkspace));
   }
 }
 const BUILT_IN = new DenyList([]), of = (settings: string): string => `is on the deny list (files.deny in ${settings}), so it doesn't load`;

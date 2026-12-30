@@ -157,17 +157,24 @@ export class FilePolicy {
   /** A path the agent may read: in the workspace or a mount, and not denied. */
   read(path: string): Target {
     checkLength(path);
+    // What a refusal names: never where a link leads.
+    const asGiven = path;
     let mount = this.#mountFor(path);
     if (!mount) {
       // Spec 082: mounts are kept as real paths; a path through a link (macOS's /var is /private/var) still finds its mount.
       const r = realForm(path);
       mount = r === null ? undefined : this.#mountFor(r);
-      if (mount) path = r!;
+      if (mount) {
+        // A deny-listed link in the workspace is refused for its own name, wherever it leads.
+        const given = this.#givenRelative(asGiven);
+        if (given !== null && this.denyList.deniedInWorkspace(given, this.buildFolder)) throw new PathError(asGiven + DENIED);
+        path = r!;
+      }
     }
     if (mount) {
       const real = mount.resolve(path), rel = mount.relative(real);
-      if (this.denyList.denied(rel)) throw new PathError(path + DENIED);
-      this.#guard(real, path, false);
+      if (this.denyList.denied(rel)) throw new PathError(asGiven + DENIED);
+      this.#guard(real, asGiven, false);
       return { path: real, display: real, relative: rel, mounted: true };
     }
     let real: string;
@@ -260,7 +267,7 @@ export class FilePolicy {
     if (this.#isLinked([...forms, RealPath.shorter(P.normalize(P.resolve(this.workspace.root, asGiven)))]))
       throw new PathError(asGiven + " is hidden from the agent and from every process, like the files on the deny list");
   }
-  #isLinked(forms: readonly string[]): boolean { return forms.some(f => this.linked.over(f) !== null); }
+  #isLinked(forms: readonly string[]): boolean { return forms.some(f => this.linked.hides(f)); }
 
   /** What `write` and `stage` share. */
   #change(path: string): Target {
@@ -343,12 +350,17 @@ export class FilePolicy {
       p = P.of(result);
       if (P.isAbsolute(p) && RealPath.shorter(p) !== p) result = p = RealPath.shorter(p);
       const forms = this.#formsOfResult(P.resolve(root, p));
-      if (this.#jharnessFolder(forms, false) !== null || this.#credential(forms, false) !== null || this.#isLinked(forms)) return true;
+      if (this.#jharnessFolder(forms, false) !== null || this.#credential(forms, false) !== null) return true;
+      // Last, as the user hears of what only a link hides.
+      return this.#deniedResult(result, p) || this.#isLinked(forms);
     } catch {
       // Not a path: hidden rather than shown unchecked.
       return true;
     }
-    const mount = this.#mountFor(result), n = P.normalize(p);
+  }
+  /** Whether the deny list hides a result path; `p` is the same as a path. */
+  #deniedResult(result: string, p: string): boolean {
+    const { root } = this.workspace, mount = this.#mountFor(result), n = P.normalize(p);
     if (mount) return this.denyList.denied(P.relativize(mount.root, n));
     // A workspace path in a build folder is hidden only as the OS sandbox's walk would hide it; an absolute one gets no
     // exemption, and is also asked relative to the workspace, so the globs that count from its top apply.

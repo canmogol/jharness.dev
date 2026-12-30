@@ -437,7 +437,7 @@ export class BuildOperations {
     if (rel === ".") return real;
     for (const part of rel.split("/")) if (Spelling.same(part, ".git") || Spelling.same(part, ".jharness")) no(`"${field}" can't be in ${part}/: ${value}`);
     if (this.#deny.denied(rel)) no(`"${field}" is on the deny list (files.deny): ${value}`);
-    if (this.#linked?.over(real)) no(`"${field}" is hidden from every process, like the files on the deny list: ${value}`);
+    if (this.#linked?.hides(real)) no(`"${field}" is hidden from every process, like the files on the deny list: ${value}`);
     return real;
   }
   /** The folders the tool may write besides the workspace and the temp folder (AC-08). */

@@ -1,10 +1,14 @@
 // Keeps the session's list of what deny-listed links lead to (security/linkedfiles.ts) as new as its answers need (spec 254). Walking the workspace takes about
 // 5 ms for 1,000 files, so it happens when something may have brought a link, and only once someone asks: a build that is followed by another costs none.
+import * as F from "../events/files.ts";
 import { Interrupted } from "../events/cancel.ts";
+import * as P from "../events/paths.ts";
+import * as RealPath from "../events/realpath.ts";
 import { inSlices } from "../events/slices.ts";
 import type { Links } from "../host/apiservices.ts";
 import type { Policy } from "../process/policy.ts";
 import { findLinks } from "../process/workspacehides.ts";
+import type { Linked } from "../security/linkedfiles.ts";
 
 /** A turn starts with a walk when the last one took less: the user may have made a link meanwhile. */
 const QUICK_MS = 500;
@@ -60,4 +64,31 @@ export class LinkWalk implements Links {
     this.#told = true;
     this.notice(`Not all of the workspace could be searched for links that files.deny names, so the agent may see a file that only such a link hides. Why: ${missed}`);
   }
+}
+
+/** So many files are told of one by one; a listing may leave out thousands. */
+const TOLD = 5;
+/**
+ * Tells the user what is hidden only because a deny-listed link leads to it, and which link that is, the first time it makes a difference: once for each link,
+ * and once more when that is gone. The agent isn't told: the text goes to the user's views and the log alone.
+ */
+export function tellsOfLinks(workspace: string, notice: (text: string) => void): (l: Linked) => void {
+  const told = new Set<string>();
+  return ({ path, link }) => {
+    if (told.size > TOLD) return;
+    const leads = leadsTo(P.resolve(workspace, link), path), key = `${leads} ${link}`;
+    if (told.has(key)) return;
+    told.add(key);
+    const inside = P.startsWith(path, workspace), shown = inside ? P.relativize(workspace, path) : path, hidden = `${shown} is hidden from the agent and from processes: the deny-listed link ${link}`;
+    // Not at once: it may be found out in the middle of an event.
+    setImmediate(notice, told.size > TOLD ? "More files are hidden from the agent and from processes, as deny-listed links lead to them."
+      : leads ? `${hidden} leads to it.`
+        : `${hidden} led to it, and it stays hidden until you start JHarness again.${inside ? ` To keep it hidden, add ${shown} to files.deny.` : ""}`);
+  };
+}
+/** Whether the link still leads there; for another link on its way, whether it is still there. */
+function leadsTo(link: string, path: string): boolean {
+  if (!F.isLink(link)) return false;
+  try { return F.isLink(path) || RealPath.of(link) === path; }
+  catch { return false; }
 }
