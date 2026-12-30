@@ -24,4 +24,4 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-21 · Rewritten for Bun: 
 - [x] T015 `update-check.sh` on the built program, in the `programs` job; guide, threat model row, test docs (AC-11, AC-14)
 
 ## After both
-- [ ] T016 A trial on `master` with the real secrets; then the user sets `REQUIRE_SIGNING` (AC-01, AC-02, AC-04, AC-12)
+- [x] T016 A trial on `master` with the real secrets; then the user sets `REQUIRE_SIGNING` (AC-01, AC-02, AC-04, AC-12)
