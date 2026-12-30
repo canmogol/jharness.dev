@@ -30,7 +30,7 @@ interface Credential { readonly shown: string; readonly key: string }
  */
 interface Asked { readonly until: number; readonly places: RealPath.Places; readonly folders: Map<string, string | null> }
 
-const DENIED = " is on the deny list (secrets, keys and .git internals are off limits)", CAN_BE_OPENED = "; only the user can open it, in ~/.jharness/protected-files";
+const DENIED = " is on the deny list (secrets, keys and .git internals are off limits)", CAN_BE_OPENED = "; only the user can open it, and JHarness tells them how";
 /** The most linked files that a search is told to pass over; its results are asked about one by one anyway. */
 const PASSED_OVER = 100;
 /** The path to compare by: any spelling of it gives the same one. */

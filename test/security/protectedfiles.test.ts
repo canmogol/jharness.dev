@@ -444,7 +444,7 @@ test("calls ask about the path as given and where it really is", () => {
   symlinkSync(".env", join(p.ws, ".env.sample"));
   symlinkSync("a/.env.example", join(p.ws, "pub.pem"));
   expect([can("a/.env.example"), can("a/.env.example", "write"), can("b/.env.template", "write"), can(join(p.ws, "a/.env.example"))]).toEqual(["yes", "yes", "yes", "yes"]);
-  for (const f of [".env.sample", "pub.pem"]) for (const how of ["read", "write"] as const) expect(can(f, how), f).toBe(`${f} is on the deny list (secrets, keys and .git internals are off limits); only the user can open it, in ~/.jharness/protected-files`);
+  for (const f of [".env.sample", "pub.pem"]) for (const how of ["read", "write"] as const) expect(can(f, how), f).toBe(`${f} is on the deny list (secrets, keys and .git internals are off limits); only the user can open it, and JHarness tells them how`);
   expect(can(".git/config")).toBe(".git/config is on the deny list (secrets, keys and .git internals are off limits)");
   expect([".env.sample", "a/.env.example", ".env"].map(f => files.hidden(f))).toEqual([true, false, true]);
 });

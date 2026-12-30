@@ -60,7 +60,7 @@ async function told(program: readonly string[], recording: string): Promise<stri
   const [text, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
   if (await p.exited !== 0) throw new Error(`${program[0]} ended with ${p.exitCode}: ${err}${text.slice(-1000)}`);
   // The words of D-318 in a refusal.
-  const plain = (s: string): string => s.replaceAll("; only the user can open it, in ~/.jharness/protected-files", "").replace(/(\\*")(durationMs|modified|secs|nanos|human)\1:("[^"]*"|\\"[^"]*\\"|\d+)/g, "$2:0").replace(/(\[[\w-]+) [0-9a-f]{7,40}\]/g, "$1 HASH]")
+  const plain = (s: string): string => s.replaceAll("; only the user can open it, and JHarness tells them how", "").replace(/(\\*")(durationMs|modified|secs|nanos|human)\1:("[^"]*"|\\"[^"]*\\"|\d+)/g, "$2:0").replace(/(\[[\w-]+) [0-9a-f]{7,40}\]/g, "$1 HASH]")
     // The original goes through a folder as the disk lists it, so which of the entries that keep `sub` it meets first, a hidden one or
     // not, is chance; the folders with one such entry tell whether a name is given.
     // Ours counts what is shown, and gives rg's words for a failure without its counts.

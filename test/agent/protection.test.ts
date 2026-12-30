@@ -58,7 +58,8 @@ test("whoever follows the words of a refusal opens that folder, or its part, in 
   expect(readFileSync(jh(s.home, "protected-files"), "utf8")).toBe(user);
   // The model gets none of it.
   expect(JSON.stringify(s.replay.requests)).not.toContain("To open that folder");
-});
+  // macOS looks at a program that was just built when it first starts, for seconds.
+}, 30_000);
 
 test("a line that protects each file in a folder by itself gets words of its own, which hold", async () => {
   const PATHS = ["app/secrets/a", "app/secrets/b", "app/secrets/k.pem", "app/secrets/in/x", "web/secrets/a", ".env"], user = SHIPPED_TEXT + "secrets/**\n",
@@ -90,7 +91,7 @@ test("an example file is open from the first start on, and .env is not", async (
   // Once for each line, and nothing for what nobody can open.
   expect(said).toEqual([".env", "*.key"].map(g => refusedFile(readFileSync(jh(s.home, "protected-files"), "utf8").split("\n").indexOf(g) + 1, s.root)));
   const sent = JSON.stringify(s.replay.requests);
-  expect(sent).toContain(".env is on the deny list (secrets, keys and .git internals are off limits); only the user can open it, in ~/.jharness/protected-files");
+  expect(sent).toContain(".env is on the deny list (secrets, keys and .git internals are off limits); only the user can open it, and JHarness tells them how");
   for (const x of ["was refused because", "line 1", "projects/" + projectFolder(s.root)]) expect(sent).not.toContain(x);
 });
 

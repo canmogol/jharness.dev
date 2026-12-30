@@ -77,7 +77,7 @@ const policies = [["ws", ["docs"], []], ["ws", ["docs"], ["vault", "/a/f.txt", "
 // Without the words of D-318 in a refusal.
 const tried = (f: () => string): string => {
   try { return f(); }
-  catch (e) { return e instanceof PathError ? "no: " + e.message.replace("; only the user can open it, in ~/.jharness/protected-files", "") : "error"; }
+  catch (e) { return e instanceof PathError ? "no: " + e.message.replace("; only the user can open it, and JHarness tells them how", "") : "error"; }
 };
 const show = (t: Target): string => `${t.path} ${t.display} ${t.relative} ${t.mounted}`, bit = (b: boolean): number => b ? 1 : 0;
 const answers: [string, string][] = [];
