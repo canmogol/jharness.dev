@@ -219,17 +219,24 @@ describe.if(LINUX)("a receipt", () => {
   });
   test("a start that is killed didn't happen, and one that nobody wants is left to whoever called it off", async () => {
     using r = new Receipt(), q = new Receipt();
-    // The first waits at the step before, for the end of an input that stays open: otherwise it may be past its receipt when the kill comes.
-    const killed = started(r, ["/bin/sleep", "60"], ["--file", "0", "/tmp/.held"], true), unwanted = started(q, ["/bin/sleep", "60"]);
-    await Bun.sleep(100);
-    expect(r.state).toBe("waiting");
-    await killed.killTree(true);
-    expect(await killed.notStarted(r, yes)).toBe("bubblewrap ended");
-    expect(await unwanted.notStarted(q, () => false)).toBeNull();
-    expect(unwanted.alive).toBeTrue();
-    await unwanted.killTree(true);
-    await killed.stdin!.end();
-    for (const c of [killed, unwanted]) c.drop();
+    // Both wait at the step before, for the end of an input that stays open: otherwise they may be past their receipts when they are killed or asked.
+    const held = (x: Receipt): Child => started(x, ["/bin/sleep", "60"], ["--file", "0", "/tmp/.held"], true), killed = held(r), unwanted = held(q);
+    let asked = 0;
+    try {
+      await Bun.sleep(100);
+      expect([r.state, q.state]).toEqual(["waiting", "waiting"]);
+      await killed.killTree(true);
+      expect(await killed.notStarted(r, yes)).toBe("bubblewrap ended");
+      expect(await unwanted.notStarted(q, () => { asked++; return false; })).toBeNull();
+      expect(asked).toBe(1);
+      expect(unwanted.alive).toBeTrue();
+    } finally {
+      for (const c of [killed, unwanted]) {
+        await c.killTree(true);
+        await c.stdin!.end();
+        c.drop();
+      }
+    }
   });
   test("is too late when nobody takes it", async () => {
     using r = new Receipt();
