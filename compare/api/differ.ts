@@ -7,6 +7,8 @@ const same = (s: string): string => s
   // Half a surrogate pair is an escape in our answers, as they go through a pipe.
   .replace(/\\*u[dD][89a-fA-F][0-9a-fA-F]{2}|\p{Surrogate}/gu, "HALF")
   .replace(/\.jh-[0-9a-f]{16}\.tmp/g, ".jh-X.tmp")
+  // Only the port's event says of a moved file where it came from, and whether its text changed too (spec 260).
+  .replace(/^(! .* file\.changed \{.*),"movedFrom":"(?:[^"\\]|\\.)*"(?:,"edited":true)?\}$/, "$1}")
   // An undo that leaves a swapped file's text in no file says so.
   .replace(/ What [^\n"]*? had before is only in (its saved copy|their saved copies) until then\./g, "")
   // A search that failed after rg had printed something says so in a sentence, as what it printed may be a hidden file's.

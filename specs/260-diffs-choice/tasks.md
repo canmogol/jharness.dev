@@ -9,3 +9,4 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-30
 - [x] T005 `/diffs`, Tab, `/help` (AC-06)
 - [x] T006 Guide, roadmap, decisions' question row (AC-09)
 - [x] T007 Planted faults, code checks, the whole suite
+- [x] T008 From the review: what a question showed, a project's setting, `edited`, a true `movedFrom`, `compare/api` (AC-08, AC-10, AC-11, AC-12)

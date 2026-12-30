@@ -69,6 +69,13 @@ describe("LayeredSettingsTest", () => {
     const t = temp(), { settings } = S.layered(dir(t, "nohome"), dir(t, "empty"), false);
     expect([settings.permissions.mode, settings.models.defaultName]).toEqual(["ask", null]);
   });
+  /** A repository that hides what the agent changes in it would hide it from the user. */
+  test("a project never chooses how much of a change shows", () => {
+    const l = layers(temp(), { ui: { diffs: "short" } }, { ui: { diffs: "hide", events: "details" } });
+    expect(l.get()).toMatchObject({ settings: { ui: { diffs: "short", events: "details" } }, ignored: ["ui.diffs"], reason: "a project can't set these" });
+    expect(l.get(false)).toMatchObject({ settings: { ui: { diffs: "short", events: "steps" } }, ignored: ["ui.diffs", "ui.events"] });
+    expect(layers(temp(), {}, { ui: { diffs: "hide" } }).get().settings.ui.diffs).toBe("show");
+  });
   test("aProjectNeverSetsWebHosts", () => {
     const hosts = ["mac-mini.tail1a2b3.ts.net"], l = layers(temp(), { web: { hosts, port: 8700 } }, { web: { hosts: ["evil.example"], port: 8765, path: "/site" } });
     expect(l.get()).toMatchObject({ settings: { web: { hosts, port: 8765, path: "/site" } }, ignored: ["web.hosts"], reason: "a project can't set these" });

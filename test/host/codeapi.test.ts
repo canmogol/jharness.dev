@@ -372,11 +372,34 @@ describe("HostApiCodeTest", () => {
     expect(q.detail).toMatchObject({ moves: [{ from: "Widget.fake", to: "Gadget.fake" }],
       diff: expect.stringContaining("renamed Widget.fake to Gadget.fake") });
     expect(k.of("file.changed").find(e => e["deleted"])).toEqual({ path: "Widget.fake", diff: "", deleted: true, movedTo: "Gadget.fake" });
-    expect(k.of("file.changed").map(e => [e["path"], e["movedFrom"]])).toEqual(expect.arrayContaining([["Gadget.fake", "Widget.fake"], ["made.fake", undefined]]));
+    expect(k.of("file.changed").filter(e => !e["deleted"]).map(e => [e["path"], e["movedFrom"], e["edited"]]).sort())
+      .toEqual([["Gadget.fake", "Widget.fake", true], ["made.fake", undefined, undefined]]);
     const undo = await k.checkpoints.restore(0, false);
     expect(undo.done, message(undo)).toBe(true);
     expect([k.read("Widget.fake"), mode(w), existsSync(k.fx.path("Gadget.fake")), existsSync(k.fx.path("made.fake"))]).toEqual(["def Widget\n", "700", false,
       false]);
+  });
+  /** Spec 260: what an event says of a move is so: not when the server makes the old name anew, or moves the file back. */
+  test("anEventSaysMovedOnlyOfAFileThatMoved", async () => {
+    const widget = "{root}Widget.fake", made = [{ kind: "create", uri: widget }, { textDocument: { uri: widget, version: null },
+      edits: [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } }, newText: "def Widget\n" }] }];
+    for (const extra of [made, [{ kind: "rename", oldUri: "{root}Gadget.fake", newUri: widget }]]) {
+      const k = await Kit.start({ args: ["--rename-files"] });
+      k.write("Widget.fake", "def Widget\n");
+      k.fx.write("extra.json", JSON.stringify(extra));
+      await k.ok(k.bySymbol("Widget.fake", "Widget", "Gadget"));
+      expect(k.of("file.changed").length).toBeGreaterThan(0);
+      for (const e of k.of("file.changed")) expect(e).not.toContainAnyKeys(["movedFrom", "movedTo", "edited"]);
+    }
+  });
+  test("anEventSaysEditedOnlyOfATextThatChanged", async () => {
+    const k = await Kit.start({ args: ["--rename-files"] });
+    k.write("Widget.fake", "def Widget\n");
+    k.write("other.fake", "fine\n");
+    k.fx.write("extra.json", JSON.stringify([{ kind: "rename", oldUri: "{root}other.fake", newUri: "{root}new.fake" }]));
+    await k.ok(k.bySymbol("Widget.fake", "Widget", "Gadget"));
+    expect(k.of("file.changed").filter(e => !e["deleted"]).map(e => [e["path"], e["movedFrom"], e["edited"]]).sort())
+      .toEqual([["Gadget.fake", "Widget.fake", true], ["new.fake", "other.fake", undefined]]);
   });
   /** AC-01, AC-06: organize imports with nothing to change asks nothing; a few more bad requests fail before the gate. */
   test("nothingToChangeAndMoreBadRequests", async () => {

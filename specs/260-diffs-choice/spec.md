@@ -24,7 +24,7 @@ Each changed file prints its whole diff, at every `/events` level. In auto mode 
 | `short` | One line |
 | `hide` | Nothing |
 
-- **Choosing.** `/diffs WORD` for the session; `"ui": {"diffs": "short"}` in the settings for the start. The command doesn't write the settings file. `/diffs` alone says what is chosen and what the other words do; another word gets the usage; Tab offers the three. It works during a turn, from the next change on.
+- **Choosing.** `/diffs WORD` for the session; `"ui": {"diffs": "short"}` in the settings for the start. The command doesn't write the settings file. A project's settings can't choose it, trusted or not: the key is ignored with the usual notice, as a repository could keep from the user what the agent changes in it. `/diffs` alone says what is chosen and what the other words do; another word gets the usage; Tab offers the three. It works during a turn, from the next change on.
 - **Independent of `/events`:** each choice holds at each level. `/events all` still prints each event with all its fields, and so a change's diff inside its `file.changed` line.
 - **Where:** the main view, and `/follow` of one subagent and of all.
 
@@ -33,7 +33,7 @@ Each changed file prints its whole diff, at every `/events` level. In auto mode 
 | A new file | `▸ created src/app.ts (+12 −0)` |
 | A changed one | `▸ edited src/app.ts (+12 −3)` |
 | A removed one | `▸ deleted src/app.ts (+0 −12)` |
-| A moved one | `▸ moved src/a.ts to src/b.ts`, once. No counts: the event's diff has the whole file as new |
+| A moved one | `▸ moved src/a.ts to src/b.ts`, once. No counts: the event's diff has the whole file as new. `▸ moved a.ts to b.ts, with edits` when a language server's rename changed its text too |
 | No text diff (a deleted binary or too large file), or an empty file | The same line without counts |
 | Nothing: a file written with the text that it had | No line, as `show` prints nothing |
 | A diff that was cut at its 200 lines | An edit says so: `(+150 −40, 340 more diff lines)`. A new or removed file has its full count |
@@ -41,8 +41,9 @@ Each changed file prints its whole diff, at every `/events` level. In auto mode 
 
 - The line is cut to the window. A name that is too long loses its start, so that the file's own name and the counts stay.
 - **A question about an edit** shows the full diff at every choice. After it, `show` prints nothing twice, as before; `short` still prints its line, which says that it was done.
+- **What a question showed** stands for the change that its call makes, by the same agent. Once the answer is no, or the call ends without its change, it is forgotten. Until now the next change of that file printed no diff, though nobody had been asked about it.
 - **What isn't a diff stays** at every choice: refusals, failures, deleted folders, what `/diff`, `/undo` and `/rewind` print, and what a language server's edit left out.
-- **The event** `file.changed` of a move's new name gets an optional field `movedFrom`, the counterpart of `movedTo`: the terminal can't say "moved" without it. A move that stopped half way, with both files there, doesn't have it.
+- **The event** `file.changed` of a move's new name gets an optional field `movedFrom`, the counterpart of `movedTo`: the terminal can't say "moved" without it. A move that stopped half way, with both files there, doesn't have it, nor does a file whose old name the same edit made again. With it `edited: true` says that the text changed too.
 
 ## Acceptance criteria
 
@@ -57,6 +58,9 @@ Each changed file prints its whole diff, at every `/events` level. In auto mode 
 | AC-07 | The line stays one line, no wider than the window, and what a name holds is escaped |
 | AC-08 | `file.changed` of a move that was completed has `movedFrom`, from `api.moveFile` and from `api.code` |
 | AC-09 | The guide says all this |
+| AC-10 | After a question that was answered with no, or whose call failed, the next change of that file shows its diff at `show`, in the main view and in `/follow` |
+| AC-11 | `ui.diffs` in a project's settings is ignored, with the notice |
+| AC-12 | A file that was renamed and edited says both |
 
 ## Out of scope
 
@@ -65,3 +69,5 @@ Each changed file prints its whole diff, at every `/events` level. In auto mode 
 ## Limits
 
 - A file that isn't UTF-8 text, or is too large to read for a diff, and is then overwritten with text counts as created, as its diff's head says.
+- A file without a text diff whose move stops half way gives no line at `short`; the error of the call tells it.
+- A language server's edit that moves a file away and back with changes prints it as created, as the event's diff has the whole file as new, before this spec too.

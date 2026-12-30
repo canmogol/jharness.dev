@@ -22,7 +22,9 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-30
 | The line | `src/cli/changeline.ts`, new: from the event's body and the room, plain text |
 | When it prints | `file.changed` in `src/cli/eventprinter.ts`, the one place that prints diffs of events |
 | `/diffs` | `src/cli/commands.ts`, `completion.ts`, `helptext.ts` |
-| `movedFrom` | `src/host/api/files.ts` (`move`), `src/host/api/code.ts` (`writePlan`), `contracts/events/events.schema.json` |
+| Whose question showed what | `src/cli/prompter.ts`: `showed`, `forget`; forgotten at the agent's `api.call`, which ends each call, a refused one too |
+| Only the user's | `USER_ONLY` in `src/config/settings.ts` |
+| `movedFrom`, `edited` | `src/host/api/files.ts` (`move`), `src/host/api/code.ts` (`writePlan`), `contracts/events/events.schema.json` |
 
 ## What could go wrong
 
@@ -30,5 +32,5 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-30
 | --- | --- |
 | A line of the file looks like a diff's head (`--- /dev/null`, `@@ …`), and the line says something false | Only the first three lines are read as head and hunk; after them only a line's sign counts |
 | A path with a line end or an escape sequence | The path comes from the event, not from the diff, and is escaped |
-| A question's diff was shown while `hide` was chosen, and a later change of the same file at `show` isn't printed | What the question showed is forgotten at the change at each choice |
-| A trusted project sets `hide`, and the user sees no changes in auto mode | As it can set `events` today. The setting is the project's only once it is trusted; questions, `/diff` and the log keep everything |
+| A question's diff was shown while `hide` was chosen, and a later change of the same file at `show` isn't printed | What the question showed is forgotten when its call ends, at each choice |
+| A trusted project sets `hide`, and the user sees no changes in auto mode | A project's `ui.diffs` is ignored |

@@ -22,7 +22,8 @@ export function changeLine(b: Fields, who: string, columns: number, g: Grouping)
   const diff = asText(b["diff"]).replace(/\n$/, "").split("\n"), from = asText(b["movedFrom"]), path = asText(b["path"]), gone = asBool(b["deleted"]);
   if (asText(b["movedTo"]) !== "" || !gone && from === "" && diff[0] === "") return null;
   const made = diff[0] === "--- /dev/null", what = from !== "" ? "moved" : gone ? "deleted" : made ? "created" : "edited",
-    name = escape(from === "" ? path : `${from} to ${path}`), head = `▸ ${escape(who)}${what} `, tail = from === "" ? counts(diff, gone || made) : "";
+    name = escape(from === "" ? path : `${from} to ${path}`), head = `▸ ${escape(who)}${what} `,
+    tail = from === "" ? counts(diff, gone || made) : asBool(b["edited"]) ? ", with edits" : "";
   if (columns <= 1) return head + name + tail;
   const room = columns - 1 - width(head + tail, g), over = width(name, g) - room;
   // One column for the …, and one as a character two columns wide may stay whole at the cut.

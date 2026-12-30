@@ -108,6 +108,8 @@ export class EventPrinter {
 
   onEvent(e: Event): void {
     const { tui } = this, { screen } = tui, { type, agent, body: b } = e;
+    // Each call ends with this, after its changes, whether it made them or not.
+    if (type === "api.call") tui.prompter.forget(agent);
     screen.statusLine?.onEvent(e);
     screen.follow(e);
     if (screen.plugins?.onEvent(e)) screen.statusLine?.request();
@@ -241,12 +243,11 @@ export class EventPrinter {
         break;
       case "folder.deleted": step(`▸ ${who}deleted folder ${text("path")}/ (${count(asInt(b["files"]), "file")})`); break;
       case "file.changed": {
-        const diff = text("diff"), asked = tui.prompter.shownPath === text("path");
-        if (asked) tui.prompter.shownPath = null;
+        const diff = text("diff");
         if (tui.diffs === "short") {
           const l = changeLine(b, who, tui.terminal.columns, tui.terminal.grouping);
           if (l !== null) say(s.step(l));
-        } else if (tui.diffs === "show" && !asked && diff !== "") { gap(); tui.raw(s.diff(diff)); }
+        } else if (tui.diffs === "show" && diff !== "" && !tui.prompter.showed(agent, text("path"))) { gap(); tui.raw(s.diff(diff)); }
         break;
       }
       case "lsp.diagnostics": dim(`▸ ${who}${lspLine(b)}`); break;
@@ -398,8 +399,6 @@ export class EventPrinter {
       // The user's own /close says what it did; others are in the log (spec 148).
       case "subagent.closed": return;
       case "git.credentials_needed": tui.line(s.error(tui.wrap(safe(`▸ ${who}${asText(b["notice"])}`)))); return;
-      // Its question showed this diff already; the main view's next change of that file prints again.
-      case "file.changed": if (tui.prompter.shownPath === asText(b["path"])) tui.prompter.shownPath = null; break;
     }
     this.#beside(e, null);
   }

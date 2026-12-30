@@ -5239,7 +5239,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q295 | On Linux, are `.ENV`, `Server.KEY` or a folder `Vault` hidden when the list says `.env`, `*.key`, `vault`? | Yes, as on macOS, at the price that a source folder `Secrets/` is hidden too when the list says `secrets` | The user, 2026-12-26, spec 256 | D-317 |
 | Q296 | May the signed `jharness` carry the microphone entitlement on macOS, without which dictation in a signed program would record silence? | Yes, `jharness` alone; the engine, which runs the agent's code, never | The user, 2026-12-30, spec 218 | D-253 |
 | Q297 | What does `/reviewer off` silence, for how long, and who can type it? | The model's scores only: the rule checks still ask. For this session; the settings file isn't touched. Only the user, in the terminal | The user, 2026-12-30, spec 257 | D-031, D-110 |
-| Q299 | How can the user hide the diffs of changed files, which show at every `/events` level? | `/diffs show\|short\|hide` and `ui.diffs`: the diff (default), one line, or nothing, whatever `/events` says. A question about an edit always shows the full diff; `/diff` and the session log keep everything | The user, 2026-12-30, spec 260 | D-147, D-212 |
+| Q299 | How can the user hide the diffs of changed files, which show at every `/events` level? | `/diffs show\|short\|hide` and `ui.diffs`: the diff (default), one line, or nothing, whatever `/events` says. A question about an edit always shows the full diff; `/diff` and the session log keep everything. A project's settings can't choose it | The user, 2026-12-30, spec 260 | D-147, D-212 |
 
 ---
 

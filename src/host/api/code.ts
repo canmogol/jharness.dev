@@ -290,9 +290,12 @@ async function writePlan(c: Call, e: Edit, all: readonly Checked[]): Promise<voi
   // Each of these texts is under its new name by now.
   for (const k of kept.values()) drop(k);
   await checkpoints?.moved(c.turn, moves(all));
-  for (const f of written(all))
+  for (const f of written(all)) {
+    // It moved only when its old name is gone: the server may have made that anew, or moved the file back.
+    const old = all.find(o => o.path === f.movedFrom && o.after === null);
     c.publish("file.changed", { path: f.rel, diff: await Diffs.unified(f.rel, f.movedFrom !== null ? null : f.before, f.after),
-      ...f.movedFromRel !== null && { movedFrom: f.movedFromRel } });
+      ...old && { movedFrom: old.rel, ...old.before !== f.after && { edited: true } } });
+  }
   for (const f of all) if (f.after === null) {
     const to = all.find(o => o.movedFrom === f.path)?.rel;
     c.publish("file.changed", { path: f.rel, diff: "", deleted: true, ...to !== undefined && { movedTo: to } });

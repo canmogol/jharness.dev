@@ -28,6 +28,7 @@ describe("the line of short", () => {
     expect(await line("a.txt", "one\ntwo\nthree\n", "one\n2\nthree\nfour\n")).toBe("▸ edited a.txt (+2 −1)");
     expect(await line("a.txt", "one\ntwo\n", null)).toBe("▸ deleted a.txt (+0 −2)");
     expect(await line("b.txt", null, "one\n", { movedFrom: "a.txt" })).toBe("▸ moved a.txt to b.txt");
+    expect(await line("b.txt", null, "two\n", { movedFrom: "a.txt", edited: true })).toBe("▸ moved a.txt to b.txt, with edits");
     expect(changeLine({ path: "a.txt", diff: "", deleted: true, movedTo: "b.txt" }, "", 0, null), "its new name said so").toBeNull();
     expect(changeLine(EDIT, "[sub-1] ", 0, null)).toBe("▸ [sub-1] edited a.txt (+1 −1)");
   });
@@ -54,7 +55,7 @@ describe("the line of short", () => {
     expect(changeLine({ ...EDIT, path: long }, "", 40, null)).toBe("▸ edited …eep/deep/deep/app.ts (+1 −1)");
     expect(changeLine({ ...EDIT, path: "漢字/".repeat(40) + "名.ts" }, "", 40, null), "by columns").toMatch(/^▸ edited ….*漢字\/名\.ts \(\+1 −1\)$/);
     for (const path of [long, "漢字/".repeat(40) + "名.ts", "\x1b[31mred\n".repeat(20) + "x"]) for (let columns = 2; columns < 150; columns++)
-      for (const b of [{ ...EDIT, path }, { path, diff: "", movedFrom: path }]) {
+      for (const b of [{ ...EDIT, path }, { path, diff: "", movedFrom: path }, { path, diff: "", movedFrom: path, edited: true }]) {
         const l = changeLine(b, "[sub-1] ", columns, null)!;
         expect(l).not.toMatch(/[\x00-\x1f]/);
         expect(width(l, null), l).toBeLessThan(columns);
@@ -132,6 +133,29 @@ describe("in a session", () => {
       const sc = await new Ui({ input: `/diffs ${diffs}\ngo\ny\n/diffs show\n/mode accept-edits\ngo on\n/exit\n` }).run({ replies: [WRITE, "One.", MORE, "Two."] });
       expect(sc.slice(sc.indexOf("One.")), diffs).toContain("-x\n+y\n");
     }
+  });
+  // A question's diff stands for the change that the call then makes, and for no other: what nobody was asked about shows.
+  for (const [how, answer] of [["was answered with no", "n"], ["was approved, but failed", "y"]] as const) for (const view of ["main", "/follow all", "/follow sub-1"])
+    test(`a change after one that ${how} shows its diff (${view})`, async () => {
+      // The text is there twice, so the edit fails once it is allowed.
+      const code = js(`try { api.editFile('a.txt', 'x', 'y') } catch (e) {}\n${runsUntilLetGo()}\napi.writeFile('a.txt', 'unasked\\n')`), main = view === "main";
+      const u: Ui = new Ui({ keys: [...view === "/follow all" ? ["/follow all\r", (): boolean => u.plain.includes("Following all")] : [], "go\r",
+        () => u.plain.includes("Allow editFile"), () => !u.tui.prompter.idle && u.tui.reader.reading, `${answer}\r`,
+        () => u.opened.events.some(e => e.type === "api.call" && e.body["api"] === "editFile"),
+        () => { if (view === "/follow sub-1") u.tui.followOnly("sub-1"); u.session.switchMode("accept-edits", "user"); return lets(u)(); },
+        () => u.plain.includes("All done."), "/exit\r"] });
+      await u.run({ replies: [...main ? [] : [js("api.spawnAgent('one')")], code, ...main ? [] : ["Sub done."], "All done."],
+        before: ({ root }) => file(join(root, "a.txt"), "x x\n") });
+      expect(u.plain, "the question's").toContain("+y x");
+      expect(u.plain).toContain("+unasked");
+    });
+  test("a question's diff stands for its own agent's change only", async () => {
+    const u = new Ui({ input: "go\ny\n/exit\n" }), other: Fields = { path: "a.txt", diff: "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-x\n+from another\n" };
+    await u.run({ replies: [WRITE, "Done."] }, { before: o => { o.session.bus.subscribe(e => {
+      if (e.type === "permission.decided") { u.tui.following = "all"; u.event("sub-7", "file.changed", other); }
+    }); } });
+    expect(u.screen).toContain("+from another");
+    expect(times(u.screen, "+x\n"), "its own shows once").toBe(1);
   });
   test("/diffs works during a turn", async () => {
     const code = `api.writeFile('a.txt', 'x\\n');\n${runsUntilLetGo()}\napi.writeFile('b.txt', 'z\\n')`;
