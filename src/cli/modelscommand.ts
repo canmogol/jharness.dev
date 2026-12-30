@@ -3,15 +3,13 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { generalRules } from "../agent/sessionnetwork.ts";
 import { ConfigError } from "../config/check.ts";
-import { EventBus, main as ofMain, newSessionId } from "../events/bus.ts";
+import { main as ofMain } from "../events/bus.ts";
 import { firstLine } from "../agent/javatext.ts";
 import { strip } from "../events/paths.ts";
-import { SessionLog } from "../events/sessionlog.ts";
-import { EgressProxy } from "../net/egressproxy.ts";
-import { client, stopProxy, useProxy } from "../net/httpclient.ts";
 import { folderOf, missingRules, MODELS, ModelStore, sizeText, WHISPER_BASE_EN, type LocalModel } from "../net/modelstore.ts";
 import { empty, load, type RulesFile } from "../net/networkrules.ts";
 import { add } from "../net/ruleseditor.ts";
+import { logged, throughProxy } from "./ownlog.ts";
 import { Progress } from "./progress.ts";
 import { say, type Run, type Subcommand } from "./subcommand.ts";
 import { textTable } from "./table.ts";
@@ -31,16 +29,6 @@ export const models: Run = async c => {
   if (m === undefined) { say(err, `jharness models: no model ${name as string} (known: ${MODELS.map(x => x.name).join(", ")})`); return 2; }
   return action === "remove" ? remove(c, store, m) : pull(c, store, url === undefined ? m : { ...m, url: url as string });
 };
-
-/** Runs `work` with a log of its own in the models folder. */
-async function logged<T>(home: string, folder: string, work: (bus: EventBus) => T | Promise<T>): Promise<T> {
-  const id = newSessionId(), bus = new EventBus(id), log = SessionLog.open(home, folder, id);
-  try {
-    bus.subscribe(log.accept);
-    bus.publish(ofMain(0), "session.started", { workspace: folder });
-    return await work(bus);
-  } finally { log.close(); }
-}
 
 async function pull({ given, options, home, out, err, ask, ended }: Subcommand, store: ModelStore, m: LocalModel): Promise<number> {
   const no = (why: string): number => { say(err, "jharness models: " + why); return 2; }, path = store.path(m), rules = generalRules(home), origin = ofMain(0);
@@ -62,15 +50,8 @@ async function pull({ given, options, home, out, err, ask, ended }: Subcommand, 
     await logged(home, store.folder, async bus => {
       for (const host of missing) bus.publish(origin, "network.rule_added", { file: rules, line: add(rules, "allow", host), reason: "jharness models pull "
         + m.name });
-      const proxy = await EgressProxy.start({ rules: () => ({ general: load(rules), project: empty(rules), trusted: false }), prompter: null, bus, origin: () =>
-        origin, projectRules: rules });
-      try {
-        useProxy(proxy.address, proxy.credentials);
-        await store.pull(m, client(), bus, origin, n => progress.update(n), signal);
-      } finally {
-        stopProxy(proxy.address);
-        await proxy.close();
-      }
+      await throughProxy({ rules: () => ({ general: load(rules), project: empty(rules), trusted: false }), projectRules: rules, bus }, client =>
+        store.pull(m, client, bus, origin, n => progress.update(n), signal));
     });
     progress.done();
     say(out, `Downloaded ${m.name} to ${path}.`, m.name === WHISPER_BASE_EN.name

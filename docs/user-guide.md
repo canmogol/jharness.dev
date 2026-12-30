@@ -30,13 +30,23 @@ On Linux (x86-64, ARM64) or an Apple silicon Mac:
 curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh
 ```
 
-It downloads the newest release for your system, checks its SHA-256 against the release's `SHA256SUMS`, checks its build attestation, and puts `jharness` and `jharness-engine` in `~/.local/bin`, with no sudo; keep them together: `jharness` alone can't run the agent's code, and says so at the start. `JHARNESS_VERSION=0.0.7` picks a version, and `JHARNESS_INSTALL_DIR` another folder. The license, the third-party notices and their license texts go to `~/.local/share/doc/jharness` (`share/doc/jharness` beside the install folder, or `JHARNESS_DOC_DIR`). If that folder can't be written, the install still finishes and warns; the files are in the release archive too, with a bill of materials, `sbom.cdx.json`.
+It downloads the newest release for your system, checks it, and puts `jharness` and `jharness-engine` in `~/.local/bin`, with no sudo; keep them together: `jharness` alone can't run the agent's code, and says so at the start. `JHARNESS_VERSION=0.0.7` picks a version, and `JHARNESS_INSTALL_DIR` another folder. The license, the third-party notices and their license texts go to `~/.local/share/doc/jharness` (`share/doc/jharness` beside the install folder, or `JHARNESS_DOC_DIR`). If that folder can't be written, the install still finishes and warns; the files are in the release archive too, with a bill of materials, `sbom.cdx.json`.
 
 **This guide describes the version after 0.0.7.** 0.0.7 and earlier have a third program, `jharness-model-helper`, for the local reviewer. An update removes it when its checksum is that of one we released, and says so; any other file of that name stays, and nothing uses it. The guide of the released version is [at its tag](https://github.com/canmogol/jharness.dev/blob/v0.0.7/docs/user-guide.md).
 
 **From 0.0.6 or earlier,** which were Java programs, the same command updates in place. Your settings, tools and sessions in `~/.jharness` stay as they are; [what differs](../product/differences.md) is listed.
 
-The checksums come from the same release, so they only show the download is whole. The build attestation shows that this repository's release workflow built the archive, from the tag of the version it holds. `install.sh` checks it with the [GitHub CLI](https://cli.github.com) (`gh` 2.49 or later):
+`install.sh` checks three things before it installs, and installs nothing when one of them is wrong:
+
+| What | What it shows | When |
+| --- | --- | --- |
+| The SHA-256 in the release's `SHA256SUMS` | That the download is whole: both come from the same release | Always |
+| The signature over `release.json`, which names each archive's SHA-256 (releases after 0.0.7) | That the holder of JHarness's [release key](releasing.md#the-release-keys) made this release | With OpenSSL 3.0 or later. macOS's own `openssl` can't; one from Homebrew can, when it comes first on your `PATH` |
+| The build attestation | That this repository's release workflow built the archive | With `gh`, see below |
+
+What couldn't be checked it says, and goes on. `--require-signature` (or `JHARNESS_SIGNATURE=require`) installs nothing without the signature, `--require-attestation` nothing without the attestation, and both can be given. The installer of 0.0.7 and earlier doesn't know `--require-signature`.
+
+The build attestation shows that this repository's release workflow built the archive, from the tag of the version it holds. `install.sh` checks it with the [GitHub CLI](https://cli.github.com) (`gh` 2.49 or later):
 
 | `gh` | What `install.sh` does |
 | --- | --- |
@@ -54,7 +64,33 @@ With Homebrew:
 brew install canmogol/jharness/jharness
 ```
 
-Homebrew checks the archive against the SHA-256 in the formula, but a changed tap would change both. To check the attestation of what Homebrew downloaded: `gh attestation verify "$(brew --cache jharness)" --repo canmogol/jharness.dev --signer-workflow canmogol/jharness.dev/.github/workflows/release.yml`. Any release file can be checked the same way. macOS binaries aren't signed or notarized yet.
+Homebrew checks the archive against the SHA-256 in the formula, but a changed tap would change both. To check the attestation of what Homebrew downloaded: `gh attestation verify "$(brew --cache jharness)" --repo canmogol/jharness.dev --signer-workflow canmogol/jharness.dev/.github/workflows/release.yml`. Any release file can be checked the same way; [releasing.md](releasing.md#checking-a-download) says how to check the signature by hand.
+
+**An archive from a browser, on a Mac.** After 0.0.7 the programs are signed with a Developer ID and notarized by Apple, so they start without a warning; the first start needs the network, as macOS asks Apple about them. An archive of 0.0.7 or earlier needs `xattr -d com.apple.quarantine jharness jharness-engine` in its unpacked folder. Installs with `install.sh`, `jharness update` or Homebrew don't need that.
+
+### Updating
+
+```bash
+jharness update
+```
+
+It looks for the newest release and installs it where this `jharness` lies, only when you run it. 0.0.7 and earlier don't have the command: run the installer once more there.
+
+| Command | What it does |
+| --- | --- |
+| `jharness update` | Installs the newest release, if it is newer than yours |
+| `jharness update --check` | Only says whether there is a newer one |
+| `jharness update --version 0.0.8` | Installs that release, an older one too |
+| `jharness update --rollback` | Puts back what the last update replaced; once more goes forth again. Needs no network |
+| `jharness update --keys` | Prints the IDs of the keys that releases are checked with |
+
+- **What is checked.** Each release has a file, `release.json`, with its version and the SHA-256 and size of its archives, and a signature over that file. `jharness` has the two public [release keys](releasing.md#the-release-keys) built in, and nothing else counts: no setting, option or variable adds one. It needs neither OpenSSL nor `gh` for that, so it checks on every Mac too. The archive is downloaded only when the signature is right, and unpacked only when its size and checksum are. A release without a signature isn't installed.
+- **The network.** It asks `github.com` and `release-assets.githubusercontent.com` through JHarness's own proxy, and no other server, whatever your `network.rules` allow; a `deny` line there holds. It adds no rule. With `--offline` or `"offline": true` it asks nothing; `--rollback` still works.
+- **One step.** Both programs are replaced or none, also when the disk is full. Ctrl-C during the download changes nothing. When it is killed at the very end, the next `jharness update` or `jharness update --rollback` puts the version before in order first; there is no earlier one to go back to then.
+- **One version back.** The programs that an update replaced stay beside the new ones as `.jharness.previous` and `.jharness-engine.previous` (about 330 MB); delete both if you don't want them. `--rollback` changes the programs only: the license files in `share/doc/jharness` stay those of the newer version.
+- **Open sessions** should be started again: `jharness --resume` goes on with one. Until then they use the new engine from one of their next runs on, and say once that the two may not fit each other.
+- **Where it can't.** With Homebrew it says `brew upgrade jharness` and changes nothing. In a folder that you can't write in it says how to install one of your own; it never uses `sudo`. An update never starts the new program.
+- **Its log.** `jharness log last --cwd ~/.local/bin` shows the last update of the `jharness` there: what was checked, downloaded, installed or refused, and why.
 
 Every process JHarness starts (git, `rg`, Maven, Gradle, npm, Go, MCP servers) runs in an OS sandbox: Seatbelt on macOS (built in), bubblewrap 0.5 or later on Linux (`sudo apt install bubblewrap`). Without bubblewrap on Linux neither the agent's code nor any process runs. The hard limit on the agent code's memory needs Linux with a systemd user session. Without it JHarness watches the memory itself; on Linux it says so, and on macOS there is never a hard limit. `rg` (ripgrep) is used when installed; without it JHarness searches by itself. What the sandbox hides is under [Build tools](#build-tools).
 
@@ -729,7 +765,7 @@ allow localhost:8080
 - **`/network`** lists the rules, and `/network allow X`, `deny X`, `remove X` and `reload` change them; `--project` changes the project's file (a trusted project, and not through a link) instead of yours.
 - **Offline.** `jharness --offline` (or `"offline": true`) denies everything no `allow` rule matches, and allows only model endpoints on this machine or your LAN. A cloud model then fails at once: `sonnet at api.anthropic.com isn't allowed in offline mode, …`. Maven runs with `-o`, Gradle with `--offline`, npm and Go from their caches, and git `fetch`, `pull`, `push` and `clone` fail at once.
 - **Refusals are logged.** A request the proxy turns away before its rules (no or wrong proxy credentials, a request it can't read) is logged as `network.refused` with its status and where it went, at most 20 a minute for each status and reason and then one line with how many more there were and up to 3 of the hosts they went to (`hosts`); an allowed host that can't be reached as `network.failed` (a client's own broken request isn't). `jharness log --type network.` shows them.
-- **No phoning home.** JHarness never checks for updates.
+- **No phoning home.** JHarness never checks for updates by itself, only when you run [`jharness update`](#updating).
 
 ## git
 

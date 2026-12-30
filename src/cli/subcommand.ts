@@ -5,6 +5,7 @@ import type { SessionViewer } from "../web/viewer.ts";
 import type { Given, Options } from "./options.ts";
 import type { Output } from "./output.ts";
 import * as Safe from "./terminalsafe.ts";
+import type { Seams } from "./updatecommand.ts";
 
 export interface Subcommand {
   readonly given: Given;
@@ -24,6 +25,8 @@ export interface Subcommand {
   readonly ask: ((question: string) => Promise<string>) | null;
   /** From the first call on, a signal that would end the program (Ctrl-C, a closed window, kill) aborts this instead, so that nothing is left behind. */
   readonly ended: () => AbortSignal;
+  /** For tests: another place for releases than ours, with other keys, and another program to update. */
+  readonly update?: Partial<Seams>;
 }
 export type Run = (c: Subcommand) => Promise<number>;
 

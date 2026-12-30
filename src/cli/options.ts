@@ -4,6 +4,7 @@ import HELP from "../../assets/help.txt" with { type: "text" };
 import LOG from "../../assets/help-log.txt" with { type: "text" };
 import MODELS from "../../assets/help-models.txt" with { type: "text" };
 import TOOLS from "../../assets/help-tools.txt" with { type: "text" };
+import UPDATE from "../../assets/help-update.txt" with { type: "text" };
 import USAGE from "../../assets/help-usage.txt" with { type: "text" };
 import VIEW from "../../assets/help-view.txt" with { type: "text" };
 import { strip } from "../events/paths.ts";
@@ -32,7 +33,7 @@ export interface Options {
 /** What a subcommand was given; each reads its own names of it. */
 export type Given = Readonly<Record<string, string | number | true | readonly string[] | undefined>>;
 /** Which command: "" is jharness itself. */
-export type Name = "" | "log" | "models" | "tools" | "usage" | "view";
+export type Name = "" | "log" | "models" | "tools" | "update" | "usage" | "view";
 /** What the command line asks for: a run, a command's help or the version, a subcommand with its own arguments, or what is wrong with it. */
 export type Command = { readonly run: Options } | { readonly show: "help" | "version"; readonly of: Name }
   | { readonly sub: Exclude<Name, "">; readonly given: Given; readonly options: Options }
@@ -58,6 +59,9 @@ const COMMANDS: Readonly<Record<Name, { readonly options: readonly Option[]; rea
     { ...flag("agent"), param: "NAME", list: true }, { ...flag("source"), param: "SOURCE" }, flag("full"), flag("json"), flag("bodies")] },
   models: { takes: ["action", "name"], help: MODELS, options: [...HELP_AND_VERSION, flag("yes"), HOME, { ...flag("url"), param: "URL", hidden: true }] },
   tools: { takes: ["action", "name"], help: TOOLS, options: [...HELP_AND_VERSION, CWD, HOME] },
+  // --version names a release here, so this one has no -V.
+  update: { takes: [], help: UPDATE, options: [HELP_AND_VERSION[0]!, HOME, flag("check"), { key: "release", names: ["--version"], param: "VERSION" }, flag("rollback"),
+    flag("keys")] },
   usage: { takes: ["session"], help: USAGE, options: [...HELP_AND_VERSION, CWD, HOME, flag("all"), int("days", "N"), flag("json")] },
   view: { takes: ["session"], help: VIEW, options: [...HELP_AND_VERSION, CWD, int("port", "PORT"), { key: "quiet", names: ["-q", "--quiet"] }, HOME] },
 };

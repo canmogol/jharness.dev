@@ -1,4 +1,4 @@
-// The subcommands: log, usage, models, tools and view, run as from the command line.
+// The subcommands but update (updatecommand.test.ts): log, usage, models, tools and view, run as from the command line.
 import { longestWait } from "../support/holds.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, chmodSync, existsSync, lstatSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -598,18 +598,18 @@ describe("HelpLayoutTest", () => {
     expect(help(false, "models")).toContain("Usage: jharness models [-hV] [--yes] [ACTION] [NAME]");
   });
   test("everySectionHasAHeading", () => {
-    for (const name of ["log", "models", "tools", "usage", "view"] as const) {
+    for (const name of ["log", "models", "tools", "update", "usage", "view"] as const) {
       const lines = help(false, name).split("\n");
       expect(lines[lines.indexOf("Options:") - 1]).toBe("");
       expect(lines[lines.indexOf("") + 1]).toMatch(/^[^ ].*[^:]$/);
-      if (name in ACTIONS) continue;
+      if (name in ACTIONS || name === "update") continue;
       const at = lines.indexOf("Arguments:");
       expect(lines[at - 1]).toBe("");
       expect(lines[at + 1]).toContain("[SESSION]");
     }
   });
   test("nothingIsCutOrSplit", () =>
-    { for (const name of ["log", "models", "tools", "usage", "view"] as const) for (const l of help(false, name).split("\n")) expect(
+    { for (const name of ["log", "models", "tools", "update", "usage", "view"] as const) for (const l of help(false, name).split("\n")) expect(
       l.length).toBeLessThanOrEqual(80); });
   test("actionsKeepTheColors", () => { expect(help(true, "models")).toContain("\x1b[1mpull\x1b[21m\x1b[0m \x1b[33mNAME\x1b[39m\x1b[0m"); });
 });
