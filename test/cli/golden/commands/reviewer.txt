@@ -19,13 +19,12 @@ Details: jharness log last --type review. --type reviewer.
 ---
 The action reviewer is already off.
 ---
-The reviewer scores changes again, from the next one on.
+Action reviewer: Laya is not downloaded (run jharness models pull laya), so every review asks you
 ---
 Usage: /reviewer [on|off]
 ---
 The action reviewer is off in the settings; /reviewer on starts it for this session.
 ---
-The action reviewer is on for this session, from the next change on.
 Action reviewer: Laya is not downloaded (run jharness models pull laya), so every review asks you
 ---
 The settings name no action reviewer. Add one to ~/.jharness/settings.json, such as "reviewer": {"enabled": true, "model": "local"}, and start JHarness again; jharness --resume goes on with this session.

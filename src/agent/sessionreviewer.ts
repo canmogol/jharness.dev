@@ -61,8 +61,8 @@ export function reviewing({ home, workspace }: Pick<Places, "home" | "workspace"
   return { reviewer, helper, missing };
 }
 
-/** What a switch did: `none` when the settings name no reviewer to start. */
-export type Switched = "on" | "off" | "started" | "unchanged" | "none";
+/** What a switch did: `missing` when it is on and can't score, `none` when the settings name no reviewer to start. */
+export type Switched = "on" | "off" | "started" | "missing" | "unchanged" | "none";
 interface SwitchOptions {
   /** Null for a session whose gate is a test's. */
   readonly permissions: PermissionEngine | null;
@@ -81,18 +81,23 @@ export class ReviewerSwitch {
   }
   /** The reviewer that runs, its scores on or off; null when none was started. */
   get now(): Reviewing | null { return this.#now; }
+  /** Whether there is none that can score, now or after its next start: the weights may be there by now, or the program mended. */
+  get #lacking(): boolean { return this.#now === null || this.#now.missing !== null || this.#now.helper?.spent === true; }
   #begin(): void {
-    const { permissions, start } = this.#o;
-    if (permissions !== null) permissions.reviewer = (this.#now = start()).reviewer;
+    const { permissions, start } = this.#o, old = this.#now?.helper;
+    if (permissions === null) return;
+    permissions.reviewer = (this.#now = start()).reviewer;
+    // Its process has ended already; a failure to tidy up after it is nobody's concern.
+    old?.close().catch(() => {});
   }
   turn(on: boolean, by: string): Switched {
-    const { permissions, settings, publish } = this.#o, first = this.#now === null;
-    if (on === (!first && permissions!.scores)) return "unchanged";
-    if (permissions === null || first && !isNamed(settings)) return "none";
-    if (first) this.#begin();
+    const { permissions, settings, publish } = this.#o, was = this.#now !== null && permissions!.scores, starts = on && this.#lacking;
+    if (on === was && !starts) return "unchanged";
+    if (permissions === null || starts && !isNamed(settings)) return "none";
+    if (starts) this.#begin();
     permissions.scores = on;
-    publish("reviewer.toggled", { on, by });
-    return first ? "started" : on ? "on" : "off";
+    if (on !== was) publish("reviewer.toggled", { on, by, checks: settings.checks });
+    return !on ? "off" : this.#now!.missing !== null ? "missing" : starts ? "started" : "on";
   }
 }
 

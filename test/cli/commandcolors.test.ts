@@ -217,10 +217,10 @@ describe("/reviewer", () => {
   test("switched off and on, started, and a wrong word", async () => {
     painted(await run(["/reviewer off", "/reviewer", "/reviewer on", "/reviewer maybe"], { more: REVIEWER }), {
       step: ["The reviewer's scores are off for this session, and a resumed one follows the settings; /reviewer on turns them on again.",
-        "The reviewer scores changes again, from the next one on."],
-      warning: ["In auto mode changes now run without a question.", "Scores off for this session", USAGE + "/reviewer [on|off]"],
+        "on"],
+      warning: ["Action reviewer: Laya is not downloaded (run jharness models pull laya), so every review asks you", "In auto mode changes now run without a question.", "Scores off for this session", USAGE + "/reviewer [on|off]"],
       dim: ["The rule checks still ask, such as about CI files, setup scripts, deleted tests and pushes.", "; /reviewer on turns them on again"] });
-    painted(await run(["/reviewer on"], { more: { reviewer: { enabled: false, model: "local" } } }), { step: ["The action reviewer is on for this session, from the next change on."] });
+    painted(await run(["/reviewer on"], { more: { reviewer: { enabled: false, url: "http://127.0.0.1:9/v1/systemone" } } }), { step: ["The action reviewer is on for this session, from the next change on."] });
   });
   test("a server's counts", () => {
     const l = of(ready("jev-latest"), verdict("keep"), verdict("keep"), verdict("ask"), verdict("deny"), failed, failed, failed);

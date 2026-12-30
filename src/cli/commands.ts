@@ -359,7 +359,9 @@ export class Commands {
       case "none": tui.dim(`The settings name no action reviewer. Add one to ~/.jharness/settings.json, such as ${A_REVIEWER}, and start JHarness again; ` +
         "jharness --resume goes on with this session."); break;
       case "on": tui.step("The reviewer scores changes again, from the next one on."); break;
-      // What a server gets, or that Laya isn't downloaded.
+      // Why it can't score, and what each change gets then.
+      case "missing": this.#warn(s.reviewerLine!); break;
+      // What a server gets.
       case "started": tui.step("The action reviewer is on for this session, from the next change on."); this.#one(s.reviewerLine!); break;
       case "off":
         tui.step("The reviewer's scores are off for this session, and a resumed one follows the settings; /reviewer on turns them on again.");

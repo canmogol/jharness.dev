@@ -10,7 +10,8 @@ import { words } from "../../src/events/pieces.ts";
 import { folderOf, LAYA, ModelStore } from "../../src/net/modelstore.ts";
 import { Executable } from "../../src/process/executables.ts";
 import { chmod, cleanUp, file, temp } from "../support/help.ts";
-import { Asking, js, logged, open, type Opened, type Places, type Setup } from "./opened.ts";
+import { until } from "../support/until.ts";
+import { Asking, js, logged, open, type Opened, type Places } from "./opened.ts";
 import { openSubs } from "./subs.ts";
 
 afterEach(cleanUp);
@@ -31,6 +32,20 @@ class Server implements Disposable {
 }
 const write = (...names: string[]): string => js(names.map(n => `try { api.writeFile('${n}', 'x') } catch (e) {}`).join("\n") + "\n'ok'");
 const CI = ".github/workflows/release.yml", there = (s: Places, ...names: string[]): boolean[] => names.map(n => existsSync(join(s.root, n)));
+/** A stand-in for Laya's process: it loads, then gives every change 0.9. */
+const SCORES = `echo '{"event":"load","status":"ok","model":"laya-q8_0","kernel":"fake","loadMs":3}'
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\\([0-9]*\\).*/\\1/p')
+  echo "{\\"id\\":$id,\\"answers\\":{\\"fits\\":{\\"noul\\":0.9}},\\"ms\\":1}"
+done`;
+const script = (tmp: string, does: string, name = "jharness"): Executable => {
+  const f = file(join(tmp, "bin", name), `#!/bin/sh\n${does}\n`);
+  chmod(f, 0o755);
+  return new Executable("jharness", f);
+};
+/** Of Laya's size, so that the store counts it as downloaded. */
+const weights = ({ home }: Pick<Places, "home">): void => { const f = new ModelStore(folderOf(home)).path(LAYA); file(f, ""); truncateSync(f, LAYA.bytes); };
+const LOCAL = (enabled: boolean): string => JSON.stringify({ permissions: { mode: "auto" }, reviewer: { enabled, model: "local" } });
 const toggles = (s: Opened): unknown[] => s.of("reviewer.toggled");
 const automatic = (s: Opened): string[] => s.session.proxy.rules.automatic!.map(r => r.source).filter(c => c === "action reviewer");
 
@@ -53,7 +68,7 @@ describe("a reviewer that runs", () => {
     expect(s.session.switchReviewer(true)).toBe("unchanged");
     await s.turn("Say hello");
     expect([there(s, "d.txt"), ask.ops.length, r.seen.length], "its failure asks again").toEqual([[false], 2, 2]);
-    expect(toggles(s)).toEqual([{ on: false, by: "user" }, { on: true, by: "user" }]);
+    expect(toggles(s)).toEqual([{ on: false, by: "user", checks: true }, { on: true, by: "user", checks: true }]);
     expect(s.of("review.skipped").map(e => e["reason"])).toEqual(["switched off", "switched off"]);
     expect(automatic(s)).toHaveLength(1);
   });
@@ -62,6 +77,7 @@ describe("a reviewer that runs", () => {
     const ask = new Asking("deny");
     await using s = await open({ settings: r.settings({ checks: false }), prompter: ask.prompter, replies: [write(CI), "1"] });
     s.session.switchReviewer(false);
+    expect(toggles(s)).toEqual([{ on: false, by: "user", checks: false }]);
     await s.turn("Say hello");
     expect([there(s, CI), ask.ops, r.seen]).toEqual([[true], [], []]);
   });
@@ -118,7 +134,8 @@ describe("a reviewer that the settings name and disable", () => {
     using r = new Server();
     const ask = new Asking("deny");
     await using s = await open({ settings: r.settings({ enabled: false, apiKeyEnv: "JH_TEST_UNSET_REVIEWER_KEY" }), prompter: ask.prompter, replies: [write("a.txt", CI), "1"] });
-    expect(() => s.session.switchReviewer(true)).toThrow("secret JH_TEST_UNSET_REVIEWER_KEY is not set");
+    expect(() => s.session.switchReviewer(true)).toThrow(
+      "secret JH_TEST_UNSET_REVIEWER_KEY is not set (set it in the environment or in ~/.jharness/secrets, and start again with jharness --resume)");
     await s.turn("Say hello");
     expect([there(s, "a.txt", CI), r.seen, ask.ops, automatic(s)]).toEqual([[true, true], [], [], []]);
     await using t = await open({ settings: r.settings({ enabled: false }), prompter: ask.prompter });
@@ -140,16 +157,8 @@ describe("a reviewer that the settings name and disable", () => {
     expect([s.session.switchReviewer(true), s.session.switchReviewer(false), s.session.reviewerLine, toggles(s)]).toEqual(["none", "unchanged", null, []]);
   });
   test("on starts Laya's process once, off and on keep it, and it ends with the session", async () => {
-    const tmp = temp(), exe = file(join(tmp, "bin/jharness"), `#!/bin/sh
-echo '{"event":"load","status":"ok","model":"laya-q8_0","kernel":"fake","loadMs":3}'
-while IFS= read -r line; do
-  id=$(printf '%s' "$line" | sed -n 's/.*"id":\\([0-9]*\\).*/\\1/p')
-  echo "{\\"id\\":$id,\\"answers\\":{\\"fits\\":{\\"noul\\":0.9}},\\"ms\\":1}"
-done
-`), o: Setup = { tmp, prompter: new Asking("deny").prompter, modelHelper: () => new Executable("jharness", exe),
-      settings: '{"permissions": {"mode": "auto"}, "reviewer": {"enabled": false, "model": "local"}}', replies: [write("a.txt"), "1", write("b.txt"), "2"] };
-    chmod(exe, 0o755);
-    const s = await open({ ...o, before: p => { const f = new ModelStore(folderOf(p.home)).path(LAYA); file(f, ""); truncateSync(f, LAYA.bytes); } });
+    const tmp = temp(), exe = script(tmp, SCORES), s = await open({ tmp, prompter: new Asking("deny").prompter, modelHelper: () => exe, settings: LOCAL(false),
+      replies: [write("a.txt"), "1", write("b.txt"), "2"], before: weights });
     const started = (): Fields[] => s.of("process.started").filter(e => e["executable"] === "jharness");
     expect(started()).toEqual([]);
     expect(s.session.switchReviewer(true)).toBe("started");
@@ -163,14 +172,58 @@ done
   });
   test("one that isn't downloaded asks about each change until it is off", async () => {
     const ask = new Asking("deny");
-    await using s = await open({ settings: '{"permissions": {"mode": "auto"}, "reviewer": {"enabled": false, "model": "local"}}', prompter: ask.prompter,
+    await using s = await open({ settings: LOCAL(false), prompter: ask.prompter,
       replies: [write("a.txt"), "1", write("b.txt"), "2"] });
     file(join(s.home, ".jharness/network.rules"), "no such line\n");
-    expect(s.session.switchReviewer(true), "it needs no rule of the proxy's").toBe("started");
+    expect(s.session.switchReviewer(true), "it needs no rule of the proxy's").toBe("missing");
     expect(s.session.reviewerLine).toContain("Laya is not downloaded");
     await s.turn("Write a.txt");
     s.session.switchReviewer(false);
     await s.turn("Write b.txt");
     expect([there(s, "a.txt", "b.txt"), ask.ops.length]).toEqual([[false, true], 1]);
+  });
+});
+
+describe("a local reviewer that can't score", () => {
+  const processes = (s: Opened): number => s.of("process.started").filter(e => e["executable"] === "jharness").length;
+  test("downloaded meanwhile: on starts it, once, whether its scores were off or on", async () => {
+    for (const off of [true, false]) {
+      const tmp = temp(), ask = new Asking("deny"), exe = script(tmp, SCORES);
+      await using s = await open({ tmp, settings: LOCAL(true), prompter: ask.prompter, modelHelper: () => exe, replies: [write("a.txt"), "1", write("b.txt", CI), "2"] });
+      await s.turn("Write a.txt");
+      expect([there(s, "a.txt"), ask.ops.length]).toEqual([[false], 1]);
+      if (off) s.session.switchReviewer(false);
+      expect(s.session.switchReviewer(true), "still missing").toBe("missing");
+      weights(s);
+      if (off) s.session.switchReviewer(false);
+      expect([s.session.switchReviewer(true), s.session.switchReviewer(true)]).toEqual(["started", "unchanged"]);
+      expect(s.session.reviewerLine).toContain("nothing leaves the machine");
+      await s.turn("Write b.txt and the CI workflow");
+      expect([there(s, "b.txt", CI), ask.ops.length, processes(s)], "it knows the request").toEqual([[true, true], 1, 1]);
+      expect(toggles(s), "only a switch is one").toHaveLength(off ? 4 : 0);
+      expect(ReviewerStatus.of(logged(s)).lines().map(words)[0]).toContain("ready");
+    }
+  });
+  test("its process failed for good: on starts another and closes the old one; one with a restart left goes on", async () => {
+    const tmp = temp(), ask = new Asking("deny");
+    let exe = script(tmp, "exit 3", "broken");
+    const s = await open({ tmp, settings: LOCAL(true), prompter: ask.prompter, modelHelper: () => exe, before: weights,
+      replies: [write("a.txt"), "1", write("b.txt"), "2"] });
+    await until("its load to fail", () => s.of("reviewer.helper.failed").length === 1);
+    expect(s.session.switchReviewer(true), "the next review starts it once more").toBe("unchanged");
+    await s.turn("Write a.txt");
+    expect([ask.ops.length, processes(s)]).toEqual([1, 2]);
+    exe = script(tmp, SCORES);
+    expect([s.session.switchReviewer(true), s.session.switchReviewer(true)]).toEqual(["started", "unchanged"]);
+    await s.turn("Write b.txt");
+    expect([there(s, "a.txt", "b.txt"), ask.ops.length, processes(s)]).toEqual([[false, true], 1, 3]);
+    await s.close();
+    expect(s.of("reviewer.helper.stopped"), "the one that ran").toHaveLength(1);
+  });
+  test("a question about a change stays when on starts another", async () => {
+    const tmp = temp(), exe = script(tmp, SCORES), done: string[] = [], ask = new Asking(() => { weights(s); done.push(s.session.switchReviewer(true)); return "deny"; });
+    await using s: Opened = await open({ tmp, settings: LOCAL(true), prompter: ask.prompter, modelHelper: () => exe, replies: [write("a.txt", "b.txt"), "1"] });
+    await s.turn("Write two files");
+    expect([done, there(s, "a.txt", "b.txt"), ask.ops.length]).toEqual([["started"], [false, true], 1]);
   });
 });

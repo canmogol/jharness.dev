@@ -77,6 +77,11 @@ function jharnessLetGoLine(ev) {
   return "let go of " + ev.results + " old result" + (ev.results === 1 ? "" : "s") + ": about " + n(ev.tokensBefore) + " → " + n(ev.tokensAfter) + " tokens";
 }
 
+// /reviewer on and off (spec 257).
+function jharnessReviewerLine(ev) {
+  return ev.on ? "reviewer on" : "reviewer's scores off for this session; " + (ev.checks ? "the rule checks still ask" : "no rule checks run either");
+}
+
 // The reminder for code that didn't run; a turn has up to two in a row.
 function jharnessNudgeLine(ev) {
   return "that code didn't run (" + ev.reason + "); asking " + (ev.attempt > 1 ? "again " : "") + "for it in a js block";
@@ -1303,7 +1308,7 @@ function jharnessFollowing(following, y, lastY, gap) {
         step(ev, "rule check " + ev.check + " asks about " + ev.api, "ask");
         break;
       case "reviewer.toggled":
-        onMain(step(ev, "reviewer " + (ev.on ? "on" : "off for this session, only its rule checks ask")));
+        onMain(step(ev, jharnessReviewerLine(ev)));
         break;
       case "review.skipped":
         step(ev, ev.api + ": " + ev.reason + ", reviewer's model skipped");

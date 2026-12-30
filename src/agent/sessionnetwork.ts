@@ -71,12 +71,15 @@ export function gitTokens(settings: Settings, secrets: Secrets): Record<string, 
   }
   return tokens;
 }
-/** The reviewer's bearer token (spec 038), or null for a server without one. */
-export function reviewerKey({ reviewer: r }: Pick<Settings, "reviewer">, secrets: Secrets): string | null {
+/**
+ * The reviewer's bearer token (spec 038), or null for a server without one.
+ * @param otherwise what the user may do about a missing one, after setting it
+ */
+export function reviewerKey({ reviewer: r }: Pick<Settings, "reviewer">, secrets: Secrets, otherwise = "or turn the reviewer off"): string | null {
   if (!r.enabled || r.apiKeyEnv === null) return null;
   const v = secrets.get(r.apiKeyEnv);
-  return v === null || isBlank(v) ? fail(`reviewer.apiKeyEnv: secret ${r.apiKeyEnv} is not set (set it in the environment or in ~/.jharness/secrets, or turn ` +
-    "the reviewer off)") : strip(v);
+  return v === null || isBlank(v) ? fail(`reviewer.apiKeyEnv: secret ${r.apiKeyEnv} is not set (set it in the environment or in ~/.jharness/secrets, ` +
+    `${otherwise})`) : strip(v);
 }
 /** Spec 172: the git hosts whose pull requests JHarness knows; a built-in host named as another kind stops the start. */
 export function forges({ git }: Settings): Forges {

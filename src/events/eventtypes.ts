@@ -86,7 +86,7 @@ export const HOST_TYPES = {
   "review.check": ["api", "kind", "check", "outcome"],
   "review.skipped": ["api", "kind", "reason"],
   "reviewer.ready": ["url", "model"],
-  "reviewer.toggled": ["on", "by"],
+  "reviewer.toggled": ["on", "by", "checks"],
   "reviewer.helper.started": ["model", "kernel", "loadMs", "rssMb"],
   "reviewer.helper.failed": ["error"],
   "reviewer.helper.restarted": ["reason"],
