@@ -726,3 +726,15 @@ describe("rules that only these tests ask about", () => {
     expect(used() - before).toBeLessThan(150 << 20);
   }, 60_000);
 });
+
+// Spec 254: a search for links asks a project's globs on their own, as they get so much time and no more.
+describe("a project's globs apart from the others", () => {
+  test("the built-in ones and the user's stay together, whatever the project lists", () => {
+    const d = new DenyList(["*.mine", "*.log", ".env", "*.key"], { bounded: ["*.log", ".env", "*.key"] }), { own, projects } = d.apart();
+    expect([d.bounded, own.bounded, projects.bounded, new DenyList(["*.mine"]).bounded]).toEqual([true, false, true, false]);
+    const says = (l: DenyList): string[] => [".env", "a.key", "a.pem", "a.mine", "a.log", "a.txt"].filter(f => l.deniedEntry(f));
+    expect(says(own)).toEqual([".env", "a.key", "a.pem", "a.mine"]);
+    expect(says(projects)).toEqual([".env", "a.key", "a.log"]);
+    expect(says(d)).toEqual([".env", "a.key", "a.pem", "a.mine", "a.log"]);
+  });
+});
