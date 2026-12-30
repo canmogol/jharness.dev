@@ -1,15 +1,11 @@
-// Lays an archive out as a release that a key of its own signed: bun releasefolder.ts FOLDER VERSION ARCHIVE. FOLDER gets what follows /releases/ in GitHub's
-// addresses, and keys.txt (spec 218).
+// Signs the release.json of a version with a key made for it, and makes that version the newest: bun releasefolder.ts FOLDER VERSION. FOLDER has what follows
+// /releases/ in GitHub's addresses, and gets keys.txt (spec 218).
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
-import { sha256, signed, signer } from "./signedrelease.ts";
+import { join } from "node:path";
+import { signed, signer } from "./signedrelease.ts";
 
-const [folder = "", version = "", archive = ""] = process.argv.slice(2), by = signer(), packed = readFileSync(archive), name = basename(archive);
-const text = JSON.stringify({ name: "jharness", version, channel: "stable", published: new Date().toISOString(), files: { [name]: { sha256: sha256(packed), bytes: packed.length } } }, null, 1) + "\n";
-for (const at of ["latest/download", `download/v${version}`].map(p => join(folder, p))) {
-  mkdirSync(at, { recursive: true });
-  writeFileSync(join(at, "release.json"), text);
-  writeFileSync(join(at, "release.json.sig"), signed(text, by));
-}
-copyFileSync(archive, join(folder, `download/v${version}`, name));
+const [folder = "", version = ""] = process.argv.slice(2), by = signer(), files = join(folder, `download/v${version}`), latest = join(folder, "latest/download");
+writeFileSync(join(files, "release.json.sig"), signed(readFileSync(join(files, "release.json")), by));
+mkdirSync(latest, { recursive: true });
+for (const f of ["release.json", "release.json.sig"]) copyFileSync(join(files, f), join(latest, f));
 writeFileSync(join(folder, "keys.txt"), by.line);

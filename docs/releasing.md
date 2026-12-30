@@ -53,9 +53,10 @@ Where none of a job's secrets is set, the release goes out without that signatur
    7. makes the container image for both processors from the same archives, checks it in a container and in pods on k3s, and looks for known vulnerabilities (`image.yml`);
    8. attests the archives, `release.json` and its signature, the bills of materials, `SHA256SUMS`, `install.sh` and the notices for the tag;
    9. pushes the image to `ghcr.io/canmogol/jharness` as `X.Y.Z`, attests it, checks the attestation, and then gives it the names `X.Y` and `latest` when no higher version is tagged;
-   10. publishes the release;
+   10. publishes the release, which `jharness update` then finds;
    11. commits `Formula/jharness.rb` to the tap.
-6. Open a PR that runs `scripts/set-version.sh X.Y+1.0-SNAPSHOT`.
+6. From the release after 0.0.8 on: on a machine with the version before, run `jharness update`, then `jharness --version`. Only a published release can show this.
+7. Open a PR that runs `scripts/set-version.sh X.Y+1.0-SNAPSHOT`.
 
 ## A trial
 
@@ -117,7 +118,7 @@ On a Mac, for a program that was unpacked: `codesign --verify --strict --check-n
 
 The attestation shows that the file was built by this repository's release workflow from the tag. `install.sh` runs the same check when `gh` is installed and logged in, for the tag of the version that the archive's bill of materials names, and refuses a failing one (spec 178); `--require-attestation` also refuses a missing one. When a version is asked for, the archive must hold that one.
 
-`install.sh` checks the signature too when `openssl` can, and then takes only the archive that `release.json` names; `--require-signature` installs nothing without it. The two options can be given together.
+`jharness update` always checks the signature, with the keys built into it. `install.sh` checks it when `openssl` can, and then takes only the archive that `release.json` names; `--require-signature` installs nothing without it. The two options can be given together.
 
 `install.sh` puts all programs in place or none: what an update replaces is kept until everything is there, and comes back if the update breaks off. It updates 0.0.6 in place. It doesn't install 0.0.6 or earlier: those releases have an installer of their own.
 
@@ -135,4 +136,4 @@ The attestation shows that the file was built by this repository's release workf
 
 ## Trying the scripts
 
-`scripts/release-check.sh bin/here TARGET` packs the programs that `./build.sh` made and installs them from a `file://` folder. It also checks that a tampered checksum is refused and that the formula names the three archives, signs `release.json` with a key of its own, and refuses an archive that isn't the signed one's. On a Mac it signs a copy of the programs as for a release, without an identity, and runs `scripts/smoke.sh` on it: the hardened runtime and the entitlements are then the release's. CI runs it on every target. `scripts/install-check.sh` runs `install.sh` against a stand-in `gh` and checks each attestation outcome, each case of the signature, an update of 0.0.6 and one that breaks off. `scripts/signing-check.sh` runs the signing scripts against stand-ins for Apple's tools, with all, some and none of the secrets. The lint job runs both.
+`scripts/release-check.sh bin/here TARGET` packs the programs that `./build.sh` made and installs them from a `file://` folder. It also checks that a tampered checksum is refused and that the formula names the three archives, signs `release.json` with a key of its own, and refuses an archive that isn't the signed one's. On a Mac it signs a copy of the programs as for a release, without an identity, and runs `scripts/smoke.sh` on it: the hardened runtime and the entitlements are then the release's. CI runs it on every target. `scripts/update-check.sh bin/here TARGET`, on every target too, has a built program update itself to an archive that was packed, on a Mac signed, and named in a `release.json` by the scripts of a release, and go back. `scripts/install-check.sh` runs `install.sh` against a stand-in `gh` and checks each attestation outcome, each case of the signature, an update of 0.0.6 and one that breaks off. `scripts/signing-check.sh` runs the signing scripts against stand-ins for Apple's tools, with all, some and none of the secrets. The lint job runs both.

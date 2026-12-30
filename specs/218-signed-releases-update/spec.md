@@ -141,7 +141,7 @@ Exit codes: 0 done or nothing to do, 1 it failed or was refused, 2 a wrong comma
 - A change that another user's update left cut off isn't undone, as only files of one's own are put back. The next update puts a whole release in place.
 - After such a change, or one that was cut off in a folder without an engine, the next update may keep programs of two versions as the earlier one. They run, with a notice that they may not fit each other. If the installer then puts exactly that `jharness` back, the next update or rollback takes it for a change that was cut off and puts the kept engine beside it; that runs with the notice too, and the installer or a newer release puts it right.
 - `--rollback` puts back the two programs only: the license files in `share/doc/jharness` stay those of the newer version.
-- An archive that `tar` on macOS wrote with extended attributes (`._` files, pax headers) is refused, as those of 0.0.7 have none. What packs the signed programs must leave them out.
+- An archive that `tar` on macOS wrote with extended attributes (`._` files, pax headers) is refused, as those of 0.0.7 have none. `scripts/macos-sign.sh` leaves them out, and `scripts/archive-headers.py` looks at every archive of a release.
 - Notarization isn't stapled: programs in an archive can't carry the ticket, so a browser's download needs the network at its first run.
 
 ## Out of scope

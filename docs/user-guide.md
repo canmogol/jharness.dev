@@ -66,7 +66,7 @@ brew install canmogol/jharness/jharness
 
 Homebrew checks the archive against the SHA-256 in the formula, but a changed tap would change both. To check the attestation of what Homebrew downloaded: `gh attestation verify "$(brew --cache jharness)" --repo canmogol/jharness.dev --signer-workflow canmogol/jharness.dev/.github/workflows/release.yml`. Any release file can be checked the same way; [releasing.md](releasing.md#checking-a-download) says how to check the signature by hand.
 
-**An archive from a browser, on a Mac.** After 0.0.7 the programs are signed with a Developer ID and notarized by Apple, so they start without a warning; the first start needs the network, as macOS asks Apple about them. An archive of 0.0.7 or earlier needs `xattr -d com.apple.quarantine jharness jharness-engine` in its unpacked folder. Installs with `install.sh` or Homebrew never needed that.
+**An archive from a browser, on a Mac.** After 0.0.7 the programs are signed with a Developer ID and notarized by Apple, so they start without a warning; the first start needs the network, as macOS asks Apple about them. An archive of 0.0.7 or earlier needs `xattr -d com.apple.quarantine jharness jharness-engine` in its unpacked folder. Installs with `install.sh`, `jharness update` or Homebrew don't need that.
 
 ### Updating
 
@@ -84,7 +84,7 @@ It looks for the newest release and installs it where this `jharness` lies, only
 | `jharness update --rollback` | Puts back what the last update replaced; once more goes forth again. Needs no network |
 | `jharness update --keys` | Prints the IDs of the keys that releases are checked with |
 
-- **What is checked.** Each release has a file, `release.json`, with its version and the SHA-256 and size of its archives, and a signature over that file. `jharness` has two public keys built in, and nothing else counts: no setting, option or variable adds one. The archive is downloaded only when the signature is right, and unpacked only when its size and checksum are. A release without a signature isn't installed.
+- **What is checked.** Each release has a file, `release.json`, with its version and the SHA-256 and size of its archives, and a signature over that file. `jharness` has the two public [release keys](releasing.md#the-release-keys) built in, and nothing else counts: no setting, option or variable adds one. It needs neither OpenSSL nor `gh` for that, so it checks on every Mac too. The archive is downloaded only when the signature is right, and unpacked only when its size and checksum are. A release without a signature isn't installed.
 - **The network.** It asks `github.com` and `release-assets.githubusercontent.com` through JHarness's own proxy, and no other server, whatever your `network.rules` allow; a `deny` line there holds. It adds no rule. With `--offline` or `"offline": true` it asks nothing; `--rollback` still works.
 - **One step.** Both programs are replaced or none, also when the disk is full. Ctrl-C during the download changes nothing. When it is killed at the very end, the next `jharness update` or `jharness update --rollback` puts the version before in order first; there is no earlier one to go back to then.
 - **One version back.** The programs that an update replaced stay beside the new ones as `.jharness.previous` and `.jharness-engine.previous` (about 330 MB); delete both if you don't want them. `--rollback` changes the programs only: the license files in `share/doc/jharness` stay those of the newer version.
