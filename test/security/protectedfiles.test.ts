@@ -5,6 +5,7 @@ import { join } from "node:path";
 import shipped from "../../assets/protected-files.txt" with { type: "text" };
 import sums from "../../assets/protected-files-shipped.txt" with { type: "text" };
 import { projectFolder } from "../../src/events/sessionlog.ts";
+import { atOnce } from "../../src/events/slices.ts";
 import { DenyList, FIXED } from "../../src/security/denylist.ts";
 import { FilePolicy } from "../../src/security/filepolicy.ts";
 import * as Protected from "../../src/security/protectedfiles.ts";
@@ -93,6 +94,19 @@ describe("which line decides", () => {
     const d = new DenyList([]);
     for (const p of ["a/../.env.example", "./.env.example", "a//.env.example", ".env.example/..", ".env.example\0", ".env.example\ud800"]) expect(d.denied(p), JSON.stringify(p)).toBe(true);
   });
+});
+
+test("a definition and a link in a denied folder ask each line with the exceptions behind it, not those before", () => {
+  const names = (d: DenyList, path: string, inWorkspace = true): boolean => atOnce(d.namesEntry(".jharness/commands", path, inWorkspace)), first = list("!deploy.md\ndeploy*\n"), after = list("deploy*\n!deploy.md\n");
+  expect([names(first, "deploy.md"), names(first, "deploy.md", false), names(after, "deploy.md"), names(after, "deploy.md", false), names(after, "deploy2.md")]).toEqual([true, true, false, false, true]);
+  // A path in the folder of its kind counts by itself, in a project too.
+  expect([names(list("sub/x.md\n"), "sub/x.md"), names(list("sub/x.md\n"), "sub/x.md", false)]).toEqual([true, true]);
+  expect([first, after].map(d => DenyList.byItself(d.each(), "vault/deploy.md"))).toEqual([true, false]);
+});
+test("the user's own globs and lines take none of the steps that a project's may take", () => {
+  const slow = "a/{?,*}*z", path = "a/" + "b".repeat(200_000), asked = (deny: string[], bounded: string[], text = "x\n"): boolean => new DenyList(deny, { lines: linesOf(text), bounded }).denied(path);
+  // Past its steps a project's glob counts as one that denies.
+  expect([asked([slow], [slow]), asked([slow, "*.log"], ["*.log"]), asked(["*.log"], ["*.log"], slow + "\n")]).toEqual([true, false, false]);
 });
 
 const GLOBS = ["*", "a", "b", "a*", "*b", "a/*", "a/b", "a/**", "**/a", "b/a/*", "?", "ab", "a/*/b", "*/a", "{a,b}/ab", "[!a]*", "a**b", "/a", "b/", "**/a/b", "t*", "*/target"];
