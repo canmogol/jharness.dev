@@ -4,7 +4,7 @@ import type { Event } from "../../src/events/bus.ts";
 import type { Fields } from "../../src/events/json.ts";
 import { isFile } from "../../src/events/files.ts";
 import { kind, type GitOperations } from "../../src/process/gitoperations.ts";
-import { HIDDEN_LINE } from "../../src/process/gitoutputfilter.ts";
+import { HIDDEN_LINE } from "../../src/process/gitwords.ts";
 import { MESSAGE_CHARS } from "../../src/process/gitworkfiles.ts";
 import { NOT_SHOWN } from "../../src/process/namechecks.ts";
 import { MAX } from "../../src/process/nestedrepositories.ts";

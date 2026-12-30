@@ -3,7 +3,7 @@
 Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-30
 
 - [x] T001 Measure what is shown today, and how fast (AC-09)
-- [ ] T002 Move the words into `gitwords.ts`, nothing changed (AC-01)
+- [x] T002 Move the words into `gitwords.ts`, nothing changed (AC-01)
 - [ ] T003 The forms of a name, from spec 235's tables (AC-03, AC-04)
 - [ ] T004 What isn't a name: the request's words, the address, refs (AC-07, AC-08)
 - [ ] T005 A server's lines (AC-06)

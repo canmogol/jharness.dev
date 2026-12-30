@@ -6,7 +6,7 @@ import { accessSync, constants, lstatSync, type Stats } from "node:fs";
 import * as F from "../events/files.ts";
 import * as P from "../events/paths.ts";
 import { inSlices, pacer } from "../events/slices.ts";
-import { asOneLine, HIDDEN, HIDDEN_LINE, hides, mentions, namesIn, thereIn, tokens, withoutBrokenNames, withoutGiven, type Git, type HidesPath } from "./gitoutputfilter.ts";
+import { asOneLine, HIDDEN, HIDDEN_LINE, hides, mentions, namesIn, thereIn, tokens, withoutBrokenNames, withoutGiven, type Git, type HidesPath } from "./gitwords.ts";
 import { MAX_LOOKS, NameChecks, NOT_SHOWN } from "./namechecks.ts";
 import { cutOff, OperationException } from "./operationexception.ts";
 import { utf8 } from "./otherspellings.ts";
