@@ -5433,7 +5433,8 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 | Where | `~/.jharness/protected-files` for all projects, `~/.jharness/projects/PROJECT/protected-files` on top of it for one. One glob a line, `#` for comments |
 | What it begins as | The list that was built in, and three exceptions: `!.env.example`, `!.env.sample`, `!.env.template` |
 | Exceptions | `!` opens again. The last line that matches decides, the project's file after the general one. In a folder that is denied as a whole nothing is opened |
-| How lines are read | One that protects as `files.deny` (D-255, D-317); one that opens as it is written only, in its case on Linux |
+| How lines are read | One that protects as `files.deny` (D-255, D-317); one that opens as it is written only, in its case on Linux, but for a `/` at its start, which says from the top as in `.gitignore`: `!/.env` opens that one entry, `!.env` every entry of that name |
+| The way to open a folder | `!/PATH` below the line that protects; for a part also `/PATH/*` and `!/PATH/PART`. No text tells the user to make a protecting line narrower, as that opens other files |
 | Fixed in the program | `.git/**`, `*.bodies.jsonl`, `~/.jharness`, the home's credential files |
 | `files.deny` | Stays, the user's and a project's, and only adds: no line opens what it names. A repository opens nothing |
 | A file that is missing, or that nobody edited | The list this JHarness ships; the second is updated with it (as D-184 for tools) |

@@ -12,7 +12,8 @@ import { readdirSync } from "node:fs";
 import * as F from "../events/files.ts";
 import { anything, canonical, nfc, type Part, parts, Pattern, slash, type Steps, valid } from "../events/glob.ts";
 import * as P from "../events/paths.ts";
-import { type Line, SHIPPED } from "./protectedfiles.ts";
+import { atOnce } from "../events/slices.ts";
+import { type Line, SHIPPED, withoutTop } from "./protectedfiles.ts";
 import * as Spelling from "./spelling.ts";
 
 /** Whether a workspace-relative path is a real build folder. */
@@ -31,7 +32,7 @@ export const READS_IGNORE_CASE = process.platform === "darwin";
 /**
  * How a list reads its globs. "denied": one with '/' that names a folder counts for everything in it, and the marks are read
  * as in .gitignore. "as-written", for what may be read back: each matches only what it says, since more would show more.
- * "exception", for a line that opens: narrower still, as x/** is from the top only.
+ * "exception", for a line that opens: narrower still, as x/** is from the top only; but a leading / or ./ says from the top, as in a line that protects.
  */
 type Reading = "denied" | "as-written" | "exception";
 interface Options {
@@ -229,12 +230,13 @@ class Globs {
     const negated = ignoreCase && !oneWay && reading === "denied" ? globs.filter(g => g.includes("[!")) : [];
     if (negated.length > 0) this.#caseKept = new Globs(negated, { ...how, ignoreCase: false }, bounded);
   }
-  #compile(g: string, bounded: boolean): void {
+  #compile(written: string, bounded: boolean): void {
+    const g = this.#how.reading === "exception" ? withoutTop(written) : written;
     const pattern = (ps: readonly Part[]): Pattern => new Pattern(ps, this.#how.ignoreCase, bounded), re = (x: string): Pattern => pattern(parts(x));
     const m = re(g), meaning = meaningOf(g), read = this.#how.reading === "denied" && meaning.name !== "";
     // A folder glob also applies below nested folders, e.g. sub/.git/config.
     const plain = plainSlashes(g), also = this.#how.reading !== "exception" && plain.endsWith("/**") ? [plain.slice(0, -3), "**/" + plain, "**/" + plain.slice(0, -3)] : [], more = also.map(re);
-    if (!g.includes("/")) this.#byName.push(m);
+    if (g === written && !g.includes("/")) this.#byName.push(m);
     else if (!read || !says(meaning, g)) {
       this.#byPath.push(m, ...more);
       this.#asWritten.push(...[g, ...also].map(x => ({ parts: parts(x), bounded })));
@@ -306,8 +308,9 @@ export class DenyList implements Current {
   /** What no line opens, and what the lines protect; null when there is none. */
   readonly #always: Globs | null;
   readonly #protects: Globs | null;
-  /** All that lines open, together: most paths that others protect touch none of it. Null when no line opens. */
-  readonly #exceptions: Globs | null;
+  readonly #hasExceptions: boolean;
+  /** All that lines open, together, when several lines protect: most paths that these name touch none of it. Made with #alone. */
+  #exceptions: Globs | null = null;
   /** Each line alone, made when the first path is protected that an exception may open. */
   #alone: readonly Alone[] | null = null;
   /** What FIXED and the user's own files.deny name, made when somebody asks why. */
@@ -331,14 +334,14 @@ export class DenyList implements Current {
     this.#ways = ignoreCase && !oneWay ? [false, true] : [ignoreCase];
     this.#how = { ignoreCase, oneWay, reading };
     this.#lines = lines;
-    const opens = lines.filter(l => l.opens).map(l => l.glob);
-    this.#exceptions = opens.length === 0 ? null : new Globs(opens, EXCEPTION);
+    this.#hasExceptions = lines.some(l => l.opens);
     this.#hard = [...builtIn ? FIXED : [], ...extra];
-    const protects = lines.filter(l => !l.opens).map(l => l.glob);
+    const protect = lines.filter(l => !l.opens), protects = protect.map(l => l.glob);
     this.globs = [...protects, ...this.#hard];
     this.#always = this.#hard.length === 0 ? null : new Globs(this.#hard, this.#how, this.#bounded);
     // Theirs are the user's, also when a project says the same.
-    this.#protects = protects.length === 0 ? null : new Globs(protects, this.#how);
+    // One alone is what other lists have compiled of it, as there may be such a list for each line.
+    this.#protects = protect.length === 0 ? null : protect.length === 1 ? alone(protect[0]!, this.#how).globs : new Globs(protects, this.#how);
   }
   /**
    * These globs alone, without the built-in ones, each matching only what it says as written: for what a tool may read
@@ -371,7 +374,7 @@ export class DenyList implements Current {
   *#singles(): Generator<{ readonly glob: string; readonly key: string; readonly alone: (o: Options, as?: string) => DenyList }> {
     for (const [i, line] of this.#lines.entries()) if (!line.opens) {
       const after = this.#lines.slice(i + 1).filter(l => l.opens);
-      yield { glob: line.glob, key: `line ${i}`, alone: (o, as = line.glob) => new DenyList([], { builtIn: false, reading: this.#how.reading, ...o, lines: [{ ...line, glob: as }, ...after] }) };
+      yield { glob: line.glob, key: `line ${i}`, alone: (o, as = line.glob) => new DenyList([], { builtIn: false, reading: this.#how.reading, ...o, lines: [as === line.glob ? line : { ...line, glob: as }, ...after] }) };
     }
     for (const g of this.#hard)
       yield { glob: g, key: g, alone: (o, as = g) => new DenyList([as], { builtIn: false, reading: this.#how.reading, bounded: this.#bounded.has(g) ? [as] : [], onSpent: this.#onSpent, ...o }) };
@@ -382,9 +385,15 @@ export class DenyList implements Current {
    * denies an entry and not a folder above it. Both are asked in one way: `vault` names the link Vault/vault with case kept, and only
    * its folder without.
    */
-  each(): DenyList[] {
-    const all = [...this.#singles()];
-    return this.#ways.flatMap(ignoreCase => all.flatMap(({ alone }) => [alone({ oneWay: true, ignoreCase }), alone({ oneWay: true, ignoreCase, reading: "as-written" })]));
+  each(): DenyList[] { return atOnce(this.eachInTurn()); }
+  /** The same with a pause after each glob, as a list may have thousands. */
+  *eachInTurn(): Generator<void, DenyList[]> {
+    const out: DenyList[] = [];
+    for (const ignoreCase of this.#ways) for (const { alone } of this.#singles()) {
+      out.push(alone({ oneWay: true, ignoreCase }), alone({ oneWay: true, ignoreCase, reading: "as-written" }));
+      yield;
+    }
+    return out;
   }
 
   /** Whether one of `lists`, as `each` gives them, denies the entry and no folder above it; yes when that takes too long to say. */
@@ -524,7 +533,7 @@ export class DenyList implements Current {
       // The answer that shows less.
       return this.#how.reading === "denied";
     }
-    return always || this.#protects !== null && this.#protects.match(kind, q, null) && !(this.#exceptions !== null && this.#opened(kind, q, this.#exceptions));
+    return always || this.#protects !== null && this.#protects.match(kind, q, null) && !(this.#hasExceptions && this.#opened(kind, q));
   }
   #isAlways(kind: Kind, q: Asked, steps: Steps | null): boolean {
     return this.#always !== null && this.#once(kind, q.given, steps, () => this.#always!.match(kind, q, steps));
@@ -538,16 +547,22 @@ export class DenyList implements Current {
     const read = relative.replaceAll("\\", "/").replace(/^\/+/, "");
     return read === "" || read === "." ? null : read;
   }
+  #eachLine(): readonly Alone[] {
+    if (this.#alone !== null) return this.#alone;
+    const opens = this.#lines.filter(l => l.opens);
+    if (opens.length > 0 && this.#lines.length - opens.length > 1) this.#exceptions = new Globs(opens.map(l => l.glob), EXCEPTION);
+    return this.#alone = this.#lines.map(l => alone(l, this.#how));
+  }
   /** Whether lines open what others protect: the last that names an entry decides, and nothing is open in a folder that isn't. */
-  #opened(kind: Kind, q: Asked, exceptions: Globs): boolean {
-    const { given } = q, own = EXCEPTION.ignoreCase === q.ignoreCase ? q : new Asked(given, EXCEPTION.ignoreCase);
+  #opened(kind: Kind, q: Asked): boolean {
+    const { given } = q;
+    const lines = this.#eachLine();
     // Of a path one of its folders may be what is opened.
-    if (!exceptions.match(kind === "entry" ? kind : "folders", own, null)) return false;
-    this.#alone ??= this.#lines.map(l => alone(l, this.#how));
-    if (kind === "entry") return last(this.#alone, q.path)?.opens ?? false;
+    if (this.#exceptions?.match(kind === "entry" ? kind : "folders", EXCEPTION.ignoreCase === q.ignoreCase ? q : new Asked(given, EXCEPTION.ignoreCase), null) === false) return false;
+    if (kind === "entry") return last(lines, q.path)?.opens ?? false;
     if (isOdd(given)) return false;
     // One match for each line: a path may have thousands of folders, of which few lines name any.
-    const on = naming(this.#alone, "folders", given);
+    const on = naming(lines, "folders", given);
     let opened = false;
     for (const p of downTo(given)) {
       const line = last(on, p);
@@ -566,7 +581,7 @@ export class DenyList implements Current {
   denied(relative: string): boolean { return this.#asks("path", relative, this.#steps()); }
   /** Whether it is only for an exception that a path isn't denied. */
   opens(path: string): boolean {
-    return this.#exceptions !== null && !this.denied(path)
+    return this.#hasExceptions && !this.denied(path)
       && (this.#closed ??= this.#again({ lines: this.#lines.filter(l => !l.opens), ignoreCase: this.#how.ignoreCase, oneWay: this.#how.oneWay })).denied(path);
   }
   /**
@@ -593,9 +608,8 @@ export class DenyList implements Current {
       if (owner) return { by: owner[0] };
       // So it does when its steps are used up.
       if (this.#bounded.size > 0 && this.#isAlways("path", q, steps)) return { by: "project" };
-      this.#alone ??= this.#lines.map(l => alone(l, this.#how));
       // Such a path gets no exceptions.
-      const clean = P.of(p), on = naming(this.#alone, "folders", clean).filter(l => !l.line.opens || !isOdd(p));
+      const clean = P.of(p), on = naming(this.#eachLine(), "folders", clean).filter(l => !l.line.opens || !isOdd(p));
       for (const at of downTo(clean)) {
         const line = last(on, at);
         if (line?.opens === false) return { by: "line", line, folder: at !== clean };

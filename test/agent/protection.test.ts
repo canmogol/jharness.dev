@@ -7,6 +7,7 @@ import { reloadExtensions } from "../../src/agent/extensionreload.ts";
 import { Kept } from "../../src/cli/output.ts";
 import { run as program } from "../../src/cli/program.ts";
 import { parse } from "../../src/config/settings.ts";
+import SHIPPED_TEXT from "../../assets/protected-files.txt" with { type: "text" };
 import { write, type Fields } from "../../src/events/json.ts";
 import { projectFolder } from "../../src/events/sessionlog.ts";
 import { systemText } from "../../src/llm/modelprovider.ts";
@@ -27,6 +28,30 @@ async function reload(s: Opened): Promise<void> {
 const list = (s: { readonly home: string }, text: string): string => file(jh(s.home, "protected-files"), text);
 const READ = (...paths: string[]): string => tries(...paths.map(p => `api.readFile('${p}')`));
 
+const HOW = 'To open it, add a line below that one: "!/" and its path from the top of the project, such as !/conf/dev.pem. Then type /extensions reload.',
+  FOLDER = 'which protects the whole folder that it is in. To open that folder, add a line below that one: "!/" and its path from the top of the project, such as !/py/.env. What other lines protect in it stays protected.'
+    + " For a part of it alone add three: !/py/.env then /py/.env/* then !/py/.env/cfg. Then type /extensions reload.";
+
+test("whoever follows the words of a refusal opens that folder, or its part, and nothing else", async () => {
+  const PATHS = ["py/.env/cfg", "py/.env/x", "py/.env/k.pem", ".env", ".env.local", "app/.env", "app/secrets/x", "secrets/a", "secrets/x"], reads = (...at: string[]): string => `for (const p of ${JSON.stringify(at)}) { try { api.readFile(p); o.push(p); } catch (e) { } }`,
+    ask = js(`const o = []; ${reads(...PATHS)} 'OPEN ' + o.join(' ') + ' END'`), user = SHIPPED_TEXT + "secrets\n";
+  await using s = await open({ replies: [READ("py/.env/cfg"), "done", ...Array.from({ length: 4 }, () => [ask, "done"]).flat()], before: p => {
+    for (const f of PATHS) file(join(p.root, f));
+    list(p, user);
+  } });
+  await s.turn("go");
+  await Bun.sleep(5);
+  expect(notices(s).at(-1)).toBe(`A file was refused because of line ${user.split("\n").indexOf(".env") + 1} of ~/.jharness/protected-files, ${FOLDER}`);
+  for (const [lines, opened] of [["!/py/.env", "py/.env/cfg py/.env/x"], ["!/py/.env\n/py/.env/*\n!/py/.env/cfg", "py/.env/cfg"], ["!/secrets", "secrets/a secrets/x"], ["!/secrets\n/secrets/*\n!/secrets/a", "secrets/a"]] as const) {
+    list(s, user + lines + "\n");
+    await reload(s);
+    await s.turn("go");
+    expect(s.replay.requests.at(-1)!.messages.at(-1)!.content, lines).toContain(`OPEN ${opened} END`);
+  }
+  // The model gets none of it.
+  expect(JSON.stringify(s.replay.requests)).not.toContain("add a line below");
+});
+
 test("an example file is open from the first start on, and .env is not", async () => {
   await using s = await open({ gate: allowAll, replies: [tries("api.writeFile('.env.example', 'PORT=1\\n')", "api.readFile('.env')", "api.readFile('.env')", "api.writeFile('a.key', 'x')", "api.readFile('.git/config')"), "done"],
     before: p => file(join(p.root, ".env"), "SECRET\n") });
@@ -39,7 +64,7 @@ test("an example file is open from the first start on, and .env is not", async (
   const said = notices(s).filter(n => n.startsWith("A file was refused"));
   // Once for each line, and nothing for what nobody can open.
   expect(said).toEqual([".env", "*.key"].map(g => `A file was refused because of line ${readFileSync(jh(s.home, "protected-files"), "utf8").split("\n").indexOf(g) + 1} of ~/.jharness/protected-files.`
-    + ' To open one, name it below that line with a "!" in front, then type /extensions reload.'));
+    + " " + HOW));
   const sent = JSON.stringify(s.replay.requests);
   expect(sent).toContain(".env is on the deny list (secrets, keys and .git internals are off limits); only the user can open it, in ~/.jharness/protected-files");
   for (const x of ["was refused because", "line 1", "projects/" + projectFolder(s.root)]) expect(sent).not.toContain(x);
@@ -147,7 +172,7 @@ test("a refusal is told once for each line by what it says, and anew after a rel
     await Bun.sleep(5);
     return notices(s).slice(from).filter(n => n.startsWith("A file was"));
   };
-  const line = (n: number): string => `A file was refused because of line ${n} of ~/.jharness/protected-files. To open one, name it below that line with a "!" in front, then type /extensions reload.`;
+  const line = (n: number): string => `A file was refused because of line ${n} of ~/.jharness/protected-files. ${HOW}`;
   expect(await said()).toEqual([line(1), line(2)]);
   // The same list, a line further down: only what wasn't told yet, by its number now.
   list(s, "# mine\n*.pem\n*.key\n*.p12\n");
@@ -157,8 +182,7 @@ test("a refusal is told once for each line by what it says, and anew after a rel
   // The first line is another glob now, and the second stands where it did.
   list(s, "vault\n*.key\n");
   await reload(s);
-  expect(await said()).toEqual([line(2), "A file was refused because of line 1 of ~/.jharness/protected-files, which protects a whole folder. Nothing in that opens by itself: to open a part of it,"
-    + ' put "/*" behind the folder\'s name in that line, name the part below it with a "!" in front, then type /extensions reload.']);
+  expect(await said()).toEqual([line(2), `A file was refused because of line 1 of ~/.jharness/protected-files, ${FOLDER}`]);
 });
 
 test("exceptions that open nothing are told once at a start for the same words, always at a reload, and never of the shipped lines", async () => {
@@ -193,5 +217,5 @@ test("a broken file stops the start before anything is made, also with a custom 
 test("the start tells what an edited file lacks, and what opens nothing", async () => {
   await using s = await open({ before: p => list(p, "vault\n!vault/x\n.env\n.env.*\n*.pem\nid_rsa*\nid_ecdsa*\nid_ed25519*\n") });
   expect(s.session.takeStartNotices().filter(n => n.includes("protected"))).toEqual(["~/.jharness/protected-files lacks a line that JHarness ships: *.key. What only it names isn't protected.",
-    "!vault/x (line 2 of ~/.jharness/protected-files) opens nothing: the folder vault is protected as a whole. To open a part of it, protect vault/* instead."]);
+    "!vault/x (line 2 of ~/.jharness/protected-files) opens nothing: the folder vault is protected as a whole. To open that part alone, put these lines below the one that protects it, in the place of this one: !/vault then /vault/* then !/vault/x"]);
 });

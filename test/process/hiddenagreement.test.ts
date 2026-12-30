@@ -127,7 +127,7 @@ test("every place gives the answer of the table", async () => {
 });
 
 /** Spec 258: the user's lines. The shipped ones for keys are taken out. */
-const LINES = ["bs/**", "!*.md", ".env", ".env.*", "!.env.example", "notes/*", "!notes/open.txt", "vault", "!vault/x.txt", "*.secret", "!closed.txt", "!own.secret", "!out.secret"];
+const LINES = ["bs/**", "!*.md", ".env", ".env.*", "!.env.example", "notes/*", "!notes/open.txt", "vault", "!vault/x.txt", "*.secret", "!closed.txt", "!own.secret", "!out.secret", "/deep.d", "top.d", "!/top.d", "/top.d/*", "!/top.d/open.txt"];
 const UNTOLD = "rg isn't told of a glob that a later line may open; the filter of the results drops it (spec 258)";
 const EDITED: readonly Row[] = [
   [".env", NOWHERE],
@@ -147,6 +147,9 @@ const EDITED: readonly Row[] = [
   ["own.secret", EVERYWHERE],
   ["plain.txt", EVERYWHERE],
   ["server.key", EVERYWHERE],
+  ["top.d/open.txt", EVERYWHERE],
+  ["top.d/shut.txt", "g", UNTOLD],
+  ["sub/top.d/open.txt", "g", UNTOLD],
   ["vault/x.txt", NOWHERE],
 ];
 test("so it is with a list that the user edited", async () => {

@@ -5,18 +5,21 @@ import { join } from "node:path";
 import shipped from "../../assets/protected-files.txt" with { type: "text" };
 import sums from "../../assets/protected-files-shipped.txt" with { type: "text" };
 import { projectFolder } from "../../src/events/sessionlog.ts";
+import { policy } from "../../src/process/policy.ts";
+import { workspaceHides } from "../../src/process/workspacehides.ts";
 import { Pattern } from "../../src/events/glob.ts";
-import { atOnce } from "../../src/events/slices.ts";
+import { atOnce, inSlices } from "../../src/events/slices.ts";
 import { DenyList, FIXED } from "../../src/security/denylist.ts";
 import { FilePolicy } from "../../src/security/filepolicy.ts";
 import * as Protected from "../../src/security/protectedfiles.ts";
 import { Workspace } from "../../src/security/workspace.ts";
 import { Gen } from "../support/gen.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
+import { longestWait } from "../support/holds.ts";
 
 afterEach(cleanUp);
 const LINUX = process.platform === "linux";
-const GLOBS = ["*", "a", "b", "a*", "*b", "a/*", "a/b", "a/**", "**/a", "b/a/*", "?", "ab", "a/*/b", "*/a", "{a,b}/ab", "[!a]*", "a**b", "/a", "b/", "**/a/b", "t*", "*/target"];
+const GLOBS = ["*", "a", "b", "a*", "*b", "a/*", "a/b", "a/**", "**/a", "b/a/*", "?", "ab", "a/*/b", "*/a", "{a,b}/ab", "[!a]*", "a**b", "/a", "./a/b", "/a*", "/b/**", "b/", "**/a/b", "t*", "*/target"];
 interface Places { readonly home: string; readonly ws: string; readonly general: string; readonly project: string }
 let last: Places;
 function places(): Places {
@@ -84,7 +87,7 @@ describe("which line decides", () => {
   test("an exception matches as written only", () => {
     const d = list("*.x\n!a/b.x\n!docs/**\n!Keep.x\n!/top.x\n!./dot.x\n!folder.x/\n");
     open(d, "a/b.x", "docs/c.x", "docs/d/e.x", "Keep.x");
-    closed(d, "z/a/b.x", "z/docs/c.x", "top.x", "dot.x", "folder.x", "b.x");
+    closed(d, "z/a/b.x", "z/docs/c.x", "folder.x", "b.x");
     expect(d.denied("keep.x")).toBe(LINUX);
   });
   test("a path of thousands of folders is asked about by the lines that name something in it alone", () => {
@@ -92,6 +95,16 @@ describe("which line decides", () => {
     for (let i = 0; i < 30; i++) expect([d.denied(path + "x.key"), d.why(path + "x.key")!.by]).toEqual([true, "line"]);
     expect(d.denied(path + ".env.example")).toBe(false);
     expect(performance.now() - t).toBeLessThan(3000);
+  });
+  test("a slash at the start of an exception says from the top, as in a line that protects", () => {
+    const d = list(".env\nsecrets\n*.x\n!/.env\n!/secrets/a\n!./dot.x\n!/Top.x\n!/in/b.x\n!/docs/**\n!/\n");
+    open(d, ".env", ".env/cfg", "dot.x", "Top.x", "in/b.x", "docs/c.x");
+    closed(d, "a/.env", ".env/.env", "a/dot.x", "a/Top.x", "a/in/b.x", "a/docs/c.x", "secrets/a", "c.x");
+    expect(d.denied("top.x")).toBe(LINUX);
+    // Of a mount, whose paths count from its own top, the same; an absolute path has none.
+    expect([d.denied("/.env"), d.denied("/a/.env")]).toEqual([true, true]);
+    open(list("secrets\n!/secrets\n/secrets/*\n!/secrets/a\n"), "secrets", "secrets/a");
+    closed(list("secrets\n!/secrets\n/secrets/*\n!/secrets/a\n"), "secrets/b", "app/secrets", "app/secrets/a");
   });
   test("a path that isn't a plain one gets no exception", () => {
     const d = new DenyList([]);
@@ -112,6 +125,18 @@ test("the user's own globs and lines take none of the steps that a project's may
   expect([asked([slow], [slow]), asked([slow, "*.log"], ["*.log"]), asked(["*.log"], ["*.log"], slow + "\n")]).toEqual([true, false, false]);
 });
 
+test("each line by itself takes little of a list of a thousand", async () => {
+  const lines = linesOf(Array.from({ length: 1000 }, (_, i) => i % 5 === 0 ? `!keep${i}/x${i}.md` : i % 2 ? `dir${i}/**` : `*secret${i}*`).join("\n") + "\n"), d = new DenyList([], { lines }),
+    used = (): number => { Bun.gc(true); return process.memoryUsage().rss; }, before = used(), p = places();
+  // A denied link in a denied folder, for which the walk asks each line.
+  for (let i = 1; i < 20; i += 2) { file(join(p.ws, `out/${i}.txt`)); dir(p.ws, `dir${i}`); symlinkSync(`../out/${i}.txt`, join(p.ws, `dir${i}/asecret2`)); }
+  const { longest } = await longestWait(async () => { await inSlices(workspaceHides(policy(p.ws, p.home, [], { deny: d }), [], [], [])); });
+  expect(used() - before).toBeLessThan(100 << 20);
+  expect(longest).toBeLessThan(400);
+  const t = performance.now();
+  expect([new DenyList([], { lines }).deniedByEither("dir1/x", ".jharness/skills/s/dir1/x"), d.deniedByEither("keep0/x0.md", ".jharness/skills/s/keep0/x0.md")]).toEqual([true, false]);
+  expect(performance.now() - t).toBeLessThan(250);
+}, 60_000);
 test("a line that several lists have is read by each in its own way", () => {
   const d = list("b/*\n!b/a.md\nB/A.md\n");
   // Told apart by case, the last line is about another file.
@@ -162,10 +187,13 @@ test("a file has a thousand globs at most, and as many hold nobody up", () => {
   expect(performance.now() - t).toBeLessThan(1000);
 });
 
+const regex = (glob: string): string => "^" + glob.replace(/\*\*|[*?{},]|\[!a\]/g, m => ({ "**": "[^]*", "*": "[^/]*", "?": "[^/]", "{": "(?:", "}": ")", ",": "|", "[!a]": LINUX ? "[^a/]" : "[^aA/]" })[m]!) + "$";
 /** An exception as its text says, without the list's own patterns. */
 function written(glob: string, path: string): boolean {
-  const re = new RegExp("^" + glob.replace(/\*\*|[*?{},]|\[!a\]/g, m => ({ "**": "[^]*", "*": "[^/]*", "?": "[^/]", "{": "(?:", "}": ")", ",": "|", "[!a]": LINUX ? "[^a/]" : "[^aA/]" })[m]!) + "$");
-  if (/^\/|\/$/.test(glob)) return false;
+  const re = new RegExp(regex(glob));
+  if (/\/$/.test(glob)) return false;
+  // The top is said by a '/' of its own, and then the whole path counts.
+  if (/^\.?\//.test(glob)) return path !== "" && new RegExp(regex(glob.replace(/^\.?\//, ""))).test(path);
   return re.test(glob.includes("/") ? path : path.slice(path.lastIndexOf("/") + 1));
 }
 test("the answers are those of a plain model of what decides", () => {
@@ -318,21 +346,29 @@ describe("an exception that can open nothing", () => {
     return Protected.idle(files, new DenyList([...deny, ...theirs], { lines: Protected.linesOf(files), bounded: theirs }));
   };
   test("is told, with the reason", () => {
-    expect(says("vault\nkeys/*\n!vault/a.md\n!keys/a.md\n!a/b.md\n!vault/**\n")).toEqual([3, 6].map(at => `!vault/${at === 3 ? "a.md" : "**"} (line ${at} of ~/.jharness/protected-files) opens nothing: the folder vault is protected as a whole. To open a part of it, protect vault/* instead.`));
-    for (const x of ["!/x", "!./x", "!x/"]) expect(says(`x\n${x}\n`).join()).toContain("an exception is read as it is written");
+    const at = (n: number, glob: string, why: string): string => `!${glob} (line ${n} of ~/.jharness/protected-files) opens nothing: ${why}`,
+      part = (folder: string, ...told: string[]): string => `the folder ${folder} is protected as a whole. To open that part alone, put these lines below the one that protects it, in the place of this one: ${told.join(" then ")}`;
+    expect(says("vault\nkeys/*\n!vault/a.md\n!keys/a.md\n!a/b.md\n!/x/vault/in/a.*\n!x/vault/**\n!./x/vault/*/a\n")).toEqual([
+      at(3, "vault/a.md", part("vault", "!/vault", "/vault/*", "!/vault/a.md")),
+      at(6, "/x/vault/in/a.*", part("x/vault", "!/x/vault", "/x/vault/*", "!/x/vault/in", "/x/vault/in/*", "!/x/vault/in/a.*")),
+      ...[[7, "x/vault/**"], [8, "./x/vault/*/a"]].map(([n, glob]) => at(n as number, glob as string,
+        "the folder x/vault is protected as a whole. To open all of it but what other lines protect, put this line below the one that protects it: !/x/vault")),
+    ]);
+    for (const x of ["!x/", "!/", "!/x/"]) expect(says(`x\n${x}\n`).join(), x).toContain("no path ends with");
+    expect(says("x\n!/x\n!./x\n")).toEqual([]);
     // Only what comes before the first star or the like is looked at.
     expect(says(".env.*\n!.env.example\nx\n!x\n!?/y\n*\n!*/y\n!*\n!.env.example\n!x\n")).toEqual([]);
   });
   test("names who protects it where no line can open it, a folder too", () => {
     const why = (x: string, deny: string[] = [], theirs: string[] = []): string => says(`!${x}\n`, deny, null, theirs).join().replace(/^.*opens nothing: /, "");
-    expect(why(".git")).toBe("JHarness always protects .git.");
+    expect([why(".git"), why("/.git")]).toEqual(Array(2).fill("JHarness always protects .git."));
     expect(why(".git/hooks/pre-commit")).toBe("JHarness always protects the folder .git.");
     expect(why("x.md", ["*.md"])).toBe("files.deny in ~/.jharness/settings.json names it.");
     expect(why("secret/a.md", ["secret"])).toBe("files.deny in ~/.jharness/settings.json names the folder secret.");
     expect(why("secret/a.md", [], ["secret"])).toBe("files.deny in the project's .jharness/settings.json names the folder secret.");
   });
   test("is told when it stands above the line that protects its file, in the same file", () => {
-    expect(says("!a.pem\n!conf/b.pem\n!*.x\n*.pem\n*.x\n")).toEqual([[1, "a.pem"], [2, "conf/b.pem"]].map(([at, glob]) =>
+    expect(says("!a.pem\n!/conf/b.pem\n!*.x\n*.pem\n*.x\n")).toEqual([[1, "a.pem"], [2, "/conf/b.pem"]].map(([at, glob]) =>
       `!${glob} (line ${at} of ~/.jharness/protected-files) opens nothing: line 4 protects it again, and the last line that matches decides. Put it below that line.`));
     // A project's file is there to say something else than the general one.
     expect(says("*.pem\n!a.pem\n", [], "a.pem\n")).toEqual([]);
@@ -340,6 +376,37 @@ describe("an exception that can open nothing", () => {
   test("is told of lines that the user wrote only, not of the shipped ones", () => {
     expect([says(null, [], null, [".env*"]), says(shipped, [], null, [".env*"])]).toEqual([[], []]);
     expect(says(null, [".env*"], "!.env.example\n")).toEqual([`!.env.example (line 1 of ~/.jharness/projects/${projectFolder(last.ws)}/protected-files) opens nothing: files.deny in ~/.jharness/settings.json names it.`]);
+  });
+});
+
+describe("the way to open a folder", () => {
+  const SHUT = [".env.local", "app/.env", "app/py/.env", "app/secrets/x", "app/secrets", "py/.env.local"], user = shipped + "secrets\n";
+  test("is one line for it, and opens nothing else", () => {
+    for (const [folder, others] of [["py/.env", [".env", "secrets/x", "secrets"]], [".env", ["py/.env", "secrets/x"]], ["secrets", [".env", "py/.env"]]] as const) {
+      const d = list(user + `!/${folder}\n`);
+      open(d, folder, folder + "/cfg", folder + "/in/x");
+      closed(d, ...SHUT, ...others, `${folder}/k.pem`, `${folder}/.env`, `${folder}/in/k.pem`, `${folder}/secrets/x`);
+    }
+  });
+  test("is told in words that hold when they are followed one by one", () => {
+    for (const [exception, opened, shut] of [["py/.env/cfg", ["py/.env/cfg"], ["py/.env/x", "py/.env/in/x", ".env", "secrets/x"]], ["py/.env/in/x", ["py/.env/in/x"], ["py/.env/cfg", "py/.env/in/y", ".env", "secrets/x"]],
+      ["secrets/a.*", ["secrets/a.md"], ["secrets/x", ".env", "py/.env/cfg"]], ["/.env/cfg", [".env/cfg"], [".env/x", "py/.env/cfg", "secrets/x"]], ["secrets/**", ["secrets/x", "secrets/in/x"], ["secrets/k.pem", ".env"]]] as const) {
+      const p = places(), idle = (text: string): string[] => { file(p.general, text); const files = Protected.load(p.home, p.ws); return Protected.idle(files, new DenyList([], { lines: Protected.linesOf(files) })); };
+      const [says, ...more] = idle(user + `!${exception}\n`), told = says!.slice(says!.lastIndexOf(": ") + 2).split(" then ").join("\n");
+      expect([more, idle(user + told + "\n")], exception).toEqual([[], []]);
+      open(list(user + told + "\n"), ...opened);
+      closed(list(user + told + "\n"), ...SHUT, ...shut);
+    }
+  });
+  test("is what the guide and the shipped file say, and neither tells anybody to change a line that protects", () => {
+    const guide = readFileSync(join(import.meta.dir, "../../docs/user-guide.md"), "utf8"), section = guide.slice(guide.indexOf("- **Protected files.**"), guide.indexOf("- **The deny list**"));
+    for (const text of [section, shipped]) {
+      for (const line of ["!/secrets", "/secrets/*", "!/secrets/a"]) expect(text).toContain(line);
+      expect(text).not.toMatch(/instead of|behind the name|write `vault/);
+    }
+    const d = list(user + "!/secrets\n/secrets/*\n!/secrets/a\n");
+    open(d, "secrets/a");
+    closed(d, ...SHUT, "secrets/x", ".env");
   });
 });
 
@@ -356,7 +423,7 @@ test("calls ask about the path as given and where it really is", () => {
 });
 
 test("lines that open everything leave JHarness's folder and the home's credential files closed", () => {
-  const p = places(), files = new FilePolicy(new Workspace(p.home), { home: p.home, list: new DenyList([], { lines: linesOf("!**\n!*\n!.ssh/**\n!.jharness/**\n!.jharness/secrets\n!.aws/credentials\n") }) });
+  const p = places(), files = new FilePolicy(new Workspace(p.home), { home: p.home, list: new DenyList([], { lines: linesOf("!**\n!*\n!/.ssh\n!/.jharness\n!/.git\n!/.aws\n!/.git/config\n!.ssh/**\n!.jharness/**\n!.jharness/secrets\n!.aws/credentials\n") }) });
   for (const f of [".ssh/id_rsa", ".aws/credentials", ".jharness/secrets", ".jharness/protected-files", ".git/config", "s.bodies.jsonl", ".env", "k.pem"]) file(join(p.home, f), "s\n");
   for (const f of [".ssh/id_rsa", ".aws/credentials", ".jharness/secrets", ".jharness/protected-files", ".git/config", "s.bodies.jsonl"]) {
     expect(files.hidden(f), f).toBeTrue();

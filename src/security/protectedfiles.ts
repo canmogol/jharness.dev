@@ -38,6 +38,8 @@ export const linesOf = ({ general, project }: Protected): readonly Line[] => [..
 const NAME = "protected-files", GENERAL = `~/.jharness/${NAME}`;
 const generalFile = (home: string): string => join(home, ".jharness", NAME);
 
+/** An exception without the marks at its start that say from the top; what is left is a whole path then, also without a '/'. */
+export const withoutTop = (glob: string): string => glob.replace(/^(?:\.?\/)+/, "");
 /** The most globs in a file. Each path is matched against all of them, and what is denied against each alone. */
 const MAX_GLOBS = 1000;
 function parse(text: string, source: string, shown: string): Line[] {
@@ -109,18 +111,28 @@ export const counts = ({ general, project }: Protected) => ({
 export function idle({ general, project }: Protected, list: DenyList): string[] {
   return [general, project].filter(f => f.edited).flatMap(f => f.lines.filter(l => l.opens)).flatMap(({ glob, file, at }) => {
     const says = (why: string): string[] => [`!${Glob.shown(glob)} (line ${at} of ${file}) opens nothing: ${why}`];
-    if (/^\.?\/|\/$/.test(glob)) return says('an exception is read as it is written, and no path starts with "/" or "./" or ends with "/".');
-    const parts = glob.split("/"), plain = parts.findIndex(p => /[\\*?[{]/.test(p)), all = plain < 0;
-    for (let i = 1; i < (all ? parts.length : plain + 1); i++) {
+    const path = withoutTop(glob), parts = path.split("/"), stars = parts.findIndex(p => /[\\*?[{]/.test(p)), all = stars < 0;
+    if (path === "" || path.endsWith("/")) return says('an exception is read as it is written, and no path ends with "/".');
+    for (let i = 1; i < (all ? parts.length : stars + 1); i++) {
       const folder = parts.slice(0, i).join("/"), why = list.why(folder);
-      if (why !== null) return says(why.by === "line" ? `the folder ${folder} is protected as a whole. To open a part of it, protect ${folder}/* instead.` : closed(why.by, `the folder ${folder}`, folder));
+      if (why !== null) return says(why.by === "line" ? `the folder ${folder} is protected as a whole. ${wayTo(parts, i, all || stars === parts.length - 1 && !path.includes("**"))}` : closed(why.by, `the folder ${folder}`, folder));
     }
-    const why = all ? list.why(glob) : null;
+    const why = all ? list.why(path) : null;
     if (why === null) return [];
-    if (why.by !== "line") return says(closed(why.by, "it", glob));
+    if (why.by !== "line") return says(closed(why.by, "it", path));
     // A project's line closes on purpose what the general file opens.
     return why.line.file !== file ? [] : says(`line ${why.line.at} protects it again, and the last line that matches decides. Put it below that line.`);
   });
+}
+/**
+ * The lines that open a path in a protected folder, the first `i` of its parts, and nothing else. They never change the line that protects: made narrower, that
+ * would open other files. An exception for the whole folder leaves what other lines name in it protected.
+ */
+function wayTo(parts: readonly string[], i: number, one: boolean): string {
+  const at = (n: number): string => "/" + parts.slice(0, n).join("/"), out: string[] = [];
+  if (!one) return `To open all of it but what other lines protect, put this line below the one that protects it: !${at(i)}`;
+  for (let n = i; n < parts.length; n++) out.push("!" + at(n), at(n) + "/*");
+  return `To open that part alone, put these lines below the one that protects it, in the place of this one: ${[...out, "!" + at(parts.length)].join(" then ")}`;
 }
 const closed = (by: "fixed" | "settings" | "project", what: string, name: string): string => by === "fixed" ? `JHarness always protects ${what === "it" ? name : what}.` : `${denies(by)} names ${what}.`;
 /** Whose files.deny it is. */

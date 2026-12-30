@@ -42,8 +42,16 @@ The built-in deny list has `.env.*`, so the agent can't write `.env.example`, a 
 | --- | --- |
 | `!.env.example` | A file or folder of that name at every level; not what other lines protect in such a folder |
 | `!config/.env.dev` | That path from the top of the workspace or a mount |
+| `!/.env`, `!./.env` | The entry `.env` at the top and no other: a `/` or `./` at the start says from the top, as in a line that protects and in `.gitignore`. `!/config/x` is `!config/x` |
 | `!docs/**` | What is in the top `docs`, unless a line names `docs` itself |
-| `!/x`, `!./x`, `!x/` | Nothing, as no path is written so; the user is told |
+| `!x/` | Nothing, as no path is written so; the user is told |
+
+**The way to open something.** Every text gives the same one, and none tells the user to change a line that protects: `.env/*` in the place of `.env` would open the file `.env`, and that folder further down.
+
+| Lines below the one that protects | Open |
+| --- | --- |
+| `!/py/.env` | That folder; what other lines name in it stays protected |
+| `!/py/.env`, `/py/.env/*`, `!/py/.env/cfg` | That part of it alone |
 
 **Which file counts.**
 
@@ -58,7 +66,7 @@ The built-in deny list has `.env.*`, so the agent can't write `.env.example`, a 
 **What the user hears**
 
 - After each reload one line: how many patterns from which file, with the project's path also when there is no file yet.
-- When a file call is refused, once for each line by what it says, and anew after a reload that changed the list: which line of which file did it, and how to open a file there, or a part of the folder that it protects. No path is named, so the log tells nothing new.
+- When a file call is refused, once for each line by what it says, and anew after a reload that changed the list: which line of which file did it, and the way to open the file or the folder. No path is named, so the log tells nothing new.
 - At the start, once for each text of the file: which shipped lines an edited file lacks. And, when it applies, that an unedited file was updated.
 - At the start once for the same words, and at each reload: which of the exceptions that the user wrote open nothing, and why; also a plain name that stands above the line which protects it.
 

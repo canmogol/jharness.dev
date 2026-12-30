@@ -219,8 +219,10 @@ class Walk {
           continue;
         }
       }
-      if (folder) yield* enter(path);
-      else if (!this.linksOnly || typeof listed === "string" || !listed.isFile()) this.#file(path);
+      if (folder) { yield* enter(path); continue; }
+      // What is asked about a link in a denied folder takes a while to make of a long list.
+      if (this.#whole !== null && this.#each === null && (typeof listed === "string" || listed.isSymbolicLink())) this.#each = yield* this.#deny.eachInTurn();
+      if (!this.linksOnly || typeof listed === "string" || !listed.isFile()) this.#file(path);
     }
     const result = yield* this.#result();
     if (this.#refusal === null) return result;

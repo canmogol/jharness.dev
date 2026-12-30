@@ -86,7 +86,7 @@ export class Protection implements Current {
     this.#heard.add(key);
     const by = `A file was refused because of ${why.by === "line" ? `line ${why.line.at} of ${why.line.file}` : Protected.denies(why.by)}`;
     // Not at once: a call is being decided.
-    setImmediate(() => this.#tell([folder ? `${by}, which protects a whole folder. Nothing in that opens by itself: to open a part of it, put "/*" behind the folder's name in that line, name the`
-      + ' part below it with a "!" in front, then type /extensions reload.' : why.by === "line" ? `${by}. To open one, name it below that line with a "!" in front, then type /extensions reload.` : `${by}.`]));
+    setImmediate(() => this.#tell([why.by !== "line" ? by + "." : `${by}${folder ? ", which protects the whole folder that it is in. To open that folder" : ". To open it"}, add a line below that one: "!/" and its`
+      + ` path from the top of the project, such as ${folder ? "!/py/.env. What other lines protect in it stays protected. For a part of it alone add three: !/py/.env then /py/.env/* then !/py/.env/cfg" : "!/conf/dev.pem"}. Then type /extensions reload.`]));
   };
 }

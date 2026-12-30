@@ -4,8 +4,11 @@
 # one project alone go into ~/.jharness/projects/PROJECT/protected-files, whose path the reload tells you.
 #
 # One glob a line, at every level when it has no "/", from the top of the project when it has one. A folder counts with all that
-# it holds. "!" opens again what a line above it protects: the last line that matches decides. Inside a protected folder nothing
-# can be opened.
+# it holds. "!" opens again what a line above it protects: the last line that matches decides.
+#
+# To open one file or folder, add "!/" and its path from the top of the project, below these lines: !/secrets. What other lines
+# protect in that folder stays protected. For a part of a folder alone add three lines: !/secrets then /secrets/* then !/secrets/a.
+# Leave the lines that protect as they are. Without the "/", !secrets opens everything of that name, at every level.
 #
 # Always protected, whatever is here: .git, ~/.jharness, logs of model bodies, the credential files in your home (~/.ssh, ~/.aws
 # and so on), and what files.deny in a settings.json names.
