@@ -13,17 +13,29 @@ export interface Linked {
 const key = (p: string): string => P.of(Spelling.key(p));
 
 export class LinkedFiles {
+  /** Every link that led to a path, as the first may be let go by a new deny list and another not. */
+  readonly #links = new Map<string, Set<string>>();
   readonly #paths = new Map<string, Linked>();
   /** By `Spelling.key`: two files whose names differ only in case are two paths and one key. */
   readonly #keys = new Map<string, Linked>();
 
   /** @param path never the workspace or a folder above it: that would hide everything */
   add(path: string, link: string): void {
-    const p = P.normalize(P.of(path));
-    if (this.#paths.has(p)) return;
+    const p = P.normalize(P.of(path)), links = this.#links.get(p);
+    if (links) { links.add(link); return; }
+    this.#links.set(p, new Set([link]));
+    this.#put(p, link);
+  }
+  #put(p: string, link: string): void {
     const l = { path: p, link }, k = key(p);
     this.#paths.set(p, l);
     if (!this.#keys.has(k)) this.#keys.set(k, l);
+  }
+  /** For a deny list that was replaced: only what one of the links that `denied` still says leads to stays. */
+  keep(denied: (link: string) => boolean): void {
+    const all = [...this.#links];
+    for (const m of [this.#links, this.#paths, this.#keys]) m.clear();
+    for (const [p, links] of all) for (const l of links) if (denied(l)) this.add(p, l);
   }
   /** What hides an absolute path: its own entry or that of a folder above it, by name, in any spelling; null if none does. */
   over(absolute: string): Linked | null {

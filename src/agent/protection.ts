@@ -1,0 +1,89 @@
+// A session's deny list (D-318): made at the start of the user's files of protected files, the settings' files.deny and what is fixed, and made again by
+// /extensions reload. All that asks it holds this object, so that a new list counts for file calls, searches, git, definitions and processes at once.
+import { ConfigError, fail } from "../config/check.ts";
+import type { FileSettings } from "../config/filesettings.ts";
+import type { HostType } from "../events/eventtypes.ts";
+import type { Fields } from "../events/json.ts";
+import { DenyList, type Current, type Why } from "../security/denylist.ts";
+import type { LinkedFiles } from "../security/linkedfiles.ts";
+import * as Protected from "../security/protectedfiles.ts";
+import type { DefinitionDeny } from "./denieddefinitions.ts";
+import type { LinkWalk } from "./linkwalk.ts";
+
+/** What a reload changes or tells besides the list itself. */
+interface Session {
+  readonly publish: (type: HostType, body: Fields) => void;
+  readonly definitions: DefinitionDeny;
+  readonly linked: LinkedFiles;
+  readonly links: LinkWalk;
+  /** For the main agent, with the user's next message. */
+  readonly tellAgent: (note: string) => void;
+}
+const CHANGED = "[The user changed the list of protected files: some that were refused before may be open to you now, and others closed.]";
+const same = (a: readonly Protected.Line[], b: readonly Protected.Line[]): boolean => {
+  const texts = (all: readonly Protected.Line[]): string => JSON.stringify(all.map(l => [l.opens, l.glob]));
+  return texts(a) === texts(b);
+};
+
+export class Protection implements Current {
+  #files: Protected.Protected;
+  #now: DenyList;
+  #session: Session | null = null;
+  /** Throws a ConfigError when a file is broken. */
+  constructor(private readonly home: string, private readonly workspace: string, private readonly settings: Pick<FileSettings, "deny" | "projectDeny">,
+    private readonly onSpent: () => void) {
+    this.#files = Protected.load(home, workspace);
+    this.#now = this.#made();
+  }
+  get now(): DenyList { return this.#now; }
+  get lines(): readonly Protected.Line[] { return Protected.linesOf(this.#files); }
+  #made(): DenyList { return new DenyList(this.settings.deny, { lines: this.lines, bounded: this.settings.projectDeny, onSpent: this.onSpent }); }
+
+  /** Once the session's parts are there: writes the shipped file where there is none, tells what the user has to know, and lets reloads begin. */
+  starts(s: Session): void {
+    const { deny, projectDeny } = this.settings;
+    this.#session = s;
+    s.publish("files.protected", { by: "start", ...Protected.counts(this.#files) });
+    this.#tell([...Protected.prepare(this.home, this.#files, deny.filter(g => !projectDeny.includes(g))), ...Protected.idle(this.lines, this.#now)]);
+  }
+  #tell(notices: readonly string[]): void { for (const notice of notices) this.#session!.publish("session.log_notice", { notice }); }
+
+  /** Reads both files again. A broken one changes nothing. */
+  reload(by: string): void {
+    const s = this.#session ?? fail("the session is still opening"), before = this.lines;
+    let next: Protected.Protected;
+    try { next = Protected.load(this.home, this.workspace); }
+    catch (e) {
+      if (!(e instanceof ConfigError)) throw e;
+      s.publish("files.protected", { by, ...Protected.counts(this.#files), error: e.message });
+      this.#tell([`The list of protected files stays as it was: ${e.message}`]);
+      return;
+    }
+    this.#files = next;
+    const changed = !same(before, this.lines);
+    if (changed) {
+      this.#now = this.#made();
+      s.definitions.use(this.lines);
+      // What a link hid opens with the link. A search finds what the new list hides before the next call.
+      s.linked.keep(link => this.#now.denied(link));
+      s.links.changed();
+      s.tellAgent(CHANGED);
+    }
+    s.publish("files.protected", { by, ...Protected.counts(next) });
+    this.#tell([`${Protected.summary(next)}${changed ? "" : " Nothing changed."}`, ...Protected.idle(this.lines, this.#now)]);
+  }
+}
+
+/** Tells the user, once for each line, which line of which file the agent met; the path isn't told, as the call has it, and the log keeps this. */
+export function tellsOfRefusals(notice: (text: string) => void): (why: Why) => void {
+  const told = new Set<string>();
+  return why => {
+    // Nothing can be changed about it.
+    if (why.by === "fixed") return;
+    const place = why.by === "line" ? `line ${why.line.at} of ${why.line.file}` : why.by === "settings" ? "files.deny in ~/.jharness/settings.json" : "files.deny in the project's .jharness/settings.json";
+    if (told.has(place)) return;
+    told.add(place);
+    // Not at once: a call is being decided.
+    setImmediate(notice, `A file was refused because of ${place}.${why.by === "line" ? ' To open one, name it below that line with a "!" in front, then type /extensions reload.' : ""}`);
+  };
+}

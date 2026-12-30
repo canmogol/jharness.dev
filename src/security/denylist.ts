@@ -5,18 +5,21 @@
 // matches the name as given or in NFC, so it matches whatever its normalization (spec 216). What a list denies it denies in
 // any case, on every system (D-317), and what a glob denies with case kept it denies too, or [!a-z]* would no longer hide TOKENS;
 // what gives something back keeps case where the file system does.
+//
+// Since D-318 the list is the user's to change (protectedfiles.ts): its lines come in an order, and one with a "!" opens again what lines before it protect. A
+// path is asked about from the top down, and what one of its folders is denied for stays denied. What is FIXED and what files.deny names no line opens.
 import { readdirSync } from "node:fs";
 import * as F from "../events/files.ts";
 import { anything, canonical, nfc, type Part, parts, Pattern, slash, type Steps, valid } from "../events/glob.ts";
 import * as P from "../events/paths.ts";
+import { type Line, SHIPPED } from "./protectedfiles.ts";
 import * as Spelling from "./spelling.ts";
 
 /** Whether a workspace-relative path is a real build folder. */
 export type BuildFolder = (prefix: string) => boolean;
 
-/** Spec 206: *.bodies.jsonl, the model body log, for a workspace that holds ~/.jharness (the home folder). */
-export const BUILT_IN: readonly string[] =
-  [".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_ecdsa*", "id_ed25519*", ".git/**", "*.bodies.jsonl"];
+/** What no file of the user's opens. Spec 206: *.bodies.jsonl, the model body log, for a workspace that holds ~/.jharness (the home folder). */
+export const FIXED: readonly string[] = [".git/**", "*.bodies.jsonl"];
 /**
  * Spec 213 (D-249): build and dependency folders, by exact name, whose contents the deny list leaves alone inside the
  * workspace: builds and package managers delete and recreate them.
@@ -28,10 +31,14 @@ export const READS_IGNORE_CASE = process.platform === "darwin";
 /**
  * How a list reads its globs. "denied": one with '/' that names a folder counts for everything in it, and the marks are read
  * as in .gitignore. "as-written", for what may be read back: each matches only what it says, since more would show more.
+ * "exception", for a line that opens: narrower still, as x/** is from the top only.
  */
-type Reading = "denied" | "as-written";
+type Reading = "denied" | "as-written" | "exception";
 interface Options {
+  /** Whether FIXED counts, and without `lines` the shipped ones. */
   builtIn?: boolean;
+  /** The lines of the user's files of protected files, in their order. */
+  lines?: readonly Line[];
   ignoreCase?: boolean;
   /** Whether that one way alone counts, as for a question about an entry and the folders above it, which must be asked in the same. */
   oneWay?: boolean;
@@ -154,9 +161,27 @@ function alternatives(glob: string, room: Room): string[] | null {
   return room.choices < 0 ? null : out;
 }
 
-export class DenyList {
-  /** The globs as written. */
+/** What denies a path. `line`: the line of the user's files, which can open it again. */
+export type Why = { readonly by: "fixed" | "settings" | "project" } | { readonly by: "line"; readonly line: Line };
+/** A list that may be replaced by another while a session runs. Who asks it more than once for one answer keeps the one it began with. */
+export interface Current { readonly now: DenyList }
+
+interface Parts { readonly hard: DenyList; readonly lines: readonly { readonly line: Line; readonly one: DenyList }[] }
+
+export class DenyList implements Current {
+  /** The globs that deny, as written. */
   readonly globs: readonly string[];
+  /** Those of them that no line opens. */
+  readonly #hard: readonly string[];
+  readonly #lines: readonly Line[];
+  /** Whether some line opens. */
+  readonly #hasExceptions: boolean;
+  /** #hard alone, and each line alone, made when the first path is denied that an exception may open. */
+  #parts: Parts | null = null;
+  readonly #oneWay: boolean;
+  /** The list without its exceptions, and the globs that rg is told; made when they are asked for. */
+  #closed: DenyList | null = null;
+  #told: readonly string[] | null = null;
   readonly #ignoreCase: boolean;
   /** The ways in which this list takes the case of names, true for ignored. */
   readonly #ways: readonly boolean[];
@@ -182,15 +207,21 @@ export class DenyList {
   readonly #asWritten: { readonly parts: readonly Part[]; readonly bounded: boolean }[] = [];
 
   constructor(extra: readonly string[], options: Options = {}) {
-    const { builtIn = true, reading = "denied", ignoreCase = reading === "denied" || READS_IGNORE_CASE, oneWay = false, bounded = [], onSpent } = options;
+    const { builtIn = true, lines = builtIn ? SHIPPED : [], reading = "denied", ignoreCase = reading === "denied" || READS_IGNORE_CASE, oneWay = false, bounded = [], onSpent } = options;
     this.#onSpent = onSpent;
     this.#bounded = new Set(bounded);
     this.#ignoreCase = ignoreCase;
     this.#ways = ignoreCase && !oneWay ? [false, true] : [ignoreCase];
     this.#reading = reading;
-    this.globs = [...(builtIn ? BUILT_IN : []), ...extra];
-    for (const written of this.globs) {
-      const theirs = this.#bounded.has(written);
+    this.#oneWay = oneWay;
+    this.#lines = lines;
+    this.#hasExceptions = lines.some(l => l.opens);
+    this.#hard = [...builtIn ? FIXED : [], ...extra];
+    const protects = lines.filter(l => !l.opens).map(l => l.glob);
+    this.globs = [...protects, ...this.#hard];
+    for (const [i, written] of this.globs.entries()) {
+      // A line is the user's, also when a project says the same.
+      const theirs = i >= protects.length && this.#bounded.has(written);
       // The glob as written and in NFC, when that differs; a name matching either form is denied.
       const asGiven = [written, nfc(written)];
       // When case is ignored also folded, as the names are, since APFS folds case fully (ß is ss). Most globs say the same then, and are matched once.
@@ -205,18 +236,36 @@ export class DenyList {
    * back, where the wider reading of a deny list would show more than the globs name.
    */
   static only(globs: readonly string[]): DenyList { return new DenyList(globs, { builtIn: false, reading: "as-written" }); }
+  get now(): DenyList { return this; }
+  /** The same globs and lines, asked in another way. */
+  #again(o: Options): DenyList {
+    return new DenyList(this.#hard, { builtIn: false, lines: this.#lines, reading: this.#reading, bounded: [...this.#bounded], onSpent: this.#onSpent, ...o });
+  }
   /** This list's globs so. */
-  asWritten(): DenyList { return new DenyList(this.globs, { builtIn: false, reading: "as-written", bounded: [...this.#bounded], onSpent: this.#onSpent }); }
+  asWritten(): DenyList { return this.#again({ reading: "as-written" }); }
 
   /** This list with case kept. */
-  caseKept(): DenyList { return new DenyList(this.globs, { builtIn: false, ignoreCase: false, reading: this.#reading, bounded: [...this.#bounded], onSpent: this.#onSpent }); }
+  caseKept(): DenyList { return this.#again({ ignoreCase: false }); }
 
   /** Whether some of its globs are a project's, which may be slow to match on purpose. */
   get bounded(): boolean { return this.#bounded.size > 0; }
-  /** This list as two: the built-in globs with the user's, which a project's take nothing away from by saying the same, and the project's. */
+  /** This list as two: the user's lines and globs with what is fixed, which a project's take nothing away from by saying the same, and the project's. */
   apart(): { readonly own: DenyList; readonly projects: DenyList } {
     const one = { builtIn: false, ignoreCase: this.#ignoreCase, reading: this.#reading }, bounded = [...this.#bounded];
-    return { own: new DenyList(this.globs.filter(g => BUILT_IN.includes(g) || !this.#bounded.has(g)), one), projects: new DenyList(bounded, { ...one, bounded, onSpent: this.#onSpent }) };
+    return { own: new DenyList(this.#hard.filter(g => FIXED.includes(g) || !this.#bounded.has(g)), { ...one, lines: this.#lines }),
+      projects: new DenyList(bounded, { ...one, bounded, onSpent: this.#onSpent }) };
+  }
+  /**
+   * The globs that deny, each as a function that makes a list of it alone, or of `as` in its place, with the exceptions after it. By what each says alone an
+   * exception opens what it opens of the whole: only a glob behind it, or one that no line opens, denies that still.
+   */
+  *#singles(): Generator<{ readonly glob: string; readonly key: string; readonly alone: (o: Options, as?: string) => DenyList }> {
+    for (const [i, line] of this.#lines.entries()) if (!line.opens) {
+      const after = this.#lines.slice(i + 1).filter(l => l.opens);
+      yield { glob: line.glob, key: `line ${i}`, alone: (o, as = line.glob) => new DenyList([], { builtIn: false, reading: this.#reading, ...o, lines: [{ ...line, glob: as }, ...after] }) };
+    }
+    for (const g of this.#hard)
+      yield { glob: g, key: g, alone: (o, as = g) => new DenyList([as], { builtIn: false, reading: this.#reading, bounded: this.#bounded.has(g) ? [as] : [], onSpent: this.#onSpent, ...o }) };
   }
 
   /**
@@ -225,9 +274,8 @@ export class DenyList {
    * its folder without.
    */
   each(): DenyList[] {
-    const one = { builtIn: false, oneWay: true, bounded: [...this.#bounded], onSpent: this.#onSpent };
-    return this.#ways.flatMap(ignoreCase => this.globs.flatMap(g => [new DenyList([g], { ...one, ignoreCase, reading: this.#reading }),
-      new DenyList([g], { ...one, ignoreCase, reading: "as-written" })]));
+    const all = [...this.#singles()];
+    return this.#ways.flatMap(ignoreCase => all.flatMap(({ alone }) => [alone({ oneWay: true, ignoreCase }), alone({ oneWay: true, ignoreCase, reading: "as-written" })]));
   }
 
   /** Whether one of `lists`, as `each` gives them, denies the entry and no folder above it; yes when that takes too long to say. */
@@ -246,7 +294,7 @@ export class DenyList {
     const pattern = (ps: readonly Part[]): Pattern => new Pattern(ps, this.#ignoreCase, bounded), re = (x: string): Pattern => pattern(parts(x));
     const m = re(g), meaning = meaningOf(g), read = this.#reading === "denied" && meaning.name !== "";
     // A folder glob also applies below nested folders, e.g. sub/.git/config.
-    const plain = plainSlashes(g), also = plain.endsWith("/**") ? [plain.slice(0, -3), "**/" + plain, "**/" + plain.slice(0, -3)] : [], more = also.map(re);
+    const plain = plainSlashes(g), also = this.#reading !== "exception" && plain.endsWith("/**") ? [plain.slice(0, -3), "**/" + plain, "**/" + plain.slice(0, -3)] : [], more = also.map(re);
     if (!g.includes("/")) this.#byName.push(m);
     else if (!read || !says(meaning, g)) {
       this.#byPath.push(m, ...more);
@@ -278,32 +326,29 @@ export class DenyList {
     if (!this.#denies(path, first) && !(inWorkspace && this.#denies(full, first))) return false;
     for (const ignoreCase of this.#ways) {
       const steps = this.#steps(), room = { choices: MAX_CHOICES, chars: MAX_CHOICE_CHARS };
-      for (const written of this.globs) {
+      for (const { glob, key: name, alone } of this.#singles()) {
         yield;
-        const key = `${ignoreCase} ${written}`;
+        const key = `${ignoreCase} ${name}`, as = (written: string): DenyList => alone({ oneWay: true, ignoreCase }, written);
         let one = this.#single.get(key);
-        if (one === undefined) this.#single.set(key, one = this.#alone(written, ignoreCase));
-        if (!meaningOf(written).anchored && one.#denies(path, steps)) return true;
-        if (inWorkspace && one.#denies(full, steps) && (yield* this.#namesWithin(folder, full, written, ignoreCase, room, steps))) return true;
+        if (one === undefined) this.#single.set(key, one = as(glob));
+        // An exception may name the entry by its path in the workspace, where file calls open it.
+        if (!meaningOf(glob).anchored && one.#denies(path, steps) && !(inWorkspace && one.opens(full))) return true;
+        if (inWorkspace && one.#denies(full, steps) && (yield* this.#namesWithin(folder, full, glob, as, room, steps))) return true;
       }
     }
     return false;
-  }
-  #alone(glob: string, ignoreCase: boolean, as = glob): DenyList {
-    return new DenyList([as], { builtIn: false, ignoreCase, oneWay: true, reading: this.#reading, bounded: this.#bounded.has(glob) ? [as] : [], onSpent: this.#onSpent });
   }
   /**
    * Whether one of the glob's choices that doesn't name the folder as a whole denies the entry. Nothing of them is kept: a list may have thousands, and they
    * are asked about only for an entry that the glob denies.
    */
-  *#namesWithin(folder: string, full: string, written: string, ignoreCase: boolean, room: Room, steps: Steps | null): Generator<void, boolean> {
+  *#namesWithin(folder: string, full: string, written: string, alone: (as: string) => DenyList, room: Room, steps: Steps | null): Generator<void, boolean> {
     const m = meaningOf(written), choices = alternatives(m.name, room);
     if (choices === null) return true;
     for (const name of choices) {
       yield;
       const top = withoutAnyNames(name);
-      if (top !== "" && this.#alone(written, ignoreCase, withName(m, name)).#denies(full, steps)
-        && !this.#alone(written, ignoreCase, withName(m, top)).#denies(folder, steps)) return true;
+      if (top !== "" && alone(withName(m, name)).#denies(full, steps) && !alone(withName(m, top)).#denies(folder, steps)) return true;
     }
     return false;
   }
@@ -329,9 +374,13 @@ export class DenyList {
    * class of: a class takes one character, so a letter in it would fall into a letter and a mark, or a range be turned around, which
    * rg refuses. What rg then finds too much the caller drops. It leaves out more than this list denies where it reads a glob in its
    * own way: a class that leaves something out also takes a '/', and a '?' takes one byte.
+   *
+   * rg knows an exception only as something it has to show, whatever .gitignore says and to the exclusion of all else. So a glob of which a later exception may
+   * open something is left to the caller too.
    */
   ripgrepGlobs(mount: string | null = null): string[] {
-    return this.globs.flatMap(written => {
+    this.#told ??= [...this.#lines.filter((l, i) => !l.opens && !this.#lines.some((e, j) => j > i && e.opens && mayOpen(e.glob, l.glob))).map(l => l.glob), ...this.#hard];
+    return this.#told.flatMap(written => {
       const m = meaningOf(written);
       if (m.name === "") return [];
       const glob = m.name === "**" ? m.name : mount !== null && !m.everyLevel ? "/" + mount.replace(/[\\*?[\]{}!]/g, "\\$&") + "/" + m.name
@@ -364,16 +413,60 @@ export class DenyList {
     const path = P.of(relative), name = P.fileName(path);
     if (name === null) return false;
     const forms = this.#forms(path);
-    return this.#unless(steps, this.#deniedOnWindows(relative, steps) || any(this.#byName, this.#forms(name), steps) || any(this.#byPath, forms, steps)
-      || any(this.#named, forms, steps) || this.#caseKept !== null && this.#caseKept.#entry(relative, steps));
+    return this.#unless(steps, (this.#deniedOnWindows(relative, steps) || any(this.#byName, this.#forms(name), steps) || any(this.#byPath, forms, steps)
+      || any(this.#named, forms, steps) || this.#caseKept !== null && this.#caseKept.#entry(relative, steps)) && !this.#opensEntry(relative, steps));
+  }
+
+  // ---- What lines open again, asked only about what the globs deny
+
+  #apart(): Parts {
+    const one = { builtIn: false, ignoreCase: this.#ignoreCase, oneWay: this.#oneWay, reading: this.#reading };
+    return this.#parts ??= { hard: new DenyList(this.#hard, { ...one, bounded: [...this.#bounded], onSpent: this.#spent }),
+      lines: this.#lines.map(line => ({ line, one: new DenyList([line.glob], line.opens ? { builtIn: false, reading: "exception" } : one) })) };
+  }
+  /** The last line that names this entry, whatever its folders are. */
+  #lastLine(entry: string): Line | null { return this.#apart().lines.findLast(({ one }) => one.#entry(entry, null))?.line ?? null; }
+  #opensEntry(entry: string, steps: Steps | null): boolean {
+    return this.#hasExceptions && !spent(steps) && !this.#apart().hard.#entry(entry, steps) && (this.#lastLine(entry)?.opens ?? false);
+  }
+  /** Whether lines open a path that the globs deny: some do, and no line protects it or a folder above it after all. */
+  #opensPath(path: string, steps: Steps | null): boolean {
+    if (!this.#hasExceptions || spent(steps) || path.includes("\0") || !path.isWellFormed() || path.replace(/^\//, "").split("/").some(odd) || this.#apart().hard.#denies(path, steps)) return false;
+    let opened = false;
+    for (let end = path.indexOf("/", 1); ; end = path.indexOf("/", end + 1)) {
+      const line = this.#lastLine(end < 0 ? path : path.slice(0, end));
+      if (line?.opens === false) return false;
+      opened ||= line !== null;
+      if (end < 0) return opened;
+    }
+  }
+  /** Whether it is only for an exception that a path isn't denied. */
+  opens(path: string): boolean {
+    return this.#hasExceptions && !this.denied(path)
+      && (this.#closed ??= this.#again({ lines: this.#lines.filter(l => !l.opens), ignoreCase: this.#ignoreCase, oneWay: this.#oneWay })).denied(path);
+  }
+  /** What denies a path, first what no line can open; null when nothing does, or when only the time that the project's globs took says so. */
+  why(path: string): Why | null {
+    const one = { builtIn: false, reading: this.#reading }, bounded = [...this.#bounded], own = this.#hard.filter(g => !this.#bounded.has(g));
+    for (const [by, globs] of [["fixed", FIXED.filter(g => this.#hard.includes(g))], ["settings", own.filter(g => !FIXED.includes(g))], ["project", bounded]] as const)
+      if (globs.length > 0 && new DenyList(globs, { ...one, bounded }).denied(path)) return { by };
+    for (let end = path.indexOf("/", 1); ; end = path.indexOf("/", end + 1)) {
+      const line = this.#lastLine(end < 0 ? path : path.slice(0, end));
+      if (line?.opens === false) return { by: "line", line };
+      if (end < 0) return null;
+    }
   }
   /** The answer, or when the steps ran out the one that shows less. */
   #unless(steps: Steps | null, answer: boolean): boolean {
-    if (steps === null || steps.left >= 0) return answer;
-    this.#onSpent?.();
-    this.#onSpent = undefined;
+    if (!spent(steps)) return answer;
+    this.#spent();
     return this.#reading === "denied";
   }
+  /** Tells the list's owner, once. */
+  readonly #spent = (): void => {
+    this.#onSpent?.();
+    this.#onSpent = undefined;
+  };
 
   /**
    * Whether the name is denied with its '\\' read as '/'. An archive made on Windows and unpacked here can leave a file named
@@ -394,8 +487,8 @@ export class DenyList {
     if (this.#deniedOnWindows(relative, steps)) return true;
     const p = P.of(relative), forms = this.#forms(p);
     // An absolute path has no folders from the workspace's top, so only its whole form counts.
-    return this.#unless(steps, any(this.#byPath, forms, steps) || any(P.isAbsolute(p) ? this.#named : this.#namedWithContents, forms, steps)
-      || forms.some(f => any(this.#byName, P.names(f), steps)) || this.#caseKept !== null && this.#caseKept.#denies(relative, steps));
+    return this.#unless(steps, (any(this.#byPath, forms, steps) || any(P.isAbsolute(p) ? this.#named : this.#namedWithContents, forms, steps)
+      || forms.some(f => any(this.#byName, P.names(f), steps)) || this.#caseKept !== null && this.#caseKept.#denies(relative, steps)) && !this.#opensPath(relative, steps));
   }
 
   /**
@@ -436,15 +529,27 @@ export class DenyList {
     if (last === "") return false;
     if (last.includes("\0") || !last.isWellFormed()) return true;
     this.#byPathWithContents ??= this.#asWritten.map(({ parts, bounded }) => new Pattern([...parts, CONTENTS], this.#ignoreCase, bounded));
-    return [last, ...this.#reading === "denied" && last.includes("\\") && asPath(last) !== "" ? [P.of(asPath(last))] : []].some(p => {
+    const denied = [last, ...this.#reading === "denied" && last.includes("\\") && asPath(last) !== "" ? [P.of(asPath(last))] : []].some(p => {
       const forms = this.#forms(p);
       return any(this.#byPathWithContents!, forms, steps) || any(this.#namedWithContents, forms, steps) || forms.some(f => any(this.#byName, P.names(f), steps));
     }) || this.#caseKept !== null && this.#caseKept.#folderAboveDenied(parts, end, steps);
+    return denied && !this.#opensPath(last, steps);
   }
+}
+
+/**
+ * Whether an exception may open an entry that the glob denies, as far as their last names tell; yes when that is hard to say. What lies in a folder that the
+ * glob names no exception opens.
+ */
+function mayOpen(exception: string, glob: string): boolean {
+  const name = exception.slice(exception.lastIndexOf("/") + 1), { name: denies } = meaningOf(glob), last = denies.slice(denies.lastIndexOf("/") + 1);
+  if (/[\\*?[{]/.test(name) || /[{}\\]/.test(denies) || last.includes("**")) return true;
+  return new DenyList([last], { builtIn: false }).deniedEntry(name);
 }
 
 /** A name with '\\' in it as the path that it was on Windows. */
 const asPath = (relative: string): string => relative.replaceAll("\\", "/").replace(/^\/+/, "");
+const spent = (steps: Steps | null): boolean => steps !== null && steps.left < 0;
 const odd = (part: string): boolean => part === "" || part === "." || part === "..";
 /** The index of the first of the first `end` parts named as a build folder that `buildFolder` confirms, or -1. */
 const buildFolderAt = (parts: readonly string[], end: number, buildFolder: BuildFolder): number =>

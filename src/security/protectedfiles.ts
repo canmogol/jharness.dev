@@ -1,0 +1,161 @@
+// The files of protected files (D-318): ~/.jharness/protected-files for all projects, and ~/.jharness/projects/PROJECT/protected-files on top of it for one. A
+// line protects what its glob names, or with a "!" opens it again; denylist.ts says which one decides. They are the user's: nothing in a repository is read
+// here, and a file that says something other than its author may think stops the start.
+import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fail } from "../config/check.ts";
+import * as F from "../events/files.ts";
+import * as Glob from "../events/glob.ts";
+import { parseObject, write } from "../events/json.ts";
+import { aloneNow } from "../events/privatefile.ts";
+import { readText, reason } from "../events/readtext.ts";
+import { projectFolder } from "../events/sessionlog.ts";
+import type { DenyList } from "./denylist.ts";
+import * as UserFiles from "./userfiles.ts";
+import text from "../../assets/protected-files.txt" with { type: "text" };
+import sums from "../../assets/protected-files-shipped.txt" with { type: "text" };
+
+export interface Line {
+  /** Without the "!". */
+  readonly glob: string;
+  readonly opens: boolean;
+  /** The file as a message shows it, and the line's number in it. */
+  readonly file: string;
+  readonly at: number;
+}
+interface OneFile {
+  /** As a message shows it. */
+  readonly shown: string;
+  readonly there: boolean;
+  /** Whether it is neither missing nor one that JHarness shipped. */
+  readonly edited: boolean;
+  readonly lines: readonly Line[];
+}
+export interface Protected { readonly general: OneFile; readonly project: OneFile }
+/** The order in which they count. */
+export const linesOf = ({ general, project }: Protected): readonly Line[] => [...general.lines, ...project.lines];
+
+const NAME = "protected-files", GENERAL = `~/.jharness/${NAME}`;
+const generalFile = (home: string): string => join(home, ".jharness", NAME);
+
+function parse(text: string, source: string, shown: string): Line[] {
+  return text.split(/\r\n|\n|\r/).flatMap((written, i) => {
+    // Whitespace of every kind, a byte order mark too: with it a glob would name nothing, and nobody would see why.
+    const line = written.trim(), where = `${source}: line ${i + 1}`;
+    if (line === "" || line.startsWith("#")) return [];
+    const opens = line.startsWith("!"), glob = opens ? line.slice(1).trimStart() : line;
+    if (glob === "") fail(`${where}: "!" names nothing to open`);
+    if (/\s#/.test(glob)) fail(`${where}: "${Glob.shown(glob)}" has a comment behind the glob; a comment needs a line of its own (write \\# for a # in a name)`);
+    if (glob.includes("\0")) fail(where + ": glob contains a NUL character");
+    try { Glob.check(glob); }
+    catch (e) { if (e instanceof Glob.GlobError) fail(`${where}: "${Glob.shown(glob)}" is not a valid glob: ${e.why}`); throw e; }
+    return [{ glob, opens, file: shown, at: i + 1 }];
+  });
+}
+/** What counts where the user has no file. */
+export const SHIPPED: readonly Line[] = parse(text, "the shipped list", GENERAL);
+
+const sum = (s: string): string => new Bun.CryptoHasher("sha256").update(s).digest("hex");
+/** Whether a JHarness shipped this text, so that nobody edited it. */
+const isShipped = (t: string): boolean => t === text || sums.split("\n").includes(sum(t));
+
+/** The text of a file, or null when there is none. */
+function textOf(file: string): string | null {
+  try { return readText(file); }
+  catch (e) { return F.isNotFound(e) ? null : fail(`cannot read ${file}: ${reason(e, file)}`); }
+}
+function read(file: string, shown: string, shipped: typeof isShipped): OneFile {
+  const t = textOf(file);
+  if (t === null) return { shown, there: false, edited: false, lines: [] };
+  // Such a text protects no less than JHarness itself, whoever can write it.
+  if (shipped(t)) return { shown, there: true, edited: false, lines: SHIPPED };
+  try { UserFiles.check([dirname(file), file, dirname(F.toRealPath(file))]); }
+  catch (e) { fail(`${file}: ${(e as Error).message}`); }
+  return { shown, there: true, edited: true, lines: parse(t, file, shown) };
+}
+/**
+ * Both files as they are now. An invalid line, or a file that can't count, is a ConfigError.
+ *
+ * @param shipped tells whether a text is one that was shipped; tests know more of them
+ */
+export function load(home: string, workspace: string, shipped = isShipped): Protected {
+  const general = read(generalFile(home), GENERAL, shipped), folder = projectFolder(workspace), path = `projects/${folder}/${NAME}`;
+  return { general: general.there ? general : { ...general, lines: SHIPPED }, project: read(join(home, ".jharness", path), `~/.jharness/${path}`, () => false) };
+}
+
+/** What a reload tells: how much came from where, and where the project's own lines would go. */
+export function summary({ general, project }: Protected): string {
+  const count = ({ lines }: OneFile): string => {
+    const opens = lines.filter(l => l.opens).length;
+    return `${lines.length} ${lines.length === 1 ? "pattern" : "patterns"}${opens === 0 ? "" : ` (${opens} with "!")`}`;
+  };
+  return `Protected files: ${count(general)} ${general.there ? `from ${general.shown}` : `that JHarness ships, as ${general.shown} isn't there`}; ${project.there ? `${count(project)} from ${project.shown}`
+    : `for this project alone none, as ${project.shown} isn't there`}.`;
+}
+/** The same for the event: counts and paths, and never a glob. */
+export const counts = ({ general, project }: Protected) => ({
+  path: general.shown, found: general.there, patterns: general.lines.length, opens: general.lines.filter(l => l.opens).length,
+  projectPath: project.shown, projectFound: project.there, projectPatterns: project.lines.length, projectOpens: project.lines.filter(l => l.opens).length,
+});
+
+/** The exceptions that can't open anything, a line for the user each. */
+export function idle(lines: readonly Line[], list: DenyList): string[] {
+  return lines.filter(l => l.opens).flatMap(({ glob, file, at }) => {
+    const says = (why: string): string[] => [`!${Glob.shown(glob)} (line ${at} of ${file}) opens nothing: ${why}`];
+    if (/^\.?\/|\/$/.test(glob)) return says('an exception is read as it is written, and no path starts with "/" or "./" or ends with "/".');
+    const parts = glob.split("/"), plain = parts.findIndex(p => /[\\*?[{]/.test(p)), all = plain < 0;
+    for (let i = 1; i < (all ? parts.length : plain + 1); i++) {
+      const folder = parts.slice(0, i).join("/");
+      if (list.denied(folder)) return says(`the folder ${folder} is protected as a whole. To open a part of it, protect ${folder}/* instead.`);
+    }
+    const by = all ? list.why(glob)?.by ?? "line" : "line";
+    return by === "line" ? [] : says(by === "fixed" ? "JHarness always protects that." : "files.deny in a settings.json names it.");
+  });
+}
+
+// ---- The shipped file in the user's folder
+
+/** Writes the shipped text whole, unless the file has another by now than `was`. */
+function put(file: string, was: string | null): boolean {
+  const dir = dirname(file), made = join(dir, `.${NAME}-${crypto.randomUUID()}.tmp`);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  return aloneNow(dir, () => {
+    // Not over a link either, nor one that leads nowhere: a dotfile manager's.
+    if (was === null ? F.isThere(file) : F.isLink(file) || textOf(file) !== was) return false;
+    try {
+      writeFileSync(made, text, { mode: 0o600, flag: "wx" });
+      renameSync(made, file);
+      return true;
+    } finally { rmSync(made, { force: true }); }
+  });
+}
+const named = (lines: readonly Line[]): Set<string> => new Set(lines.filter(l => !l.opens).map(l => l.glob));
+/**
+ * At a start: writes the shipped file when there is none, replaces one that nobody edited by this version's (as D-184 does for tools), and tells which shipped
+ * lines an edited one lacks, once for each text of it. Gives the lines for the user. None of it changes what counts now.
+ *
+ * @param deny the user's own files.deny, which may name what the file lacks
+ */
+export function prepare(home: string, { general }: Protected, deny: readonly string[]): string[] {
+  const file = generalFile(home);
+  try {
+    if (!general.there) { put(file, null); return []; }
+    const t = textOf(file);
+    if (t === null || t === text) return [];
+    if (!general.edited) return !put(file, t) ? []
+      : [`Updated ${GENERAL} to the one this JHarness ships${newIn(t)}; you hadn't changed it.`];
+    const has = named(general.lines), lacks = [...named(SHIPPED)].filter(g => !has.has(g) && !deny.includes(g)), told = join(home, ".jharness", `${NAME}-notified.json`), now = sum(t + "\0" + text);
+    if (lacks.length === 0 || toldOf(told) === now) return [];
+    // Told again next time when that can't be kept.
+    try { writeFileSync(told, write({ text: now }) + "\n", { mode: 0o600 }); } catch { /* as said */ }
+    return [`${GENERAL} lacks ${lacks.length === 1 ? "a line" : "lines"} that JHarness ships: ${lacks.join(", ")}. What only ${lacks.length === 1 ? "it names" : "they name"} isn't protected.`];
+  } catch { return []; /* a home that can't be written: the list counts all the same */ }
+}
+function newIn(old: string): string {
+  const had = new Set(old.split("\n")), added = text.split("\n").filter(l => l !== "" && !l.startsWith("#") && !had.has(l));
+  return added.length === 0 ? "" : ` (new: ${added.join(", ")})`;
+}
+function toldOf(file: string): unknown {
+  try { return parseObject(readText(file))["text"]; }
+  catch { return null; }
+}

@@ -1,7 +1,7 @@
 // What the OS sandbox is told: a session's policy, and what one run may do beyond it.
 import type { Checked } from "./checked.ts";
 import { inspect } from "node:util";
-import { DenyList } from "../security/denylist.ts";
+import { DenyList, type Current } from "../security/denylist.ts";
 import * as HiddenHome from "../security/hiddenhome.ts";
 import { LinkedFiles } from "../security/linkedfiles.ts";
 import * as P from "../events/paths.ts";
@@ -17,8 +17,8 @@ export interface Policy {
   readonly tmp: string;
   /** Folders and files children can't read. */
   readonly hidden: readonly string[];
-  /** The session's deny list (spec 177, F-02): the workspace files it matches are hidden from children too. */
-  readonly deny: DenyList;
+  /** The session's deny list (spec 177, F-02), as it is now: the workspace files it matches are hidden from children too. */
+  readonly deny: Current;
   /**
    * JHarness's own folder (~/.jharness), hidden from every child and never writable to one, where the Linux stand-in for
    * hidden files lives (spec 186); null for a policy that isn't a session's, whose stand-in is made once under the host's

@@ -1,0 +1,2 @@
+# The SHA-256 of every ~/.jharness/protected-files a JHarness has shipped, newest last. A file with one of these was never edited.
+8dcfe440800883498485d4bd620adad19a137b06d648b8e13080915811df6d2f

@@ -18,6 +18,8 @@ export const HOST_TYPES = {
   "file.changed": ["path", "diff"],
   "folder.deleted": ["path", "files", "bytes"],
   "tools.updates": ["missing", "differ"],
+  // Spec 258: how much the user's files of protected files say, at the start and at each reload.
+  "files.protected": ["by", "path", "patterns", "projectPath", "projectPatterns"],
   "conversation.cleared": ["messages", "clearedThrough"],
   "checkpoints.pruned": ["sessions", "bytes", "days"],
   "settings.ignored": ["keys"],

@@ -85,8 +85,8 @@ const SEEDS = Array.from({ length: 40 }, (_, i) => i);
 describe("WorkspaceHidesTest", () => {
   /** Denied only by the wider reading of a glob. */
   const onlyNowDenied = (p: Policy, ws: string, f: string): boolean => {
-    const written = DenyList.only(p.deny.globs);
-    for (let x = f; x !== ws; x = dirname(x)) if (p.deny.deniedEntry(relative(ws, x)) && !written.deniedEntry(relative(ws, x))) return true;
+    const written = DenyList.only(p.deny.now.globs);
+    for (let x = f; x !== ws; x = dirname(x)) if (p.deny.now.deniedEntry(relative(ws, x)) && !written.deniedEntry(relative(ws, x))) return true;
     return false;
   };
 
@@ -96,12 +96,12 @@ describe("WorkspaceHidesTest", () => {
     for (const seed of SEEDS) {
       const t = tree(seed), g = new Gen(3000 + seed);
       for (let n = 0; n < 15; n++) {
-        const p = policy(t.ws, globs(g, t, 3)), reads = [...globs(g, t, 2), ...p.deny.globs].filter(() => g.below(3) !== 0);
-        const was = before(t.ws, p.deny.globs, reads), h = hiddenFrom(p, reads);
+        const p = policy(t.ws, globs(g, t, 3)), reads = [...globs(g, t, 2), ...p.deny.now.globs].filter(() => g.below(3) !== 0);
+        const was = before(t.ws, p.deny.now.globs, reads), h = hiddenFrom(p, reads);
         for (const f of t.files) {
           if (!underAny(f, was.back) || underAny(f, p.hidden) || onlyNowDenied(p, t.ws, f)) continue;
           checked++;
-          expect(hiddenNow(h, f), `tree ${seed}, deny ${p.deny.globs}, reads ${reads}: ${f}`).toBeFalse();
+          expect(hiddenNow(h, f), `tree ${seed}, deny ${p.deny.now.globs}, reads ${reads}: ${f}`).toBeFalse();
         }
       }
     }
@@ -129,11 +129,11 @@ describe("WorkspaceHidesTest", () => {
     for (const seed of SEEDS) {
       const t = tree(seed), g = new Gen(1000 + seed);
       for (let n = 0; n < 15; n++) {
-        const p = policy(t.ws, globs(g, t, 3)), reads = globs(g, t, 2), was = before(t.ws, p.deny.globs, reads), h = hiddenFrom(p, reads);
+        const p = policy(t.ws, globs(g, t, 3)), reads = globs(g, t, 2), was = before(t.ws, p.deny.now.globs, reads), h = hiddenFrom(p, reads);
         for (const f of t.files) {
           if (!underAny(f, p.hidden) && !(underAny(f, was.hide) && !underAny(f, was.back))) continue;
           checked++;
-          expect(hiddenNow(h, f), `tree ${seed}, deny ${p.deny.globs}, reads ${reads}: ${f}`).toBeTrue();
+          expect(hiddenNow(h, f), `tree ${seed}, deny ${p.deny.now.globs}, reads ${reads}: ${f}`).toBeTrue();
         }
       }
     }

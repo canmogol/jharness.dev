@@ -1,0 +1,27 @@
+# Files that JHarness keeps from the agent and from the programs it starts: never read, changed, listed or searched.
+#
+# This file is yours. Change it, then type /extensions reload, or start JHarness again. It counts for all projects; lines for
+# one project alone go into ~/.jharness/projects/PROJECT/protected-files, whose path the reload tells you.
+#
+# One glob a line, at every level when it has no "/", from the top of the project when it has one. A folder counts with all that
+# it holds. "!" opens again what a line above it protects: the last line that matches decides. Inside a protected folder nothing
+# can be opened.
+#
+# Always protected, whatever is here: .git, ~/.jharness, logs of model bodies, the credential files in your home (~/.ssh, ~/.aws
+# and so on), and what files.deny in a settings.json names.
+
+# Settings that may hold secrets
+.env
+.env.*
+
+# Examples of them, which are meant to be committed
+!.env.example
+!.env.sample
+!.env.template
+
+# Keys and certificates
+*.pem
+*.key
+id_rsa*
+id_ecdsa*
+id_ed25519*

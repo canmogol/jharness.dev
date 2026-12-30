@@ -1,5 +1,6 @@
 // Spec 220: the skills, commands, functions and agents that the deny list names. They don't load, the user sees why, and nothing the agent reads names them.
 import { DenyList } from "../security/denylist.ts";
+import { SHIPPED, type Line } from "../security/protectedfiles.ts";
 import * as F from "../events/files.ts";
 import * as P from "../events/paths.ts";
 import type { LinkedFiles } from "../security/linkedfiles.ts";
@@ -13,21 +14,33 @@ interface Linked { readonly files: LinkedFiles; readonly workspace: string }
  * off none of them (D-309). Its globs count for its own.
  */
 export class DefinitionDeny {
-  readonly #users: DenyList;
+  /** The user's own files.deny, that with the lines of their files of protected files and what is fixed, and those lines alone. */
+  readonly #settings: readonly string[];
+  #users!: DenyList;
+  #lines!: DenyList;
+  #reloads = 0;
   readonly #projects: DenyList | null;
   readonly #linked: Linked | null;
   /**
-   * @param deny all globs of the settings; `projectDeny` those that only the project's file has
+   * @param deny all globs of the settings; `projectDeny` those that only the project's file has; `lines` those of the user's files of protected files
    * @param linked what deny-listed links lead to (spec 254). It counts for the project's definitions alone, as the links are the project's
    */
-  constructor({ deny, projectDeny = [] }: { readonly deny: readonly string[]; readonly projectDeny?: readonly string[] }, onSpent?: () => void, linked: Linked | null = null) {
+  constructor({ deny, projectDeny = [], lines = SHIPPED }: { readonly deny: readonly string[]; readonly projectDeny?: readonly string[]; readonly lines?: readonly Line[] }, onSpent?: () => void, linked: Linked | null = null) {
     this.#linked = linked;
-    this.#users = new DenyList(deny.filter(g => !projectDeny.includes(g)));
+    this.#settings = deny.filter(g => !projectDeny.includes(g));
+    this.use(lines);
     this.#projects = projectDeny.length === 0 ? null : new DenyList(projectDeny, { builtIn: false, bounded: projectDeny, onSpent });
   }
 
-  /** Changes when a definition that was read may be hidden now. */
-  get version(): string { return this.#linked === null ? "" : `\n${this.#linked.files.size} linked`; }
+  /** Puts other lines in force. */
+  use(lines: readonly Line[]): void {
+    this.#users = new DenyList(this.#settings, { lines });
+    this.#lines = new DenyList([], { builtIn: false, lines });
+    this.#reloads++;
+  }
+
+  /** Changes when a definition that was read may be hidden now, or a hidden one open. */
+  get version(): string { return `\n${this.#reloads}${this.#linked === null ? "" : ` ${this.#linked.files.size} linked`}`; }
   /** Whether a deny-listed link leads to it. One that leads to all definitions of a kind turns none off, as a glob that names their folder doesn't. */
   #isLinked(kind: Kind, path: string): boolean {
     if (this.#linked === null) return false;
@@ -43,8 +56,11 @@ export class DefinitionDeny {
    */
   *names(kind: Kind, scope: Scope, path: string): Generator<void, string | null> {
     const folder = ".jharness/" + kind, project = scope === "project";
-    if (yield* this.#users.namesEntry(folder, path, project))
-      return (yield* BUILT_IN.namesEntry(folder, path, project)) ? "is on the built-in deny list, so it doesn't load" : of("~/.jharness/settings.json");
+    if (yield* this.#users.namesEntry(folder, path, project)) {
+      if (yield* ALWAYS.namesEntry(folder, path, project)) return "is on the built-in deny list, so it doesn't load";
+      const line = [path, ...project ? [`${folder}/${path}`] : []].map(p => this.#lines.why(p)).find(w => w?.by === "line")?.line;
+      return line && (yield* this.#lines.namesEntry(folder, path, project)) ? `is on the deny list (line ${line.at} of ${line.file}), so it doesn't load` : of("~/.jharness/settings.json");
+    }
     if (project && this.#projects && (yield* this.#projects.namesEntry(folder, path, true))) return of("the project's .jharness/settings.json");
     return project && this.#isLinked(kind, path) ? "is hidden like the files on the deny list, so it doesn't load" : null;
   }
@@ -62,12 +78,13 @@ export class DefinitionDeny {
   /** Whether a file inside a definition's folder is denied: by its path there, or for a project's in the workspace. */
   file(scope: Scope, path: string, inWorkspace: string): boolean {
     const lists = scope === "project" && this.#projects ? [this.#users, this.#projects] : [this.#users];
-    return lists.some(l => l.denied(path) || scope === "project" && l.denied(inWorkspace))
+    // An exception may name a project's by its path in the workspace, where file calls open it.
+    return lists.some(l => scope === "project" ? l.denied(inWorkspace) || l.denied(path) && !l.opens(inWorkspace) : l.denied(path))
       || scope === "project" && this.#linked !== null && this.#linked.files.hides(P.resolve(this.#linked.workspace, inWorkspace));
   }
 }
-const BUILT_IN = new DenyList([]), of = (settings: string): string => `is on the deny list (files.deny in ${settings}), so it doesn't load`;
-/** A list that names nothing but what the built-in one does. */
+const ALWAYS = new DenyList([], { lines: [] }), of = (settings: string): string => `is on the deny list (files.deny in ${settings}), so it doesn't load`;
+/** A list that names nothing but what the shipped one does. */
 export const NO_MORE = new DefinitionDeny({ deny: [] });
 /** Where definitions are, and the session's deny lists. */
 export interface Definitions extends Places { readonly deny: DefinitionDeny }

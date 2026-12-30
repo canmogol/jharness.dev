@@ -31,6 +31,7 @@ import { VERSION } from "../events/version.ts";
 import { ReplayProvider } from "../llm/replay.ts";
 import { userHome } from "../process/hostpaths.ts";
 import { changed as changedTools, describeProject, projectHashes } from "../process/tooldefinitions.ts";
+import * as Protected from "../security/protectedfiles.ts";
 import { TrustStore } from "../security/truststore.ts";
 import { openViewer } from "./browsercontrol.ts";
 import * as Crash from "./crashreport.ts";
@@ -294,7 +295,7 @@ class Main {
     const { o } = this,
       // Its deny list doesn't depend on the command line's layer, which the agent's own model goes into.
       agent = o.agent === undefined ? null : await agentNamed(this.#home, workspace, trusted, o.agent,
-        new DefinitionDeny(layers(this.#home, workspace, trusted, {}).settings.files)),
+        new DefinitionDeny({ ...layers(this.#home, workspace, trusted, {}).settings.files, lines: Protected.linesOf(Protected.load(this.#home, workspace)) })),
       model = o.model ?? agent?.model ?? undefined;
     const layered = layers(this.#home, workspace, trusted, { ...model !== undefined && { model }, ...o.offline && { offline: true }, ...o.mode !== undefined &&
       { permissions: { mode: o.mode } } });

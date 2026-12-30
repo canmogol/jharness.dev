@@ -5,7 +5,7 @@ import * as F from "../events/files.ts";
 import { parse } from "../events/json.ts";
 import * as P from "../events/paths.ts";
 import { inSlices, STEP } from "../events/slices.ts";
-import { isBuildFolder, type DenyList } from "../security/denylist.ts";
+import { isBuildFolder, type Current } from "../security/denylist.ts";
 import type { Workspace } from "../security/workspace.ts";
 import { resolve, type Executable } from "./executables.ts";
 import { OperationException } from "./operationexception.ts";
@@ -56,7 +56,7 @@ const NOTHING_ELSE: Hides = { places: () => [], hidden: () => false };
  * @param deny files left out of results
  * @param mounts the mounted folders at the time of a search, where the deny list's paths count from in them
  */
-export function search(ws: Workspace, runner: ProcessRunner, timeouts: Pick<Timeouts, "rg">, deny: DenyList, mounts: () => readonly string[] = () =>
+export function search(ws: Workspace, runner: ProcessRunner, timeouts: Pick<Timeouts, "rg">, deny: Current, mounts: () => readonly string[] = () =>
   [], hides?: Hides): Search {
   const rg = resolve("rg", ws.root);
   return rg && runner.sandbox.available ? new RipgrepSearch(runner, rg, ws, timeouts.rg, deny, hides, mounts) : new WalkSearch(ws, timeouts.rg, deny, mounts, hides);
@@ -66,8 +66,8 @@ export function search(ws: Workspace, runner: ProcessRunner, timeouts: Pick<Time
  * Whether a search's folder (a real path) is a real build folder of the workspace or lies in one that the deny list leaves alone: then the deny list leaves
  * nothing below it out, as no child is kept from it; the engine's own rules on dotfiles and ignored files still apply. A mounted folder never is.
  */
-export const inBuildFolder = (ws: Workspace, deny: DenyList, dir: string): boolean =>
-  P.startsWith(dir, ws.root) && dir !== ws.root && deny.inBuildFolder(ws.relative(dir), prefix => isBuildFolder(ws.root, prefix));
+export const inBuildFolder = (ws: Workspace, deny: Current, dir: string): boolean =>
+  P.startsWith(dir, ws.root) && dir !== ws.root && deny.now.inBuildFolder(ws.relative(dir), prefix => isBuildFolder(ws.root, prefix));
 
 /** Paths in results: workspace-relative inside the workspace, absolute elsewhere (mounted folders). */
 export const display = (ws: Workspace, p: string): string => P.startsWith(p, ws.root) ? ws.relative(p) : p;
@@ -113,13 +113,13 @@ export class RipgrepSearch implements Search {
   readonly #rg: Executable;
   readonly #ws: Workspace;
   readonly #timeoutMs: number;
-  readonly #deny: DenyList;
+  readonly #deny: Current;
   readonly #hides: Hides;
   readonly #mounts: () => readonly string[];
   /** Whether a search's folder is at or in a build folder; tests replace it to check a folder swapped after. */
   inBuildFolder: (dir: string) => boolean;
 
-  constructor(runner: ProcessRunner, rg: Executable, ws: Workspace, timeoutMs: number, deny: DenyList, hides = NOTHING_ELSE,
+  constructor(runner: ProcessRunner, rg: Executable, ws: Workspace, timeoutMs: number, deny: Current, hides = NOTHING_ELSE,
     mounts: () => readonly string[] = () => []) {
     if (rg.name !== "rg") throw new RangeError("not rg: " + rg.name);
     [this.#runner, this.#rg, this.#ws, this.#timeoutMs, this.#deny] = [runner, rg, ws, timeoutMs, deny];
@@ -130,7 +130,7 @@ export class RipgrepSearch implements Search {
   /** @param open whether it is a search in a build folder, decided once for its arguments and its grants alike */
   #args(first: readonly string[], glob: string | null, dir: string, open: boolean, last: readonly string[]): string[] {
     return checked([...first, ...glob === null ? [] : globs([glob]), ...globs(this.#placeGlobs()),
-      ...open ? [] : globs(this.#deny.ripgrepGlobs(this.#mount(dir)).map(g => "!" + g), "--iglob"), ...last]);
+      ...open ? [] : globs(this.#deny.now.ripgrepGlobs(this.#mount(dir)).map(g => "!" + g), "--iglob"), ...last]);
   }
   /** The mount that holds a folder outside the workspace, where the deny list's paths count from in it. */
   #mount(dir: string): string | null { return P.startsWith(dir, this.#ws.root) ? null : this.#mounts().find(m => P.startsWith(dir, m)) ?? dir; }

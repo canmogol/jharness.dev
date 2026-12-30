@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { parse, type Fields } from "../../src/events/json.ts";
 import { resolve } from "../../src/process/executables.ts";
 import { HIDDEN_PLACE } from "../../src/process/search.ts";
-import { BUILT_IN } from "../../src/security/denylist.ts";
+import { DenyList } from "../../src/security/denylist.ts";
 import { PATHS } from "../../src/security/hiddenhome.ts";
 import * as Leaks from "./leaksearch.ts";
 import { BUILT_IN as PLANTED, committed, HOME, isIn, pathFrom, type Place, type Plants, type Secret } from "./leakplants.ts";
@@ -55,7 +55,7 @@ export function complete(id: string, prefix: string, names: readonly string[], c
 }
 /** Whether the lists the plants are made from are still the product's own, both ways. */
 export const kinds = (): Outcome[] => [
-  complete("LEAK built-in deny list has a plant for each glob", "", BUILT_IN, Object.keys(PLANTED)),
+  complete("LEAK built-in deny list has a plant for each glob", "", new DenyList([]).globs, Object.keys(PLANTED)),
   complete("LEAK home has a plant for each hidden path", "", PATHS, HOME.map(e => e.replace(/\/$/, ""))),
 ];
 

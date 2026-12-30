@@ -1,0 +1,248 @@
+// Spec 258 (D-318): the user's files of protected files, what a line opens again, and what no line opens.
+import { afterEach, describe, expect, test } from "bun:test";
+import { chmodSync, existsSync, readdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+import shipped from "../../assets/protected-files.txt" with { type: "text" };
+import sums from "../../assets/protected-files-shipped.txt" with { type: "text" };
+import { projectFolder } from "../../src/events/sessionlog.ts";
+import { DenyList, FIXED } from "../../src/security/denylist.ts";
+import { FilePolicy } from "../../src/security/filepolicy.ts";
+import * as Protected from "../../src/security/protectedfiles.ts";
+import { Workspace } from "../../src/security/workspace.ts";
+import { Gen } from "../support/gen.ts";
+import { cleanUp, dir, file, temp } from "../support/help.ts";
+
+afterEach(cleanUp);
+const LINUX = process.platform === "linux";
+interface Places { readonly home: string; readonly ws: string; readonly general: string; readonly project: string }
+function places(): Places {
+  const t = temp(), home = dir(t, "home"), ws = dir(t, "ws");
+  dir(home, ".jharness");
+  return { home, ws, general: join(home, ".jharness/protected-files"), project: join(home, ".jharness/projects", projectFolder(ws), "protected-files") };
+}
+const linesOf = (...texts: string[]): readonly Protected.Line[] => {
+  const p = places();
+  file(p.general, texts[0]!);
+  if (texts[1] !== undefined) file(p.project, texts[1]);
+  return Protected.linesOf(Protected.load(p.home, p.ws));
+};
+const list = (text: string, deny: string[] = [], project?: string): DenyList => new DenyList(deny, { lines: project === undefined ? linesOf(text) : linesOf(text, project) });
+const open = (d: DenyList, ...paths: string[]): void => { for (const p of paths) expect([d.denied(p), d.why(p)], p).toEqual([false, null]); };
+const closed = (d: DenyList, ...paths: string[]): void => { for (const p of paths) { expect(d.denied(p), p).toBe(true); expect(d.why(p), p).not.toBeNull(); } };
+
+describe("the shipped list", () => {
+  test("opens the three names of example files, and denies what it did", () => {
+    const d = new DenyList([]);
+    for (const n of [".env.example", ".env.sample", ".env.template"]) open(d, n, "a/b/" + n, n + "/readme.md");
+    closed(d, ".env", ".env.local", ".env.example.local", ".env.example/.env", "a/.env/.env.example", "k.pem", "a/k.key", "id_rsa", "id_ecdsa_x", "id_ed25519.pub", ".git/config",
+      "sub/.git/.env.example", "s.bodies.jsonl", ".ENV", "K.PEM");
+    // On Linux another spelling is another file.
+    expect(d.denied(".ENV.EXAMPLE")).toBe(LINUX);
+  });
+  test("its sum is listed, so that a start of a later version knows it", () => {
+    expect(sums.split("\n"), "add it to assets/protected-files-shipped.txt").toContain(new Bun.CryptoHasher("sha256").update(shipped).digest("hex"));
+  });
+});
+
+describe("which line decides", () => {
+  test("the last that matches, the project's after the general ones", () => {
+    const text = "*.env\n!dev.env\nsecret-*\n!secret-plan.md\nsecret-plan.*\n";
+    const d = list(text);
+    open(d, "dev.env", "a/dev.env");
+    closed(d, "prod.env", "secret-plan.md", "secret-x");
+    const both = list(text, [], "dev.env\n!secret-plan.md\n");
+    open(both, "secret-plan.md");
+    closed(both, "dev.env", "secret-plan.txt");
+  });
+  test("no line opens what is fixed or what files.deny names, the user's or a project's", () => {
+    const all = "!**\n!*\n!.git\n!.git/**\n!.git/config\n!*.bodies.jsonl\n!mine.txt\n!theirs.txt\n!.env\n", d = new DenyList(["mine.txt", "theirs.txt", ".env"], { lines: linesOf(all), bounded: ["theirs.txt", ".env"] });
+    closed(d, ".git", ".git/config", "sub/.git/config", "a.bodies.jsonl", "mine.txt", "theirs.txt", ".env");
+    open(d, "k.pem");
+    expect([".git/x", "mine.txt", "theirs.txt", ".env"].map(p => d.why(p)!.by)).toEqual(["fixed", "settings", "project", "project"]);
+    const { own, projects } = d.apart();
+    expect([own.denied("mine.txt"), own.denied("theirs.txt"), projects.denied("theirs.txt"), projects.denied("mine.txt")]).toEqual([true, false, true, false]);
+  });
+  test("a project that repeats a line takes the exception away, and nothing else", () => {
+    const d = new DenyList([".env.*"], { bounded: [".env.*"] });
+    closed(d, ".env.example", ".env.x");
+    open(new DenyList(["*.pem"], { bounded: ["*.pem"] }), ".env.example");
+  });
+  test("nothing opens in a folder that is denied as a whole", () => {
+    const d = list("vault\nkeys/*\n!vault/readme.md\n!keys/readme.md\n!readme.md\n");
+    closed(d, "vault/readme.md", "a/vault/readme.md", "keys/x");
+    open(d, "keys/readme.md", "readme.md");
+  });
+  test("a line that was taken out protects nothing any more", () => {
+    const d = list(".env\n");
+    open(d, "k.pem", ".env.local", "id_rsa");
+    closed(d, ".env");
+  });
+  test("an exception matches as written only", () => {
+    const d = list("*.x\n!a/b.x\n!docs/**\n!Keep.x\n!/top.x\n!./dot.x\n!folder.x/\n");
+    open(d, "a/b.x", "docs/c.x", "docs/d/e.x", "Keep.x");
+    closed(d, "z/a/b.x", "z/docs/c.x", "top.x", "dot.x", "folder.x", "b.x");
+    expect(d.denied("keep.x")).toBe(LINUX);
+  });
+  test("a path that isn't a plain one gets no exception", () => {
+    const d = new DenyList([]);
+    for (const p of ["a/../.env.example", "./.env.example", "a//.env.example", ".env.example/..", ".env.example\0", ".env.example\ud800"]) expect(d.denied(p), JSON.stringify(p)).toBe(true);
+  });
+});
+
+const GLOBS = ["*", "a", "b", "a*", "*b", "a/*", "a/b", "a/**", "**/a", "b/a/*", "?", "ab", "a/*/b", "*/a", "{a,b}/ab", "[!a]*"];
+/** An exception as its text says, without the list's own patterns. */
+function written(glob: string, path: string): boolean {
+  const re = new RegExp("^" + glob.replace(/\*\*|[*?{},]|\[!a\]/g, m => ({ "**": "[^]*", "*": "[^/]*", "?": "[^/]", "{": "(?:", "}": ")", ",": "|", "[!a]": LINUX ? "[^a/]" : "[^aA/]" })[m]!) + "$");
+  return re.test(glob.includes("/") ? path : path.slice(path.lastIndexOf("/") + 1));
+}
+test("the answers are those of a plain model of what decides", () => {
+  const g = new Gen(258);
+  let opened = 0;
+  for (let round = 0; round < 3000; round++) {
+    const lines = Array.from({ length: 1 + g.below(5) }, (_, i) => ({ glob: g.of(GLOBS), opens: g.below(2) === 0, file: "f", at: i + 1 })), hard = g.below(3) === 0 ? [g.of(GLOBS)] : [], bounded = g.below(2) === 0 ? hard : [],
+      d = new DenyList(hard, { builtIn: false, lines, bounded }), one = (glob: string): DenyList => new DenyList([glob], { builtIn: false }), { own, projects } = d.apart(),
+      singles = lines.map(l => one(l.glob)), always = hard.map(one), told = d.ripgrepGlobs().map(one);
+    const entry = (p: string): boolean => always.some(x => x.deniedEntry(p)) || lines.findLast((l, i) => l.opens ? written(l.glob, p) : singles[i]!.deniedEntry(p))?.opens === false;
+    for (let n = 0; n < 8; n++) {
+      const parts = Array.from({ length: 1 + g.below(4) }, () => g.of(["a", "b", "ab", "c"])), path = parts.join("/"), prefixes = parts.map((_, i) => parts.slice(0, i + 1).join("/")), is = prefixes.some(entry),
+        what = `${JSON.stringify(lines.map(l => (l.opens ? "!" : "") + l.glob))} + ${hard.join()}: ${path}`;
+      expect(d.denied(path), what).toBe(is);
+      expect(d.deniedInWorkspace(path, () => false), what).toBe(is);
+      expect(own.denied(path) || projects.denied(path), "apart " + what).toBe(is);
+      expect(d.deniedEntry(path), "entry " + what).toBe(entry(path));
+      expect(d.why(path) !== null, "why " + what).toBe(is);
+      const without = new DenyList(hard, { builtIn: false, lines: lines.filter(l => !l.opens) }).denied(path);
+      expect(d.opens(path), "opens " + what).toBe(without && !is);
+      if (without && !is) opened++;
+      // rg gets no glob that leaves out what is open.
+      if (!is) expect(told.some(x => x.denied(path)), "rg " + what).toBe(false);
+    }
+  }
+  expect(opened).toBeGreaterThan(500);
+});
+test("rg is still told all that no exception touches", () => {
+  expect(new DenyList(["x"]).ripgrepGlobs()).toEqual([".env", "*.pem", "*.key", "id_rsa*", "id_ecdsa*", "id_ed25519*", ...FIXED, "x"]);
+});
+
+describe("reading the files", () => {
+  const load = (p: Places): Protected.Protected => Protected.load(p.home, p.ws);
+  const refuses = (p: Places, at: string, text: string, says: string | RegExp): void => { file(at, text); expect(() => load(p), text).toThrow(says); };
+  test("comments, blank lines and spaces around a line don't count", () => {
+    expect(linesOf("\ufeff# a\r\n\r\n  *.pem \t\r\n! x.pem\n\\#y\n\\!z\n").map(l => [l.glob, l.opens, l.at])).toEqual([["*.pem", false, 3], ["x.pem", true, 4], ["\\#y", false, 5], ["\\!z", false, 6]]);
+    closed(list("\\#y\n\\!z\n"), "#y", "!z");
+  });
+  test("an invalid line names file, line and glob", () => {
+    const p = places();
+    refuses(p, p.general, "*.pem\n{a,b\n", `${p.general}: line 2: "{a,b" is not a valid glob: `);
+    refuses(p, p.general, "*.pem\n![z\n", `${p.general}: line 2: "[z" is not a valid glob: `);
+    refuses(p, p.general, "!\n", `${p.general}: line 1: "!" names nothing to open`);
+    refuses(p, p.general, "*.pem # keys\n", `${p.general}: line 1: "*.pem # keys" has a comment behind the glob`);
+    refuses(p, p.general, "a\0b\n", `${p.general}: line 1: glob contains a NUL character`);
+    file(p.general, "*.pem\n");
+    refuses(p, p.project, "x\n[z\n", `${p.project}: line 2: "[z" is not a valid glob: `);
+  });
+  test("a file that others can write, or that isn't a plain one, stops the start", () => {
+    const p = places();
+    file(p.general, "*.pem\n");
+    chmodSync(p.general, 0o666);
+    expect(() => load(p)).toThrow(`${p.general}: others can write it or its folder`);
+    chmodSync(p.general, 0o600);
+    chmodSync(join(p.home, ".jharness"), 0o777);
+    expect(() => load(p)).toThrow("others can write it or its folder");
+    // What JHarness shipped protects no less than having no file.
+    file(p.general, shipped);
+    expect(Protected.linesOf(load(p))).toEqual(Protected.SHIPPED);
+    chmodSync(join(p.home, ".jharness"), 0o700);
+    const other = places();
+    dir(other.general);
+    expect(() => load(other)).toThrow(`cannot read ${other.general}: Is a directory`);
+    dir(p.project);
+    expect(() => load(p)).toThrow(`cannot read ${p.project}`);
+  });
+  test("a link counts for the file it leads to, with that one's folder", () => {
+    const p = places(), dotfiles = dir(p.home, "dotfiles");
+    file(join(dotfiles, "list"), "*.mine\n");
+    symlinkSync(join(dotfiles, "list"), p.general);
+    expect(Protected.linesOf(load(p)).map(l => l.glob)).toEqual(["*.mine"]);
+    chmodSync(dotfiles, 0o777);
+    expect(() => load(p)).toThrow("others can write it or its folder");
+  });
+  test("a file in the repository counts for nothing", () => {
+    const p = places();
+    file(join(p.ws, ".jharness/protected-files"), "!.env\n");
+    file(join(p.ws, "protected-files"), "!.env\n");
+    expect(Protected.linesOf(load(p))).toEqual(Protected.SHIPPED);
+  });
+  test("a reload's line counts the patterns of both, and gives the project's path in any case", () => {
+    const p = places(), shown = `~/.jharness/projects/${projectFolder(p.ws)}/protected-files`;
+    expect(Protected.summary(load(p))).toBe(`Protected files: 10 patterns (3 with "!") that JHarness ships, as ~/.jharness/protected-files isn't there; for this project alone none, as ${shown} isn't there.`);
+    file(p.general, "a\n");
+    file(p.project, "b\n!c\n");
+    expect(Protected.summary(load(p))).toBe(`Protected files: 1 pattern from ~/.jharness/protected-files; 2 patterns (1 with "!") from ${shown}.`);
+    expect(Protected.counts(load(p))).toEqual({ path: "~/.jharness/protected-files", found: true, patterns: 1, opens: 0, projectPath: shown, projectFound: true, projectPatterns: 2, projectOpens: 1 });
+  });
+});
+
+describe("the shipped file in the user's folder", () => {
+  const prepare = (p: Places, deny: string[] = [], known?: (t: string) => boolean): string[] => Protected.prepare(p.home, Protected.load(p.home, p.ws, known), deny);
+  test("a start writes it where there is none, for the user alone", () => {
+    const p = places();
+    expect(prepare(p)).toEqual([]);
+    expect(readFileSync(p.general, "utf8")).toBe(shipped);
+    expect(statSync(p.general).mode & 0o777).toBe(0o600);
+    expect(readdirSync(join(p.home, ".jharness"))).toEqual(["protected-files"]);
+    expect(prepare(p)).toEqual([]);
+  });
+  test("nothing is written over a link, nor in a home that can't be written", () => {
+    const p = places();
+    symlinkSync(join(p.home, "gone"), p.general);
+    expect(prepare(p)).toEqual([]);
+    expect(existsSync(p.general)).toBe(false);
+    const q = places();
+    chmodSync(join(q.home, ".jharness"), 0o500);
+    try { expect(prepare(q)).toEqual([]); }
+    finally { chmodSync(join(q.home, ".jharness"), 0o700); }
+  });
+  test("one that nobody edited becomes this version's, and counts as that before", () => {
+    const p = places(), old = "# old\n.env\n", known = (t: string): boolean => t === old || t === shipped;
+    file(p.general, old);
+    expect(Protected.linesOf(Protected.load(p.home, p.ws, known))).toEqual(Protected.SHIPPED);
+    const [says, ...more] = prepare(p, [], known);
+    expect(says).toStartWith("Updated ~/.jharness/protected-files to the one this JHarness ships (new: .env.*, !.env.example,");
+    expect(more).toEqual([]);
+    expect(readFileSync(p.general, "utf8")).toBe(shipped);
+    expect(prepare(p, [], known)).toEqual([]);
+  });
+  test("an edited one stays, and what it lacks is told once for its text", () => {
+    const p = places(), edited = shipped.replace("*.pem\n", "").replace("id_rsa*\n", "");
+    file(p.general, edited);
+    expect(prepare(p)).toEqual(["~/.jharness/protected-files lacks lines that JHarness ships: *.pem, id_rsa*. What only they name isn't protected."]);
+    expect(prepare(p)).toEqual([]);
+    file(p.general, edited + "mine\n");
+    expect(prepare(p, ["id_rsa*"])).toEqual(["~/.jharness/protected-files lacks a line that JHarness ships: *.pem. What only it names isn't protected."]);
+    expect(readFileSync(p.general, "utf8")).toBe(edited + "mine\n");
+    file(p.general, shipped + "mine\n");
+    expect(prepare(p)).toEqual([]);
+  });
+});
+
+test("an exception that can open nothing is told, with the reason", () => {
+  const says = (text: string, deny: string[] = []): string[] => { const lines = linesOf(text); return Protected.idle(lines, new DenyList(deny, { lines })); };
+  expect(says("vault\nkeys/*\n!vault/a.md\n!keys/a.md\n!a/b.md\n!vault/**\n")).toEqual([3, 6].map(at => `!vault/${at === 3 ? "a.md" : "**"} (line ${at} of ~/.jharness/protected-files) opens nothing: the folder vault is protected as a whole. To open a part of it, protect vault/* instead.`));
+  for (const x of ["!/x", "!./x", "!x/"]) expect(says(`x\n${x}\n`).join()).toContain("an exception is read as it is written");
+  expect(says("!.git\n").join()).toContain("JHarness always protects that");
+  expect(says("!x.md\n", ["*.md"]).join()).toContain("files.deny in a settings.json names it");
+  expect(says(".env.*\n!.env.example\nx\n!x\n!?/y\n")).toEqual([]);
+});
+
+test("calls ask about the path as given and where it really is", () => {
+  const p = places(), files = new FilePolicy(new Workspace(p.ws), { home: p.home }), can = (path: string, how: "read" | "write" = "read"): string => { try { files[how](path); return "yes"; } catch (e) { return (e as Error).message; } };
+  file(join(p.ws, ".env"), "s\n");
+  file(join(p.ws, "a/.env.example"), "e\n");
+  symlinkSync(".env", join(p.ws, ".env.sample"));
+  symlinkSync("a/.env.example", join(p.ws, "pub.pem"));
+  expect([can("a/.env.example"), can("a/.env.example", "write"), can("b/.env.template", "write"), can(join(p.ws, "a/.env.example"))]).toEqual(["yes", "yes", "yes", "yes"]);
+  for (const f of [".env.sample", "pub.pem"]) for (const how of ["read", "write"] as const) expect(can(f, how), f).toBe(`${f} is on the deny list (secrets, keys and .git internals are off limits); only the user can open it, in ~/.jharness/protected-files`);
+  expect(can(".git/config")).toBe(".git/config is on the deny list (secrets, keys and .git internals are off limits)");
+  expect([".env.sample", "a/.env.example", ".env"].map(f => files.hidden(f))).toEqual([true, false, true]);
+});

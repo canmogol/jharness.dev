@@ -8,7 +8,7 @@ import { JavaPattern, PatternError, Unsupported } from "../events/javapattern.ts
 import * as P from "../events/paths.ts";
 import { Folder, type Attributes, type OpenFile } from "../events/safefs.ts";
 import { inSlices, Meter } from "../events/slices.ts";
-import type { DenyList } from "../security/denylist.ts";
+import type { Current } from "../security/denylist.ts";
 import type { Workspace } from "../security/workspace.ts";
 import { Cancel, Interrupted } from "./cancel.ts";
 import { OperationException } from "./operationexception.ts";
@@ -67,10 +67,10 @@ export class WalkSearch implements Search {
   readonly engine = "java";
   readonly #ws: Workspace;
   readonly #timeoutMs: number;
-  readonly #deny: DenyList;
+  readonly #deny: Current;
   readonly #mounts: () => readonly string[];
   readonly #hides: Pick<Hides, "hidden">;
-  constructor(ws: Workspace, timeoutMs: number, deny: DenyList, mounts: () => readonly string[] = () => [],
+  constructor(ws: Workspace, timeoutMs: number, deny: Current, mounts: () => readonly string[] = () => [],
     hides: Pick<Hides, "hidden"> = { hidden: () => false }) {
     [this.#ws, this.#timeoutMs, this.#deny, this.#mounts, this.#hides] = [ws, timeoutMs, deny, mounts, hides];
   }
@@ -95,8 +95,8 @@ export class WalkSearch implements Search {
     const matches = matcher(glob), base = P.startsWith(dir, this.#ws.root) ? this.#ws.root : dir, denyRoot = this.#denyRoot(dir), files: string[] = [],
       unread: string[] = [], globSize = glob?.length ?? 0;
     // The deny list leaves nothing out below a real build folder, as no child is kept from it.
-    const open = givenInBuildFolder && inBuildFolder(this.#ws, this.#deny, dir), denied = (p: string): boolean => !open
-      && this.#deny.denied(P.relativize(denyRoot, p));
+    const deny = this.#deny.now, open = givenInBuildFolder && inBuildFolder(this.#ws, deny, dir), denied = (p: string): boolean => !open
+      && deny.denied(P.relativize(denyRoot, p));
     const file = (p: string, name: string): void => { if (!name.startsWith(".") && !denied(p) && matches(P.relativize(base, p))) files.push(p); };
     if (!F.isRealDirectory(dir)) {
       if (F.isFile(dir) && !F.isLink(dir)) file(dir, P.fileName(dir) ?? "");
