@@ -143,8 +143,10 @@ export class ChildSandbox {
   /**
    * Picks the mechanism for this OS and probes it once: /usr/bin/true must run inside it, and /usr/bin/touch on a path outside
    * the workspace must fail, so a sandbox that allows everything is caught too.
+   *
+   * @param run for tests: another way to run what a check runs
    */
-  static async detect(given: Policy, os: string = process.platform): Promise<ChildSandbox> {
+  static async detect(given: Policy, os: string = process.platform, run = probe): Promise<ChildSandbox> {
     const m: Mechanism = os === "darwin" ? "seatbelt" : os === "linux" ? "bubblewrap" : "none";
     let p: Policy;
     try { p = real(given); }
@@ -166,18 +168,41 @@ export class ChildSandbox {
     // The probes read nothing, so they skip the walk for deny-listed files (spec 177): too many of them refuse a run, not the
     // sandbox.
     const probing = grants({ reads: DENIED_FILES });
+    // What comes before the command is the same for each check, and takes longer to put together than to run.
+    const before = new Map<ChildSandbox, readonly string[]>();
     const attempt = async (argv: string[], box = s): Promise<Awaited<ReturnType<typeof probe>> & { readonly lost: boolean; readonly never: boolean }> => {
+      if (box.proc !== "shared") {
+        let wrapper = before.get(box);
+        if (wrapper === undefined) {
+          using l = atOnce(box.#launch([TRUE], p.workspace, probing, {}, null, false));
+          before.set(box, wrapper = l.argv.slice(0, -1));
+        }
+        return { ...await run([...wrapper, ...argv], p.workspace, PROBE_MS), lost: false, never: false };
+      }
+      // The container's /proc is covered as it is at each start.
       for (let i = 1; ; i++) {
-        using l = atOnce(box.#launch(argv, p.workspace, probing, {}, box.proc === "shared" ? new ReadsDescriptors() : null, false));
+        using l = atOnce(box.#launch(argv, p.workspace, probing, {}, new ReadsDescriptors(), false));
         using receipt = l.receipt;
-        const r = await probe(l.argv, p.workspace, PROBE_MS, undefined, l.descriptors, () => receipt?.given()), lost = receipt?.state === "lost";
+        const r = await run(l.argv, p.workspace, PROBE_MS, undefined, l.descriptors, () => receipt?.given()), lost = receipt?.state === "lost";
         if (!lost || !lostCover(l.covers, r.output)) return { ...r, lost: false, never: lost };
         if (i >= STARTS) return { ...r, lost, never: true };
       }
     };
-    let ran: Awaited<ReturnType<typeof attempt>>;
+    // Spec 101: under bubblewrap the session's folder is inside the child's private /tmp, where a write succeeds and vanishes; the
+    // workspace's read-only .jharness folder is the write it must refuse there.
+    const outside = P.resolve(m === "bubblewrap" ? project : P.parent(p.tmp)!, "jharness-probe-" + crypto.randomUUID());
+    /** Counts only once a process has run in the same sandbox; until then its failure is of no interest. */
+    const write = (): ReturnType<typeof attempt> => {
+      const w = attempt([TOUCH, outside]);
+      w.catch(() => {});
+      return w;
+    };
+    // Each only waits for its process, so they run side by side, as does the question what this bubblewrap offers.
+    const started = attempt([TRUE]);
+    let writing = write();
+    if (m === "bubblewrap") void lacks();
     try {
-      ran = await attempt([TRUE]);
+      let ran = await started;
       // Spec 247: a container refuses a new /proc and nothing else. Children then share its own, never without the covers.
       if (m === "bubblewrap" && (newProc?.allowed === false || refusesProc(ran)) && (await attempt([TRUE], s.#with({ proc: "none" }))).exitCode === 0) {
         if (!(newProc?.container ?? !inFirstNamespace())) return unavailable(notHere(ran.output));
@@ -185,30 +210,31 @@ export class ChildSandbox {
         try { hideArguments(); }
         catch (e) { return unavailable(message(e)); }
         s = s.#with({ proc: "shared" });
-        ran = await attempt([TRUE]);
+        await writing;
+        const again = attempt([TRUE]);
+        writing = write();
+        ran = await again;
       }
-    }
-    catch (e) {
+      if (ran.lost) return unavailable(CHURN);
+      if (ran.exitCode !== 0) return unavailable(m === "bubblewrap" ? notStarted(ran.exitCode, ran.output)
+        : `${m} did not start a process (exit ${ran.exitCode}): ${clip(ran.output)}`);
+      if (m === "bubblewrap" && !ours()) return unavailable(NOT_OURS);
+      const wrote = await writing;
+      // It never tried.
+      if (wrote.lost) return unavailable(CHURN);
+      if (wrote.never) return unavailable(notStarted(wrote.exitCode, wrote.output));
+      // Checked once, at start, so the session can say what it means.
+      if (m === "bubblewrap") await lacks();
+      if (wrote.exitCode === 0 || F.exists(outside)) return unavailable(m + " did not stop a write outside the workspace");
+    } catch (e) {
       // Spec 194: the host's sockets can't be listed, or too many are in reach.
       if (e instanceof OperationException) return unavailable(e.message);
       throw e;
-    }
-    if (ran.lost) return unavailable(CHURN);
-    if (ran.exitCode !== 0) return unavailable(m === "bubblewrap" ? notStarted(ran.exitCode, ran.output)
-      : `${m} did not start a process (exit ${ran.exitCode}): ${clip(ran.output)}`);
-    if (m === "bubblewrap" && !ours()) return unavailable(NOT_OURS);
-    // Spec 101: under bubblewrap the session's folder is inside the child's private /tmp, where a write succeeds and vanishes; the
-    // workspace's read-only .jharness folder is the write it must refuse there.
-    const outside = P.resolve(m === "bubblewrap" ? project : P.parent(p.tmp)!, "jharness-probe-" + crypto.randomUUID());
-    const wrote = await attempt([TOUCH, outside]);
-    // It never tried.
-    if (wrote.lost) return unavailable(CHURN);
-    if (wrote.never) return unavailable(notStarted(wrote.exitCode, wrote.output));
-    // Checked once, at start, so the session can say what it means.
-    if (m === "bubblewrap") await lacks();
-    if (wrote.exitCode === 0 || F.exists(outside)) {
-      try { rmSync(outside, { force: true }); } catch { /* reported below */ }
-      return unavailable(m + " did not stop a write outside the workspace");
+    } finally {
+      // Whatever was found first, nothing of the checks is left.
+      await writing.catch(() => {});
+      if (m === "bubblewrap") await lacks();
+      try { rmSync(outside, { force: true }); } catch { /* where it was written, that is reported above */ }
     }
     return s;
   }

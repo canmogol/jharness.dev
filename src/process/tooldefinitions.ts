@@ -158,7 +158,7 @@ async function read(dir: string, source: Source, shown: string): Promise<Map<str
       if (b === "too large") throw new DefinitionError(display + ": is larger than 64 KB");
       // Spec 179 (D-215): owned by the user or root, and neither it nor its folder writable by others.
       if (source === "user") try { UserFiles.check([dir, file]); } catch (e) { throw new DefinitionError(`${display}: ${(e as Error).message}`); }
-      out.set(name, { is: await inSlices(parsing(name, b.toString(), source, display, hash)), hash, link });
+      out.set(name, { is: await inSlices(parsing(name, b.toString(), source, display, hash, b.equals(Buffer.from(SHIPPED.get(name) ?? "")))), hash, link });
     } catch (e) { out.set(name, { is: e instanceof DefinitionError ? e.message : `${display}: cannot read: ${reason(e, file)}`, hash, link }); }
   }
   return out;

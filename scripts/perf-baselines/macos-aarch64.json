@@ -1,0 +1,14 @@
+{
+  "target": "macos-aarch64",
+  "source": "5 machines, CI run 52629981030",
+  "yardstick": "Bun 1.5.0, program 6016656338b5",
+  "metrics": {
+    "yardstick_ms": 18.4,
+    "startup_ms": 28.2,
+    "turn_ms": 196.4,
+    "turn_rss_mb": 61.3,
+    "isolate_create_ms": 24.6,
+    "isolate_first_ms": 52.0,
+    "isolate_run_ms": 23.9
+  }
+}

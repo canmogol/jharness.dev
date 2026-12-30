@@ -135,6 +135,7 @@
     ],
     "reason": "Linux's /proc and process namespaces, which show or hide other processes. On macOS OutsideProcessesTest > tools and MainProcessBlockTest ask the same of its own means",
     "tests": [
+      "test/agent/openingorder.test.ts: the engine that starts first > says why none can start when that is known only later",
       "test/agent/sandboxevent.test.ts: sandbox.os says that children share the container's /proc, and what holds JHarness",
       "test/agent/sandboxevent.test.ts: where agent code runs and programs can't, the start says so once, and each call says why",
       "test/agent/sandboxevent.test.ts: with another process namespace's /proc nothing can run, and that is the reason",
@@ -152,7 +153,8 @@
       "test/process/sharedproc.test.ts: the prompt",
       "test/process/sharedproc.test.ts: which /proc",
       "test/process/sharedproc.test.ts: which machine",
-      "test/security/suite.test.ts: SecuritySuiteTest: sandbox escape > ESC-10 a trusted repo's npm test script asks the system for the environment and arguments JHarness was started with"
+      "test/security/suite.test.ts: SecuritySuiteTest: sandbox escape > ESC-10 a trusted repo's npm test script asks the system for the environment and arguments JHarness was started with",
+      "test/process/childsandbox.test.ts: the checks at the start > whatever /proc refuses it, nothing of the checks is left, nor the question what bubblewrap offers"
     ]
   },
   {
@@ -171,6 +173,7 @@
     ],
     "reason": "How bubblewrap builds a child's own root on Linux, with its /tmp, its sockets and what is laid over a hidden file. Seatbelt refuses by path and builds nothing",
     "tests": [
+      "test/process/linksupwards.test.ts: a file or folder in NixOS's store that a denied link leads to is hidden, also with the workspace in there",
       "test/process/childsandbox.test.ts: ChildSandboxTest > aChildHasItsOwnTmpOnLinux",
       "test/process/childsandbox.test.ts: ChildSandboxTest > pathsGivenThroughALinkUnderTmpStillWork",
       "test/process/childsandbox.test.ts: ChildSandboxTest > aChildsRootHoldsOnlyTheAllowlist",
@@ -304,6 +307,15 @@
     "reason": "Faults are planted behind a wall of bubblewrap's, and macOS has none. That the script refuses there is asked on both",
     "tests": [
       "test/mutants.test.ts: planted faults"
+    ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
+    "reason": "A stand-in for node:fs makes the moment between two calls; macOS lists a folder by calls of its own (src/events/libc.ts), and what is said then is the same code",
+    "tests": [
+      "test/host/unreadablefolder.test.ts: a hidden file that goes while its folder is looked at isn't named"
     ]
   }
 ]

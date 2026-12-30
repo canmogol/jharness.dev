@@ -1,7 +1,8 @@
 // What the deny list hides of the workspace from one run (spec 177), found by walking it: `hide`, the files and folders the
 // run can't read, and `readOnly`, those a tool's reads globs give back to it. A denied folder is one entry. .git, which builds
 // and git read, is left out, and so is what a real node_modules or target folder holds (D-249). No link is followed; a denied
-// link hides the file it leads to.
+// link hides the file it leads to. One to the workspace, to a folder above it or to the system's programs hides nothing: no run
+// would have anything left to work on or with.
 //
 // Two rules hold whatever files.deny and reads say: another deny glob never shows a file that was hidden without it, and a
 // reads glob never shows what the home's hidden list holds.
@@ -58,6 +59,17 @@ function target(link: Buffer, rel: string): string | null {
   return s;
 }
 
+/**
+ * Where the system's programs lie, with what they load: without one of these nothing starts. A link to one, or to what holds it, is no secret's; what lies in one
+ * may well be: NixOS keeps a project's own files in its store, and macOS all of the user's below /System/Volumes/Data. So nothing in them is spared, nor is
+ * /usr/local, /etc or /opt, which a deny list may mean.
+ */
+const programs = (): string[] => ["/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/lib", "/usr/libexec", ...process.platform === "darwin"
+  ? ["/dev", "/System/Library", "/System/Cryptexes", "/System/Volumes/Preboot"]
+  : ["/lib", "/lib32", "/lib64", "/libx32", "/usr/lib32", "/usr/lib64", "/nix/store", "/gnu/store",
+    // Debian's and Ubuntu's libraries, the loader among them.
+    ...["x86_64", "aarch64"].map(m => `/usr/lib/${m}-linux-gnu`)]].flatMap(d => [d, realOrAbsolute(d)]);
+
 class Walk {
   readonly #ws: string;
   readonly #tmp: string;
@@ -73,6 +85,8 @@ class Walk {
   readonly #linked = new Set<string>();
   /** The folder hidden or given back whole that the walk is in, where it looks at links only; else null. */
   #whole: string | null = null;
+  /** What `#needed` asks about, made when the first link needs it. */
+  #need: readonly string[] | null = null;
   /** DenyList.each, made when the first link needs it. */
   #each: DenyList[] | null = null;
 
@@ -183,7 +197,7 @@ class Walk {
     const real = target(link, rel);
     if (real === null) return;
     const at = realOrAbsolute(real), whole = this.#whole;
-    if (this.#outOfSight(at) || whole !== null && (P.startsWith(at, whole) || P.startsWith(whole, at))) return;
+    if (this.#outOfSight(at) || this.#needed(at) || whole !== null && (P.startsWith(at, whole) || P.startsWith(whole, at))) return;
     this.#linked.add(at);
   }
 
@@ -226,12 +240,17 @@ class Walk {
   }
 
   /**
-   * A link is hidden where it leads, as the child would open it; one that leads nowhere, or to the host's /tmp outside what
-   * the child sees, has nothing to hide. Anything else counts even when it can't be checked again, since a child may have just
+   * A link is hidden where it leads, as the child would open it; one that leads nowhere, to the host's /tmp outside what the
+   * child sees, or to a folder that every run needs, has nothing to hide. Anything else counts even when it can't be checked again, since a child may have just
    * made its folder unreadable (spec 210).
    */
   #nothingToHide(x: string, real: string, link: boolean): boolean {
-    return link && !F.exists(real) || real !== x && this.#outOfSight(real);
+    return link && (!F.exists(real) || this.#needed(real)) || real !== x && this.#outOfSight(real);
+  }
+  /** Whether it is the workspace or a folder of the system's programs, or holds one, by both paths macOS shows a folder at. */
+  #needed(real: string): boolean {
+    this.#need ??= [...RealPath.bothNames(this.#ws), ...programs()];
+    return this.#need.some(n => P.startsWith(n, real));
   }
   #outOfSight(real: string): boolean { return P.startsWith(real, TMP) && !P.startsWith(real, this.#ws) && !P.startsWith(real, this.#tmp); }
 

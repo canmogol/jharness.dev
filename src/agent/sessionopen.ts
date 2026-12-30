@@ -17,6 +17,7 @@ import * as F from "../events/files.ts";
 import type { Fields } from "../events/json.ts";
 import { limitNow } from "../events/memorylimit.ts";
 import { pathFor, SessionLog } from "../events/sessionlog.ts";
+import { Breath } from "../events/slices.ts";
 import type { ApiServices } from "../host/apiservices.ts";
 import * as Checkpoints from "../host/checkpoints.ts";
 import * as KeptTexts from "../host/kepttexts.ts";
@@ -54,7 +55,7 @@ import { FunctionStore } from "./functionstore.ts";
 import { pluginAgent, toolsGate } from "./gates.ts";
 import { HookRunner } from "./hookrunner.ts";
 import { memoryNotice } from "./memorynotice.ts";
-import { MountStore } from "./mountstore.ts";
+import { MountStore, tooWide } from "./mountstore.ts";
 import { Opening } from "./opening.ts";
 import { PlanState } from "./planstate.ts";
 import { plugins } from "./pluginrunner.ts";
@@ -125,6 +126,8 @@ export async function openSession(o: SessionOptions): Promise<Session> {
 
 async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   opening.check();
+  // Little waits for long before the sandbox's checks, so others get their turn here and there: a signal, or a server's first bytes.
+  const breath = new Breath(), pause = async (): Promise<void> => { await breath.take(); opening.check(); };
   let { resume = null } = o;
   const { home, settings, trusted = false, agent = null, prompter = null, clock = SYSTEM, interactive = false } = o,
     engineOptions = o.engine ?? {};
@@ -169,6 +172,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   opening.keep(() => { stopProxy(proxy.address); return proxy.close(); });
   const provider = o.provider?.(bus, origin) ?? create(first!, bus, origin, lookup, { bodies, clock, offline: settings.offline });
   opening.keep(() => { provider.cancel(); provider.close(); });
+  await pause();
   const theme = Themes.resolve(home, settings.ui.theme), branch = new BranchWatch(workspace, bus, origin), { head } = branch;
   opening.keep(() => branch.close());
   publish("session.started", {
@@ -179,6 +183,11 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
     ...theme.theme.palette && { themeColors: theme.theme.colorsJson() }, ...agent && { agentSource: agent.source },
     branch: head?.name ?? null, detached: head?.detached ?? false,
   });
+  // Its process takes longer to start than any step here to be done, so it starts now. It gets no code before all is ready.
+  const engine = agentEngine("main", settings.sandbox.main, bus, origin, { onNotice: n => s.engineNotice(n), ...engineOptions });
+  opening.keep(() => engine.close());
+  opening.signal.addEventListener("abort", () => engine.cancel(), { once: true });
+  await pause();
   const links = trusted ? linkNotice(home, workspace) : null;
   if (links !== null) notice(links);
   // Spec 193: those that children get.
@@ -191,7 +200,10 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   opening.keep(() => temp.close());
   const childTmp = join(temp.dir, "tmp"), net = join(temp.dir, "net");
   for (const d of [childTmp, net]) mkdirSync(d, { mode: 0o700 });
-  const sandbox = await opening.during(childSandbox());
+  // Its checks are processes that are waited for: the tools are read meanwhile. Should that fail, nobody asks for the sandbox any more.
+  const checking = childSandbox();
+  checking.catch(() => {});
+  await pause();
   async function childSandbox(): Promise<ChildSandbox> {
     // Specs 177 and 197: the deny list's files are hidden from children too, and on Linux they see these folders of the user's settings.
     const box = await ChildSandbox.detect({ ...sessionPolicy(workspace, childTmp, home, deny, undefined, projectDeny, onSpent), readable: readablePaths(settings.processes, home) });
@@ -200,6 +212,19 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
     if (box.mechanism === "bubblewrap") await proxy.serveUnix(socket);
     return box.withProxy(new ProxyRoute(proxy.address.port, socket, user, password), selfBridgeCommand()).withCallers(c => proxy.credentialsFor(c).password);
   }
+
+  // ---- Tools. The updates before the first start writes every shipped tool, so that it reports nothing (specs 060 and 149).
+  const toolUpdates = Tools.updates(home);
+  Tools.seed(home);
+  await pause();
+  const serverWrites = Tools.serverWrites(settings.mcp, settings.languageServers),
+    projectTools = !trusted ? null : o.projectTools === undefined ? await opening.during(Tools.projectHashes(home, workspace)) : o.projectTools;
+  const tools = await Tools.load(home, workspace, projectTools, serverWrites);
+  await pause();
+  const onPath = findOnPath(tools, workspace);
+  await pause();
+
+  const sandbox = await opening.during(checking);
   // Spec 247: only where children share the container's /proc, and where something holds JHarness from outside, does it say so.
   const held = confined();
   publish("sandbox.os", { mechanism: sandbox.mechanism, available: sandbox.available, tmp: sandbox.policy.tmp, ...!sandbox.available &&
@@ -207,6 +232,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   // The engine's processes start through bubblewrap too: without it no turn can do anything, and each would cost its price.
   const without = engineOptions.without ?? (engineOptions.program === undefined ? lacksEngine() : null)
     ?? (sandbox.mechanism !== "bubblewrap" ? null : await opening.during(sandbox.available ? sandbox.engineLacks() : noEngine()));
+  engine.without = without;
   if (without !== null) notice(cantWork(without)!);
   // Such as in a service that covers parts of /proc: the first git or build would be the first to say so.
   else if (!sandbox.available) notice("Git, builds and other programs can't run here, though the agent's code can: " + sandbox.reason);
@@ -223,20 +249,19 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   const git = resolveProgram("git", workspace), gitOperations = git && new GitOperations(runner, git, ws, { timeoutMs: settings.timeouts.process,
     maxMs: settings.timeouts.processMax, offline: settings.offline, tokens, secretNames: Object.fromEntries(settings.git.credentials), forges: knownForges });
 
-  // ---- Tools. The updates before the first start writes every shipped tool, so that it reports nothing (specs 060 and 149).
-  const toolUpdates = Tools.updates(home);
-  Tools.seed(home);
-  const serverWrites = Tools.serverWrites(settings.mcp, settings.languageServers),
-    projectTools = !trusted ? null : o.projectTools === undefined ? await opening.during(Tools.projectHashes(home, workspace)) : o.projectTools;
-  const tools = await Tools.load(home, workspace, projectTools, serverWrites);
   publish("tools.loaded", { tools: [...tools.tools.values()].map(({ name, source }) => ({ name, source })),
     ...tools.errors.size > 0 && { errors: Object.fromEntries(tools.errors) }, projectTools: projectTools !== null });
-  const builds = new BuildOperations({ runner, workspace: ws, timeouts: settings.timeouts, trusted, tools, onPath: findOnPath(tools, workspace), home,
+  const builds = new BuildOperations({ runner, workspace: ws, timeouts: settings.timeouts, trusted, tools, onPath, home,
     javaHome: Environment.get("JAVA_HOME") ?? null, offline: settings.offline });
   opening.keep(() => builds.close());
   builds.useProcessLimits(settings.processes.max, settings.processes.outputChars);
   // Spec 212 (D-248): the session's home too, so that its .jharness is out of reach as the user's is.
-  const files = new FilePolicy(ws, { mounts: settings.files.mounts, deny, projectDeny, onSpent, home });
+  const mounts = [...new Set(settings.files.mounts)].filter(m => {
+    const wide = tooWide(m, home);
+    if (wide !== null) notice(`files.mounts in the settings has a folder that isn't mounted: ${wide}`);
+    return wide === null;
+  });
+  const files = new FilePolicy(ws, { mounts, deny, projectDeny, onSpent, home });
   builds.useDenyList(files.denyList);
   const search = makeSearch(ws, runner, settings.timeouts, files.denyList, () => files.mounts, { places: () => files.hiddenPlaces(),
     hidden: p => files.hidden(p) });
@@ -296,11 +321,8 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   s.services = { ...s.pluginServices, gate: narrowed, subagents: s.subagents, code: lsp.code };
 
   // ---- The main agent
-  const engine = agentEngine("main", settings.sandbox.main, bus, origin, { onNotice: s.engineNotice, without, ...engineOptions });
-  opening.keep(() => engine.close());
   engine.functions = functions.sources;
   engine.skillHelpers = () => skills.helpers("main");
-  opening.signal.addEventListener("abort", () => engine.cancel(), { once: true });
   const looked = await opening.during(runJs(engine, "api.readContext()", s.services));
   const instructions = await s.readInstructions(s.profile), userMd = SystemPrompt.readMemory(join(home, ".jharness", "JHARNESS.md"));
   publish("instructions.loaded", { ...instructionsEvent(instructions), profile: s.profile });

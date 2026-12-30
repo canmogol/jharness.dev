@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { chmodSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { write } from "../../src/events/json.ts";
 import * as RealPath from "../../src/events/realpath.ts";
+import { atOnce } from "../../src/events/slices.ts";
 import { op } from "../../src/process/buildoperations.ts";
 import { OperationException } from "../../src/process/operationexception.ts";
 import { ProxyRoute } from "../../src/process/policy.ts";
@@ -517,4 +518,22 @@ describe("ToolArgsPropertiesTest", () => {
     for (const p of ["(.{0,9}){0,1100}x", "((a{1,9}){1,9}b){1,999}"]) expect(error(A({ type: "string", pattern: p })),
       p).toContain("make more than 2000 steps");
   });
+});
+
+// Spec 252: a start doesn't build the patterns of the shipped tools; each is built when a field is first asked.
+test("a shipped tool's patterns say what they said when they were built at the start, and a changed file's are still checked then", async () => {
+  const home = temp(), ws = temp();
+  T.seed(home);
+  const loaded = await T.load(home, ws, null), texts = ["a", "A-1", "a b", "-x", "@scope/name", "1.2.3", "^1.2", "a/b/c", "../x", "x.tgz", "./...", "é", "", "a\nb", "x".repeat(300)];
+  let asked = 0;
+  for (const [name, whole] of T.defaults().tools) for (const [f, { pattern }] of whole.fields) {
+    const later = loaded.tools.get(name)!.fields.get(f)!.pattern;
+    expect(later?.source).toBe(pattern?.source);
+    if (pattern) for (const t of texts) { asked++; expect(atOnce(later!.matching(t)), `${name}.${f}: ${t}`).toBe(atOnce(pattern.matching(t))); }
+  }
+  expect(asked).toBeGreaterThan(300);
+  const go = T.defaultText("go"), bad = go.replace(/"pattern": *"/, m => m + "(");
+  expect(bad).not.toBe(go);
+  file(home + "/.jharness/tools/go.json", bad);
+  expect((await T.load(home, ws, null)).errors.get("go")).toContain("is not a valid regular expression");
 });

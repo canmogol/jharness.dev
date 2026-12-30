@@ -1,12 +1,12 @@
 import { afterAll, afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { createSocket } from "node:dgram";
 import { dirname, join, relative } from "node:path";
 import type { Event } from "../../src/events/bus.ts";
 import * as HiddenHome from "../../src/security/hiddenhome.ts";
 import { Caller } from "../../src/security/permissions.ts";
-import { ChildSandbox, noEngine, volumeType } from "../../src/process/childsandbox.ts";
+import { bubblewrapForTests, ChildSandbox, newProcForTests, noEngine, volumeType } from "../../src/process/childsandbox.ts";
 import { bubblewrapArgs, emptyFile, namedUnder, SOCKET_FOLDERS, socketFolderCovers, type ArgsOptions } from "../../src/process/bubblewrap.ts";
 import { probe } from "../../src/process/runner.ts";
 import { deniedInWorkspace, hidden, hides, hidesWorkspace, jharnessFolder, pins, replaceableLinks } from "../../src/process/hiding.ts";
@@ -20,6 +20,7 @@ import { DENIED_FILES, grants, MAX_HIDDEN_FILES, NO_GRANTS, policy, ProxyRoute, 
 import { RootAllowlist } from "../../src/process/rootallowlist.ts";
 import { machRule, quote, seatbeltProfile, userTemp } from "../../src/process/seatbelt.ts";
 import { bubblewrap, NEW } from "../support/bubblewraps.ts";
+import { started } from "../support/started.ts";
 import { cleanUp, dir, file, link, temp } from "../support/help.ts";
 import { box, failure, host, LINUX, MAC, output, policyOf, procOf, runner, runs, sandbox, script, type Box } from "../support/sandbox.ts";
 
@@ -1196,4 +1197,73 @@ test.if(process.platform === "linux")("why no agent code can run is known when b
   expect(await noEngine(bubblewrap("0.5.0", ["--clearenv"])), "agent code reads nothing back").toBeNull();
   expect(await noEngine(bubblewrap("0.4.1", []))).toBe("bubblewrap 0.4 has no --clearenv, which agent code's sandbox needs; install bubblewrap 0.5 or later");
   expect(await noEngine(fake("slow", "exec sleep 20"), 300), "a busy machine is no reason").toBeNull();
+});
+
+describe("the checks at the start", () => {
+  const checksLeft = (): string[] => [b.ws + "/.jharness", dirname(b.childTmp)].flatMap(d => existsSync(d) ? readdirSync(d) : []).filter(n => n.startsWith("jharness-probe-"));
+  const command = (argv: readonly string[]): readonly string[] => argv.slice(argv.lastIndexOf("--") + 1);
+  const isWrite = (argv: readonly string[]): boolean => command(argv)[0]!.endsWith("/touch");
+
+  for (const shared of LINUX ? [false, true] : [false])
+    test(`run side by side, in the same sandbox${shared ? ", and again in one that shares the container's /proc" : ""}`, async () => {
+      using _ = { [Symbol.dispose]: () => newProcForTests(null) };
+      if (shared) newProcForTests(false);
+      const ran: (readonly string[])[] = [], both = Promise.withResolvers<void>();
+      const s = await ChildSandbox.detect(policyOf(b), undefined, async (...a) => {
+        ran.push(a[0]);
+        if (ran.length === 2) both.resolve();
+        // Neither ends before both have started.
+        await both.promise;
+        return probe(...a);
+      });
+      expect([s.available, s.reason]).toEqual([true, null]);
+      // Where a new /proc is refused, as in CI's containers: whether that alone is why, and both checks once more with the container's own.
+      expect(ran.map(a => command(a)[0])).toEqual(["/usr/bin/true", "/usr/bin/touch", ...s.proc === "new" ? [] : ["/usr/bin/true", "/usr/bin/true", "/usr/bin/touch"]]);
+      if (shared) expect(s.proc).toBe("shared"); else expect(ran[1]!.slice(0, -2)).toEqual(ran[0]!.slice(0, -1));
+      expect(checksLeft()).toEqual([]);
+    });
+  test("a sandbox that lets a write out isn't there, and what was written is gone", async () => {
+    let written = false;
+    const s = await ChildSandbox.detect(policyOf(b), undefined, async (argv, ...more) => {
+      const r = await probe(command(argv), ...more);
+      if (isWrite(argv)) written = checksLeft().length === 1;
+      return r;
+    });
+    expect(written).toBeTrue();
+    expect([s.available, s.reason]).toEqual([false, `${s.mechanism} did not stop a write outside the workspace`]);
+    expect(checksLeft()).toEqual([]);
+  });
+  test("a write that is let out counts whatever its program says", async () => {
+    const s = await ChildSandbox.detect(policyOf(b), undefined, async (argv, ...more) => ({ ...await probe(command(argv), ...more), ...isWrite(argv) && { exitCode: 1 } }));
+    expect(s.reason).toBe(`${s.mechanism} did not stop a write outside the workspace`);
+    expect(checksLeft()).toEqual([]);
+  });
+  test("where nothing starts that is the reason, and the other check is waited for and cleaned up", async () => {
+    confinedForTests(null); // in a container it says something else
+    let ended = false;
+    const s = await ChildSandbox.detect(policyOf(b), undefined, async (argv, ...more) => {
+      if (!isWrite(argv)) return { exitCode: 1, output: "no such luck" };
+      await Bun.sleep(300);
+      const r = await probe(command(argv), ...more);
+      ended = checksLeft().length === 1;
+      return r;
+    });
+    expect(ended).toBeTrue();
+    expect(s.available).toBeFalse();
+    expect(s.reason).toContain(`${s.mechanism} did not start a process (exit 1): no such luck`);
+    expect(checksLeft()).toEqual([]);
+  });
+  test.if(LINUX)("whatever /proc refuses it, nothing of the checks is left, nor the question what bubblewrap offers", async () => {
+    const asked = file(join(b.ws, "asked"), "#!/bin/sh\nsleep 0.3\n");
+    chmodSync(asked, 0o755);
+    try {
+      for (const [allowed, container, ours] of [[false, false, true], [false, true, false], [true, true, false]] as const) {
+        bubblewrapForTests(asked);
+        newProcForTests(allowed, container, ours);
+        const all = started(), s = await ChildSandbox.detect(policyOf(b));
+        expect([s.available, checksLeft(), all.ended()]).toEqual([false, [], true]);
+        expect(all.pids.length).toBeGreaterThanOrEqual(3);
+      }
+    } finally { bubblewrapForTests(); newProcForTests(null); }
+  });
 });

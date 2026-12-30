@@ -1,5 +1,6 @@
 // The api's methods for files (specs 056, 061, 079). The file policy checks each path; the file is then opened, written or removed through its folders, one by
 // one from the workspace's root and none followed if it is a link, so what is used is at the very path that was checked (plainfiles.ts).
+import { accessSync, constants } from "node:fs";
 import { readdir } from "node:fs/promises";
 import * as F from "../../events/files.ts";
 import { utf8, type Fields } from "../../events/json.ts";
@@ -30,22 +31,49 @@ function there(p: string): Attributes | null {
   try { return lookAt(p); }
   catch { return null; }
 }
+/** The workspace or the mount that holds the path; undefined when it was unmounted meanwhile. */
+const rootOf = (c: Call, path: string): string | undefined =>
+  [c.root, ...c.s.files.mounts].filter(r => P.startsWith(path, r)).sort((a, b) => b.length - a.length)[0];
+/**
+ * Spec 253: why nothing was done, when that is a folder on the way that can't be read: its files then look as if they were gone or swapped. Asked only once a call
+ * has failed, so it decides nothing. The path was allowed, so no folder on it is hidden; the file itself may be, and isn't named then.
+ * @param right what the call needed of the folders: opening a file here takes listing them too, and knowing whether it is there doesn't
+ */
+function shut(c: Call, path: string, rel: string, what: string, { hidden = false, right = constants.R_OK | constants.X_OK } = {}): ApiError | null {
+  const root = rootOf(c, path);
+  if (root === undefined || path === root) return null;
+  let at = root;
+  for (const name of ["", ...P.names(P.relativize(root, path)).slice(0, -1)]) {
+    if (name !== "") at = P.resolve(at, name);
+    try { accessSync(F.onDisk(at), right); }
+    catch (e) {
+      if (code(e) !== "EACCES") return null;
+      if (hidden) return new ApiError(`a file on the deny list wasn't ${what}, as its folder can't be read`);
+      return new ApiError(`${rel} wasn't ${what}, as the folder ${root === c.root && at !== root ? P.relativize(root, at) : at} can't be read`);
+    }
+  }
+  return null;
+}
 /** The plain file there; refused when it is gone or anything else. */
-function plainFile(p: string, rel: string): Attributes {
+function plainFile(c: Call, p: string, rel: string, what: string): Attributes {
   const a = there(p);
-  if (!a?.isFile) throw new ApiError("no such file: " + rel);
+  if (!a?.isFile) throw missing(c, p, rel, what);
   return a;
 }
-const refused = (rel: string, e: unknown, what: string): unknown => !(e instanceof Plain.NotPlain) ? e
-  : new ApiError(e.wrote ? `${rel} was changed by someone else while it was written (${e.message})`
-    : `${rel} changed after it was checked (${e.message}); nothing was ${what}`);
+/** Nothing has the name, or a folder on the way keeps that from being known. */
+const missing = (c: Call, path: string, rel: string, what: string): ApiError =>
+  shut(c, path, rel, what, { right: constants.X_OK }) ?? new ApiError("no such file: " + rel);
+/** @param not what wasn't done to `rel` when a folder can't be read */
+const refused = (c: Call, path: string, rel: string, e: unknown, what: string, not = what): unknown =>
+  (e instanceof ApiError || e instanceof Plain.NotPlain && e.wrote ? null : shut(c, path, rel, not)) ?? (!(e instanceof Plain.NotPlain) ? e : new ApiError(e.wrote ? `${rel} was changed by someone else while it was written (${e.message})`
+    : `${rel} changed after it was checked (${e.message}); nothing was ${what}`));
 
 /** The file that a checked path names, open. A folder swapped since the check for a link, to JHarness's folder or out of the workspace, is refused. */
 function open(c: Call, { path, mounted }: Pick<Target, "path" | "mounted">, rel: string): OpenFile {
-  const root = !mounted ? c.root : c.s.files.mounts.filter(m => P.startsWith(path, m)).sort((a, b) => b.length - a.length)[0];
+  const root = mounted ? rootOf(c, path) : c.root;
   if (root === undefined) throw new ApiError(rel + " is in no mount now");
   try { return Plain.openForReading(root, path); }
-  catch (e) { throw refused(rel, e, "read"); }
+  catch (e) { throw refused(c, path, rel, e, "read"); }
 }
 /** A workspace file's bytes; null when it is larger than `max`. */
 function bytesOf(c: Call, path: string, max: number): Buffer | null {
@@ -85,7 +113,10 @@ interface Step {
  * in between, and records what it wrote (D-044). `now` makes the change and gives the bytes it wrote, null for a removal.
  */
 async function step(c: Call, { path, rel, from, hidden = false }: Step, what: string, now: () => Uint8Array | null): Promise<void> {
-  const { checkpoints } = c.s, saved = await checkpoints?.beforeChange(c.turn, path, rel, hidden);
+  const { checkpoints } = c.s;
+  let saved: boolean | undefined;
+  try { saved = await checkpoints?.beforeChange(c.turn, path, rel, hidden); }
+  catch (e) { throw shut(c, path, rel, what, { hidden }) ?? e; }
   let replaced = false, left: Wrote;
   try {
     c.live();
@@ -94,8 +125,8 @@ async function step(c: Call, { path, rel, from, hidden = false }: Step, what: st
       left = wrote(path, now());
     } catch (e) {
       replaced = e instanceof Plain.NotPlain && e.wrote;
-      throw hidden && e instanceof Plain.NotPlain ? new ApiError("a file on the deny list changed after it was checked; it was not deleted")
-        : refused(rel, e, what);
+      throw hidden && e instanceof Plain.NotPlain ? shut(c, path, rel, what, { hidden })
+        ?? new ApiError("a file on the deny list changed after it was checked; it was not deleted") : refused(c, path, rel, e, what);
     }
   } catch (e) {
     // Nothing was changed, so /undo has nothing to take back: with a copy left there, one that is forced would put it over what the user writes later. Where
@@ -119,14 +150,17 @@ async function change(c: Call, to: Step, diff: string, bytes: Uint8Array): Promi
 async function move(c: Call, from: Step, to: Step, diff: string, { data, permissions }: Plain.Kept): Promise<void> {
   const { s: { checkpoints }, turn, root } = c, moves = [[from.path, to.path]] as const;
   // Whether the turn had changed the old file before this move, so its record isn't this move's to drop.
-  const known = await checkpoints?.changed(turn, from.path) ?? false, first = await checkpoints?.beforeChange(turn, to.path, to.rel) ?? false;
+  const known = await checkpoints?.changed(turn, from.path) ?? false;
+  let first: boolean;
+  try { first = await checkpoints?.beforeChange(turn, to.path, to.rel) ?? false; }
+  catch (e) { throw shut(c, to.path, to.rel, "written") ?? e; }
   let made: Wrote;
   try {
     c.live();
     try {
       Plain.write(root, to.path, data, true, { permissions });
       made = wrote(to.path, data);
-    } catch (e) { throw refused(to.rel, e, "moved"); }
+    } catch (e) { throw refused(c, to.path, to.rel, e, "moved", "written"); }
   } catch (e) {
     if (first) await quietly(checkpoints!.forget(turn, to.path));
     throw e;
@@ -140,7 +174,7 @@ async function move(c: Call, from: Step, to: Step, diff: string, { data, permiss
       // Not with a text that someone wrote there since.
       holds(c, from.path, from.rel, data);
       Plain.remove(root, from.path, true);
-    } catch (e) { throw refused(from.rel, e, "deleted"); }
+    } catch (e) { throw refused(c, from.path, from.rel, e, "deleted"); }
     removed = true;
     await checkpoints?.moved(turn, moves);
     await checkpoints?.afterChange(turn, from.path, wrote(from.path, null));
@@ -212,7 +246,7 @@ export async function readBytes(c: Call, path: string | null, options: string | 
   });
 }
 function opened(c: Call, t: Target): OpenFile {
-  if (!F.isFile(t.path)) throw new ApiError(F.isDirectory(t.path) ? t.display + " is a folder" : "no such file: " + t.display);
+  if (!F.isFile(t.path)) throw F.isDirectory(t.path) ? new ApiError(t.display + " is a folder") : missing(c, t.path, t.display, "read");
   return open(c, t, t.display);
 }
 
@@ -222,7 +256,11 @@ export async function stat(c: Call, path: string | null): Promise<Answer> {
   c.touch(t, F.isDirectory(t.path));
   return c.run("read", "stat " + rel, { path: rel }, () => {
     const s = F.linkInfo(t.path);
-    if (s === null) return json({ path: rel, exists: false, type: null });
+    if (s === null) {
+      const why = shut(c, t.path, rel, "looked at", { right: constants.X_OK });
+      if (why !== null) throw why;
+      return json({ path: rel, exists: false, type: null });
+    }
     const type = s.isDirectory() ? "folder" : s.isFile() ? "file" : s.isSymbolicLink() ? "link" : "other";
     return json({ path: rel, exists: true, type, ...type === "file" && { bytes: Number(s.size) }, modified: instant(s.mtimeNs) });
   });
@@ -354,7 +392,7 @@ export async function editFile(c: Call, path: string | null, oldText: string | n
   const before = await currentText(c, t.path), at = before === null ? -1 : (await inSlices(find(before, oldText), c.signal)).first;
   const diff = at < 0 ? "" : await Diffs.unified(rel, before, replaced(before!, at), c.signal);
   return c.run("write", "edit " + rel, { path: rel, diff }, () => locked([t.path], c.signal, async () => {
-    if (!F.isFile(t.path)) throw new ApiError("no such file: " + rel);
+    if (!F.isFile(t.path)) throw missing(c, t.path, rel, "written");
     // Read again, as it may have changed while the question waited; the edit is the one that was shown.
     const old = bytesOf(c, t.path, MAX_WRITE_BYTES);
     if (old === null) throw new ApiError(rel + " is too large to edit");
@@ -414,19 +452,19 @@ export async function moveFile(c: Call, from: string | null, to: string | null):
   c.touch(a);
   c.touch(b);
   if (F.isRealDirectory(a.path)) throw new ApiError(source + " is a folder; moveFile moves one file");
-  const { size } = plainFile(a.path, source);
+  const { size } = plainFile(c, a.path, source, "moved");
   if (a.path === b.path) throw new ApiError(sameFile(P.normalize(P.resolve(c.root, to)), a.path));
   if (F.isThere(b.path)) throw new ApiError(target + " already exists; delete it first or pick another name");
   if (size > MAX_BYTES) throw new ApiError(`${source} is ${size} bytes; moveFile moves up to ${MAX_BYTES}, so that undo can bring it back`);
   const text = await currentText(c, a.path), diff = text === null ? "" : await Diffs.unified(target, null, text, c.signal);
   return c.run("write", `move ${source} to ${target} (${size} bytes)`, { path: target, from: source, bytes: size }, () => locked([a.path, b.path], c.signal,
     async () => {
-    const now = plainFile(a.path, source);
+    const now = plainFile(c, a.path, source, "moved");
     if (F.isThere(b.path)) throw new ApiError(target + " already exists");
     if (now.size > MAX_BYTES) throw new ApiError(`${source} grew past ${MAX_BYTES} bytes`);
     let moved: Plain.Kept | null;
     try { moved = Plain.keep(c.root, a.path); }
-    catch (e) { throw refused(source, e, "moved"); }
+    catch (e) { throw refused(c, a.path, source, e, "moved"); }
     if (moved === null) throw new ApiError("no such file: " + source);
     await move(c, { path: a.path, rel: source }, { path: b.path, rel: target }, diff, moved);
     c.publish("file.changed", { path: source, diff: "", deleted: true, movedTo: target });
@@ -437,12 +475,12 @@ export async function moveFile(c: Call, from: string | null, to: string | null):
 export async function deleteFile(c: Call, path: string | null): Promise<Answer> {
   const t = c.touch(c.s.files.delete(path ?? "")), rel = t.display;
   if (F.isRealDirectory(t.path)) throw new ApiError(rel + " is a folder; use api.deleteFolder");
-  const { size } = plainFile(t.path, rel);
+  const { size } = plainFile(c, t.path, rel, "deleted");
   if (size > MAX_BYTES) throw new ApiError(`${rel} is ${size} bytes; deleteFile deletes up to ${MAX_BYTES}, so that undo can bring it back`);
   const before = await currentText(c, t.path), diff = before === null ? "" : await Diffs.unified(rel, before, null, c.signal);
   return c.run("write", `delete ${rel} (${size} bytes)`, { path: rel, bytes: size, diff, deleted: true }, async () => {
     await locked([t.path], c.signal, async () => {
-      plainFile(t.path, rel);
+      plainFile(c, t.path, rel, "deleted");
       await remove(c, { path: t.path, rel });
     });
     c.publish("file.changed", { path: rel, diff, deleted: true });
@@ -462,6 +500,12 @@ function* held(c: Call, folder: string, rel: string): Generator<void, Held> {
   for (let next = todo.pop(); next !== undefined; next = todo.pop()) {
     yield;
     const [p, a] = next, r = workspace.relative(p);
+    /** What the system says of a file in it would name that one, which may be hidden. */
+    const closed = (e: unknown): unknown => {
+      const why = code(e) || e instanceof Plain.NotPlain && code(e.cause);
+      return why !== "EACCES" && why !== "ENOENT" ? e
+        : new ApiError(`${rel} wasn't deleted, as ${files.hidden(r) ? "a folder in it" : "the folder " + r} ${why === "EACCES" ? "can't be read" : "changed while it was looked at"}`);
+    };
     // Spec 213 (D-249): what a build folder (node_modules, target) holds doesn't keep it.
     if (files.keepsFolder(r) || P.names(r).includes(".git")) throw new ApiError(`${rel} holds ${shown(r)}, which is off limits; the folder can't be deleted`);
     if (a === null) throw notText(files.hidden(r) ? shown(r) : P.fileName(p)!);
@@ -471,7 +515,9 @@ function* held(c: Call, folder: string, rel: string): Generator<void, Held> {
     if (a.isFolder) {
       if (out.folders.push(p) > MAX_DELETE_FOLDERS) throw new ApiError(`${rel} has more than ${MAX_DELETE_FOLDERS} folders; delete smaller ones`);
       let left = MAX_DELETE_FILES;
-      const inside = yield* Plain.entries(c.root, p, x => x.isFile && left-- === 0);
+      let inside: [string, Attributes | null][];
+      try { inside = yield* Plain.entries(c.root, p, x => x.isFile && left-- === 0); }
+      catch (e) { throw closed(e); }
       for (const [name, x] of inside) todo.push([P.resolve(p, name), x]);
       continue;
     }

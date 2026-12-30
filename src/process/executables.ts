@@ -62,7 +62,7 @@ function othersCanWrite(p: string): boolean {
   try { return (statSync(p).mode & 0o002) !== 0; }
   catch { return true; }
 }
-const isPlainFile = (p: string): boolean => { try { return statSync(p).isFile(); } catch { return false; } };
+const isPlainFile = (p: string): boolean => { try { return statSync(p, { throwIfNoEntry: false })?.isFile() ?? false; } catch { return false; } };
 
 /** @param pathEnv this process's PATH unless given */
 export function resolve(name: string, workspace: string | null, pathEnv = Environment.get("PATH")): Executable | null {
@@ -70,7 +70,8 @@ export function resolve(name: string, workspace: string | null, pathEnv = Enviro
     throw new RangeError(name + " is not a program JHarness runs (shells and command runners never are; constitution Article IV)");
   const ws = workspace === null ? null : RealPath.orAbsolute(workspace), inside = (p: string): boolean => ws !== null && P.startsWith(p, ws);
   for (const dir of pathEnv?.split(":") ?? []) {
-    if (!P.isAbsolute(dir)) continue;
+    // Asked first, as most folders don't have it, and what follows takes much longer.
+    if (!P.isAbsolute(dir) || !isPlainFile(`${dir}/${name}`)) continue;
     const real = place(dir);
     if (real === null || inside(real)) continue;
     const d = P.of(dir), candidate = P.resolve(d, name), file = place(candidate);

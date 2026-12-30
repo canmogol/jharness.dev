@@ -54,7 +54,7 @@ export type FieldType = typeof TYPES[number];
 export interface Field {
   readonly name: string;
   readonly type: FieldType;
-  readonly pattern: JavaPattern | null;
+  readonly pattern: Pattern | null;
   /** For an enum, each allowed value and the arguments it adds. */
   readonly values: ReadonlyMap<string, readonly string[]>;
   readonly min: bigint | null;
@@ -207,7 +207,16 @@ function read(v: Exact, where: string): string {
   return v;
 }
 
-function pattern(p: string, where: string): JavaPattern {
+/** What a field's text must be. */
+export type Pattern = Pick<JavaPattern, "source" | "matching">;
+/** One that is known to be valid, read when it is first asked: a start reads the patterns of all shipped tools, and a session uses few. */
+class Later implements Pattern {
+  #read: JavaPattern | null = null;
+  constructor(readonly source: string) {}
+  matching(...a: Parameters<JavaPattern["matching"]>): Generator<void, boolean> { return (this.#read ??= new JavaPattern(this.source)).matching(...a); }
+}
+function pattern(p: string, where: string, shipped: boolean): Pattern {
+  if (shipped) return new Later(p);
   if (p.length > MAX_PATTERN) no(`${where}.pattern is longer than ${MAX_PATTERN} characters`);
   try { return new JavaPattern(p); }
   catch (e) {
@@ -216,7 +225,7 @@ function pattern(p: string, where: string): JavaPattern {
     throw e;
   }
 }
-function* field(name: string, n: Exact, where: string): Generator<void, Field> {
+function* field(name: string, n: Exact, where: string, shipped: boolean): Generator<void, Field> {
   if (!FIELD_NAME.test(name) || RESERVED_FIELDS.includes(name)) no(where
     + ": field names use letters, digits and '_', and can't be op, timeoutMs or proxySettings");
   if (!isObj(n)) return no(where + " must be an object with \"type\"");
@@ -225,7 +234,7 @@ function* field(name: string, n: Exact, where: string): Generator<void, Field> {
     ?? no(where + ".type must be flag, string, enum, integer or folder");
   if (n.has("pattern") !== (type === "string")) no(where
     + (type === "string" ? ": a string field needs a \"pattern\"" : ": only string fields take \"pattern\""));
-  const matches = type === "string" ? pattern(text(n, "pattern", where), where) : null;
+  const matches = type === "string" ? pattern(text(n, "pattern", where), where, shipped) : null;
   if (n.has("values") !== (type === "enum")) no(where + (type === "enum" ? ": an enum field needs \"values\"" : ": only enum fields take \"values\""));
   const values = new Map<string, string[]>();
   if (type === "enum") {
@@ -282,7 +291,7 @@ export function* valueError(f: Field, v: unknown): Generator<void, string | null
 /** Parses and checks one definition; throws a DefinitionError. `file` is shown in messages. */
 export const parse = (name: string, text: string, source: Source, file: string, hash: string): ToolDefinition =>
   atOnce(parsing(name, text, source, file, hash));
-export function* parsing(name: string, json: string, source: Source, where: string, hash: string): Generator<void, ToolDefinition> {
+export function* parsing(name: string, json: string, source: Source, where: string, hash: string, shipped = false): Generator<void, ToolDefinition> {
   if (!TOOL_NAME.test(name)) no(where + ": tool names use lower-case letters, digits and '-' (at most 32), such as go or maven");
   let root: Exact;
   try { root = parseExact(json); }
@@ -364,7 +373,7 @@ export function* parsing(name: string, json: string, source: Source, where: stri
     if (!isObj(fs)) return no(where + ": \"fields\" must be an object");
     for (const [k, v] of fs) {
       if (folder && k === FOLDER) no(where + ": fields.folder: with a top-level \"folder\", the name folder is the folder to run in; name this field something else");
-      fields.set(k, yield* field(k, v, `${where}: fields.${k}`));
+      fields.set(k, yield* field(k, v, `${where}: fields.${k}`, shipped));
       yield; // each may have a pattern to read
     }
   }
