@@ -82,6 +82,12 @@ describe("the walks", () => {
     }
     expect(told).toEqual([expect.stringMatching(/^Not all of the workspace could be searched for links.*Why: the disk is gone$/)]);
   });
+  test("end with the session, without a word", async () => {
+    const { l, told } = made(), asked = l.fresh();
+    l.close();
+    await asked;
+    expect([l.stale, told]).toEqual([false, []]);
+  });
   test("begin with a turn, unless the last one was slow", async () => {
     const { l, walks, end } = made();
     l.turnStarts();

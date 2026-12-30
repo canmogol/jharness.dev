@@ -1,12 +1,13 @@
 // Spec 254 (D-257): the walk puts what deny-listed links lead to on the session's list, and hides from processes what is on it, whatever became of the link.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { atOnce } from "../../src/events/slices.ts";
 import { deniedInWorkspace } from "../../src/process/hiding.ts";
 import { OperationException } from "../../src/process/operationexception.ts";
 import { DENIED_FILES, grants, MAX_HIDDEN_FILES, sessionPolicy, type Policy } from "../../src/process/policy.ts";
-import { workspaceHides } from "../../src/process/workspacehides.ts";
+import { findLinks, workspaceHides } from "../../src/process/workspacehides.ts";
+import { DenyList } from "../../src/security/denylist.ts";
 import { FilePolicy } from "../../src/security/filepolicy.ts";
 import { Workspace } from "../../src/security/workspace.ts";
 import { cleanUp, dir, file } from "../support/help.ts";
@@ -89,6 +90,7 @@ describe("what doesn't", () => {
     rmSync(at(by));
   };
   test("the workspace, the home and what holds them", () => { for (const to of [".", "..", ws, home, base, "/"]) nothing(to); });
+  test("a device, and the session's temp folder", () => { for (const to of ["/dev/null", "/dev/zero", p.tmp]) nothing(to); });
   test("the system's programs", () => { for (const to of ["/usr", "/bin", "/usr/bin", "/usr/lib", ...MAC ? ["/System/Library"] : []]) nothing(to); });
   test("the system's certificates, wherever their files really lie; but not what a private key may lie in", async () => {
     const places = ["/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/certs/ca-bundle.crt", "/etc/ssl/cert.pem", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/certs",
@@ -202,6 +204,12 @@ describe("a walk that has to refuse the run still has the whole list", () => {
     expect([open("zz/dev.txt"), open("c1.pem")]).toEqual([false, false]);
     expect(refusal()).toContain("more than 2000");
   });
+  test("with too many files that links led to earlier, which says what helps", () => {
+    for (let i = 0; i <= MAX_HIDDEN_FILES; i++) { writeFileSync(at(`f${i}.txt`), ""); symlinkSync(`f${i}.txt`, at(`l${i}.key`)); }
+    expect(refusal()).not.toContain("start JHarness again");
+    for (let i = 0; i <= MAX_HIDDEN_FILES; i++) rmSync(at(`l${i}.key`));
+    expect(refusal()).toMatch(/2001 of them are hidden because a deny-listed link led to them earlier in this session: if the links are gone, start JHarness again$/);
+  });
   test("with a listing that stops half-way", () => {
     plant("a/in");
     const names = (d: string): string[] => {
@@ -233,6 +241,42 @@ describe("a walk that has to refuse the run still has the whole list", () => {
   });
 });
 
+describe("a search for links only", () => {
+  test("finds what a process's walk finds, without asking about each file", () => {
+    plant("config/dev.txt", "vault/x", "a.pem");
+    link(".env", "middle");
+    link("middle", "config/dev.txt");
+    link("vault/b.key", "../plain.txt");
+    plant("plain.txt");
+    const asked = spyOn(DenyList.prototype, "deniedEntry");
+    try {
+      expect(atOnce(findLinks(p))).toBeNull();
+      expect(asked.mock.calls.map(c => c[0]).filter(f => ["a.pem", "plain.txt", "config/dev.txt", "vault/x"].includes(f))).toEqual([]);
+    } finally { asked.mockRestore(); }
+    const found = list();
+    p = sessionPolicy(ws, p.tmp, home, ["vault"]);
+    walk();
+    expect(found).toEqual(list());
+    expect(found).toEqual(["config/dev.txt", "middle", "plain.txt"]);
+  });
+  test("gives a project's slow globs so much time and no more, pauses at each entry, and still knows the user's links", () => {
+    const slow = Array.from({ length: 30 }, (_, i) => "a/" + "{?,*,/}".repeat(60) + `{\u00e9,z}${i}/**`), long = "bcdefghi".repeat(20);
+    for (let i = 0; i < 1000; i++) mkdirSync(at(`a/${long}${i}`), { recursive: true });
+    plant("zz/dev.txt");
+    link("zz/.env", "dev.txt");
+    p = sessionPolicy(ws, p.tmp, home, slow, undefined, slow);
+    const work = findLinks(p), asked = spyOn(DenyList.prototype, "withoutBounded");
+    try {
+      let pauses = 0, end = work.next();
+      for (; !end.done; end = work.next()) pauses++;
+      expect(end.value).toBe("files.deny in the project's .jharness/settings.json takes too long to match");
+      expect(pauses).toBeGreaterThan(20);
+      expect(asked).toHaveBeenCalledTimes(1);
+    } finally { asked.mockRestore(); }
+    expect(list()).toEqual(["zz/dev.txt"]);
+  });
+});
+
 describe("a tool's reads", () => {
   test("give back a file that only a link hides, read-only", async () => {
     plant("config/dev.txt", "config/more.txt", "keysdir/in.txt", "keysdir/other.txt");
@@ -249,11 +293,15 @@ describe("a tool's reads", () => {
     // git reads all of them, as it does the deny list's.
     expect(await output(box, "cat config/dev.txt", { grants: grants({ reads: DENIED_FILES }) })).toBe("TEXT config/dev.txt\n");
   });
-  test("give back a whole folder, but nothing in it that the deny list or the home hides", () => {
+  test("give back a whole folder as they say it, and nothing that the home hides", () => {
     plant("keysdir/in.txt", "keysdir/.env", "keysdir/vault/a");
     link("x.key", "keysdir");
     expect(walk(["keysdir/in.txt", "nothing"]).back).toEqual(["keysdir/in.txt"]);
     expect(walk(["keysdir"])).toMatchObject({ hide: [], back: ["keysdir", "keysdir/.env", "keysdir/vault"] });
+    // A name counts for all below it, as for a folder that the deny list names; a path only for itself, so what is denied in it stays hidden.
+    plant("a/keys/in.txt", "a/keys/.env");
+    link("y.key", "a/keys");
+    expect(walk(["a/keys"])).toMatchObject({ back: ["a/keys"], hide: ["a/keys/.env", "keysdir", "keysdir/.env", "keysdir/vault"] });
     p = { ...sessionPolicy(home, p.tmp, home, []), linked: p.linked };
     const aws = file(join(home, ".aws/credentials")), l = join(home, "y.key");
     symlinkSync(aws, l);

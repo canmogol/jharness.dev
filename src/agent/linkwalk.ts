@@ -20,6 +20,7 @@ export class LinkWalk implements Links {
   #running: Promise<void> | null = null;
   #tookMs = 0;
   #told = false;
+  readonly #closed = new AbortController();
   /**
    * @param notice tells the user, once, that links may have been missed
    * @param find the walk; tests give their own
@@ -27,6 +28,8 @@ export class LinkWalk implements Links {
   constructor(private readonly policy: Policy, private readonly notice: (text: string) => void, private readonly find: typeof findLinks = findLinks) {}
 
   get stale(): boolean { return this.#seen < this.#changes; }
+  /** Ends a walk that runs; the session is over. */
+  close(): void { this.#closed.abort(); }
   changed(): void { this.#changes++; }
   /** Waits until a walk has ended that began after all changes up to now. One that goes on when `signal` ends is there for the next who asks. */
   async fresh(signal?: AbortSignal): Promise<void> {
@@ -55,12 +58,12 @@ export class LinkWalk implements Links {
   async #walk(): Promise<void> {
     const changes = this.#changes, began = performance.now();
     let missed: string | null;
-    try { missed = await inSlices(this.find(this.policy)); }
+    try { missed = await inSlices(this.find(this.policy), this.#closed.signal); }
     catch (e) { missed = (e as Error).message; }
     this.#tookMs = performance.now() - began;
     this.#seen = changes;
     this.#running = null;
-    if (missed === null || this.#told) return;
+    if (missed === null || this.#told || this.#closed.signal.aborted) return;
     this.#told = true;
     this.notice(`Not all of the workspace could be searched for links that files.deny names, so the agent may see a file that only such a link hides. Why: ${missed}`);
   }

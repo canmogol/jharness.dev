@@ -208,6 +208,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   const sandboxPolicy = { ...sessionPolicy(workspace, childTmp, home, deny, undefined, projectDeny, onSpent), readable: readablePaths(settings.processes, home) };
   // Spec 254: beside the checks, as what the prompt says of the workspace waits for it.
   const links = new LinkWalk(sandboxPolicy, notice);
+  opening.keep(() => links.close());
   void links.fresh();
   const checking = childSandbox();
   checking.catch(() => {});

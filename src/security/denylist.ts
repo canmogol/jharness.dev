@@ -192,6 +192,13 @@ export class DenyList {
   /** This list's globs so. */
   asWritten(): DenyList { return new DenyList(this.globs, { builtIn: false, reading: "as-written", bounded: [...this.#bounded], onSpent: this.#onSpent }); }
 
+  /** Whether some of its globs are a project's, which may be slow to match on purpose. */
+  get bounded(): boolean { return this.#bounded.size > 0; }
+  /** The same list without those. */
+  withoutBounded(): DenyList {
+    return new DenyList(this.globs.filter(g => !this.#bounded.has(g)), { builtIn: false, ignoreCase: this.#ignoreCase, reading: this.#reading });
+  }
+
   /**
    * One list for each glob: as this list reads it, and as written. For asking whether some glob by itself denies an entry
    * and not a folder above it.

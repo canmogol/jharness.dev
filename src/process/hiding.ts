@@ -75,7 +75,7 @@ export function* hiding(p: Policy, g: Grants, hideWorkspace: boolean): Generator
   if (all + held.length > MAX_HIDDEN_FILES)
     throw new OperationException(`this run would hide or read back ${all} paths and keep ${held.length} folders on the way to them in place,`
       + ` more than ${MAX_HIDDEN_FILES} in all; the OS sandbox can't hide them all safely, so nothing runs. Narrow files.deny, or move the`
-      + " files out of the workspace");
+      + ` files out of the workspace${p.linked.size > 0 ? ". What a deny-listed link led to counts until JHarness is started again" : ""}`);
   return { paths, back: [...back], readOnly: [...readOnly], pins: held, writable };
 }
 export const hidden = (p: Policy, g: Grants, hideWorkspace: boolean): Hidden => atOnce(hiding(p, g, hideWorkspace));

@@ -16,7 +16,7 @@ import * as P from "../events/paths.ts";
 import * as RealPath from "../events/realpath.ts";
 import { BUILD_FOLDERS, DenyList, isBuildFolder } from "../security/denylist.ts";
 import type { LinkedFiles } from "../security/linkedfiles.ts";
-import { entry, isGone, linkFreeBelow, realOrAbsolute, TMP, underAny, userHome } from "./hostpaths.ts";
+import { entry, isGone, isSocket, linkFreeBelow, realOrAbsolute, TMP, underAny, userHome } from "./hostpaths.ts";
 import { OperationException } from "./operationexception.ts";
 import { MAX_HIDDEN_FILES, type Policy } from "./policy.ts";
 
@@ -116,10 +116,13 @@ const certificates = (): string[] => [
       "/etc/pki/tls/cert.pem", "/etc/pki/ca-trust", "/etc/ca-certificates", "/usr/share/pki", "/var/lib/ca-certificates"],
 ].flatMap(d => [d, realOrAbsolute(d)]);
 
+/** So long may a project's own globs take in one search for links, all entries together: it runs before anyone trusts the project, and calls wait for it. */
+const PROJECT_MS = 250;
+
 class Walk {
   readonly #ws: string;
   readonly #tmp: string;
-  readonly #deny: DenyList;
+  #deny: DenyList;
   /** The deny globs as written, without the wider reading. */
   readonly #asWritten: DenyList;
   readonly #reads: DenyList;
@@ -146,9 +149,16 @@ class Walk {
   #each: DenyList[] | null = null;
 
   readonly #names: (dir: string) => readonly Listed[];
+  /** What is left of PROJECT_MS, for a search with a project's globs; else null. */
+  #left: number | null;
+  /** How many of the session's list are hidden though no link was found that leads there now. */
+  #remembered = 0;
+  #tooMany: OperationException | null = null;
 
-  constructor(p: Policy, reads: readonly string[], homeHidden: readonly string[], homeBack: readonly string[], names: (dir: string) => readonly Listed[]) {
+  constructor(p: Policy, reads: readonly string[], homeHidden: readonly string[], homeBack: readonly string[], names: (dir: string) => readonly Listed[],
+    private readonly linksOnly = false) {
     this.#names = names;
+    this.#left = linksOnly && p.deny.bounded ? PROJECT_MS : null;
     this.#session = p.linked;
     this.#homes = [userHome(), ...p.state === null ? [] : [P.parent(p.state)!]];
     this.#ws = p.workspace;
@@ -184,7 +194,8 @@ class Walk {
         if (top.dir === this.#whole) this.#whole = null;
         continue;
       }
-      if (++seen % 64 === 0) yield;
+      // One path may take a project's globs some milliseconds.
+      if (++seen % 64 === 0 || this.#deny.bounded) yield;
       const listed = top.names[top.at++]!, path = P.resolve(top.dir, nameOf(listed));
       // Most entries are plain files, which the listing itself tells; asking the system about each took a third of the walk's time.
       let folder = typeof listed !== "string" && listed.isDirectory();
@@ -196,17 +207,32 @@ class Walk {
         }
       }
       if (folder) enter(path);
-      else this.#file(path);
+      else if (!this.linksOnly || typeof listed === "string" || !listed.isFile()) this.#file(path);
     }
     const result = yield* this.#result();
-    if (this.#refusal !== null) throw this.#refusal;
-    return result;
+    if (this.#refusal === null) return result;
+    if (this.#refusal !== this.#tooMany || this.#remembered === 0) throw this.#refusal;
+    throw new OperationException(`${this.#refusal.message}. ${this.#remembered} of them are hidden because a deny-listed link led to them earlier in this session:`
+      + " if the links are gone, start JHarness again");
   }
 
   #refuse(e: OperationException, sawAll = false): void {
     this.#refusal ??= e;
     if (!sawAll) this.missed ??= e.message;
   }
+
+  /** Asks the deny list. When a project's globs have had their time in a search for links, the others go on without them. */
+  #asks<T>(ask: (deny: DenyList) => T): T {
+    if (this.#left === null) return ask(this.#deny);
+    const began = performance.now(), answer = ask(this.#deny);
+    this.#left -= performance.now() - began;
+    if (this.#left < 0) {
+      [this.#left, this.#deny, this.#each] = [null, this.#deny.withoutBounded(), null];
+      this.missed ??= "files.deny in the project's .jharness/settings.json takes too long to match";
+    }
+    return answer;
+  }
+  #denied(rel: string): boolean { return this.#asks(d => d.deniedEntry(rel)); }
 
   /** The entries of a folder. One that can't be opened was made unreadable or is gone; a listing that stops half-way refuses the run. */
   #list(dir: string): readonly Listed[] {
@@ -243,7 +269,7 @@ class Walk {
   }
   /** Whether an entry below a name that can't be said, or that one itself, has to be hidden; its denied links count as they come. */
   #unnamed(path: Buffer, rel: string, inDenied: boolean): boolean {
-    const denied = this.#deny.deniedEntry(rel);
+    const denied = this.#denied(rel);
     try {
       const s = lstatSync(path);
       if (s.isSymbolicLink()) {
@@ -288,7 +314,7 @@ class Walk {
   #folder(dir: string): Folder {
     if (isGit(dir)) return "left alone";
     const build = isBuild(dir), rel = this.#relative(dir);
-    if (!this.#deny.deniedEntry(rel)) return build ? "left alone" : "open";
+    if (!this.#denied(rel)) return build ? "left alone" : "open";
     if (!this.#givenBack(dir)) return "hidden";
     // Of a build folder nothing was hidden before the wider reading either.
     return build || this.#asWritten.deniedEntry(rel) ? "given back" : "given back without secrets";
@@ -315,7 +341,7 @@ class Walk {
   #file(f: string): void {
     const rel = this.#relative(f);
     if (isGit(f)) return;
-    if (!this.#deny.deniedEntry(rel)) {
+    if (!this.#denied(rel)) {
       if (this.#reads.globs.length > 0 && this.#whole === null && this.#reads.denied(rel)) this.#wanted.push(f);
       return;
     }
@@ -344,15 +370,15 @@ class Walk {
     else if (link) this.#leadsTo(real, f, rel);
     else this.#add(this.#hide, real);
   }
-  /** Whether it is the workspace, the home or a folder of the system's programs, or holds one, by both paths macOS shows a folder at. */
+  /** Whether it is the workspace, the home, the run's temp folder or a folder of the system's programs, or holds one, by both paths macOS shows a folder at. */
   #needed(real: string): boolean {
-    this.#need ??= [...[this.#ws, ...this.#homes.map(realOrAbsolute)].flatMap(RealPath.bothNames), ...programs()];
+    this.#need ??= [...[this.#ws, ...[this.#tmp, ...this.#homes].map(realOrAbsolute)].flatMap(RealPath.bothNames), ...programs()];
     return this.#need.some(n => P.startsWith(n, real));
   }
-  /** What a denied link doesn't hide: what every run needs, the system's certificates, and what a real build folder of the workspace holds. */
+  /** What a denied link doesn't hide: what every run needs, devices such as /dev/null, the system's certificates, and what a real build folder of the workspace holds. */
   #spared(real: string): boolean {
-    return this.#needed(real) || underAny(real, this.#certificates ??= certificates())
-      || P.startsWith(real, this.#ws) && this.#deny.inBuildFolder(this.#relative(real), prefix => isBuildFolder(this.#ws, prefix));
+    return this.#needed(real) || P.startsWith(real, "/dev") && isSocket(real) || underAny(real, this.#certificates ??= certificates())
+      || P.startsWith(real, this.#ws) && this.#asks(d => d.inBuildFolder(this.#relative(real), prefix => isBuildFolder(this.#ws, prefix)));
   }
   /** Whether it lies in the host's /tmp outside what a child sees of it. The agent may see it through a mount. */
   #outOfSight(real: string): boolean { return P.startsWith(real, TMP) && !P.startsWith(real, this.#ws) && !P.startsWith(real, this.#tmp); }
@@ -362,7 +388,7 @@ class Walk {
    * denied, so it still does. A glob such as vault/** matches every link in vault only because it names the folder:
    * vault/readme doesn't hide the README it leads to.
    */
-  #deniedByItself(link: string): boolean { return DenyList.byItself(this.#each ??= this.#deny.each(), link); }
+  #deniedByItself(link: string): boolean { return this.#asks(d => DenyList.byItself(this.#each ??= d.each(), link)); }
 
   /**
    * Whether a reads glob gives this denied entry back. Only what the workspace really holds, through no link below it, so a
@@ -399,7 +425,7 @@ class Walk {
   #add(to: Set<string>, x: string): void {
     if (this.#hide.size + this.#readOnly.size <= MAX_HIDDEN_FILES) to.add(x);
     if (this.#hide.size + this.#readOnly.size > MAX_HIDDEN_FILES)
-      this.#refuse(new OperationException(`the workspace has more than ${MAX_HIDDEN_FILES} files on the deny list (files.deny and the built-in globs`
+      this.#refuse(this.#tooMany ??= new OperationException(`the workspace has more than ${MAX_HIDDEN_FILES} files on the deny list (files.deny and the built-in globs`
         + " such as *.pem) or folders it can't read; the OS sandbox can't hide them all, so nothing runs. Narrow files.deny, or move"
         + " them out of the workspace"), true);
   }
@@ -451,7 +477,9 @@ class Walk {
           continue;
         }
       }
-      if (!this.#outOfSight(at)) yield at;
+      if (this.#outOfSight(at)) continue;
+      this.#remembered++;
+      yield at;
     }
   }
 }
@@ -469,7 +497,7 @@ export const workspaceHides = (
 
 /** Only fills the session's list, for its file calls: gives why links may have been missed, or null. That a run would be refused doesn't matter to them. */
 export function* findLinks(p: Policy): Generator<void, string | null> {
-  const walk = new Walk(p, [], p.hidden, [], entries);
+  const walk = new Walk(p, [], p.hidden, [], entries, true);
   try { yield* walk.run(); }
   catch (e) { if (!(e instanceof OperationException)) throw e; }
   return walk.missed;

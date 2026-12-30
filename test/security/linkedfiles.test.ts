@@ -94,7 +94,7 @@ describe("the file policy", () => {
     link(ws + "/x.key", "cfg/dev.txt");
     linked.add(ws + "/cfg/dev.txt", "x.key");
     linked.add(ws + "/.env", "y.key");
-    for (const p of ["x.key", ".env", "cfg/other.txt", "cfg"]) files.hidden(p);
+    expect(["x.key", ".env", "cfg/other.txt", "cfg"].map(p => files.hidden(p))).toEqual([true, true, false, false]);
     refused(() => files.read("x.key"), "a denied link");
     files.keepsFolder("x.key");
     expect(told).toEqual([]);

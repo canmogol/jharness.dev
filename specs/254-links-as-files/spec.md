@@ -31,7 +31,7 @@ Status: Draft · Phase: Bun · Created: 2026-12-30
 
 **The list.** One for each session, in memory: the real paths that deny-listed links lead to, every step of a chain of links included. A folder counts with all that it holds. Names compare in any spelling, as the home's hidden files do. The file policy asks it, and so does whoever asks the policy; the sandbox's walk for processes fills it and asks it too.
 
-**What doesn't go on it.** What spec 253 spares (the workspace, what holds it, the folders of the system's programs), the home and what holds it; the system's certificates, by place; the target of a link that is denied only because its folder is (D-255); what lies in a real build folder (Q2).
+**What doesn't go on it.** What spec 253 spares (the workspace, what holds it, the folders of the system's programs), the home and what holds it; the system's certificates, by place; devices such as `/dev/null`, and the session's temp folder; the target of a link that is denied only because its folder is (D-255); what lies in a real build folder (Q2).
 
 **When it is filled.**
 
@@ -76,6 +76,8 @@ Status: Draft · Phase: Bun · Created: 2026-12-30
 | A link that is only in git's history: `show OLD:config/dev.env` shows the file | Finding it takes a look at every old tree |
 | A denied link in a mount doesn't hide what it leads to | Mounts can be huge and aren't walked |
 | Two sessions: one removes the link before the other starts | A list belongs to one session |
+| A link that a process in the background brings counts from the next turn on, or from that process's end | Looking for links before each call while a server runs would cost each call a walk |
+| A project's own globs get 250 ms in a search for links, all entries together; the user hears when that wasn't enough | Such a list may be slow on purpose, and it is asked before anyone trusts the project |
 | A process that is already running reads a file that becomes hidden later | F-19 |
 
 ## Out of scope
