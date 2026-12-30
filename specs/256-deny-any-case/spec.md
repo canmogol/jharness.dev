@@ -68,6 +68,7 @@ The list says `.env`. On macOS `.ENV` is hidden too; on Linux it is open, and so
 | Limit | Why |
 | --- | --- |
 | `secrets` and `Secrets` side by side in one folder: no glob hides only one of them | One rule everywhere. `/secrets` or `conf/secrets` helps when they lie in different folders |
+| A glob that leaves letters out, such as `[!a-z]*`: `rg` also passes over a name that starts with `ſ`, `İ` or the Kelvin sign (U+212A), which the deny list takes for `s`, `i` and `k`. The search without `rg` finds it | It shows less, not more, and such names are rare |
 | A file that was open until now may be hidden after an update | Intended; the changelog says it |
 
 ## Out of scope

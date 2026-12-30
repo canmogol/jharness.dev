@@ -84,7 +84,7 @@ export const BLOCKED: ReadonlySet<string> = new Set(["--pre", "--pre-glob", "-z"
 
 /**
  * Spec 179 (D-215): rg sees the workspace as git does, without spec 177's walk for deny-listed files (the home list stays hidden). The deny list reaches it as
- * `-g !GLOB` exclusions, which rg applies after the agent's glob and over ignore files; the folder it searches has passed the file policy; and the api drops
+ * `--iglob !GLOB` exclusions, which rg applies after every -g, so after the agent's glob, and over ignore files; the folder it searches has passed the file policy; and the api drops
  * every result that the file policy hides before the agent sees it.
  */
 export const GRANTS: Grants = { ...NO_GRANTS, reads: DENIED_FILES };
@@ -102,7 +102,7 @@ function checked(a: string[]): string[] {
   }
   return a;
 }
-const globs = (all: readonly string[]): string[] => all.flatMap(g => ["-g", g]);
+const globs = (all: readonly string[], flag = "-g"): string[] => all.flatMap(g => [flag, g]);
 /** A path as results have it: without the ./ of a search from the workspace's top. */
 const plain = (path: string): string => path.startsWith("./") ? path.slice(2) : path;
 
@@ -130,7 +130,7 @@ export class RipgrepSearch implements Search {
   /** @param open whether it is a search in a build folder, decided once for its arguments and its grants alike */
   #args(first: readonly string[], glob: string | null, dir: string, open: boolean, last: readonly string[]): string[] {
     return checked([...first, ...glob === null ? [] : globs([glob]), ...globs(this.#placeGlobs()),
-      ...open ? [] : globs(this.#deny.ripgrepGlobs(this.#mount(dir)).map(g => "!" + g)), ...last]);
+      ...open ? [] : globs(this.#deny.ripgrepGlobs(this.#mount(dir)).map(g => "!" + g), "--iglob"), ...last]);
   }
   /** The mount that holds a folder outside the workspace, where the deny list's paths count from in it. */
   #mount(dir: string): string | null { return P.startsWith(dir, this.#ws.root) ? null : this.#mounts().find(m => P.startsWith(dir, m)) ?? dir; }

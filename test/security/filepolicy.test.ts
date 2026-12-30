@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { closeSync, linkSync, openSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { userInfo } from "node:os";
 import { dirname, relative } from "node:path";
-import { BUILT_IN, DenyList, IGNORE_CASE } from "../../src/security/denylist.ts";
+import { BUILT_IN, DenyList } from "../../src/security/denylist.ts";
 import { FilePolicy, saveHint, type PolicyOptions } from "../../src/security/filepolicy.ts";
 import { envHidden, PATHS as HIDDEN } from "../../src/security/hiddenhome.ts";
 import { diskForTests } from "../../src/events/files.ts";
@@ -115,12 +115,11 @@ describe("FilePolicyTest", () => {
     refused(() => star.read("a/x/y"), "a/x/y");
     star.read("a");
   });
-  test("aDeniedFolderInAnotherCaseIsRefusedOnMacOs", () => {
+  test("aDeniedFolderInAnotherCaseIsRefused", () => {
     const p = policyOf(ws, { deny: ["a/vault", "/paßwords"] });
     for (const f of ["A/Vault/x", "a/VAULT/d/x", "PASSWORDS/x"]) {
-      if (IGNORE_CASE) refused(() => p.read(f), f);
-      else p.read(f);
-      hidden(p, f, IGNORE_CASE);
+      everyCallRefused(p, f);
+      hidden(p, f, true);
     }
   });
   test("projectConfigurationCantBeWritten", () => {

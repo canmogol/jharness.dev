@@ -2,8 +2,8 @@
 // depth; a glob with '/' matches the path relative to the workspace or mount; a folder glob x/** also matches the folder x
 // itself, at any depth. What names a folder counts for everything in it, and vault/, /vault, ./vault and **/vault are read
 // as in .gitignore (D-255), except in a list made by `only`. A name is denied when the glob as written or in Unicode NFC
-// matches the name as given or in NFC, so it matches whatever its normalization (spec 216). On macOS matching ignores
-// case, as its file system does; on Linux it keeps case.
+// matches the name as given or in NFC, so it matches whatever its normalization (spec 216). What a list denies it denies in
+// any case, on every system (D-317); what gives something back keeps case where the file system does.
 import { readdirSync } from "node:fs";
 import * as F from "../events/files.ts";
 import { anything, canonical, nfc, type Part, parts, Pattern, slash, type Steps, valid } from "../events/glob.ts";
@@ -21,8 +21,8 @@ export const BUILT_IN: readonly string[] =
  * workspace: builds and package managers delete and recreate them.
  */
 export const BUILD_FOLDERS: readonly string[] = ["node_modules", "target"];
-/** Spec 216: whether matching ignores case on this system: on macOS, whose file system does. */
-export const IGNORE_CASE = process.platform === "darwin";
+/** Whether a list that gives something back ignores case: on macOS, whose file system does. Elsewhere .ENV is another file than the .env that a tool may read. */
+export const READS_IGNORE_CASE = process.platform === "darwin";
 
 /**
  * How a list reads its globs. "denied": one with '/' that names a folder counts for everything in it, and the marks are read
@@ -101,6 +101,8 @@ function foldGlob(glob: string): string {
 const plainI = (s: string): string => s.replace(/[\u0130\u0131]/g, "i");
 /** The same of a glob, but for its classes, where it would move the end of a range: a Pattern that ignores case has an i there for all of them. */
 const plainIs = (glob: string): string => glob.replace(/\\[^]|\[[^\]]*\]|[\u0130\u0131]/g, m => m.startsWith("[") ? m : plainI(m));
+/** One text for globs that a Pattern which ignores case reads alike. The range of a class can hold others when its ends change case, so such a glob is like no other. */
+const sameInAnyCase = (glob: string): string => /\[[^\]]*-/.test(glob) ? glob : canonical(glob);
 function any(patterns: readonly Pattern[], forms: readonly string[], steps: Steps | null): boolean {
   for (const m of patterns) for (const f of forms) if (m.matches(f, steps)) return true;
   return false;
@@ -169,7 +171,7 @@ export class DenyList {
   #byPathWithContents: readonly Pattern[] | null = null;
   readonly #asWritten: { readonly parts: readonly Part[]; readonly bounded: boolean }[] = [];
 
-  constructor(extra: readonly string[], { builtIn = true, ignoreCase = IGNORE_CASE, reading = "denied", bounded = [], onSpent }: Options = {}) {
+  constructor(extra: readonly string[], { builtIn = true, reading = "denied", ignoreCase = reading === "denied" || READS_IGNORE_CASE, bounded = [], onSpent }: Options = {}) {
     this.#onSpent = onSpent;
     this.#bounded = new Set(bounded);
     this.#ignoreCase = ignoreCase;
@@ -178,10 +180,10 @@ export class DenyList {
     for (const written of this.globs) {
       const theirs = this.#bounded.has(written);
       // The glob as written and in NFC, when that differs; a name matching either form is denied.
-      for (const g of new Set([written, nfc(written)].map(g => ignoreCase ? plainIs(g) : g))) this.#compile(g, theirs);
-      if (!ignoreCase) continue;
-      // Also folded, as the names are, since APFS folds case fully (ß is ss).
-      for (const g of new Set([foldGlob(written), foldGlob(nfc(written))])) this.#compile(g, theirs);
+      const asGiven = [written, nfc(written)];
+      // When case is ignored also folded, as the names are, since APFS folds case fully (ß is ss). Most globs say the same then, and are matched once.
+      const all = ignoreCase ? [...asGiven.map(plainIs), ...asGiven.map(foldGlob)] : asGiven;
+      for (const g of new Map(all.map(g => [ignoreCase ? sameInAnyCase(g) : g, g])).values()) this.#compile(g, theirs);
     }
   }
   /**
@@ -292,13 +294,14 @@ export class DenyList {
   }
 
   /**
-   * The globs for rg's -g, meaning what this list makes of them: rg would take ./vault literally and vault/ for a folder
+   * The globs for rg's --iglob, meaning what this list makes of them: rg would take ./vault literally and vault/ for a folder
    * only. One that names nothing is left out. rg still takes an x/** without other marks from the top only, where this list
    * matches it at every level; in a `mount`, which rg searches from the workspace, it is written so that rg finds it, and one that
-   * counts from the top of the mount has the mount's path in front, with a '/' more, as rg takes one for "from the top". rg compares
-   * names byte by byte, so each glob comes in NFC and NFD too, but for one that this changes a class of: a class takes one character,
-   * so a letter in it would fall into a letter and a mark, or a range be turned around, which rg refuses. What rg then
-   * finds too much the caller drops.
+   * counts from the top of the mount has the mount's path in front, with a '/' more, as rg takes one for "from the top". rg folds the
+   * case of ASCII letters and compares the rest byte by byte, so each glob comes in NFC and NFD too, but for one that this changes a
+   * class of: a class takes one character, so a letter in it would fall into a letter and a mark, or a range be turned around, which
+   * rg refuses. What rg then finds too much the caller drops. It leaves out too much only for a class such as [!a-z], as it doesn't
+   * take the long s, the Kelvin sign and the capital dotted i for plain letters.
    */
   ripgrepGlobs(mount: string | null = null): string[] {
     return this.globs.flatMap(written => {
@@ -319,6 +322,7 @@ export class DenyList {
    */
   #forms(name: string): string[] {
     // Most names have one form, and a walk asks about each file of the workspace.
+    if (this.#ignoreCase && /^[\0-\x7f]*$/.test(name)) return [name.toLowerCase()];
     const n = nfc(name), given = n === name ? [name] : [name, n];
     return this.#ignoreCase ? [...new Set([...given, ...given.map(fold)].map(f => canonical(plainI(f))))] : given;
   }

@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { heapStats } from "bun:jsc";
-import { BUILD_FOLDERS, BUILT_IN, DenyList, IGNORE_CASE, isBuildFolder } from "../../src/security/denylist.ts";
+import { BUILD_FOLDERS, BUILT_IN, DenyList, READS_IGNORE_CASE, isBuildFolder } from "../../src/security/denylist.ts";
 import { FilePolicy } from "../../src/security/filepolicy.ts";
-import { canonical, glob, GlobError } from "../../src/events/glob.ts";
+import { canonical, glob, GlobError, valid } from "../../src/events/glob.ts";
 import * as P from "../../src/events/paths.ts";
+import * as Spelling from "../../src/security/spelling.ts";
 import { atOnce, inSlices } from "../../src/events/slices.ts";
 import { Workspace } from "../../src/security/workspace.ts";
 import { longestWait, spent } from "../support/holds.ts";
@@ -135,10 +136,70 @@ describe("DenyListCaseTest", () => {
     open(d, "VAULT/notes.txt");
     expect(d.deniedEntry("X.PEM")).toBe(false);
   });
-  test("theModeFollowsTheSystem", () => {
-    expect(IGNORE_CASE).toBe(MAC);
-    expect(list().denied(".ENV")).toBe(MAC);
-    expect(DenyList.only(["*.key"]).denied("A.KEY")).toBe(MAC);
+  // Spec 256, D-317.
+  test("aDenyListIgnoresCaseOnEverySystemAndWhatGivesBackFollowsTheSystem", () => {
+    expect(READS_IGNORE_CASE).toBe(MAC);
+    const d = list("vault", "a/closed/**", "*.p12");
+    for (const p of [".ENV", ".Env.Local", "x/Server.KEY", "ID_RSA", ".GIT", "x/Vault", "A/Closed", "b/a/CLOSED", "my.P12"]) {
+      deniedEveryWay(d, p);
+      denied(d, p + "/x");
+      expect(DenyList.byItself(d.each(), p), "by itself " + p).toBe(true);
+      expect(d.apart().own.denied(p), "own " + p).toBe(true);
+      expect(DenyList.only(["vault", "a/closed/**", "*.p12", ...BUILT_IN]).denied(p), "to give back " + p).toBe(MAC);
+      expect(d.asWritten().denied(p), "as written " + p).toBe(MAC);
+    }
+    const project = new DenyList(["*.p12"], { bounded: ["*.p12"] });
+    expect([project.apart().projects.denied("my.P12"), project.apart().own.denied("my.P12")]).toEqual([true, false]);
+  });
+  test("aBuildFolderIsOneByItsExactNameOnly", () => {
+    const d = list("*.p12");
+    for (const f of ["Target", "TARGET", "Node_Modules"]) for (const x of ["a.p12", "a.P12", ".ENV"]) {
+      expect(d.deniedInWorkspace(`${f}/${x}`, all), `${f}/${x}`).toBe(true);
+      expect(d.inBuildFolder(`${f}/${x}`, all), `${f}/${x}`).toBe(false);
+    }
+    for (const x of ["target/a.P12", "node_modules/p/.ENV"]) expect(d.deniedInWorkspace(x, all), x).toBe(false);
+  });
+  test("twoNamesThatDifferOnlyInCaseAreBothDenied", () => {
+    const d = list("secrets", "/conf/keys");
+    for (const p of ["secrets", "Secrets", "src/SECRETS", "conf/keys", "Conf/Keys"]) { deniedEveryWay(d, p); denied(d, p + "/a"); }
+    // The way out that the guide names: from the top, a glob leaves folders of that name further down alone.
+    const top = list("/secrets");
+    denied(top, "Secrets/a");
+    open(top, "src/Secrets/a");
+  });
+  test("theTurkishIAndClassesCountInAnyCase", () => {
+    const d = list("private*", "[A-Z]*.txt", "x[!a]");
+    for (const p of ["PR\u0130VATE.md", "pr\u0131vate", "PRIVATE", "notes.txt", "Notes.txt", "xb", "XB"]) deniedEveryWay(d, p);
+    for (const p of ["_notes.txt", "1.txt", "xA", "xa"]) open(d, p);
+  });
+  // A walk asks about every file, so a plain name takes a short way, and a glob that says the same when it is folded is matched once.
+  test("theShortWaysChangeNoAnswer", () => {
+    const g = new Gen(9), GLOB = ["a", "B", "k", "S", "i", "z", "_", "*", "?", "/", "[a-c]", "[!B]", "[_-b]", "[+-z]", "[!+-z]", "[!+-Z]", "[Kk]", "{a,Sz}", "\\K", "-"],
+      NAME = ["a", "A", "b", "B", "k", "K", "s", "S", "i", "I", "z", "_", "^", "-", "/"], some = (from: readonly string[], most: number): string => Array.from({ length: 1 + g.below(most) }, () => g.of(from)).join("");
+    let hits = 0, onlyFolded = 0;
+    for (let i = 0; i < 20_000; i++) {
+      const glob = some(GLOB, 3), name = some(NAME, 3), upper = name.toUpperCase();
+      expect([canonical(name), canonical(Spelling.fold(Spelling.withoutIgnored(name)))], name).toEqual([name.toLowerCase(), name.toLowerCase()]);
+      if (!valid(glob)) continue;
+      const one = (x: string): boolean => new DenyList([x], { builtIn: false }).denied(name), is = one(glob);
+      expect(new DenyList([glob], { builtIn: false }).denied(upper), `${glob} ${upper}`).toBe(is);
+      if (is) hits++;
+      if (valid(glob.toUpperCase()) && one(glob.toUpperCase())) expect(is, `${glob} folded, ${name}`).toBe(true);
+      if (is && /\[!\+-z/.test(glob) && name.includes("_")) onlyFolded++;
+    }
+    expect(hits).toBeGreaterThan(1000);
+    expect(onlyFolded, "names that only the folded class holds").toBeGreaterThan(5);
+  });
+  test("aClassHoldsAllCasesOfAPlainLetter", () => {
+    const others: string[] = [];
+    for (let x = 0; x < 0x20000; x++) {
+      const c = String.fromCodePoint(x), low = canonical(c);
+      if (low >= "\x80" || low === c) continue;
+      if (x >= 0x80) others.push(c);
+      expect(glob(`[${c}]`, true)(low), c).toBe(true);
+      expect(glob(`[!${c}]`, true)(low), c).toBe(false);
+    }
+    expect(others).toEqual(["\u017f", "\u212a"]);
   });
   test("theJharnessFolderAndCredentialFilesAreHiddenInAnySpelling", () => {
     const home = dir(temp(), "home"), p = new FilePolicy(new Workspace(home), { home });
@@ -688,12 +749,12 @@ describe("rules that only these tests ask about", () => {
   test("a glob is matched once for an entry", () => {
     const body = "{?,*}".repeat(30) + "{y,z}";
     /** How long a name that it doesn't match may be before the list gives up. */
-    const longest = (glob: string, folder: string, reading: "denied" | "as-written"): number => {
+    const longest = (glob: string, folder: string, reading: "denied" | "as-written", ignoreCase = false): number => {
       let from = 1, to = 4000;
       while (from < to) {
         const n = Math.ceil((from + to) / 2);
         let spent = false;
-        new DenyList([glob], { builtIn: false, reading, bounded: [glob], onSpent: () => { spent = true; } }).deniedEntry(folder + "b".repeat(n));
+        new DenyList([glob], { builtIn: false, reading, ignoreCase, bounded: [glob], onSpent: () => { spent = true; } }).deniedEntry(folder + "b".repeat(n));
         if (spent) to = n - 1; else from = n;
       }
       return from;
@@ -701,7 +762,7 @@ describe("rules that only these tests ask about", () => {
     for (const [glob, folder] of [["a/" + body, "a/"], ["**/a/" + body, "x/a/"], ["**/" + body, "x/"]] as const) {
       const once = longest(glob, folder, "as-written");
       expect(once, glob.slice(0, 6)).toBeWithin(50, 4000);
-      expect(longest(glob, folder, "denied"), glob.slice(0, 6)).toBeGreaterThan(0.8 * once);
+      for (const ignoreCase of [false, true]) expect(longest(glob, folder, "denied", ignoreCase), `${glob.slice(0, 6)} ${ignoreCase}`).toBeGreaterThan(0.8 * once);
     }
   }, 30_000);
   test("an answer given again takes no more steps than the first time", () => {

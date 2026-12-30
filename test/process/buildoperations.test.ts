@@ -654,7 +654,7 @@ describe("ToolFolderTest", () => {
 
   // It must exist inside the workspace, outside .git and .jharness, and off the deny list.
   test("theFolderIsResolvedSafely", async () => {
-    for (const d of ["api", ".git/hooks", ".jharness", "secrets"]) dir(root, d);
+    for (const d of ["api", ".git/hooks", ".jharness", "secrets", "Vault"]) dir(root, d);
     file(root + "/notes.txt");
     const outside = temp();
     link(root + "/escape", outside);
@@ -663,10 +663,10 @@ describe("ToolFolderTest", () => {
     const go = ops.definition("go");
     for (const [folder, at] of [["api", "/api"], ["./api/", "/api"], ["to-api", "/api"], [undefined, ""], [null, ""], [".", ""]] as const) expect(ops.dir(go,
       { op: "vet", folder })).toBe(root + at);
-    ops.useDenyList(new DenyList(["secrets/**"]));
+    ops.useDenyList(new DenyList(["secrets/**", "vault"]));
     for (const [folder, says] of [["missing", "must be a folder in the workspace"], ["notes.txt", "must be a folder in the workspace"],
       ["../outside", "outside the workspace"], [outside, "outside the workspace"], ["escape", "through a symlink"], [".git", "can't be in .git/"],
-      [".git/hooks", "can't be in .git/"], ["to-git", "can't be in .git/"], [".jharness", "can't be in .jharness/"], ["secrets", "deny list"],
+      [".git/hooks", "can't be in .git/"], ["to-git", "can't be in .git/"], [".jharness", "can't be in .jharness/"], ["secrets", "deny list"], ["Vault", "deny list"],
         ["-C", "can't start with '-'"], ["", "non-empty string"], [3, "non-empty string"], ["a\0", "NUL"]] as const) expect(await fails("go",
         { op: "vet", folder }), String(folder)).toContain(says);
     const linked = new LinkedFiles();
