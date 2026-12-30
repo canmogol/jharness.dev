@@ -54,6 +54,26 @@ expect "a name that the step doesn't give" 2 "" "A must be true or false"
 ran "$secrets" "the test"
 [ "$status" = 2 ] || fail "no names: exit code $status"
 
+# --- What the later jobs are told (scripts/release-signed.sh): empty is never "no", as it is also what a slip in the workflow gives ---
+while read -r code publish result signed; do
+  ran "$root/scripts/release-signed.sh" "the test" "$publish" "$result" "${signed#-}"
+  [ "$status" = "$code" ] || fail "release-signed.sh, a tag: $publish, the job: $result, signed: '${signed#-}': exit code $status, not $code: $err"
+done <<'EOT'
+0 true success true
+0 true success false
+1 true success -
+1 true skipped -
+1 true success yes
+1 true failure true
+0 false success true
+0 false success false
+1 false success -
+0 false skipped -
+1 false skipped true
+1 false failure -
+1 no success true
+EOT
+
 # --- The programs for macOS (scripts/macos-keychain.sh, macos-sign.sh, macos-notarize.sh), against stand-ins for codesign, security and xcrun ---
 # Each stand-in writes down what it is asked. A program "signed" here has a line with the options after its own text.
 tools=$work/tools:

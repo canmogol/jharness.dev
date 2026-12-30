@@ -193,6 +193,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: What was signed
+        env:
+          PUBLISH: ${{ needs.check.outputs.publish }}
+          MACOS_RESULT: ${{ needs.sign-macos.result }}
+          MACOS: ${{ needs.sign-macos.outputs.signed }}
+        run: scripts/release-signed.sh "The macOS programs" "$PUBLISH" "$MACOS_RESULT" "$MACOS"
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: candidate-*
@@ -334,6 +341,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: What was signed
+        env:
+          PUBLISH: ${{ needs.check.outputs.publish }}
+          RELEASE_RESULT: ${{ needs.sign-release.result }}
+          RELEASE: ${{ needs.sign-release.outputs.signed }}
+        run: scripts/release-signed.sh "release.json" "$PUBLISH" "$RELEASE_RESULT" "$RELEASE"
 
       - uses: ./.github/actions/host-setup
         with:
@@ -500,7 +514,7 @@ jobs:
 
   release:
     name: publish the release
-    needs: [check, sign-release, attest, publish-image]
+    needs: [check, sign-macos, sign-release, attest, publish-image]
     if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -523,6 +537,19 @@ jobs:
         with:
           name: release-signature
           path: dist
+
+      # Once more, and that the signature is among what goes out.
+      - name: What was signed
+        env:
+          PUBLISH: ${{ needs.check.outputs.publish }}
+          MACOS_RESULT: ${{ needs.sign-macos.result }}
+          MACOS: ${{ needs.sign-macos.outputs.signed }}
+          RELEASE_RESULT: ${{ needs.sign-release.result }}
+          RELEASE: ${{ needs.sign-release.outputs.signed }}
+        run: |
+          scripts/release-signed.sh "The macOS programs" "$PUBLISH" "$MACOS_RESULT" "$MACOS"
+          scripts/release-signed.sh "release.json" "$PUBLISH" "$RELEASE_RESULT" "$RELEASE"
+          if [ "$RELEASE" = true ]; then test -s dist/release.json.sig; fi
 
       - name: Publish
         env:

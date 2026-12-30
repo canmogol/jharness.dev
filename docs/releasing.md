@@ -10,7 +10,7 @@ How a JHarness release is made (spec 062, D-095; spec 240). `version` in `packag
 
 Without the secret a release still publishes; the workflow warns that the tap wasn't updated.
 
-**Signing** (spec 218, D-253) has its secrets in the environment `release`, which admits `master` and every tag that begins with `v`, on whatever commit. `release.yml` itself refuses a tag whose commit isn't on `master`. That holds back a mistake, not somebody who may push tags: a tag brings its own `release.yml` along, which could leave the check out and use the secrets. Before anybody but the owner may push to the repository, add a rule for `v*` tags (Settings → Rules → Rulesets → New tag ruleset) that lets the owner alone create, move and delete them. Each goes to one step of `release.yml`:
+**Signing** (spec 218, D-253) has its secrets in the environment `release`, which admits `master` and every tag that begins with `v`, on whatever commit. Each secret goes to one step of `release.yml`:
 
 | Secret | What | Used by |
 | --- | --- | --- |
@@ -19,6 +19,8 @@ Without the secret a release still publishes; the workflow warns that the tap wa
 | `RELEASE_SIGNING_KEY` | The private half of the key `release` below, as PEM | `sign-release` |
 
 Where none of a job's secrets is set, the release goes out without that signature, and the run warns and says so in its summary. Some set and some not fails the release. With the repository variable `REQUIRE_SIGNING` = `true` a missing one fails it too.
+
+`release.yml` refuses a tag whose commit isn't on `master`. That holds back a mistake, not somebody who may push tags: a tag brings its own `release.yml` along, which could leave the check out and use the secrets. Before anybody but the owner may push to the repository, add a rule for `v*` tags (Settings → Rules → Rulesets → New tag ruleset) that lets the owner alone create, move and delete them.
 
 **The container image** (spec 247) needs no secret. After the first release that pushed it, make it public, once: github.com/users/canmogol/packages/container/jharness → Package settings → Change visibility → Public. Until then nobody else can pull it. The same page should name this repository under "Manage Actions access"; the first push does that by itself.
 
