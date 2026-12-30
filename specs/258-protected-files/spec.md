@@ -46,9 +46,9 @@ The built-in deny list has `.env.*`, so the agent can't write `.env.example`, a 
 | `!docs/**` | What is in the top `docs`, unless a line names `docs` itself |
 | `!x/` | Nothing, as no path is written so; the user is told |
 
-**The way to open something.** Every text gives the same one, and none tells the user to change a line that protects: `.env/*` in the place of `.env` would open the file `.env`, and that folder further down.
+**The way to open something.** Every text gives the same one, and none tells the user to change a line that protects: `.env/*` in the place of `.env` would open the file `.env`, and that folder further down. A path from the top belongs to one project, so its line goes into that project's file, which every message names; below the line that protects only when that stands there too. In the general file it would count in all projects.
 
-| Lines below the one that protects | Open |
+| Lines in the project's own file | Open, in that project alone |
 | --- | --- |
 | `!/py/.env` | That folder; what other lines name in it stays protected |
 | `!/py/.env`, `/py/.env/*`, `!/py/.env/cfg` | That part of it alone |

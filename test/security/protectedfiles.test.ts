@@ -27,6 +27,8 @@ function places(): Places {
   dir(home, ".jharness");
   return last = { home, ws, general: join(home, ".jharness/protected-files"), project: join(home, ".jharness/projects", projectFolder(ws), "protected-files") };
 }
+/** The project's own file, as a message shows it. */
+const own = (p: Places): string => `~/.jharness/projects/${projectFolder(p.ws)}/protected-files`;
 const linesOf = (...texts: string[]): readonly Protected.Line[] => {
   const p = places();
   file(p.general, texts[0]);
@@ -347,13 +349,18 @@ describe("an exception that can open nothing", () => {
   };
   test("is told, with the reason", () => {
     const at = (n: number, glob: string, why: string): string => `!${glob} (line ${n} of ~/.jharness/protected-files) opens nothing: ${why}`,
-      part = (folder: string, ...told: string[]): string => `the folder ${folder} is protected as a whole. To open that part alone, put these lines below the one that protects it, in the place of this one: ${told.join(" then ")}`;
-    expect(says("vault\nkeys/*\n!vault/a.md\n!keys/a.md\n!a/b.md\n!/x/vault/in/a.*\n!x/vault/**\n!./x/vault/*/a\n")).toEqual([
+      part = (folder: string, ...told: string[]): string => `the folder ${folder} is protected as a whole. To open that part alone in this project, put these lines into ${own(last)}, in the place of this one: ${told.join(" then ")}`;
+    const told = says("vault\nkeys/*\n!vault/a.md\n!keys/a.md\n!a/b.md\n!/x/vault/in/a.*\n!x/vault/**\n!./x/vault/*/a\n");
+    expect(told).toEqual([
       at(3, "vault/a.md", part("vault", "!/vault", "/vault/*", "!/vault/a.md")),
       at(6, "/x/vault/in/a.*", part("x/vault", "!/x/vault", "/x/vault/*", "!/x/vault/in", "/x/vault/in/*", "!/x/vault/in/a.*")),
       ...[[7, "x/vault/**"], [8, "./x/vault/*/a"]].map(([n, glob]) => at(n as number, glob as string,
-        "the folder x/vault is protected as a whole. To open all of it but what other lines protect, put this line below the one that protects it: !/x/vault")),
+        `the folder x/vault is protected as a whole. To open all of it in this project, but what other lines protect, put this line into ${own(last)}: !/x/vault`)),
     ]);
+    // A line of the project's own file has to come first there.
+    expect(says(null, [], "x\nvault\n!vault/a\n!vault/**\n")).toEqual([
+      `!vault/a (line 3 of ${own(last)}) opens nothing: the folder vault is protected as a whole. To open that part alone, put these lines below the one that protects it, in the place of this one: !/vault then /vault/* then !/vault/a`,
+      `!vault/** (line 4 of ${own(last)}) opens nothing: the folder vault is protected as a whole. To open all of it, but what other lines protect, put this line below the one that protects it: !/vault`]);
     for (const x of ["!x/", "!/", "!/x/"]) expect(says(`x\n${x}\n`).join(), x).toContain("no path ends with");
     expect(says("x\n!/x\n!./x\n")).toEqual([]);
     // Only what comes before the first star or the like is looked at.
@@ -391,11 +398,16 @@ describe("the way to open a folder", () => {
   test("is told in words that hold when they are followed one by one", () => {
     for (const [exception, opened, shut] of [["py/.env/cfg", ["py/.env/cfg"], ["py/.env/x", "py/.env/in/x", ".env", "secrets/x"]], ["py/.env/in/x", ["py/.env/in/x"], ["py/.env/cfg", "py/.env/in/y", ".env", "secrets/x"]],
       ["secrets/a.*", ["secrets/a.md"], ["secrets/x", ".env", "py/.env/cfg"]], ["/.env/cfg", [".env/cfg"], [".env/x", "py/.env/cfg", "secrets/x"]], ["secrets/**", ["secrets/x", "secrets/in/x"], ["secrets/k.pem", ".env"]]] as const) {
-      const p = places(), idle = (text: string): string[] => { file(p.general, text); const files = Protected.load(p.home, p.ws); return Protected.idle(files, new DenyList([], { lines: Protected.linesOf(files) })); };
+      const p = places(), now = (ws = p.ws): { readonly files: Protected.Protected; readonly d: DenyList } => { const files = Protected.load(p.home, ws); return { files, d: new DenyList([], { lines: Protected.linesOf(files) }) }; },
+        idle = (text: string): string[] => { file(p.general, text); const { files, d } = now(); return Protected.idle(files, d); };
       const [says, ...more] = idle(user + `!${exception}\n`), told = says!.slice(says!.lastIndexOf(": ") + 2).split(" then ").join("\n");
-      expect([more, idle(user + told + "\n")], exception).toEqual([[], []]);
-      open(list(user + told + "\n"), ...opened);
-      closed(list(user + told + "\n"), ...SHUT, ...shut);
+      expect(says).toContain(`into ${own(p)}`);
+      file(p.project, told + "\n");
+      expect([more, idle(user)], exception).toEqual([[], []]);
+      open(now().d, ...opened);
+      closed(now().d, ...SHUT, ...shut);
+      // Another project of the same user has none of it.
+      closed(now(dir(p.home, "other")).d, ...SHUT, ...shut, ...opened);
     }
   });
   test("is what the guide and the shipped file say, and neither tells anybody to change a line that protects", () => {
@@ -403,6 +415,8 @@ describe("the way to open a folder", () => {
     for (const text of [section, shipped]) {
       for (const line of ["!/secrets", "/secrets/*", "!/secrets/a"]) expect(text).toContain(line);
       expect(text).not.toMatch(/instead of|behind the name|write `vault/);
+      expect(text).toContain("projects/PROJECT/protected-files");
+      expect(text).toMatch(/counts? (?:in|for) (?:all projects|every project)/);
     }
     const d = list(user + "!/secrets\n/secrets/*\n!/secrets/a\n");
     open(d, "secrets/a");

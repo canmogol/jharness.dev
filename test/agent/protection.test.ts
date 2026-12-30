@@ -28,28 +28,36 @@ async function reload(s: Opened): Promise<void> {
 const list = (s: { readonly home: string }, text: string): string => file(jh(s.home, "protected-files"), text);
 const READ = (...paths: string[]): string => tries(...paths.map(p => `api.readFile('${p}')`));
 
-const HOW = 'To open it, add a line below that one: "!/" and its path from the top of the project, such as !/conf/dev.pem. Then type /extensions reload.',
-  FOLDER = 'which protects the whole folder that it is in. To open that folder, add a line below that one: "!/" and its path from the top of the project, such as !/app/secrets. What other lines protect in it stays protected.'
+/** The project's own file, as a message shows it. */
+const own = (root: string): string => `~/.jharness/projects/${projectFolder(root)}/protected-files`;
+const FILE_WAY = '"!/" and its path from the top of the project, such as !/conf/dev.pem. Then type /extensions reload.',
+  FOLDER_WAY = '"!/" and its path from the top of the project, such as !/app/secrets. What other lines protect in it stays protected.'
     + " For a part of it alone add three: !/app/secrets then /app/secrets/* then !/app/secrets/a. Then type /extensions reload.";
+const refusedFile = (n: number, root: string): string => `A file was refused because of line ${n} of ~/.jharness/protected-files. To open it in this project, add to ${own(root)}: ${FILE_WAY}`;
+const refusedFolder = (n: number, root: string): string => `A file was refused because of line ${n} of ~/.jharness/protected-files, which protects the whole folder that it is in. To open that folder in this project, add to ${own(root)}: ${FOLDER_WAY}`;
 
-test("whoever follows the words of a refusal opens that folder, or its part, and nothing else", async () => {
-  const PATHS = ["py/.env/cfg", "py/.env/x", "py/.env/k.pem", ".env", ".env.local", "app/.env", "app/secrets/x", "secrets/a", "secrets/x"], reads = (...at: string[]): string => `for (const p of ${JSON.stringify(at)}) { try { api.readFile(p); o.push(p); } catch (e) { } }`,
-    ask = js(`const o = []; ${reads(...PATHS)} 'OPEN ' + o.join(' ') + ' END'`), user = SHIPPED_TEXT + "secrets\n";
-  await using s = await open({ replies: [READ("py/.env/cfg"), "done", ...Array.from({ length: 5 }, () => [ask, "done"]).flat()], before: p => {
-    for (const f of PATHS) file(join(p.root, f));
-    list(p, user);
-  } });
+test("whoever follows the words of a refusal opens that folder, or its part, in that project, and nothing else", async () => {
+  const PATHS = ["py/.env/cfg", "py/.env/x", "py/.env/k.pem", ".env", ".env.local", "app/.env", "app/secrets/x", "secrets/a", "secrets/x"], user = SHIPPED_TEXT + "secrets\n", tmp = temp(),
+    ask = js(`const o = []; for (const p of ${JSON.stringify(PATHS)}) { try { api.readFile(p); o.push(p); } catch (e) { } } 'OPEN ' + o.join(' ') + ' END'`), plant = (p: { readonly root: string }): void => { for (const f of PATHS) file(join(p.root, f)); };
+  await using s = await open({ tmp, replies: [READ("py/.env/cfg"), "done", ...Array.from({ length: 5 }, () => [ask, "done"]).flat()], before: p => { plant(p); list(p, user); } });
   await s.turn("go");
   await Bun.sleep(5);
-  expect(notices(s).at(-1)).toBe(`A file was refused because of line ${user.split("\n").indexOf(".env") + 1} of ~/.jharness/protected-files, ${FOLDER}`);
-  for (const [lines, opened] of [["!/app/secrets", "app/secrets/x"], ["!/py/.env", "py/.env/cfg py/.env/x"], ["!/py/.env\n/py/.env/*\n!/py/.env/cfg", "py/.env/cfg"], ["!/secrets", "secrets/a secrets/x"], ["!/secrets\n/secrets/*\n!/secrets/a", "secrets/a"]] as const) {
-    list(s, user + lines + "\n");
+  expect(notices(s).at(-1)).toBe(refusedFolder(user.split("\n").indexOf(".env") + 1, s.root));
+  const theirs = join(s.home, own(s.root).slice(2));
+  expect(existsSync(theirs)).toBeFalse();
+  for (const [lines, opened] of [["!/app/secrets", "app/secrets/x"], ["!/py/.env", "py/.env/cfg py/.env/x"], ["!/py/.env\n/py/.env/*\n!/py/.env/cfg", "py/.env/cfg"], ["!/secrets\n/secrets/*\n!/secrets/a", "secrets/a"], ["!/secrets", "secrets/a secrets/x"]] as const) {
+    file(theirs, lines + "\n");
     await reload(s);
     await s.turn("go");
     expect(s.replay.requests.at(-1)!.messages.at(-1)!.content, lines).toContain(`OPEN ${opened} END`);
+    // Another project of the same user has none of it.
+    await using other = await open({ tmp, root: join(tmp, "other"), replies: [ask, "done"], before: plant });
+    await other.turn("go");
+    expect(other.asked(1), lines).toContain("OPEN  END");
   }
+  expect(readFileSync(jh(s.home, "protected-files"), "utf8")).toBe(user);
   // The model gets none of it.
-  expect(JSON.stringify(s.replay.requests)).not.toContain("add a line below");
+  expect(JSON.stringify(s.replay.requests)).not.toContain("To open that folder");
 });
 
 test("an example file is open from the first start on, and .env is not", async () => {
@@ -63,8 +71,7 @@ test("an example file is open from the first start on, and .env is not", async (
   expect(readFileSync(join(s.root, ".env.example"), "utf8")).toBe("PORT=1\n");
   const said = notices(s).filter(n => n.startsWith("A file was refused"));
   // Once for each line, and nothing for what nobody can open.
-  expect(said).toEqual([".env", "*.key"].map(g => `A file was refused because of line ${readFileSync(jh(s.home, "protected-files"), "utf8").split("\n").indexOf(g) + 1} of ~/.jharness/protected-files.`
-    + " " + HOW));
+  expect(said).toEqual([".env", "*.key"].map(g => refusedFile(readFileSync(jh(s.home, "protected-files"), "utf8").split("\n").indexOf(g) + 1, s.root)));
   const sent = JSON.stringify(s.replay.requests);
   expect(sent).toContain(".env is on the deny list (secrets, keys and .git internals are off limits); only the user can open it, in ~/.jharness/protected-files");
   for (const x of ["was refused because", "line 1", "projects/" + projectFolder(s.root)]) expect(sent).not.toContain(x);
@@ -162,7 +169,7 @@ test("what a link hid opens when no link that led to it is denied any more", asy
 
 test("a refusal is told once for each line by what it says, and anew after a reload that changed the list", async () => {
   const ask = READ("a.pem", "b.key", "vault/x");
-  await using s = await open({ replies: [ask, "done", READ("a.pem", "b.key", "c.p12"), "done", ask, "done"], before: p => {
+  await using s = await open({ replies: [ask, "done", READ("a.pem", "b.key", "c.p12"), "done", ask, "done", ask, "done"], before: p => {
     for (const f of ["a.pem", "b.key", "c.p12", "vault/x"]) file(join(p.root, f));
     list(p, "*.pem\n*.key\n*.p12\n");
   } });
@@ -172,7 +179,7 @@ test("a refusal is told once for each line by what it says, and anew after a rel
     await Bun.sleep(5);
     return notices(s).slice(from).filter(n => n.startsWith("A file was"));
   };
-  const line = (n: number): string => `A file was refused because of line ${n} of ~/.jharness/protected-files. ${HOW}`;
+  const line = (n: number): string => refusedFile(n, s.root);
   expect(await said()).toEqual([line(1), line(2)]);
   // The same list, a line further down: only what wasn't told yet, by its number now.
   list(s, "# mine\n*.pem\n*.key\n*.p12\n");
@@ -182,7 +189,12 @@ test("a refusal is told once for each line by what it says, and anew after a rel
   // The first line is another glob now, and the second stands where it did.
   list(s, "vault\n*.key\n");
   await reload(s);
-  expect(await said()).toEqual([line(2), `A file was refused because of line 1 of ~/.jharness/protected-files, ${FOLDER}`]);
+  expect(await said()).toEqual([line(2), refusedFolder(1, s.root)]);
+  // Below a line of the project's own file the exception has to stand below it, and there.
+  file(join(s.home, own(s.root).slice(2)), "vault\n*.pem\n");
+  await reload(s);
+  expect(await said()).toEqual([`A file was refused because of line 2 of ${own(s.root)}. To open it, add below that line: ${FILE_WAY}`, line(2),
+    `A file was refused because of line 1 of ${own(s.root)}, which protects the whole folder that it is in. To open that folder, add below that line: ${FOLDER_WAY}`]);
 });
 
 test("exceptions that open nothing are told once at a start for the same words, always at a reload, and never of the shipped lines", async () => {
@@ -217,5 +229,5 @@ test("a broken file stops the start before anything is made, also with a custom 
 test("the start tells what an edited file lacks, and what opens nothing", async () => {
   await using s = await open({ before: p => list(p, "vault\n!vault/x\n.env\n.env.*\n*.pem\nid_rsa*\nid_ecdsa*\nid_ed25519*\n") });
   expect(s.session.takeStartNotices().filter(n => n.includes("protected"))).toEqual(["~/.jharness/protected-files lacks a line that JHarness ships: *.key. What only it names isn't protected.",
-    "!vault/x (line 2 of ~/.jharness/protected-files) opens nothing: the folder vault is protected as a whole. To open that part alone, put these lines below the one that protects it, in the place of this one: !/vault then /vault/* then !/vault/x"]);
+    `!vault/x (line 2 of ~/.jharness/protected-files) opens nothing: the folder vault is protected as a whole. To open that part alone in this project, put these lines into ${own(s.root)}, in the place of this one: !/vault then /vault/* then !/vault/x`]);
 });

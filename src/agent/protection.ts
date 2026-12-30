@@ -86,7 +86,12 @@ export class Protection implements Current {
     this.#heard.add(key);
     const by = `A file was refused because of ${why.by === "line" ? `line ${why.line.at} of ${why.line.file}` : Protected.denies(why.by)}`;
     // Not at once: a call is being decided. The examples name nothing that may be hidden itself: the log and the canary would take it for the file's name.
-    setImmediate(() => this.#tell([why.by !== "line" ? by + "." : `${by}${folder ? ", which protects the whole folder that it is in. To open that folder" : ". To open it"}, add a line below that one: "!/" and its`
-      + ` path from the top of the project, such as ${folder ? "!/app/secrets. What other lines protect in it stays protected. For a part of it alone add three: !/app/secrets then /app/secrets/* then !/app/secrets/a" : "!/conf/dev.pem"}. Then type /extensions reload.`]));
+    setImmediate(() => this.#tell([why.by === "line" ? `${by}${folder ? ", which protects the whole folder that it is in" : ""}. ${this.#wayTo(why.line, folder)}` : by + "."]));
   };
+  /** A path from the top belongs to one project, so its line goes into that project's own file; below the line that protects when that stands there too. */
+  #wayTo({ file }: Protected.Line, folder: boolean): string {
+    const { shown } = this.#files.project;
+    return `To open ${folder ? "that folder" : "it"}${file === shown ? ", add below that line" : ` in this project, add to ${shown}`}: "!/" and its path from the top of the project, such as `
+      + `${folder ? "!/app/secrets. What other lines protect in it stays protected. For a part of it alone add three: !/app/secrets then /app/secrets/* then !/app/secrets/a" : "!/conf/dev.pem"}. Then type /extensions reload.`;
+  }
 }

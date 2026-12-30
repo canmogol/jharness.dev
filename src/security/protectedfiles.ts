@@ -115,7 +115,7 @@ export function idle({ general, project }: Protected, list: DenyList): string[] 
     if (path === "" || path.endsWith("/")) return says('an exception is read as it is written, and no path ends with "/".');
     for (let i = 1; i < (all ? parts.length : stars + 1); i++) {
       const folder = parts.slice(0, i).join("/"), why = list.why(folder);
-      if (why !== null) return says(why.by === "line" ? `the folder ${folder} is protected as a whole. ${wayTo(parts, i, all || stars === parts.length - 1 && !path.includes("**"))}` : closed(why.by, `the folder ${folder}`, folder));
+      if (why !== null) return says(why.by === "line" ? `the folder ${folder} is protected as a whole. ${wayTo(parts, i, all || stars === parts.length - 1 && !path.includes("**"), why.line.file === project.shown ? null : project.shown)}` : closed(why.by, `the folder ${folder}`, folder));
     }
     const why = all ? list.why(path) : null;
     if (why === null) return [];
@@ -127,12 +127,14 @@ export function idle({ general, project }: Protected, list: DenyList): string[] 
 /**
  * The lines that open a path in a protected folder, the first `i` of its parts, and nothing else. They never change the line that protects: made narrower, that
  * would open other files. An exception for the whole folder leaves what other lines name in it protected.
+ *
+ * @param into the project's own file, as a path from the top belongs to one project; null when the line that protects stands there itself
  */
-function wayTo(parts: readonly string[], i: number, one: boolean): string {
-  const at = (n: number): string => "/" + parts.slice(0, n).join("/"), out: string[] = [];
-  if (!one) return `To open all of it but what other lines protect, put this line below the one that protects it: !${at(i)}`;
+function wayTo(parts: readonly string[], i: number, part: boolean, into: string | null): string {
+  const at = (n: number): string => "/" + parts.slice(0, n).join("/"), out: string[] = [], here = into === null ? "" : " in this project";
+  if (!part) return `To open all of it${here}, but what other lines protect, put this line ${into === null ? "below the one that protects it" : "into " + into}: !${at(i)}`;
   for (let n = i; n < parts.length; n++) out.push("!" + at(n), at(n) + "/*");
-  return `To open that part alone, put these lines below the one that protects it, in the place of this one: ${[...out, "!" + at(parts.length)].join(" then ")}`;
+  return `To open that part alone${here}, put these lines ${into === null ? "below the one that protects it" : "into " + into}, in the place of this one: ${[...out, "!" + at(parts.length)].join(" then ")}`;
 }
 const closed = (by: "fixed" | "settings" | "project", what: string, name: string): string => by === "fixed" ? `JHarness always protects ${what === "it" ? name : what}.` : `${denies(by)} names ${what}.`;
 /** Whose files.deny it is. */
