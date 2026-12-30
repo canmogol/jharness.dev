@@ -2,7 +2,7 @@ package dev.jharness.process;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import dev.jharness.security.DenyList;
+import dev.jharness.security.AnyCase;
 import java.io.BufferedWriter;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -55,10 +55,10 @@ public final class Answers {
         Path tmp = path(q.get("tmp"));
         ChildSandbox.Policy p;
         if (q.get("home").isNull()) {
-            p = new ChildSandbox.Policy(ws, tmp, paths(q.get("hidden")), new DenyList(strings(q.get("deny"))), null, paths(q.get("readable")));
+            p = new ChildSandbox.Policy(ws, tmp, paths(q.get("hidden")), AnyCase.deny(strings(q.get("deny"))), null, paths(q.get("readable")));
         } else {
-            p = ChildSandbox.Policy.forSession(ws, tmp, path(q.get("home")), strings(q.get("deny")), map(q.get("moved")))
-                    .withReadable(paths(q.get("readable")));
+            ChildSandbox.Policy s = ChildSandbox.Policy.forSession(ws, tmp, path(q.get("home")), strings(q.get("deny")), map(q.get("moved")));
+            p = new ChildSandbox.Policy(ws, tmp, s.hidden(), AnyCase.deny(strings(q.get("deny"))), s.state(), paths(q.get("readable")));
         }
         ChildSandbox.Policy given = p;
         ChildSandbox.Policy policy = new ChildSandbox.Policy(ws, tmp, given.hidden().stream().map(ChildSandbox::realOrAbsolute).toList(), given.deny(), given.state(), given.readable());

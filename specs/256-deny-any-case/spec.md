@@ -60,7 +60,7 @@ The list says `.env`. On macOS `.ENV` is hidden too; on Linux it is open, and so
 | AC-05 | Of two files that differ only in case both are hidden. Names that fold to several characters, the Turkish i and classes count as in the table above, on both systems |
 | AC-06 | Both searches give the same result for names in any case, and `rg` doesn't look into a folder that a glob names in another case |
 | AC-07 | The deny list takes at most 1.5 times as long as before for a walk over 20,000 and 100,000 ASCII names; a session in 20,000 files opens at most 20 ms later; the benchmarks' limits hold. An ordinary list of 500 project globs takes no more steps than before |
-| AC-08 | The comparisons with 0.0.6 ask its deny list without regard to case, find no difference, and find a planted one |
+| AC-08 | The comparisons with 0.0.6 ask its deny list without regard to case, find no kind of difference that master doesn't have, and find a planted one |
 | AC-09 | D-317, the guide with the way out, and the threat model say it |
 
 ## What remains

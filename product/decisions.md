@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-29
+Last updated: 2026-12-30
 
 ---
 
@@ -291,6 +291,7 @@ Last updated: 2026-12-29
 | D-314 | Old, large results of the agent's code are replaced by a short note, rarely and many at once; `api.oldResult(n)` gives each back | Accepted |
 | D-315 | No formatter: the compact style stays, and `bun lint` is the only check of how code is written | Accepted |
 | D-316 | Claude's message threads aren't used for now | Accepted |
+| D-317 | The deny list ignores case on every system; what gives something back keeps it on Linux (amends the case rule of spec 216, D-250) | Accepted |
 
 ---
 
@@ -5211,6 +5212,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q292 | May a release publish the container image with high or critical holes that Debian hasn't mended? | Yes: they are listed, and a release stops when one has a fix | The user, 2026-12-29, spec 247 | D-313 |
 | Q293 | A formatter for TypeScript? | No, only the linter | The user, 2026-12-29, spec 249 | D-315 |
 | Q294 | Message threads for Claude now? | Leave them for now | The user, 2026-12-29 | D-316 |
+| Q295 | On Linux, are `.ENV`, `Server.KEY` or a folder `Vault` hidden when the list says `.env`, `*.key`, `vault`? | Yes, as on macOS, at the price that a source folder `Secrets/` is hidden too when the list says `secrets` | The user, 2026-12-26, spec 256 | D-317 |
 
 ---
 
@@ -5396,3 +5398,20 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 - No wait was seen that they would shorten: 177 requests of 36 to 91 KB waited 1.7 to 1.9 seconds for an answer, whatever their size.
 
 **Look again** when a thread can leave thinking out, or when large conversations over slow connections turn out to wait.
+
+## D-317 — The deny list ignores case everywhere
+**Status: Accepted by the user, 2026-12-26.** Spec 256.
+
+**Decision:** A deny glob matches a name in any case on Linux too, as it did on macOS. This changes the case rule of spec 216 (its AC-18: "ignores case on macOS only").
+
+| Part | Choice |
+| --- | --- |
+| Which globs | The built-in ones, the user's and a project's, by name and by path, for the agent's calls, searches, git's output and processes |
+| What keeps case on Linux | What gives something back or opens it: a tool's `reads`, and the build folders `node_modules` and `target` |
+| What counts as the same | As on macOS until now: full folding, so `paßwords` is `passwords` |
+
+**Why:** one rule on every system, and it errs on the safe side. `Server.KEY` is as secret as `server.key`.
+
+**Price:** a source folder `Secrets/` is hidden when the list says `secrets`. A glob with a path, such as `/secrets`, hides less.
+
+**Rejected:** case counts on Linux, as spec 216 set it: a list then hides less on the server than on the Mac where it was written.

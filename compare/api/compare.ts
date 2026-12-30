@@ -419,7 +419,7 @@ async function sessions(kind: string, n: number): Promise<void> {
       ? ["--two-edits"] : [], ...chance(3) ? ["--edit-and-command"] : [], ...chance(6) ? ["--empty-rename"] : []];
     const q: Session = {
       kind, base, agent: g.of(["main", "main", "main", "sub-1", "plugin-p"]), home: kind === "files" && chance(6) ? "ws/home" : "home", make: world(kind),
-        mounts: chance(2) ? ["mount"] : [], deny: chance(2) ? ["vault/"] : [],
+        mounts: chance(2) ? ["mount"] : [], deny: chance(2) ? [g.of(["vault/", "Vault/"])] : [],
       gate: some(1 + g.below(5), () => ({ allow: !chance(5), ...chance(4) && { by: g.of(["terminal", "browser"]) },
         ...chance(kind === "git" ? 1e9 : 5) && { then: swap() } })),
       ...chance(4) && { hooks: some(1 + g.below(4), () => chance(5) ? "guard: not that" : null) }, ...chance(8) && { precheck: true }, has, ...chance(4)

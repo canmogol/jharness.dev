@@ -15,7 +15,7 @@ out=$(cd "$out" && pwd)
 if [ ! "$out/classes/dev/jharness/process/$main.class" -nt "$here/$main.java" ]; then
   # Only what the questions reach: some of the rest needs more libraries.
   roots=$(printf "$src/jharness-%s/src/main/java:" events config security net process)
-  javac -nowarn -proc:none -implicit:class -cp "$cp" -sourcepath "$roots" -d "$out/classes" "$here/$main.java" $([ "$part" != time ] || echo "$here/GitAnswers.java")
+  javac -nowarn -proc:none -implicit:class -cp "$cp" -sourcepath "$roots" -d "$out/classes" "$here/$main.java" "$here/../security/AnyCase.java" $([ "$part" != time ] || echo "$here/GitAnswers.java")
 fi
 # What Maven puts beside the classes.
 mkdir -p "$out/classes/dev/jharness/process/tools"

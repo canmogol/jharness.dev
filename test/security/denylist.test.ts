@@ -184,6 +184,8 @@ describe("DenyListCaseTest", () => {
       const one = (x: string): boolean => new DenyList([x], { builtIn: false }).denied(name), is = one(glob);
       expect(new DenyList([glob], { builtIn: false }).denied(upper), `${glob} ${upper}`).toBe(is);
       if (is) hits++;
+      // Nor does the glob as written go, whose range may hold what the folded one doesn't. A class that leaves letters out leaves out both cases of them.
+      if (!glob.includes("[!") && new DenyList([glob], { builtIn: false, ignoreCase: false }).denied(name)) expect(is, `${glob} as written, ${name}`).toBe(true);
       if (valid(glob.toUpperCase()) && one(glob.toUpperCase())) expect(is, `${glob} folded, ${name}`).toBe(true);
       if (is && /\[!\+-z/.test(glob) && name.includes("_")) onlyFolded++;
     }
