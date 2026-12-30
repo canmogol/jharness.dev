@@ -1,0 +1,58 @@
+# Plan 258 — Protected files that the user can edit
+
+Spec: `spec.md` · Status: In progress · Created: 2026-12-30
+
+## Constitution check
+
+| Article | Answer | Pass |
+| --- | --- | --- |
+| I, II | Agent code still reaches files through `api` alone | Yes |
+| III, IV | Processes see what the calls see: one list for both. No new process | Yes |
+| V, VI | No network, nothing new crosses to the engine | Yes |
+| VII | The shipped list protects what it did but for three names of example files. Only the user's own files, which neither the agent nor a repository nor a process can write, open more; JHarness's keys, its log and the home's credentials are fixed. An invalid or doubtful file stops the start | Yes |
+| VIII | `files.protected`, by the host, at the start and at each reload | Yes |
+| IX | No package. The shipped list is a text that the program embeds | Yes |
+| X | Each rule of the spec has a test; the leak suites and the agreement table run with edited files | Yes |
+| XI | This spec | Yes |
+
+## Design
+
+| Piece | Where |
+| --- | --- |
+| The shipped text, its earlier sums | New, `assets/protected-files`, `assets/protected-files-shipped.txt` |
+| Reading the lines, the two files, writing and updating the shipped one, what the start tells | New, `src/security/protectedfiles.ts` |
+| Order and exceptions | `src/security/denylist.ts`: the list denies as before; only for what it denies, and only when there are exceptions, it then asks whether these open it. So a path that nothing denies costs what it did |
+| rg's exclusions without those that an exception may open | `ripgrepGlobs` |
+| One list for a session, replaced whole | `Current` (`denylist.ts`): the file policy, both searches, the tools' folder fields and the sandbox's policy hold it and ask for `now` each time; a walk keeps the list it began with |
+| Definitions | `src/agent/denieddefinitions.ts`: the user's lists with the lines; which file it was |
+| What links hid | `src/security/linkedfiles.ts`: every link that led to a file, so that a reload can drop the entry when none is denied |
+| Reload, result line, note for the agent, event, who is told of a refusal | New, `src/agent/protection.ts`; called by `sessionopen.ts` and first in `extensionreload.ts` |
+
+## What could go wrong, or be attacked
+
+| Attack or mistake | Answer |
+| --- | --- |
+| A repository brings `.jharness/protected-files`, or `!x` in `files.deny` | Never read; `!x` there is a glob for a file named so, as before |
+| `.env.example` is a link to `.env`, or becomes one | The real path is asked too, at each call; the walk hides `.env` |
+| `!vault/x` with `vault` protected | Each folder is asked first |
+| `!.ENV.example` on Linux, `!docs/**` meant for the top and matching `b/docs` | As written only; a reading of its own that is narrower than `reads` |
+| A project repeats a shipped glob in `files.deny`, and the exceptions after it no longer count, or the glob counts as the project's and gets fewer steps | Lines and `files.deny` are kept apart, also when they say the same |
+| A file edited with a mistake counts less than it says | Every doubt stops the start: an invalid glob, a comment behind a glob, a byte order mark, text that isn't UTF-8 |
+| The file is swapped by another user | Owner and mode of file and folder, as for tool files |
+| A second JHarness, or the user's editor, writes while the start does | Written whole beside it and moved, under the folder's lock, only when there is none or an unedited one |
+| A reload during a walk or a call | Calls ask the list once each, a walk keeps the one it began with; what an old walk finds goes on the links' list only if the new list denies the link |
+| A definition that a project's exception opens is refused by its path in its folder | Asked with the path in the workspace too |
+| Steps for a project's globs are used up by the second question | The second question has the same meter; past it the answer is denied |
+
+## Measured first (T001, 2026-12-30)
+
+Linux server, 20,000 files in 400 folders, `files.deny` with two globs, medians of 15 to 25 runs in ms, three runs each:
+
+| What | Before |
+| --- | --- |
+| Walk before a process | 65, 69, 67 |
+| Search for links | 23, 30, 24 |
+| 2,000 file calls' check by name | 271, 294, 271 |
+| 2,000 results asked about | 244, 245, 250 |
+| The list alone, 20,000 paths | 51, 51, 49 |
+| The list alone, 20,000 entries | 31, 35, 32 |
