@@ -4749,7 +4749,7 @@ The procedure is in `docs/adversarial-review.md`.
 
 | Part | Choice |
 | --- | --- |
-| macOS | Both programs signed with a Developer ID Application certificate, hardened runtime, timestamp and only the entitlements they need; notarized as a zip with an App Store Connect API key; not stapled; the release keeps the tar.gz |
+| macOS | Both programs signed with a Developer ID Application certificate, hardened runtime, timestamp and only the entitlements they need: `allow-jit` for both, and the microphone's (`device.audio-input`) for `jharness` alone, as dictation records in the program itself; notarized as a zip with an App Store Connect API key; not stapled; the release keeps the tar.gz |
 | Every system | `release.json` names the version, the channel and each archive's SHA-256; `release.json.sig` is an Ed25519 signature over it. Linux has no signature of its own for programs, so this is what "signed" means there. Attestations stay |
 | Keys | Two public keys in the program and in `install.sh`: the workflow's (a secret of the environment `release`, for `v*` tags and `master` only) and a backup that the user keeps offline. Either signs a valid release, so one can replace the other. Nothing else adds a key |
 | `jharness update` | On request only, stable releases only, through the egress proxy, refused offline; everything is checked before it is unpacked; two renames in the install folder, one earlier version kept; the new program isn't started by it; never `sudo`; an event for each step |
@@ -5237,6 +5237,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q293 | A formatter for TypeScript? | No, only the linter | The user, 2026-12-29, spec 249 | D-315 |
 | Q294 | Message threads for Claude now? | Leave them for now | The user, 2026-12-29 | D-316 |
 | Q295 | On Linux, are `.ENV`, `Server.KEY` or a folder `Vault` hidden when the list says `.env`, `*.key`, `vault`? | Yes, as on macOS, at the price that a source folder `Secrets/` is hidden too when the list says `secrets` | The user, 2026-12-26, spec 256 | D-317 |
+| Q296 | May the signed `jharness` carry the microphone entitlement on macOS, without which dictation in a signed program would record silence? | Yes, `jharness` alone; the engine, which runs the agent's code, never | The user, 2026-12-30, spec 218 | D-253 |
 
 ---
 
