@@ -4,11 +4,12 @@
 // credential files and folders other tools keep in the home (hiddenhome.ts) are hidden like the deny list wherever the
 // workspace or a mount reaches them. Since spec 217 (D-251) a deny-listed file in a real node_modules or target folder of the
 // workspace is an ordinary file to the agent, as it is to children (D-249); JHarness's folder and the credential files stay
-// hidden there too.
+// hidden there too. Since spec 254 (D-257) what a deny-listed link leads to (linkedfiles.ts) is hidden as the link is.
 import { userInfo } from "node:os";
 import { DenyList, isBuildFolder } from "./denylist.ts";
 import * as F from "../events/files.ts";
 import * as HiddenHome from "./hiddenhome.ts";
+import { LinkedFiles } from "./linkedfiles.ts";
 import * as P from "../events/paths.ts";
 import * as RealPath from "../events/realpath.ts";
 import * as Spelling from "./spelling.ts";
@@ -30,6 +31,8 @@ interface Credential { readonly shown: string; readonly key: string }
 interface Asked { readonly until: number; readonly places: RealPath.Places; readonly folders: Map<string, string | null> }
 
 const DENIED = " is on the deny list (secrets, keys and .git internals are off limits)";
+/** The most linked files that a search is told to pass over; its results are asked about one by one anyway. */
+const PASSED_OVER = 100;
 /** The path to compare by: any spelling of it gives the same one. */
 const key = (p: string): string => P.of(Spelling.key(p));
 /** Whether p is dir or lies below it, by name, in any spelling. */
@@ -89,11 +92,14 @@ export interface PolicyOptions {
   readonly home?: string | null;
   /** For tests: the places the environment names. */
   readonly envHidden?: readonly string[];
+  /** The session's list of what deny-listed links lead to, which its sandbox fills; by default an empty one. */
+  readonly linked?: LinkedFiles;
 }
 
 export class FilePolicy {
   readonly workspace: Workspace;
   readonly denyList: DenyList;
+  readonly linked: LinkedFiles;
   /** Spec 082: replaced whole when the user adds or removes a mount during the session. */
   #mounts: readonly Workspace[];
   /** Spec 212 (D-248): the homes whose .jharness no path call reaches: the session's and the real user's. */
@@ -105,8 +111,10 @@ export class FilePolicy {
   readonly #credentials: readonly Credential[];
   #asked: Asked | null = null;
 
-  constructor(workspace: Workspace, { mounts = [], deny = [], projectDeny = [], onSpent, home = null, envHidden = HiddenHome.HOST_ENV }: PolicyOptions = {}) {
+  constructor(workspace: Workspace, { mounts = [], deny = [], projectDeny = [], onSpent, home = null, envHidden = HiddenHome.HOST_ENV,
+    linked = new LinkedFiles() }: PolicyOptions = {}) {
     this.workspace = workspace;
+    this.linked = linked;
     // The home from the user database, as in Java: os.homedir() follows $HOME, which could lead away from the real one.
     this.#homes = [...home === null ? [] : [home], userInfo().homedir].filter(h => !P.isBlank(h)).map(P.absolute);
     for (const h of this.#homes)
@@ -235,7 +243,9 @@ export class FilePolicy {
 
   /**
    * Spec 212: refuses `real` when it is in JHarness's own folder, or with `holding` when it holds it. Spec 216: the same for
-   * the home's credential files and folders.
+   * the home's credential files and folders. Spec 254: refuses what a deny-listed link leads to, where it really is or as
+   * given, since a link on the list may lead elsewhere by now. A folder that holds such a file isn't refused, as with the deny
+   * list: whoever acts on a folder asks about each file in it.
    */
   #guard(real: string, asGiven: string, holding: boolean): void {
     const forms = this.#forms(real);
@@ -247,7 +257,10 @@ export class FilePolicy {
     if (at !== null) throw new PathError(`${asGiven} is in ${at}, a credential file or folder JHarness hides from the agent and every process`);
     at = holding ? this.#credential(forms, true) : null;
     if (at !== null) throw new PathError(`${asGiven} holds ${at}, a credential file or folder JHarness hides; name the files or folders beside it instead`);
+    if (this.#isLinked([...forms, RealPath.shorter(P.normalize(P.resolve(this.workspace.root, asGiven)))]))
+      throw new PathError(asGiven + " is hidden from the agent and from every process, like the files on the deny list");
   }
+  #isLinked(forms: readonly string[]): boolean { return forms.some(f => this.linked.over(f) !== null); }
 
   /** What `write` and `stage` share. */
   #change(path: string): Target {
@@ -288,23 +301,29 @@ export class FilePolicy {
   denied(relative: string): boolean { return this.denyList.denied(relative); }
   /**
    * Spec 056: whether a file or folder inside a folder to delete keeps the folder from being deleted, because it is on the deny
-   * list. Since spec 213 (D-249) not one below a build folder, unless that folder or one above it is: builds and package
+   * list or a deny-listed link leads to it. Since spec 213 (D-249) not one below a build folder, unless that folder or one above it is: builds and package
    * managers make and remove those folders with whatever they hold, and so may the agent. A .jharness folder keeps it the
    * same way, except in a build folder.
    */
   keepsFolder(relative: string): boolean {
     if (Spelling.inAnyProjectFolder(relative) && !this.denyList.inBuildFolder(relative, this.buildFolder)) return true;
     if (this.denyList.deniedInWorkspace(relative, this.buildFolder)) return true;
-    try { return this.credential(P.resolve(this.workspace.root, relative), false) !== null; }
-    catch { return true; }
+    try {
+      const forms = this.#forms(P.resolve(this.workspace.root, relative));
+      return this.#credential(forms, false) !== null || this.#isLinked(forms);
+    } catch { return true; }
   }
   /** Spec 213 (D-249): whether the workspace-relative prefix is a build folder as the OS sandbox's walk sees one. */
   readonly buildFolder = (prefix: string): boolean => isBuildFolder(this.workspace.root, prefix);
 
-  /** The places in the workspace that are hidden whatever the deny list says: JHarness's folders and the home's credentials. */
+  /**
+   * The places in the workspace that are hidden whatever the deny list says, for a search to pass over: JHarness's folders, the
+   * home's credentials and the first of what deny-listed links lead to.
+   */
   hiddenPlaces(): string[] {
     const { root } = this.workspace;
-    return [...this.jharnessFolders(), ...this.#credentials.map(c => c.shown)].filter(p => p !== root && P.startsWith(p, root));
+    return [...this.jharnessFolders(), ...this.#credentials.map(c => c.shown), ...this.linked.all().slice(0, PASSED_OVER).map(l => l.path)]
+      .filter(p => p !== root && P.startsWith(p, root));
   }
   /** `hidden` of an absolute path, in the workspace, a mount or anywhere else. */
   hiddenAt(p: string): boolean {
@@ -314,7 +333,8 @@ export class FilePolicy {
 
   /**
    * Whether a result path (workspace-relative, or absolute in a mount) is hidden by the deny list, or (spec 212) lies in
-   * JHarness's own folder, or (spec 216) in one of the home's credential files and folders.
+   * JHarness's own folder, or (spec 216) in one of the home's credential files and folders, or (spec 254) a deny-listed link
+   * leads to it.
    */
   hidden(result: string): boolean {
     const root = this.workspace.root;
@@ -323,7 +343,7 @@ export class FilePolicy {
       p = P.of(result);
       if (P.isAbsolute(p) && RealPath.shorter(p) !== p) result = p = RealPath.shorter(p);
       const forms = this.#formsOfResult(P.resolve(root, p));
-      if (this.#jharnessFolder(forms, false) !== null || this.#credential(forms, false) !== null) return true;
+      if (this.#jharnessFolder(forms, false) !== null || this.#credential(forms, false) !== null || this.#isLinked(forms)) return true;
     } catch {
       // Not a path: hidden rather than shown unchecked.
       return true;
