@@ -1,6 +1,6 @@
 # Plan 254 — A denied link and its file are one
 
-Spec: `spec.md` · Status: Draft · Created: 2026-12-30
+Spec: `spec.md` · Status: Done · Created: 2026-12-30
 
 ## Constitution check
 
