@@ -154,4 +154,4 @@ Q-1 to Q-10 were answered by the user on 2026-12-21 (D-253, Q264).
 
 **Q-11. May `jharness` carry the microphone entitlement?** The answers of 21 December allow only what the JavaScript engine needs. Since then dictation records inside `jharness`. Without the entitlement a signed JHarness would record silence. macOS still asks the user before a terminal may use the microphone. Recommendation: yes, for `jharness` alone.
 
-Answer: open. Built as recommended; it is one line to take out.
+Answer: yes, for `jharness` alone (the user, 2026-12-30).

@@ -30,13 +30,23 @@ On Linux (x86-64, ARM64) or an Apple silicon Mac:
 curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh
 ```
 
-It downloads the newest release for your system, checks its SHA-256 against the release's `SHA256SUMS`, checks its build attestation, and puts `jharness` and `jharness-engine` in `~/.local/bin`, with no sudo; keep them together: `jharness` alone can't run the agent's code, and says so at the start. `JHARNESS_VERSION=0.0.7` picks a version, and `JHARNESS_INSTALL_DIR` another folder. The license, the third-party notices and their license texts go to `~/.local/share/doc/jharness` (`share/doc/jharness` beside the install folder, or `JHARNESS_DOC_DIR`). If that folder can't be written, the install still finishes and warns; the files are in the release archive too, with a bill of materials, `sbom.cdx.json`.
+It downloads the newest release for your system, checks it, and puts `jharness` and `jharness-engine` in `~/.local/bin`, with no sudo; keep them together: `jharness` alone can't run the agent's code, and says so at the start. `JHARNESS_VERSION=0.0.7` picks a version, and `JHARNESS_INSTALL_DIR` another folder. The license, the third-party notices and their license texts go to `~/.local/share/doc/jharness` (`share/doc/jharness` beside the install folder, or `JHARNESS_DOC_DIR`). If that folder can't be written, the install still finishes and warns; the files are in the release archive too, with a bill of materials, `sbom.cdx.json`.
 
 **This guide describes the version after 0.0.7.** 0.0.7 and earlier have a third program, `jharness-model-helper`, for the local reviewer. An update removes it when its checksum is that of one we released, and says so; any other file of that name stays, and nothing uses it. The guide of the released version is [at its tag](https://github.com/canmogol/jharness.dev/blob/v0.0.7/docs/user-guide.md).
 
 **From 0.0.6 or earlier,** which were Java programs, the same command updates in place. Your settings, tools and sessions in `~/.jharness` stay as they are; [what differs](../product/differences.md) is listed.
 
-The checksums come from the same release, so they only show the download is whole. The build attestation shows that this repository's release workflow built the archive, from the tag of the version it holds. `install.sh` checks it with the [GitHub CLI](https://cli.github.com) (`gh` 2.49 or later):
+`install.sh` checks three things before it installs, and installs nothing when one of them is wrong:
+
+| What | What it shows | When |
+| --- | --- | --- |
+| The SHA-256 in the release's `SHA256SUMS` | That the download is whole: both come from the same release | Always |
+| The signature over `release.json`, which names each archive's SHA-256 (releases after 0.0.7) | That the holder of JHarness's [release key](releasing.md#the-release-keys) made this release | With OpenSSL 3.0 or later. macOS's own `openssl` can't; one from Homebrew can, when it comes first on your `PATH` |
+| The build attestation | That this repository's release workflow built the archive | With `gh`, see below |
+
+What couldn't be checked it says, and goes on. `--require-signature` (or `JHARNESS_SIGNATURE=require`) installs nothing without the signature, `--require-attestation` nothing without the attestation, and both can be given. The installer of 0.0.7 and earlier doesn't know `--require-signature`.
+
+The build attestation shows that this repository's release workflow built the archive, from the tag of the version it holds. `install.sh` checks it with the [GitHub CLI](https://cli.github.com) (`gh` 2.49 or later):
 
 | `gh` | What `install.sh` does |
 | --- | --- |
@@ -54,7 +64,9 @@ With Homebrew:
 brew install canmogol/jharness/jharness
 ```
 
-Homebrew checks the archive against the SHA-256 in the formula, but a changed tap would change both. To check the attestation of what Homebrew downloaded: `gh attestation verify "$(brew --cache jharness)" --repo canmogol/jharness.dev --signer-workflow canmogol/jharness.dev/.github/workflows/release.yml`. Any release file can be checked the same way. macOS binaries aren't signed or notarized yet.
+Homebrew checks the archive against the SHA-256 in the formula, but a changed tap would change both. To check the attestation of what Homebrew downloaded: `gh attestation verify "$(brew --cache jharness)" --repo canmogol/jharness.dev --signer-workflow canmogol/jharness.dev/.github/workflows/release.yml`. Any release file can be checked the same way; [releasing.md](releasing.md#checking-a-download) says how to check the signature by hand.
+
+**An archive from a browser, on a Mac.** After 0.0.7 the programs are signed with a Developer ID and notarized by Apple, so they start without a warning; the first start needs the network, as macOS asks Apple about them. An archive of 0.0.7 or earlier needs `xattr -d com.apple.quarantine jharness jharness-engine` in its unpacked folder. Installs with `install.sh` or Homebrew never needed that.
 
 ### Updating
 
