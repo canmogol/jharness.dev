@@ -18,6 +18,8 @@ links=$(grep -o '(third-party-licenses/[^)]*)' "$root/THIRD-PARTY-NOTICES.md" | 
 for f in jharness jharness-engine sbom.cdx.json LICENSE THIRD-PARTY-NOTICES.md README.md $links; do
   tar -tzf "$dist/jharness-$target.tar.gz" | grep -qx "jharness-$target/$f" || { echo "release-check: the archive has no $f" >&2; exit 1; }
 done
+# Spec 218: `jharness update` takes plain files and folders only.
+python3 -I "$root/scripts/archive-headers.py" "$dist/jharness-$target.tar.gz" "$target"
 # The other targets' archives, so the formula has three checksums; only this target's is installed.
 for t in linux-amd64 linux-aarch64 macos-aarch64; do
   [ -f "$dist/jharness-$t.tar.gz" ] || cp "$dist/jharness-$target.tar.gz" "$dist/jharness-$t.tar.gz"
@@ -109,6 +111,7 @@ fi
 # Spec 218: a copy signed as for a release, but without an identity, works under the hardened runtime with the entitlements it has. What CI keeps is the unsigned one.
 if [ "$target" = macos-aarch64 ] && [ "$(uname -s)" = Darwin ]; then
   "$root/scripts/macos-sign.sh" "$dist/jharness-$target.tar.gz" - "$work/signed"
+  python3 -I "$root/scripts/archive-headers.py" "$work/signed/jharness-$target.tar.gz" "$target"
   tar -C "$work" -xzf "$work/signed/jharness-$target.tar.gz"
   "$root/scripts/smoke.sh" "$work/jharness-$target"
 fi

@@ -109,6 +109,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             /scripts/release-secrets.sh
+            /scripts/archive-headers.py
             /scripts/macos-*.sh
             /scripts/macos/
           sparse-checkout-cone-mode: false
@@ -160,6 +161,7 @@ jobs:
         name: The signed archive
         if: steps.has.outputs.sign == 'true'
         run: |
+          python3 -I scripts/archive-headers.py signed/jharness-macos-aarch64.tar.gz macos-aarch64
           echo "sha256=$(shasum -a 256 signed/jharness-macos-aarch64.tar.gz | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
           echo "- The macOS programs: signed with a Developer ID and notarized" >> "$GITHUB_STEP_SUMMARY"
 

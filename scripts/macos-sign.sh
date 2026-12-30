@@ -47,8 +47,10 @@ for p in jharness jharness-engine; do
   codesign --sign "$identity" --force --options runtime "$timestamp" --identifier "dev.jharness.$p" --entitlements "$root/scripts/macos/$p.entitlements" "$work/$name/$p"
 done
 for p in jharness jharness-engine; do holds "$work/$name" "$p" "$identity"; done
-# Without what macOS's tar adds of its own: files named ._NAME and extended attributes.
-COPYFILE_DISABLE=1 tar -C "$work" --format=ustar --no-xattrs -czf "$work/$name.tar.gz" "$name"
+# macOS's tar would add extended attributes, as pax headers and as files named ._NAME, and `jharness update` refuses both. ustar has no room for them, and the
+# signature lies in the program itself.
+COPYFILE_DISABLE=1 tar -C "$work" --format=ustar --no-xattrs --no-acls -czf "$work/$name.tar.gz" "$name"
+python3 -I "$root/scripts/archive-headers.py" "$work/$name.tar.gz" macos-aarch64 || die "the new archive holds more than plain files and folders"
 [ "$(tar -tzf "$work/$name.tar.gz" | sort)" = "$(tar -tzf "$archive" | sort)" ] || die "the new archive holds other files than $archive"
 mkdir -p "$out"
 mv "$work/$name.tar.gz" "$out/$name.tar.gz"

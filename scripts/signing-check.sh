@@ -149,6 +149,57 @@ checked "an engine without the hardened runtime" "jharness-engine is signed with
 checked "an engine without a timestamp" "jharness-engine has no secure timestamp" "SIGNED|$hash|$i|runtime||$e"
 checked "an engine with the microphone" "jharness-engine has other entitlements" "SIGNED|$hash|$i|runtime|yes|$j"
 
+# What `jharness update` refuses in an archive is found where the archive is made (scripts/archive-headers.py), and signing passes nothing on that has it.
+headers=$root/scripts/archive-headers.py
+ran "$sign" "$archive" "$hash" "$work/signed"
+ran python3 -I "$headers" "$work/signed/jharness-macos-aarch64.tar.gz" macos-aarch64
+[ "$status" = 0 ] || fail "the signed archive's headers are refused: $err"
+while IFS='|' read -r what word; do
+  python3 -I - "$what" "$archive" "$work/odd.tar.gz" <<'EOT'
+import io, sys, tarfile
+what, source, to = sys.argv[1:]
+top = "jharness-macos-aarch64"
+fmt = tarfile.PAX_FORMAT if what.startswith("pax") else tarfile.USTAR_FORMAT
+with tarfile.open(source) as old, tarfile.open(to, "w:gz", format=fmt, pax_headers={"comment": "x"} if what == "pax for all" else None) as new:
+    for m in old:
+        if what == "pax for one" and m.name.endswith("/jharness"):
+            m.pax_headers = {"LIBARCHIVE.xattr.com.apple.provenance": "AQ"}
+        new.addfile(m, old.extractfile(m) if m.isfile() else None)
+    more = tarfile.TarInfo({"apple": top + "/._jharness", "outside": "other/x", "beside": top + "x/y", "up": top + "/../x"}.get(what, top + "/more"))
+    if what == "link":
+        more.type, more.linkname = tarfile.SYMTYPE, "jharness"
+    if what == "hard link":
+        more.type, more.linkname = tarfile.LNKTYPE, top + "/jharness"
+    if not what.startswith("pax"):
+        new.addfile(more, io.BytesIO(b""))
+EOT
+  ran python3 -I "$headers" "$work/odd.tar.gz" macos-aarch64
+  [ "$status" = 1 ] && [[ "$err" == *"$word"* ]] || fail "an archive with '$what' doesn't end with '$word' (exit code $status): $err"
+done <<'EOT'
+pax for one|type 'x'
+pax for all|type 'g'
+apple|._jharness
+link|type '2'
+hard link|type '1'
+outside|other/x
+beside|jharness-macos-aarch64x/y
+up|..
+EOT
+head -c 20000 "$archive" > "$work/odd.tar.gz"
+ran python3 -I "$headers" "$work/odd.tar.gz" macos-aarch64
+[ "$status" = 1 ] || fail "an archive that breaks off has good headers (exit code $status)"
+# macOS's tar puts the extended attributes of a file into headers of their own: here one that does whatever it is told not to.
+real_tar=$(command -v tar)
+cat > "$work/tools/tar" <<EOT
+#!/bin/bash
+case "\$*" in *-czf*) "$real_tar" -C "\$2" --format=pax --pax-option=comment=x -czf "\${@: -2:1}" "\${@: -1}" ;; *) exec "$real_tar" "\$@" ;; esac
+EOT
+chmod +x "$work/tools/tar"
+rm -rf "$work/signed"
+ran "$sign" "$archive" "$hash" "$work/signed"
+refused "an archive packed with pax headers" "type 'g'"
+rm "$work/tools/tar"
+
 # The certificate goes into a keychain of its own, from which the one Developer ID is taken.
 cat > "$work/tools/security" <<'EOT'
 #!/bin/bash

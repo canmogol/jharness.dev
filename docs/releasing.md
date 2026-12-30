@@ -84,6 +84,8 @@ A job that runs again finds what it has pushed before and goes on. Between relea
 | `install.sh` | The installer, the same as `scripts/install.sh` at the tag |
 | `THIRD-PARTY-NOTICES.md` | The notices, the same as in the archives |
 
+An archive holds plain files and folders below `jharness-TARGET/` and nothing else, no pax headers and no `._` files: `jharness update` refuses any other. `scripts/archive-headers.py` checks it, on the signed macOS archive too.
+
 A field that is added to `release.json` goes after `files`: `install.sh` reads what comes before it with `sed`.
 
 Names carry no version, so `releases/latest/download/NAME` always gives the newest release. `jharness` needs `jharness-engine` beside it, of the same version.

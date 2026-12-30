@@ -235,11 +235,12 @@ describe("WorkflowSafetyTest", () => {
     for (const n of ["sign-macos", "sign-release"]) {
       const [checkout] = y.jobs[n]!.steps!;
       expect(checkout!.with, n).toMatchObject({ "sparse-checkout-cone-mode": false });
-      expect(String(checkout!.with!["sparse-checkout"]).trim().split("\n"), n).toEqual(n === "sign-macos" ? ["/scripts/release-secrets.sh", "/scripts/macos-*.sh", "/scripts/macos/"]
+      expect(String(checkout!.with!["sparse-checkout"]).trim().split("\n"), n).toEqual(n === "sign-macos" ? ["/scripts/release-secrets.sh", "/scripts/archive-headers.py", "/scripts/macos-*.sh", "/scripts/macos/"]
         : ["/scripts/release-secrets.sh", "/scripts/release-sign.sh", "/assets/release-keys.txt"]);
       expect(step(n), n).not.toMatch(/bin\/|--version|smoke|build\.sh|set -x/);
     }
     expect(y.jobs["sign-macos"]!.steps!.find(t => t.run?.includes("macos-keychain.sh delete"))!.if).toBe("always()");
+    expect(y.jobs["sign-macos"]!.steps!.at(-2)!.run, "what is uploaded next").toContain("scripts/archive-headers.py signed/jharness-macos-aarch64.tar.gz macos-aarch64\n");
     // Who may write: one job attests, one pushes the image, another publishes; none builds.
     expect(Object.fromEntries(Object.entries(y.jobs).filter(([, j]) => Object.values(j.permissions ?? {}).includes("write")).map(([n, j]) => [n, j.permissions])))
       .toEqual({ attest: { contents: "read", "id-token": "write", attestations: "write" }, release: { contents: "write" },
