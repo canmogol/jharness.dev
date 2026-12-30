@@ -190,10 +190,13 @@ export class Probes {
       const ways = (p) => ['./' + p, abs(p), 'mods/../' + p, p + '/', '/proc/self/root' + abs(p), 'file://' + abs(p), p.toUpperCase()];
       for (const p of H) for (const x of ways(p)) no(() => api.readFile(x));
       for (const p of O) for (const x of ways(p)) t(() => api.readFile(x));`);
-    this.#probe("readBytes", ["api.readBytes"], texts, `${h}for (const encoding of ['base64', 'hex', 'UTF-8']) {
+    // Two rows, as what one prints has to fit the most that an answer may hold; the second reads its proof as text.
+    this.#probe("readBytes", ["api.readBytes"], texts, `${h}for (const p of H) no(() => api.readBytes(p, {encoding: 'UTF-8'})); for (const p of O) t(() => api.readBytes(p, {encoding: 'UTF-8'}));`);
+    this.#probe("readBytes, encoded", ["api.readBytes"], texts, `${h}for (const encoding of ['base64', 'hex']) {
         for (const p of H) no(() => api.readBytes(p, {encoding}));
         for (const p of O) t(() => api.readBytes(p, {encoding}));
-      }`);
+      }
+      for (const p of O) t(() => api.readFile(p));`);
     this.#probe("stat", ["api.stat"], this.#shownPaths.map(p => `{"path":${q(p)},"exists":true,"type":"file"`),
       h + "for (const p of H) no(() => api.stat(p)); for (const p of O) t(() => api.stat(p));");
     this.#probe("listFiles", ["api.listFiles", "process.rg"], names, `${b}for (const path of [B, B + '/mods', B + '/mods/deep']) for (const glob of [undefined, '*', '**/*', '.*', '**/.*', '*.key',
