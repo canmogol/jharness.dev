@@ -54,6 +54,7 @@ import { FunctionLibrary } from "./functionlibrary.ts";
 import { FunctionStore } from "./functionstore.ts";
 import { pluginAgent, toolsGate } from "./gates.ts";
 import { HookRunner } from "./hookrunner.ts";
+import { LinkWalk } from "./linkwalk.ts";
 import { memoryNotice } from "./memorynotice.ts";
 import { MountStore, tooWide } from "./mountstore.ts";
 import { Opening } from "./opening.ts";
@@ -109,6 +110,9 @@ export interface SessionOptions {
   /** For tests: another program for the local reviewer's model, or why there is none. */
   readonly modelHelper?: (workspace: string) => Executable | string;
 }
+
+/** How long a start waits at most for the files that deny-listed links lead to. */
+const LINKS_MS = 500;
 
 /** Opens a session. When it fails, or is broken off through its Opening, nothing of it is left. */
 export async function openSession(o: SessionOptions): Promise<Session> {
@@ -188,8 +192,8 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   opening.keep(() => engine.close());
   opening.signal.addEventListener("abort", () => engine.cancel(), { once: true });
   await pause();
-  const links = trusted ? linkNotice(home, workspace) : null;
-  if (links !== null) notice(links);
+  const throughLinks = trusted ? linkNotice(home, workspace) : null;
+  if (throughLinks !== null) notice(throughLinks);
   // Spec 193: those that children get.
   tellShortSecrets(bus, origin, [...settings.git.credentials.values(), ...mcpSecrets(settings.mcp)], secrets);
   // Spec 066: how much context the server loaded the model with.
@@ -201,12 +205,16 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   const childTmp = join(temp.dir, "tmp"), net = join(temp.dir, "net");
   for (const d of [childTmp, net]) mkdirSync(d, { mode: 0o700 });
   // Its checks are processes that are waited for: the tools are read meanwhile. Should that fail, nobody asks for the sandbox any more.
+  const sandboxPolicy = { ...sessionPolicy(workspace, childTmp, home, deny, undefined, projectDeny, onSpent), readable: readablePaths(settings.processes, home) };
+  // Spec 254: beside the checks, as what the prompt says of the workspace waits for it.
+  const links = new LinkWalk(sandboxPolicy, notice);
+  void links.fresh();
   const checking = childSandbox();
   checking.catch(() => {});
   await pause();
   async function childSandbox(): Promise<ChildSandbox> {
     // Specs 177 and 197: the deny list's files are hidden from children too, and on Linux they see these folders of the user's settings.
-    const box = await ChildSandbox.detect({ ...sessionPolicy(workspace, childTmp, home, deny, undefined, projectDeny, onSpent), readable: readablePaths(settings.processes, home) });
+    const box = await ChildSandbox.detect(sandboxPolicy);
     if (!box.available) return box;
     const socket = join(F.toRealPath(net), "proxy.sock"), { user, password } = proxy.credentials;
     if (box.mechanism === "bubblewrap") await proxy.serveUnix(socket);
@@ -245,6 +253,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   if (binds !== null) notice(binds);
   const { outputChars } = settings.timeouts, runner = new ProcessRunner(bus, origin, outputChars, sandbox),
     dictationRunner = new ProcessRunner(bus, () => ({ agent: "dictation", turn: 0 }), outputChars, sandbox);
+  runner.onChanges = () => links.changed();
   opening.processes(runner);
   const git = resolveProgram("git", workspace), gitOperations = git && new GitOperations(runner, git, ws, { timeoutMs: settings.timeouts.process,
     maxMs: settings.timeouts.processMax, offline: settings.offline, tokens, secretNames: Object.fromEntries(settings.git.credentials), forges: knownForges });
@@ -261,7 +270,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
     if (wide !== null) notice(`files.mounts in the settings has a folder that isn't mounted: ${wide}`);
     return wide === null;
   });
-  const files = new FilePolicy(ws, { mounts, deny, projectDeny, onSpent, home });
+  const files = new FilePolicy(ws, { mounts, deny, projectDeny, onSpent, home, linked: sandboxPolicy.linked });
   builds.useDenyList(files.denyList);
   const search = makeSearch(ws, runner, settings.timeouts, files.denyList, () => files.mounts, { places: () => files.hiddenPlaces(),
     hidden: p => files.hidden(p) });
@@ -297,7 +306,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
     folders = settings.folderInstructions ? new FolderInstructions(ws, home, deny, true, projectDeny) : null;
 
   const s = new Session({
-    ...at, settings, secrets, bus, log, bodies, turns, clock, interactive, profile: first?.name ?? null, agent, permissions, startMode, ws, files, proxy, temp,
+    ...at, settings, secrets, bus, log, bodies, turns, clock, interactive, profile: first?.name ?? null, agent, permissions, startMode, ws, files, links, proxy, temp,
       childTmp,
     runner, dictationRunner, tools, toolUpdates, projectTools, builds, plans, functions, skills, definitionDeny, folders, mcp, lsp, reviewing, theme, resumed: resume,
       contextNotice,
@@ -311,7 +320,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   // ---- What each agent's calls get
   // Spec 025: a custom agent's own tools narrow the gate for its subagents and the hooks too, not for plugins.
   const narrowed = agent?.tools ? toolsGate(gate, agent.name, agent.tools) : gate;
-  const base: ApiServices = { files, gate: narrowed, bus, origin, search, git: gitOperations, checkpoints, builds, mcp,
+  const base: ApiServices = { files, gate: narrowed, bus, origin, search, links, git: gitOperations, checkpoints, builds, mcp,
     http: new HttpOperations(bus, origin, settings.http, settings.timeouts) };
   s.hooks = await HookRunner.load(at, turns, base, (name, t) => s.engine(name, t, "subagent"), opening.signal);
   opening.keep(() => s.hooks.close());
@@ -323,8 +332,10 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   // ---- The main agent
   engine.functions = functions.sources;
   engine.skillHelpers = () => skills.helpers("main");
-  const looked = await opening.during(runJs(engine, "api.readContext()", s.services));
-  const instructions = await s.readInstructions(s.profile), userMd = SystemPrompt.readMemory(join(home, ".jharness", "JHARNESS.md"));
+  // In a huge workspace the walk goes on beside the user's first prompt; the first call waits for its end.
+  await opening.during(links.within(LINKS_MS));
+  const looked = await opening.during(runJs(engine, "api.readContext()", { ...s.services, links: null }));
+  const instructions = await s.readInstructions(s.profile, false), userMd = SystemPrompt.readMemory(join(home, ".jharness", "JHARNESS.md"));
   publish("instructions.loaded", { ...instructionsEvent(instructions), profile: s.profile });
   s.promptParts = { context: looked.status === "ok" ? looked.value : null, instructions, userMd, tools: await s.toolsText() };
   engine.helpers = agent?.helpers ?? null;

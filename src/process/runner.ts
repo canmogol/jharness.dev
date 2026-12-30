@@ -625,6 +625,8 @@ export class ProcessRunner {
    */
   beforeOpen: () => void = () => {};
   beforeStart: () => void = () => {};
+  /** Called when a process has ended that may have changed the workspace. git's callers know better what theirs did, and rg changes nothing. */
+  onChanges: () => void = () => {};
   /** Tests let a run's time end at a moment of their choice here, such as once the program has got somewhere. */
   waiting: Waiting = (ended, _, timeoutMs) => within(ended, timeoutMs);
 
@@ -712,7 +714,11 @@ export class ProcessRunner {
       });
       this.#running.set(c, stops);
       this.#watchMemory(c, run, stops);
-      void c.ended.then(() => this.#running.delete(c));
+      const changes = !["git", "rg"].includes(run.exe.name) && !run.grants.noWorkspace;
+      void c.ended.then(() => {
+        this.#running.delete(c);
+        if (changes) this.onChanges();
+      });
       return { c, stops };
     } catch (e) {
       // Spec 163: a child that could not start (its folder deleted under the agent, say) still ends its process.started, saying why.

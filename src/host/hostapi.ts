@@ -30,6 +30,10 @@ export const METHODS: ReadonlyMap<string, Method> = new Map(Object.entries({
   commands, saveCommand, deleteCommand, customAgents, saveAgent, deleteAgent, functions, saveFunction, deleteFunction, skills, skill, saveSkill, requestMount,
 } satisfies Record<string, Method>));
 
+/** The methods that neither name a workspace file nor show one. Any other waits until the list of what deny-listed links lead to is up to date (spec 254). */
+const WITHOUT_FILES: ReadonlySet<string> = new Set(["tool", "tools", "processes", "processOutput", "stopProcess", "http", "fetch", "mcp", "todos", "mode",
+  "proposePlan", "help", "oldResult", "emit", "models", "agents", "stopAgent", "messageAgent", "requestMount"]);
+
 /** An answer that names such a half says it as an escape: a frame's UTF-8 can't hold it. */
 const sendable = async (text: string): Promise<string> => text.isWellFormed() ? text : (await inSlices(escaping(text))).join("");
 function* escaping(text: string): Generator<void, string[]> {
@@ -48,7 +52,10 @@ export const hostApi = (s: ApiServices): Host => async (name, args, clock, signa
   const c = new Call(s, name, clock, signal), given = Array.from({ length: method.length - 1 }, (_, i) => args[i] ?? null);
   // Agent code's texts come as they are, with half a surrogate pair too: a path with one is refused, and a file gets a question mark for it.
   // What the call starts, down to each process, ends with the run.
-  return sendable(await json(await Cancel.by(signal, () => c.answer(() => method(c, ...given)))));
+  return sendable(await json(await Cancel.by(signal, () => c.answer(async () => {
+    if (s.links?.stale && !WITHOUT_FILES.has(name)) await c.outside(() => s.links!.fresh(signal));
+    return method(c, ...given);
+  }))));
 };
 /** Runs one block of agent code with these services as its `api`. */
 export const runJs = (e: AgentEngine, js: string, s: ApiServices): Promise<RunResult> => e.run(js, hostApi(s));

@@ -24,6 +24,7 @@ export interface WorkspaceHides { readonly hide: readonly string[]; readonly rea
 
 /** An entry of a listing; as a name alone when the listing doesn't say what it is. */
 export type Listed = string | Dirent;
+const entries = (dir: string): readonly Listed[] => readdirSync(dir, { withFileTypes: true });
 const nameOf = (e: Listed): string => typeof e === "string" ? e : e.name;
 
 /** What the walk does with a folder. */
@@ -134,6 +135,8 @@ class Walk {
   readonly #session: LinkedFiles;
   /** Why the run is refused, the first reason. */
   #refusal: OperationException | null = null;
+  /** Why there may be denied links that the walk didn't come to, the first reason. */
+  missed: string | null = null;
   /** The folder hidden or given back whole that the walk is in, where it looks at links only; else null. */
   #whole: string | null = null;
   /** What `#needed` asks about, and the certificates' places, made when the first link needs them. */
@@ -200,7 +203,10 @@ class Walk {
     return result;
   }
 
-  #refuse(e: OperationException): void { this.#refusal ??= e; }
+  #refuse(e: OperationException, sawAll = false): void {
+    this.#refusal ??= e;
+    if (!sawAll) this.missed ??= e.message;
+  }
 
   /** The entries of a folder. One that can't be opened was made unreadable or is gone; a listing that stops half-way refuses the run. */
   #list(dir: string): readonly Listed[] {
@@ -395,7 +401,7 @@ class Walk {
     if (this.#hide.size + this.#readOnly.size > MAX_HIDDEN_FILES)
       this.#refuse(new OperationException(`the workspace has more than ${MAX_HIDDEN_FILES} files on the deny list (files.deny and the built-in globs`
         + " such as *.pem) or folders it can't read; the OS sandbox can't hide them all, so nothing runs. Narrow files.deny, or move"
-        + " them out of the workspace"));
+        + " them out of the workspace"), true);
   }
 
   /**
@@ -458,5 +464,13 @@ class Walk {
  */
 export const workspaceHides = (
   p: Policy, reads: readonly string[], homeHidden: readonly string[], homeBack: readonly string[],
-  names = (dir: string): readonly Listed[] => readdirSync(dir, { withFileTypes: true }),
+  names = entries,
 ): Generator<void, WorkspaceHides> => new Walk(p, reads, homeHidden, homeBack, names).run();
+
+/** Only fills the session's list, for its file calls: gives why links may have been missed, or null. That a run would be refused doesn't matter to them. */
+export function* findLinks(p: Policy): Generator<void, string | null> {
+  const walk = new Walk(p, [], p.hidden, [], entries);
+  try { yield* walk.run(); }
+  catch (e) { if (!(e instanceof OperationException)) throw e; }
+  return walk.missed;
+}
