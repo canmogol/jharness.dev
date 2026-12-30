@@ -1,6 +1,14 @@
 # Changelog
 
-<!-- last-commit: 913f25e33baaac9f8a81fb5a811526f7418501bb -->
+<!-- last-commit: ae1becd3f6daeb8c96670512c9218467ef82cae6 -->
+
+## 2026-12-30 · 256 The deny list ignores case everywhere
+
+- On Linux, as on macOS before, `files.deny` and the built-in list hide a name in any case: `.ENV`, `Server.KEY` and `ID_RSA` are hidden like `.env`, `*.key` and `id_rsa*`, from the agent and from builds. **Files that were open on Linux until now may be hidden after the update.** `secrets` on your list also hides a source folder `src/Secrets`; write `/secrets` to hide only the one at the top.
+- A tool's `reads` still counts case on Linux, and only `node_modules` and `target` written so are build folders.
+- A pattern that leaves letters out, such as `[!a-z]*`, hides on macOS too what it says with case kept, such as `README`.
+- A search no longer looks into a folder that the list names in another case. With 100,000 matching files in one it took 11 seconds, and now a fiftieth of a second.
+- The search for hidden files before each process takes about an eighth longer: 260 ms for 100,000 files on a Linux server.
 
 ## 2026-12-30 · 254 A denied link and its file are one
 
