@@ -13,7 +13,7 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-21 · Rewritten for Bun: 
 - [x] T006 `release-manifest.py`; `release-check.sh` signs with a key of its own and checks (AC-04)
 - [x] T007 `release.yml`: `sign-macos`, `sign-release`, the changed jobs, the summary, trials of other branches (AC-01, AC-02, AC-04, AC-12)
 - [x] T008 `install.sh` and the cases of `install-check.sh`; the check that the keys are the same in three places (AC-10, AC-13)
-- [ ] T009 `docs/releasing.md`, the guide's install section, README, website, release test, T-60, T-61, F-04, test docs (AC-03, AC-14)
+- [x] T009 `docs/releasing.md`, the guide's install section, README, website, release test, T-60, T-61, F-04, test docs (AC-03, AC-14)
 
 ## Pull request 2: `jharness update`
 - [ ] T010 Keys, signature, manifest, versions: refusals first (AC-06, AC-10)

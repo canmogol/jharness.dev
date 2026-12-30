@@ -85,7 +85,7 @@ A microphone stand-in plays a recorded phrase as the default input:
 - **Linux:** ALSA's `file` plugin as the default capture device, reading a raw 16 kHz mono recording of a known sentence.
 - **macOS:** a loopback audio device (such as BlackHole) as the user's default input and output, with the phrase played into it. Start the playback a few seconds after dictation starts recording, or the start of the phrase is lost.
 
-A logged-in `gh` isn't needed. Without it `install.sh` can't check the build attestation, and the findings say the check was skipped.
+A logged-in `gh` isn't needed. Without it `install.sh` can't check the build attestation, and the findings say the check was skipped. A candidate has no signature either (`release.json.sig`): only a trial or a release is signed.
 
 ## 3. On each machine
 
@@ -119,7 +119,12 @@ Record the OS version, the architecture and the time. Then:
    - Leave each of the two `--security-opt` lines with a profile out, once: the message says what is missing.
    - With a cluster at hand: `check.yaml`, then a Job and the workspace pod with its terminal and browser view.
    - `install-node.sh --remove` while a container runs, and after it.
-7. **Write the findings** as you go. A finding without steps that reproduce it is a note, not a finding.
+7. **A browser's download** (spec 218), on the Mac, with the files that a trial on `master` signed: `gh run download RUN_ID -n release-files -D signed`, and `-n release-signature -D signed`. The Mac must not have run these programs before.
+   - Put `jharness-macos-aarch64.tar.gz` on a web server of your own, download it with Safari, and unpack it by a double click in Finder. `xattr jharness jharness-engine` names `com.apple.quarantine` for both; without it the step shows nothing.
+   - In a terminal, `./jharness` starts without a warning, and a turn with agent code works. The first start needs the network.
+   - Dictate a sentence, and allow the microphone when macOS asks: the text comes. A signed program without the right to it would hear silence.
+   - On Linux and on the Mac, install from `signed/` as in step 1: Linux with OpenSSL 3 says "Checked the release's signature", and `--require-signature` installs. macOS's own `openssl` can't check it, and the script says so.
+8. **Write the findings** as you go. A finding without steps that reproduce it is a note, not a finding.
 
 ## 4. After the test
 
