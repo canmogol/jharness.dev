@@ -227,7 +227,8 @@
       "test/process/chaos.test.ts: ProcessChaosTest > aGrandchildHoldingTheOutputDoesNotHoldTheRun",
       "test/process/chaos.test.ts: ProcessChaosTest > aKillWhileBubblewrapIsStillStartingStopsTheSandboxedProgram",
       "test/process/chaos.test.ts: the port's own > a run ends when the host itself is killed",
-      "test/process/guard.test.ts: a jharness that is killed > while bubblewrap lets its first process wait leaves nothing"
+      "test/process/guard.test.ts: a jharness that is killed > while bubblewrap lets its first process wait leaves nothing",
+      "test/process/guard.test.ts: a jharness that is killed > or ends by itself after a signal ended bubblewrap in the middle of its start, leaves nothing"
     ]
   },
   {
