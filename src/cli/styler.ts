@@ -87,6 +87,10 @@ export class Styler {
   #blockChars = 0;
   #numbers = 0;
   readonly #kept: Block[] = [];
+  /** Spec 264: what waits, as it is shown: empty code blocks in a row, how many, and a block that is empty so far. */
+  #run: string[] = [];
+  #empty = 0;
+  #open: string[] = [];
   #keptChars = 0;
   /** The open block's language when it is highlighted, the scanner's state, and how far it is. */
   #lang: string | null = null;
@@ -114,10 +118,39 @@ export class Styler {
   reset(): void {
     this.#fence = null;
     this.#hiding = this.#lastBlank = false;
+    this.held();
     this.#endBlock();
   }
-  /** One line of a streamed reply, or null when it is hidden (spec 113): code that the agent runs, which /copy still knows, and a blank line after another. */
+  /**
+   * One line of a streamed reply, with those that waited for it, or null when there is none to show: a line of a code block that is empty so far waits, as
+   * empty blocks in a row become one line (spec 264); code that the agent runs may be hidden, which /copy still knows, and so is a blank line after another
+   * then (spec 113).
+   */
   replyLine(raw: string): string | null {
+    const inside = this.#fence !== null, shown = this.#replyLine(raw);
+    if (shown === null) return null;
+    if (!inside && this.#fence !== null) this.#open = [shown];
+    else if (inside && this.#fence === null && this.#open.length > 0) {
+      this.#run.push(...this.#open.splice(0), shown);
+      this.#emptyClosed();
+    } else if (isBlank(raw) && (inside ? this.#open.length > 0 : this.#empty > 0)) (inside ? this.#open : this.#run).push(shown);
+    else return [...this.held(), shown].join("\n");
+    return null;
+  }
+  /** The lines that wait, which nothing follows now. */
+  held(): string[] {
+    const run = this.#run.splice(0), empty = this.#empty;
+    this.#empty = 0;
+    return [...empty > 1 ? [this.dim(`── ${empty} empty code blocks`), ...run.at(-1) === "" ? [""] : []] : run, ...this.#open.splice(0)];
+  }
+  /** Empty blocks in a row have no number and aren't kept for /copy, where they would push out real ones. */
+  #emptyClosed(): void {
+    for (let gone = ++this.#empty === 1 ? 0 : this.#empty === 2 ? 2 : 1; gone > 0; gone--) {
+      this.#keptChars -= this.#kept.pop()?.text.length ?? 0;
+      this.#numbers--;
+    }
+  }
+  #replyLine(raw: string): string | null {
     const opens = this.#fence === null && FENCE.test(safe(raw)), shown = this.line(raw);
     if (opens && this.hideRunCode && RUN.includes(this.#blockLang.toLowerCase())) this.#hiding = true;
     if (this.#hiding) {

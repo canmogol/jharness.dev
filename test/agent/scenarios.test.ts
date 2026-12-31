@@ -51,7 +51,7 @@ describe("GateScenarioTest", () => {
     await using s = await open({ prompter: new Asking().prompter, before: p => { Sample.create(p.root); }, replies: [js(`api.readFile("${Sample.CALCULATOR}")`),
       `Fixing it:\n${js(`api.editFile("${Sample.CALCULATOR}", "${Sample.BUGGY_LINE}", "${Sample.FIXED_LINE}");`)}\n\nCommit the fix:\n\n${commit}`, "The commit didn't run yet:\n" + commit, "Fixed and committed."] });
     const r = await s.turn(Sample.TASK);
-    expect(s.asked(2)).toContain("Note: your reply had 1 more js block(s) after the first; they did not run.");
+    expect(s.asked(2)).toContain("Note: your reply was ended where its second code block began, as only the first one runs. Send the next one after you have read this result.");
     expect(s.asked(3)).toContain("committed");
     expect(r).toMatchObject({ stopReason: "done", steps: 3 });
     expect(Sample.fixed(s.root)).toBeTrue();

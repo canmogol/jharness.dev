@@ -89,7 +89,7 @@ await ask("blocks", 6000, () => ({ text: pick(BLOCK, 24) }), blocks);
 await ask("replies", 30_000, () => ({ text: reply() }), blocks);
 async function blocks({ text }: { text: string }): Promise<string> {
   const f = await find(text);
-  return `${f ? `${f.ignored}|${f.fenceMissing ?? false}|${f.code}` : "none"}|${await unrun(text)}`;
+  return `${f ? `${f.fenceMissing ?? false}|${f.code}` : "none"}|${await unrun(text)}`;
 }
 const REASONS = ["HTTP 502", "HTTP 404", "HTTP 401", "HTTP 429", "HTTP 529", "HTTP 408", "HTTP 500", "HTTP 400", "HTTP 40", "connection: ConnectException",
   "connection: HttpTimeoutException", "connection: HttpConnectTimeoutException",

@@ -796,12 +796,11 @@ export class Tui {
     }
     if (end < delta.length) this.#pending.push(delta.slice(end));
   }
-  /** Prints what has no line end yet; says whether there was something. */
+  /** Prints what has no line end yet, and what waited for more; says whether there was something. */
   flushPending(): boolean {
-    if (this.#pending.length === 0) return false;
-    const shown = this.styler.replyLine(this.#pending.splice(0).join(""));
-    if (shown === null) return false;
-    this.raw(shown);
+    const last = this.#pending.length === 0 ? null : this.styler.replyLine(this.#pending.splice(0).join("")), shown = [...last === null ? [] : [last], ...this.styler.held()];
+    if (shown.length === 0) return false;
+    this.raw(shown.join("\n"));
     this.lineOpen = true;
     this.#mid = Speaker.now();
     return true;

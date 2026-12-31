@@ -2,6 +2,7 @@
 import { DEFAULT_SUMMARY_TOKENS, type CacheTtl } from "../config/modelprofiles.ts";
 import type { ModelPrice } from "../config/modelprice.ts";
 import type { Origin } from "../events/bus.ts";
+import type { EndedAt } from "./replyend.ts";
 
 /** One message. The system prompt goes in the request. */
 export interface ChatMessage { readonly role: "user" | "assistant"; readonly content: string }
@@ -18,7 +19,13 @@ export interface ChatRequest {
   readonly cache: boolean;
   /** Positions of messages, at most two, up to which the prompt cache should have an entry besides the last one's (D-314). */
   readonly marks?: readonly number[];
+  /** The reply ends where a second code block or a made-up result begins (spec 264): for an agent's conversation, where only the first block runs. */
+  readonly oneBlock?: boolean;
+  /** Without what makes the model stop there by itself, as it once stopped too early. */
+  readonly noStops?: boolean;
 }
+/** About 3.5 characters a token, which overestimates a little for code and English. */
+export const estimate = (text: string): number => Math.trunc((text.length * 2 + 6) / 7);
 export const chat = (system: ChatRequest["system"], messages: readonly ChatMessage[], maxTokens = 0, cache = true, marks: readonly number[] = []): ChatRequest =>
   ({ system, messages: [...messages], maxTokens, cache, ...marks.length > 0 && { marks } });
 
@@ -40,9 +47,15 @@ export interface ChatReply {
   readonly cacheWriteTokens: number;
   /** Spec 205: the part of cacheWriteTokens written to the 1-hour cache. */
   readonly cacheWrite1hTokens: number;
+  /** The part of outputTokens that was thinking, shown or not; null when the provider doesn't say. */
+  readonly thinkingTokens: number | null;
+  /** Why the reply was ended early (spec 264), or null. */
+  readonly endedAt: EndedAt | null;
+  /** The stream was closed before the provider said what the reply took: the counts are at least what it was. */
+  readonly usageEstimated: boolean;
 }
 export const reply = (r: Partial<ChatReply> & Pick<ChatReply, "text" | "stopReason">): ChatReply =>
-  ({ thinking: "", inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, ...r });
+  ({ thinking: "", inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, thinkingTokens: null, endedAt: null, usageEstimated: false, ...r });
 
 /** A model call failed: an HTTP error, a provider's error event, a stream cut off or a missing key. */
 export class ModelException extends Error {
@@ -58,6 +71,8 @@ export class Declined extends ModelException {}
 export const DECLINED: readonly string[] = ["refusal", "content_filter"];
 
 export type OnDelta = (text: string) => void;
+/** Takes a part of a reply, and says whether the reply goes on. */
+export type OnText = (text: string) => boolean;
 export abstract class ModelProvider {
   /** openai-compatible or anthropic. */
   abstract readonly provider: string;

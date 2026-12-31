@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as Agents from "../../src/agent/agentdefinition.ts";
-import { estimate } from "../../src/agent/oldresults.ts";
+import { estimate } from "../../src/llm/modelprovider.ts";
 import { reloadExtensions } from "../../src/agent/extensionreload.ts";
 import * as Prompt from "../../src/agent/systemprompt.ts";
 import { check } from "../support/golden.ts";

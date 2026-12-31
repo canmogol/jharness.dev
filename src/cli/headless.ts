@@ -76,7 +76,7 @@ export class HeadlessResult {
     this.#open.delete(agent);
     if (begun || message === "interrupted" || reason !== "" && !COST_NOTHING.test(reason) && !message.includes(TUNNEL_FAILED)) this.#brokenOff++;
   }
-  /** The usage, and how many requests gave no whole answer. One still under way is broken off by the end that follows. */
+  /** The usage, and how many more requests gave no whole answer. One still under way is broken off by the end that follows. */
   #used(): Fields {
     const unfinished = this.#brokenOff + this.#open.size;
     return { ...this.#usage.json(), ...unfinished > 0 && { unfinishedRequests: unfinished } };

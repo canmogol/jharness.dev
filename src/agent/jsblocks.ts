@@ -1,5 +1,5 @@
 // Finds the code to run in a model reply: the first fenced block whose info string is js or javascript, with three or more backticks or tildes. Other blocks
-// (json, ts, unlabelled) are ignored. `find` also counts the later js blocks, which don't run, and finds code that lacks only its opening line.
+// (json, ts, unlabelled) are ignored. `find` also finds code that lacks only its opening line. A reply has no second js block: it ends there (src/llm/replyend.ts).
 //
 // The original's patterns are walked by hand, from fence to fence: a line starts and ends where Java's do, and the time is linear in the reply.
 import { isBlank as nothing, strip } from "../events/paths.ts";
@@ -10,8 +10,6 @@ import { due, LINE_ENDS, lines } from "./javatext.ts";
 /** The code to run. */
 export interface Found {
   readonly code: string;
-  /** How many later js blocks the reply had. */
-  readonly ignored: number;
   /** Whether the code had only its closing fence. */
   readonly fenceMissing?: true;
 }
@@ -70,14 +68,12 @@ function* block(text: string, from: number, depth = DEPTH): Generator<void, Bloc
 
 export const find = (reply: string | null): Promise<Found | null> => inSlices(finding(reply ?? ""));
 function* finding(reply: string): Generator<void, Found | null> {
-  let code: string | null = null, ignored = 0, i = 0;
+  let i = 0;
   for (let b = yield* block(reply, 0); b; b = yield* block(reply, b.end)) {
     if (due(i++)) yield;
-    if (b.body === null || !runs(b.info)) continue;
-    if (code === null) code = b.body.endsWith("\n") ? b.body.slice(0, -1) : b.body;
-    else ignored++;
+    if (b.body !== null && runs(b.info)) return { code: b.body.endsWith("\n") ? b.body.slice(0, -1) : b.body };
   }
-  return code === null ? yield* withoutOpening(reply) : { code, ignored };
+  return yield* withoutOpening(reply);
 }
 const runs = (label: string): boolean => /^(js|javascript)$/i.test(label);
 
@@ -183,7 +179,7 @@ function* withoutOpening(reply: string): Generator<void, Found | null> {
     from = end + 1;
   }
   const code = stripTrailing(above.slice(from));
-  return (yield* calls(code)) ? { code, ignored: 0, fenceMissing: true } : null;
+  return (yield* calls(code)) ? { code, fenceMissing: true } : null;
 }
 
 const OUTSIDE = "code outside a code block", LABEL = new RegExp(`^${whole("[{.]*")}(?<word>${whole("\\w*")})[^${LINE_ENDS}]*$`);

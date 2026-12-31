@@ -109,12 +109,30 @@ describe("StylerTest", () => {
     s.hideRunCode = true;
     const shown = ["Checking.", "", "```JavaScript", "api.readFile('a');", "```", "", "", "```json", "{}", "```", "Done."].map(l => s.replyLine(l)).filter(l =>
       l !== null)
-      .map(l => l.replace(/\x1b\[[0-9;]*m/g, ""));
+      .flatMap(l => l.split("\n")).map(l => l.replace(/\x1b\[[0-9;]*m/g, ""));
     expect(shown).toEqual(["Checking.", "", "── code 2 · json ".padEnd(39, "─"), "{}", "─".repeat(39), "Done."]);
     expect(s.blocks[0]!.text).toBe("api.readFile('a');\n");
     expect(s.blocks.length).toBe(2);
     s.hideRunCode = false;
-    expect(s.replyLine("```js"), "shown again once turned off").not.toBeNull();
+    s.replyLine("```js");
+    expect(s.replyLine("1"), "shown again once turned off").not.toBeNull();
+  });
+  test("emptyCodeBlocksInARowAreOneLine", () => {
+    const shown = (text: string, color = false): string[] => {
+      const s = wide(20, color), out = text.split("\n").map(l => s.replyLine(l)).filter(l => l !== null);
+      return [...out, ...s.held()].join("\n").split("\n");
+    };
+    const many = "a\n\n" + "```js\n```\n\n".repeat(400) + "b";
+    expect(shown(many)).toEqual(["a", "", "── 400 empty code blocks", "", "b"]);
+    expect(shown(many, true)[2]).toBe("\x1b[2m── 400 empty code blocks\x1b[0m");
+    expect(shown("```\n\n```\n~~~\n~~~"), "at the end, one with a blank line in it").toEqual(["── 2 empty code blocks"]);
+    for (const same of ["```js\n```\nb", "```js\n```\n\n```js\n1\n```", "```js\n```", "```\n\n\n1\n```", "```js", "a\n```\n"]) expect(shown(same), same).toEqual(same.split("\n"));
+    expect(shown("```\n```\n```\n```\n```js\n1\n```\nb")).toEqual(["── 2 empty code blocks", "```js", "1", "```", "b"]);
+  });
+  test("emptyCodeBlocksInARowPushNoneOutOfCopy", () => {
+    const s = wide(40, true), out = ("```js\n1\n```\n" + "```\n```\n".repeat(300) + "```js\n2\n```\n```\n```").split("\n").map(l => s.replyLine(l)).filter(l => l !== null);
+    expect(s.blocks.map(b => [b.number, b.text])).toEqual([[1, "1\n"], [2, "2\n"], [3, ""]]);
+    expect(out.join("\n")).toContain("── code 2 · js ");
   });
 });
 

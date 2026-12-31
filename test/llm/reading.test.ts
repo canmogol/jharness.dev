@@ -58,7 +58,7 @@ describe("a server that sends a lot", () => {
   });
   test("one large event leaves it free too", async () => {
     const p = new Kit().provider(OPENAI, "http://127.0.0.1:1"), event = `data: {"choices":[${"{},".repeat(1_300_000)}{}]}\n\ndata: [DONE]\n\n`;
-    const { longest, took } = await longestWait(() => p.parse(bytes(...event.match(/[^]{1,65536}/g)!), () => {}, () => {}, REQ));
+    const { longest, took } = await longestWait(() => p.parse(bytes(...event.match(/[^]{1,65536}/g)!), () => true, () => {}, REQ));
     expect(longest).toBeLessThan(fair(took));
   });
 });

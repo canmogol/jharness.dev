@@ -459,7 +459,9 @@ export class FollowAll {
   flush(agent: string): boolean {
     const rest = this.#pending.get(agent) ?? "";
     this.#pending.delete(agent);
-    return rest !== "" && this.#line(agent, rest);
+    const line = rest !== "" && this.#line(agent, rest), held = this.#stylers.get(agent)?.held() ?? [];
+    if (held.length > 0) this.#print(agent, held.join("\n"));
+    return line || held.length > 0;
   }
   replyEnded(agent: string): void { this.flush(agent); this.#stylers.get(agent)?.reset(); }
   stop(): void {
@@ -476,8 +478,13 @@ export class FollowAll {
     s.hideRunCode = tui.events === "none";
     const shown = s.replyLine(text);
     if (shown === null) return false;
-    tui.endOpenLine();
-    tui.print(tui.styler.step(tag) + " " + shown);
+    this.#print(agent, shown);
     return true;
+  }
+  /** Each line after the agent's name. */
+  #print(agent: string, shown: string): void {
+    const { tui } = this, tag = tui.styler.step(tui.printer.tag(agent)) + " ";
+    tui.endOpenLine();
+    tui.print(shown.split("\n").map(l => tag + l).join("\n"));
   }
 }

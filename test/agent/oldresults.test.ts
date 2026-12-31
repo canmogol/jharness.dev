@@ -1,7 +1,7 @@
 // Spec 248 (D-314): which old results of the agent's code go, when, what stands in their place, and the copies. The rules alone; the loop is in letgo.test.ts.
 import { describe, expect, test } from "bun:test";
-import { cacheAt, COPY_BYTES, estimate, KEEP_LAST, OldResults, RESULT_PREFIX, type Moment, type SavedResults } from "../../src/agent/oldresults.ts";
-import { assistant, user, type ChatMessage } from "../../src/llm/modelprovider.ts";
+import { cacheAt, COPY_BYTES, KEEP_LAST, OldResults, RESULT_PREFIX, type Moment, type SavedResults } from "../../src/agent/oldresults.ts";
+import { assistant, estimate, user, type ChatMessage } from "../../src/llm/modelprovider.ts";
 import { Gen } from "../support/gen.ts";
 
 const MINUTE = 60_000;
@@ -113,7 +113,7 @@ describe("when the cache is gone", () => {
 });
 
 describe("what stands in its place", () => {
-  const TAIL = "\n\nNote: your reply had 1 more js block(s) after the first; they did not run. Send the next one in your next reply.\n\n# AGENTS.md of src\nBe brief.\n\n" +
+  const TAIL = "\n\nNote: your reply was ended where its second code block began, as only the first one runs. Send the next one after you have read this result.\n\n# AGENTS.md of src\nBe brief.\n\n" +
     "Hook notes:\n[format] done\n\nThe user changed your todo list.";
   test("the first and last 300 characters, with a note between them; what the host added stays", () => {
     const t = talk([24_237, ...Array(KEEP_LAST).fill(BIG)], i => i === 0 ? TAIL : "");

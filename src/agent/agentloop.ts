@@ -16,12 +16,13 @@ import { SYSTEM, type HostClock } from "../events/clock.ts";
 import type { HostType } from "../events/eventtypes.ts";
 import type { Fields } from "../events/json.ts";
 import { Mutex } from "../events/mutex.ts";
-import { strip } from "../events/paths.ts";
+import { isBlank, strip } from "../events/paths.ts";
 import type { ApiServices } from "../host/apiservices.ts";
 import { outcome, todo, type Checkpoints, type Restore } from "../host/checkpoints.ts";
 import { runJs } from "../host/hostapi.ts";
-import { assistant, chat, Declined, ModelException, user, type ChatMessage, type ChatReply, type ChatRequest, type ModelProvider,
+import { assistant, chat, Declined, estimate, ModelException, user, type ChatMessage, type ChatReply, type ChatRequest, type ModelProvider,
   systemText, type OnDelta } from "../llm/modelprovider.ts";
+import { RESULT_LINE } from "../llm/replyend.ts";
 import { Cancel, Interrupted } from "../process/cancel.ts";
 import { Caller } from "../security/permissions.ts";
 import { all, type Checks, type StepFeedback } from "./checks.ts";
@@ -31,7 +32,7 @@ import * as JsBlocks from "./jsblocks.ts";
 import * as Mentions from "./mentions.ts";
 import type { TurnCounter } from "./turncounter.ts";
 import { GitSteps } from "./gitsteps.ts";
-import { cacheAt, estimate, OldResults, RESULT_PREFIX, type SavedResults } from "./oldresults.ts";
+import { cacheAt, OldResults, RESULT_PREFIX, type SavedResults } from "./oldresults.ts";
 import { fields, TurnStop, type TurnResult } from "./turnstop.ts";
 
 /** Spec 083: the reminder for code that didn't run because it wasn't in a js block. */
@@ -124,9 +125,14 @@ export function resultText(r: RunResult): string {
 }
 /** The last `max` characters, saying how much was cut. */
 export const capped = (text: string, max: number): string => text.length <= max ? text : `[${text.length - max} characters cut]\n${text.slice(text.length - max)}`;
-/** Tells the model that later blocks in its reply didn't run (spec 008); added after the cap, so that it is never cut. */
-const ignoredNote = (ignored: number): string => ignored === 0 ? ""
-  : `\n\nNote: your reply had ${ignored} more js block(s) after the first; they did not run. Send the next one in your next reply.`;
+/** Tells the model why its reply ends where it does (spec 264); added after the cap, so that it is never cut. */
+const endedNote = (at: ChatReply["endedAt"]): string => at === "block"
+  ? "\n\nNote: your reply was ended where its second code block began, as only the first one runs. Send the next one after you have read this result."
+  : at === "result" ? `\n\nNote: your reply was ended where you wrote "${RESULT_LINE}" yourself. The result is only what this message says.` : "";
+/** For a reply that a stop sequence cut off before it was over. */
+export const CUT_OFF = "Your last reply was cut off by mistake, at a place that looked like its second code block. Nothing of it ran. Send it again, whole.";
+/** What stands in the conversation for a reply without text, as a provider takes no empty message. */
+const NO_TEXT = "(This reply reached its token limit without text.)";
 
 const SHORT: Readonly<Record<string, string>> = { '"': '\\"', "\\": "\\\\", "\b": "\\b", "\t": "\\t", "\n": "\\n", "\f": "\\f", "\r": "\\r" };
 /**
@@ -633,7 +639,7 @@ export class AgentLoop {
       return true;
     };
     // Why the turn's code hasn't run at all: the system lets no engine start.
-    let unstarted: string | null = null, last = "", partial = "", continued = 0, nudges = 0, checkTries = 0, checksFailed = false, checksGaveUp = false;
+    let unstarted: string | null = null, last = "", partial = "", continued = 0, nudges = 0, noStops = false, checkTries = 0, checksFailed = false, checksGaveUp = false;
     const end = (stopReason: TurnResult["stopReason"], error: string | null = null): Promise<TurnResult> =>
       this.#end({ reply: last, stopReason, steps: this.#steps, error });
     const streamed: OnDelta = d => { partial += d; onDelta(d); };
@@ -650,7 +656,7 @@ export class AgentLoop {
       }
       partial = "";
       let reply: ChatReply;
-      try { reply = await this.#stream(chat(this.system, this.#conversation, 0, true, this.#marks()), streamed); }
+      try { reply = await this.#stream({ ...chat(this.system, this.#conversation, 0, true, this.#marks()), oneBlock: true, ...noStops && { noStops } }, streamed); }
       catch (e) {
         if (!(e instanceof ModelException)) throw e;
         const stopped = this.#interrupted, declined = !stopped && e instanceof Declined;
@@ -668,15 +674,24 @@ export class AgentLoop {
       }
       last = reply.text;
       this.#answered();
-      this.#conversation.push(assistant(last));
+      const nothing = isBlank(last) && ranOut(reply);
+      this.#conversation.push(assistant(nothing ? NO_TEXT : last));
       if (this.#interrupted) return end("interrupted");
       if (reply.inputTokens > 0) [this.#knownTokens, this.#knownSize] = [reply.inputTokens + reply.outputTokens, this.#conversation.length];
+      if (nothing) return end("no_action", `the reply reached ${this.provider.maxTokens > 0 ? `maxTokens (${this.provider.maxTokens})` : "its token limit"} without text`);
+      if (reply.endedAt === "sequence") {
+        // Half a block may still be code that runs, so it isn't looked at. Not twice in a turn, as the next requests have no stop sequences.
+        noStops = true;
+        this.#publish("loop.nudged", { reason: "the reply was cut off too early", attempt: 1 });
+        this.#conversation.push(user(CUT_OFF));
+        continue;
+      }
       const code = await JsBlocks.find(last);
       if (this.#interrupted) return end("interrupted");
       if (code !== null) {
         if (this.#steps >= this.maxSteps) return end("max_steps", `the turn reached agent.maxSteps (${this.maxSteps})`);
         nudges = 0;
-        const r = await this.#step(code);
+        const r = await this.#step(code, reply.endedAt);
         unstarted = r.unstarted && (this.#steps === 1 || unstarted !== null) ? r.error : null;
         if (this.#interrupted) return end("interrupted");
         continue;
@@ -716,9 +731,9 @@ export class AgentLoop {
   }
 
   /** Runs a reply's code and adds what the model reads of it to the conversation. */
-  async #step({ code, ignored, fenceMissing }: JsBlocks.Found): Promise<RunResult> {
+  async #step({ code, fenceMissing }: JsBlocks.Found, endedAt: ChatReply["endedAt"]): Promise<RunResult> {
     const step = ++this.#steps, { agent } = this;
-    this.#publish("loop.code", { step, lines: lineCount(code), ...ignored > 0 && { ignoredBlocks: ignored }, ...fenceMissing && { fence: "missing" } });
+    this.#publish("loop.code", { step, lines: lineCount(code), ...fenceMissing && { fence: "missing" } });
     // Left from outside a step, such as a command's calls.
     this.folders?.clearMarks(agent);
     const feedback = all(this.checks?.feedback(this.turnCounter.origin, this.#check) ?? null, this.stepFeedback);
@@ -735,7 +750,7 @@ export class AgentLoop {
     // The folder files, the checks and diagnostics, and what the hooks said come after the cap, so that it cuts none of them.
     const found = await feedback?.afterStep(this.turnCounter.origin(), step, () => this.#interrupted) ?? "";
     const printed = capped(said, this.#old.room(this.resultChars));
-    this.#tell(RESULT_PREFIX + printed + ignoredNote(ignored) + folders + found + this.#hookNotes() +
+    this.#tell(RESULT_PREFIX + printed + endedNote(endedAt) + folders + found + this.#hookNotes() +
       (this.#interrupted ? "\n\n" + this.#whoStopped("turn") : ""), printed.length);
     return r;
   }

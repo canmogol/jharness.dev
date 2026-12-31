@@ -17,7 +17,8 @@ import { Cancelled, check, client, CONNECT_TIMED_OUT, TimedOut, TUNNEL_FAILED, t
   type HttpResponse } from "../net/httpclient.ts";
 import * as Probe from "./contextprobe.ts";
 import * as Events from "./modelevents.ts";
-import { Declined, DECLINED, ModelException, ModelProvider, type ChatReply, type ChatRequest, type OnDelta } from "./modelprovider.ts";
+import { Declined, DECLINED, estimate, ModelException, ModelProvider, systemText, type ChatReply, type ChatRequest, type OnDelta, type OnText } from "./modelprovider.ts";
+import { ReplyEnd } from "./replyend.ts";
 
 /** Waits before a retry (spec 020); false when the wait ended because the request was cancelled. Tests give one that doesn't wait. */
 export type RetryWait = (ms: number) => Promise<boolean>;
@@ -91,8 +92,8 @@ export abstract class HttpProvider extends ModelProvider {
   protected abstract headers(): Header[];
   /** The request's JSON body. */
   abstract body(req: ChatRequest): Fields;
-  /** Reads the event stream; `delta` gets each part of the reply, `thinking` each part of the thinking. */
-  abstract parse(body: AsyncIterable<Uint8Array>, delta: OnDelta, thinking: OnDelta, req: ChatRequest): Promise<ChatReply>;
+  /** Reads the event stream; `delta` gets each part of the reply, and reading ends once it says no; `thinking` gets each part of the thinking. */
+  abstract parse(body: AsyncIterable<Uint8Array>, delta: OnText, thinking: OnDelta, req: ChatRequest): Promise<ChatReply>;
   /** The message from an error body, whose text is `text`. */
   abstract errorMessage(body: unknown, text: string): string;
   /** Asks the server for the model's context. */
@@ -281,7 +282,11 @@ export abstract class HttpProvider extends ModelProvider {
       this.#publish(type, { text });
       on(text);
     };
-    try { return await this.parse(this.#noting(ex.capture(watched)), each("model.delta", onDelta), each("model.thinking_delta", () => {}), req); }
+    const say = each("model.delta", onDelta), end = req.oneBlock ? new ReplyEnd(say) : null;
+    try {
+      const r = await this.parse(this.#noting(ex.capture(watched)), t => { if (end) return end.feed(t); say(t); return true; }, each("model.thinking_delta", () => {}), req);
+      return end === null ? r : endedBy(end, r, req);
+    }
     catch (e) {
       if (this.#cancelled && (e instanceof Cancelled || e instanceof ConnError || e instanceof Stalled)) throw new ModelException("interrupted");
       // Not sent again, as a request that timed out isn't.
@@ -362,6 +367,17 @@ async function* watch(body: Body, ms: number, cut: AbortController): AsyncGenera
       yield b;
     }
   } finally { body.close(); }
+}
+
+/**
+ * What the agent gets of a reply that `end` read. One that was ended while it still came has no counts of its output, as providers give them last: it took at least
+ * what its text and visible thinking would, and its prompt is what the provider said before, or an estimate too.
+ */
+function endedBy(end: ReplyEnd, r: ChatReply, req: ChatRequest): ChatReply {
+  end.finish();
+  const read = { ...r, text: end.text, endedAt: end.ended ?? (r.stopReason === "stop_sequence" ? "sequence" as const : null) };
+  return !r.usageEstimated ? read : { ...read, stopReason: "ended", outputTokens: Math.max(r.outputTokens, estimate(r.text) + estimate(r.thinking)),
+    inputTokens: r.inputTokens || estimate(systemText(req.system)) + req.messages.reduce((n, m) => n + estimate(m.content), 0) };
 }
 
 /** Response headers that go on model.response: none can hold a credential (spec 021 AC-02). */

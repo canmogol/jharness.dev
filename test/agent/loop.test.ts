@@ -2,14 +2,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { COMPACT_INSTRUCTIONS, COMPACT_SYSTEM, SUMMARY_ACK, SUMMARY_PREFIX, threshold, thresholdReason, UNRUN_PREFIX, windowThreshold,
   type AgentLoop, type ContextUsage } from "../../src/agent/agentloop.ts";
-import { estimate, RESULT_PREFIX } from "../../src/agent/oldresults.ts";
+import { RESULT_PREFIX } from "../../src/agent/oldresults.ts";
 import { find } from "../../src/agent/jsblocks.ts";
 import { KEPT } from "../../src/agent/turnstop.ts";
 import { WRITE_1H, type ModelPrice } from "../../src/config/modelprice.ts";
 import type { EventBus, Origin } from "../../src/events/bus.ts";
 import type { Fields } from "../../src/events/json.ts";
 import { strip } from "../../src/events/paths.ts";
-import { ModelException, ModelProvider, reply, systemText, type ChatReply, type ChatRequest, type OnDelta } from "../../src/llm/modelprovider.ts";
+import { estimate, ModelException, ModelProvider, reply, systemText, type ChatReply, type ChatRequest, type OnDelta } from "../../src/llm/modelprovider.ts";
 import { ReplayProvider } from "../../src/llm/replay.ts";
 import { Cancel } from "../../src/process/cancel.ts";
 import { allowAll, Caller, Unattended, type Prompter } from "../../src/security/permissions.ts";
@@ -114,24 +114,6 @@ describe("AgentLoopTest", () => {
     expect(s.asked(1)).toContain("characters cut");
     expect(s.asked(1)).toEndWith("END");
     expect(s.asked(1).length).toBeLessThan(200);
-  });
-  test("laterBlocksDontRunAndTheModelIsTold", async () => {
-    await using s = await open({ replies: ["```js\n'first'\n```\nand\n```js\n'second'\n```\n```javascript\n'third'\n```", js("'second'"), "done"] });
-    expect(await s.turn("go")).toMatchObject({ stopReason: "done", steps: 2 });
-    expect(s.asked(1)).toContain("first");
-    expect(s.asked(1)).not.toContain("third");
-    expect(s.asked(1)).toEndWith("\n\nNote: your reply had 2 more js block(s) after the first; they did not run. Send the next one in your next reply.");
-    expect(s.asked(2)).not.toContain("Note:");
-    const [first, second] = s.of("loop.code");
-    expect(first).toMatchObject({ ignoredBlocks: 2 });
-    expect(second).not.toHaveProperty("ignoredBlocks");
-  });
-  test("theNoteIsNeverCut", async () => {
-    await using s = await open({ settings: '{"timeouts":{"outputChars":100}}', replies: ["```js\n'x'.repeat(1000) + 'END'\n```\n```js\n'next'\n```", "ok"] });
-    await s.turn("big");
-    expect(s.asked(1)).toContain("characters cut");
-    expect(s.asked(1)).toContain("END\n\nNote: your reply had 1 more js block(s)");
-    expect(s.asked(1)).toEndWith("Send the next one in your next reply.");
   });
   test("conversationAndTurnNumbersCarryAcrossTurns", async () => {
     await using s = await open({ replies: ["first answer", "second answer"] });

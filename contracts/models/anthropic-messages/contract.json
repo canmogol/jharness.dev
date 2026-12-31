@@ -10,12 +10,15 @@
       "https://platform.claude.com/docs/en/build-with-claude/streaming",
       "https://platform.claude.com/docs/en/api/errors",
       "https://platform.claude.com/docs/en/api/versioning",
-      "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+      "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+      "https://platform.claude.com/docs/en/build-with-claude/thinking/pricing"
     ],
     "rules": [
       "Each event's SSE name (event:) equals the type in its data.",
       "A whole stream starts with message_start and ends with message_stop; ping events may come anywhere.",
       "The usage in message_delta is cumulative: when it carries input or cache counts they replace message_start's.",
+      "A stop sequence that was met isn't in the text: message_delta names it, with stop_reason stop_sequence (checked 2026-12-31).",
+      "How many of output_tokens were thinking comes only in the last message_delta, as output_tokens_details.thinking_tokens (checked 2026-12-31).",
       "An error event ends the stream; its error.type says whether sending again may help (overloaded_error, rate_limit_error, api_error)."
     ]
   },
@@ -62,6 +65,7 @@
         "model": {"type": "string", "minLength": 1},
         "max_tokens": {"type": "integer", "minimum": 1},
         "stream": {"const": true},
+        "stop_sequences": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "[^ \\t\\r\\n]"}},
         "system": {"anyOf": [{"type": "string"}, {"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/textBlock"}}]},
         "messages": {"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/message"}}
       }
@@ -96,7 +100,8 @@
         "input_tokens": {"type": ["integer", "null"]},
         "output_tokens": {"type": ["integer", "null"]},
         "cache_read_input_tokens": {"type": ["integer", "null"]},
-        "cache_creation_input_tokens": {"type": ["integer", "null"]}
+        "cache_creation_input_tokens": {"type": ["integer", "null"]},
+        "output_tokens_details": {"type": ["object", "null"], "properties": {"thinking_tokens": {"type": ["integer", "null"]}}}
       }
     },
     "event": {

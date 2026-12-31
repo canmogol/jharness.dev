@@ -1,0 +1,100 @@
+// Spec 264: a reply that goes on after its first js block ends there, whoever streams it.
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { parse } from "../../src/events/json.ts";
+import { forgetReported } from "../../src/llm/contextprobe.ts";
+import { chat, user, type ChatRequest } from "../../src/llm/modelprovider.ts";
+import { ReplayProvider } from "../../src/llm/replay.ts";
+import { broken, CHAT, MESSAGES } from "../support/shapes.ts";
+import { proxied } from "../support/proxied.ts";
+import { anthropic, openAi, SHAPES, WHOLE } from "../support/ranon.ts";
+import { hanging, sse, StubModel } from "../support/stubmodel.ts";
+import { ANTHROPIC, Kit, OPENAI, REQ } from "./help.ts";
+
+let stop: () => Promise<void>, stub: StubModel, kit: Kit;
+beforeAll(async () => { stop = await proxied(); });
+afterAll(() => stop());
+beforeEach(() => { stub = new StubModel(); kit = new Kit(); forgetReported(); });
+afterEach(() => stub[Symbol.dispose]());
+const TALK: ChatRequest = { ...chat("You write JS.", [user("compare a and b")]), oneBlock: true }, nothing = (): void => {};
+/** Long enough that a test which waits for the stream's end fails. */
+const HOLD = 60_000, DONE = "data: [DONE]\n\n";
+
+describe("a reply that goes on after its first block", () => {
+  for (const s of SHAPES) {
+    test(`${s.name}: ends there, and the stream is closed`, async () => {
+      for (const kind of [ANTHROPIC, OPENAI]) for (const size of [1, 7, 1000]) {
+        const k = new Kit();
+        stub.requests.length = 0;
+        stub.enqueue(hanging(kind === ANTHROPIC ? anthropic(s.reply, null, size) : openAi(s.reply, size), HOLD));
+        let seen = "";
+        const r = await k.provider(kind, stub.baseUrl, { retries: 2 }).stream(TALK, t => { seen += t; });
+        expect([r.text, seen, k.deltas.join(""), k.first("model.completed")["text"]], `${kind}, ${size}`).toEqual(Array(4).fill(s.kept));
+        expect(k.first("model.completed")).toMatchObject({ endedAt: s.ended, usageEstimated: true });
+        expect(stub.requests, "not sent again").toHaveLength(1);
+        expect(k.of("model.error")).toEqual([]);
+      }
+    });
+    test(`${s.name}: a recording ends there too`, async () => {
+      const p = ReplayProvider.ofReplies([s.reply], kit.bus, () => ({ agent: "main", turn: 1 }));
+      expect((await p.stream(TALK, nothing)).text).toBe(s.kept);
+      expect(kit.deltas.join("")).toBe(s.kept);
+      expect(kit.first("model.completed")).toMatchObject({ text: s.kept, endedAt: s.ended });
+    });
+  }
+  test("one that a stop sequence ended has the provider's own usage, and its first block whole", async () => {
+    stub.enqueue(sse(anthropic("", {})));
+    await kit.provider(ANTHROPIC, stub.baseUrl, {}).stream(TALK, nothing);
+    const { stop_sequences: sequences } = parse(stub.requests[0]!.body) as unknown as { stop_sequences: string[] };
+    expect(sequences).toHaveLength(4);
+    for (const s of SHAPES) {
+      const met = sequences.map(q => ({ q, at: s.reply.indexOf(q) })).filter(m => m.at >= 0).sort((a, b) => a.at + a.q.length - b.at - b.q.length)[0];
+      expect(met !== undefined, s.name).toBe(s.sequence);
+      if (met === undefined) continue;
+      const k = new Kit();
+      stub.enqueue(sse(anthropic(s.reply.slice(0, met.at), { reason: "stop_sequence", sequence: met.q, output: 77, thinking: 40 })));
+      const r = await k.provider(ANTHROPIC, stub.baseUrl, {}).stream(TALK, nothing), done = k.first("model.completed");
+      expect([r.text, k.deltas.join("")], s.name).toEqual([s.kept, s.kept]);
+      expect(done).toMatchObject({ endedAt: s.ended, stopReason: "stop_sequence", inputTokens: 1000, cacheReadTokens: 900, outputTokens: 77, thinkingTokens: 40 });
+      expect(done).not.toHaveProperty("usageEstimated");
+    }
+  });
+  test("one that is closed has the counts that came", async () => {
+    stub.enqueue(hanging(anthropic(SHAPES[4]!.reply, null), HOLD));
+    await kit.provider(ANTHROPIC, stub.baseUrl, {}).stream(TALK, nothing);
+    const done = kit.first("model.completed");
+    expect(done).toMatchObject({ inputTokens: 1000, cacheReadTokens: 900, cacheWriteTokens: 90 });
+    expect(done["outputTokens"]).toBeGreaterThan(20);
+  });
+});
+test("the streams here are such as the providers' contracts allow", () => {
+  for (const s of SHAPES) {
+    expect(broken(MESSAGES, anthropic(s.reply, { reason: "stop_sequence", sequence: "\nx", thinking: 4 }), "whole")).toEqual([]);
+    expect(broken(MESSAGES, anthropic(s.reply, null), "events")).toEqual([]);
+    expect(broken(CHAT, openAi(s.reply), "events")).toEqual([]);
+  }
+});
+describe("what stays as it is", () => {
+  test("a reply with one block, character for character", async () => {
+    for (const text of WHOLE) for (const kind of [ANTHROPIC, OPENAI]) for (const size of [1, 7, 1000]) {
+      const k = new Kit();
+      stub.enqueue(sse(kind === ANTHROPIC ? anthropic(text, {}, size) : openAi(text, size) + DONE));
+      const r = await k.provider(kind, stub.baseUrl, {}).stream(TALK, nothing);
+      expect([r.text, k.deltas.join("")]).toEqual([text, text]);
+      expect(k.first("model.completed")).not.toHaveProperty("endedAt");
+    }
+  });
+  test("a request that isn't a conversation's", async () => {
+    for (const kind of [ANTHROPIC, OPENAI]) {
+      const { reply } = SHAPES[0]!;
+      stub.requests.length = 0;
+      stub.enqueue(sse(kind === ANTHROPIC ? anthropic(reply) : openAi(reply) + DONE));
+      expect((await kit.provider(kind, stub.baseUrl, {}).stream(REQ, nothing)).text).toBe(reply);
+      expect(parse(stub.requests[0]!.body)).not.toHaveProperty("stop_sequences");
+    }
+  });
+  test("OpenAI-compatible servers are sent no stop", async () => {
+    stub.enqueue(sse(openAi("ok") + DONE));
+    await kit.provider(OPENAI, stub.baseUrl, {}).stream(TALK, nothing);
+    expect(parse(stub.requests[0]!.body)).not.toHaveProperty("stop");
+  });
+});

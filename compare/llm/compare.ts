@@ -93,7 +93,7 @@ async function stream(s: Fields, request: ChatRequest, wired: string): Promise<v
     const p = providerOf(s) as HttpProvider & { answeredBy: string | null }, ttl = request.cache ? p.cacheTtl : null;
     let said = "";
     try {
-      const r = await p.parse(cut(wired), t => { said += t && "+" + t; }, t => { said += t && "~" + t; }, request);
+      const r = await p.parse(cut(wired), t => { said += t && "+" + t; return true; }, t => { said += t && "~" + t; }, request);
       const b = completed(p.provider, p.model, r, p.price, ttl);
       // As the event's line has it.
       if (typeof b["costUsd"] === "number") b["costUsd"] = new Num(double(b["costUsd"]), false);

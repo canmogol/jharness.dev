@@ -14,11 +14,11 @@ describe("JsBlocksTest", () => {
   test("a run of fence characters one short of the fence that opened the block takes no time", async () => {
     for (const c of ["`", "~"]) {
       const n = 300_000, reply = `${c.repeat(n)}js\n${c.repeat(n - 1)}\n${"x".repeat(n)}`, t0 = performance.now();
-      expect(await find(reply), c).toEqual({ code: `${c.repeat(n - 1)}\n${"x".repeat(n)}`, ignored: 0 });
+      expect(await find(reply), c).toEqual({ code: `${c.repeat(n - 1)}\n${"x".repeat(n)}` });
       expect(await unrun(`${c.repeat(n)}text\n${c.repeat(n - 1)}\n${"x".repeat(n)}`)).toBeNull();
       expect(performance.now() - t0, c).toBeLessThan(1000);
     }
-    expect(await find("````js\na\n```\nb\n`````\n```js\nc\n```"), "a longer one closes, a shorter one doesn't").toEqual({ code: "a\n```\nb", ignored: 1 });
+    expect(await find("````js\na\n```\nb\n`````\n```js\nc\n```"), "a longer one closes, a shorter one doesn't").toEqual({ code: "a\n```\nb" });
   });
   test("firstJsBlock", async () => {
     expect(await first("Let me look.\n```js\napi.readFile('a')\n```\nthen more")).toBe("api.readFile('a')");
@@ -35,11 +35,11 @@ describe("JsBlocksTest", () => {
     expect(await first("~~~js\ny\n~~~")).toBe("y");
   });
   test("countsLaterJsBlocks", async () => {
-    expect(await find("```js\na\n```")).toEqual({ code: "a", ignored: 0 });
-    expect(await find("```js\na\n```\ntext\n```javascript\nb\n```\n~~~JS\nc\n~~~")).toEqual({ code: "a", ignored: 2 });
-    expect(await find("```json\n{}\n```\n```js\na\n```\n```ts\nb\n```\n```\nc\n```\n```python\nd\n```")).toEqual({ code: "a", ignored: 0 });
-    expect(await find("```js\na\n```\n```js\nb\n"), "an unclosed last block counts").toEqual({ code: "a", ignored: 1 });
-    expect(await find("````js\nconst s = \"```js\";\n````")).toEqual({ code: 'const s = "```js";', ignored: 0 });
+    expect(await find("```js\na\n```")).toEqual({ code: "a" });
+    expect(await find("```js\na\n```\ntext\n```javascript\nb\n```\n~~~JS\nc\n~~~")).toEqual({ code: "a" });
+    expect(await find("```json\n{}\n```\n```js\na\n```\n```ts\nb\n```\n```\nc\n```\n```python\nd\n```")).toEqual({ code: "a" });
+    expect(await find("```js\na\n```\n```js\nb\n"), "an unclosed one later").toEqual({ code: "a" });
+    expect(await find("````js\nconst s = \"```js\";\n````")).toEqual({ code: 'const s = "```js";' });
     expect(await find("```ts\nx\n```")).toBeNull();
     expect(await find(null)).toBeNull();
   });
@@ -74,7 +74,7 @@ describe("JsBlocksTest", () => {
     expect(performance.now() - start).toBeLessThan(5000);
   });
   const runs = async (code: string, reply: string): Promise<void> => {
-    expect(await find(reply), reply).toEqual({ code, ignored: 0, fenceMissing: true });
+    expect(await find(reply), reply).toEqual({ code, fenceMissing: true });
     expect(await unrun(reply), "it runs, so there is nothing to remind of").toBeNull();
   };
   const doesntRun = async (reason: string | null, reply: string): Promise<void> => {
