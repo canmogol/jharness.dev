@@ -2028,8 +2028,8 @@ async function followOrder() {
   let finger = 0;
   const drag = async by => { finger -= by; send("touchmove", { touches: [{ clientY: finger }] }); await step(by); };
   const ways = {
-    "PageUp, then down": { up: async () => { key("PageUp"); for (const y of [3, 40, 300]) await step(-y); }, down: async () => { for (const y of [40, 200, 400]) await step(y); } },
-    "ArrowUp, then down": { up: async () => { key("ArrowUp"); for (const y of [1, 9, 30]) await step(-y); }, down: async () => { for (const y of [10, 60]) await step(y); } },
+    "PageUp, then down": { up: async () => { key("PageUp"); for (const y of [3, 40, 300]) await step(-y); }, down: async () => { key("PageDown"); for (const y of [40, 200, 400]) await step(y); } },
+    "ArrowUp, then down": { up: async () => { key("ArrowUp"); for (const y of [1, 9, 30]) await step(-y); }, down: async () => { for (const y of [10, 60]) { key("ArrowDown"); await step(y); } } },
     "Home, then down": { up: async () => { key("Home"); await step(-2); scrollTo({ top: 0, behavior: "instant" }); await frame(); }, down: async () => { scrollTo({ top: el.scrollHeight, behavior: "instant" }); await frame(); } },
     "Shift+Space, then down": { up: async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: " ", shiftKey: true, bubbles: true })); for (const y of [2, 300]) await step(-y); }, down: async () => { for (const y of [100, 400]) await step(y); } },
     "wheel, then down by steps under a pixel at first": { up: async () => { send("wheel", { deltaY: -3 }); for (const y of [2, 3, 20]) await step(-y); }, down: async () => { send("wheel", { deltaY: 1 }); for (let i = 0; i < 6; i++) await step(0.6); await step(60); } },
@@ -2059,9 +2059,6 @@ async function followOrder() {
     await act();
     for (let i = 0; i < 3; i++) { grow(); await painted(); }
     if (ms) await wait(ms);
-    // A second line in one frame is caught up in the next.
-    await painted();
-    await painted();
     if (gap() > 2) out.push(what + ": the page isn't followed any more, gap " + gap());
     if (!document.getElementById("jump").classList.contains("hidden")) out.push(what + ": the jump button shows");
   };
@@ -2073,12 +2070,22 @@ async function followOrder() {
   inner.scrollTop = 100;
   await stays("a wheel in something that scrolls", () => at(inner, "wheel", { deltaY: -40 }));
   inner.scrollTop = 0;
-  await stays("a wheel in something at its own top", () => at(inner, "wheel", { deltaY: -40 }), 1200);
+  inner.style.overscrollBehavior = "contain";
+  await stays("a wheel in something at its own top that keeps it, as the menu does", () => at(inner, "wheel", { deltaY: -40 }));
   await stays("a wheel in Settings", async () => { settings.showModal(); await frame(); at(settings.querySelector("h2"), "wheel", { deltaY: -40 }); settings.close(); });
   await stays("two fingers that change the size", () => at(log, "wheel", { deltaY: -40, ctrlKey: true }));
-  await stays("a tap that slips", () => { at(log, "touchstart", { touches: [{ clientY: 300 }] }); at(log, "touchmove", { touches: [{ clientY: 306 }] }); at(log, "touchend", { touches: [] }); }, 1200);
+  await stays("a tap that slips", () => { at(log, "touchstart", { touches: [{ clientY: 300 }] }); at(log, "touchmove", { touches: [{ clientY: 306 }] }); at(log, "touchend", { touches: [] }); });
   await stays("a wheel up that moves nothing, then down", () => { at(log, "wheel", { deltaY: -1 }); at(log, "wheel", { deltaY: 40 }); });
-  await stays("a finger up and down at the end", () => { at(log, "touchstart", { touches: [{ clientY: 300 }] }); at(log, "touchmove", { touches: [{ clientY: 306 }] }); at(log, "touchmove", { touches: [{ clientY: 290 }] }); });
+  await stays("a finger up and down at the end", () => { at(log, "touchstart", { touches: [{ clientY: 300 }] }); at(log, "touchmove", { touches: [{ clientY: 330 }] }); at(log, "touchmove", { touches: [{ clientY: 290 }] }); });
+  // Small steps: a trackpad's, of half a pixel, where the screen has two for each of the page's; and ones that are far apart. Nothing takes the reader back.
+  for (const [what, by, times, ms] of [["ten wheels of half a pixel", 0.5, 10, 80], ["four wheels of a pixel, far apart", 1, 4, 700]]) {
+    await settle();
+    for (let i = 0; i < times; i++) { at(log, "wheel", { deltaY: -by }); scrollBy({ top: -by, behavior: "instant" }); await wait(ms); }
+    const from = scrollY;
+    await wait(700);
+    for (let i = 0; i < 6; i++) { grow(); await painted(); }
+    if (gap() < 100 || scrollY > from + 1) out.push(what + ": the page went back to the end, gap " + gap());
+  }
   // The other order: the page has scrolled when the wheel is told of, and nothing comes after.
   await settle();
   scrollBy({ top: -200, behavior: "instant" });
@@ -2086,6 +2093,21 @@ async function followOrder() {
   grow();
   await wait(1200);
   if (gap() < 150) out.push("a wheel told of after its scroll: the page went back to the end, gap " + gap());
+  // As a mouse wheel in Safari on a Mac that turns once: the page goes up, a scroll of its own in the same frame takes it down again, and only then it hears of the
+  // wheel. Nothing moves after that, but the reader has said it.
+  for (const [what, tell] of [["wheel", () => at(log, "wheel", { deltaY: -200 })], ["PageUp", () => key("PageUp")]]) {
+    await settle();
+    // In the frame, behind its scroll events and before the page's own scroll.
+    await frame();
+    grow();
+    scrollBy({ top: -200, behavior: "instant" });
+    await new Promise(r => { const o = new ResizeObserver(() => { o.disconnect(); setTimeout(r, 0); }); o.observe(document.querySelector(".content")); });
+    if (gap() > 2) out.push("the page didn't undo the reader's move, so the " + what + " proves nothing: gap " + gap());
+    tell();
+    await wait(1200);
+    for (let i = 0; i < 6; i++) { grow(); await painted(); }
+    if (gap() < 100) out.push("a " + what + " whose move the page undid: the page went on to the end, gap " + gap());
+  }
   await stays("PageUp in the message box", () => at(document.getElementById("message"), "keydown", { key: "PageUp" }));
   await settle();
   at(think, "keydown", { key: "PageUp" });
@@ -2106,8 +2128,8 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
   const browser = await pw[name].launch();
   try {
     const ctx = await browser.newContext();
-    const open = async (url, size) => {
-      const page = await ctx.newPage();
+    const open = async (url, size, from = ctx) => {
+      const page = await from.newPage();
       await page.setViewportSize(size);
       await page.addInitScript(CSP_WATCH);
       page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
@@ -2119,7 +2141,8 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
     };
     // The control link in a wide window with the menu beside it; the watch link in a narrow one with the menu over it.
     const control = await open(urls.control, { width: 1100, height: 700 });
-    const watch = await open(urls.watch, { width: 800, height: 700 });
+    // On a screen with two pixels for each of the page's.
+    const watch = await open(urls.watch, { width: 800, height: 700 }, await browser.newContext({ deviceScaleFactor: 2 }));
     await watch.click("#menuBtn");
     if (!await watch.evaluate(() => document.body.classList.contains("menu-open"))) fails.push("the narrow window's menu didn't open");
     // A: both pages follow a long reply while it streams, not only at its end.
@@ -2161,6 +2184,17 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
     for (const [p, w] of [[control, "control"], [watch, "watch"]]) {
       fails.push(...(await p.evaluate(followOrder)).map(x => w + ", " + x));
       const size = p.viewportSize();
+      // A wheel in Settings moves neither the page behind it nor what it follows.
+      if (w === "control") {
+        await p.click("#settingsBtn");
+        const y = await p.evaluate(() => scrollY), box = await p.locator("#settings h2").boundingBox();
+        await p.mouse.move(box.x + 10, box.y + 5);
+        await p.mouse.wheel(0, -300);
+        await p.waitForTimeout(700);
+        const moved = await p.evaluate(y => scrollY - y, y);
+        if (moved) fails.push("a wheel in Settings scrolls the page behind it by " + moved + " px");
+        await p.click("#settingsClose");
+      }
       // A small way up, then a taller window, as when a phone's keyboard closes: the end is in sight again, and followed.
       await p.setViewportSize({ width: size.width, height: 600 });
       await p.waitForTimeout(200);
@@ -2171,6 +2205,7 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
       await p.waitForTimeout(200);
       const left = await p.evaluate(async () => {
         for (let i = 0; i < 8; i++) { const d = document.createElement("div"); d.className = "grown"; d.textContent = "A line more."; document.getElementById("log").appendChild(d); await new Promise(r => setTimeout(r, 40)); }
+        for (let i = 0; i < 2; i++) await new Promise(r => requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }));
         const gap = Math.round(document.scrollingElement.scrollHeight - innerHeight - scrollY);
         document.querySelectorAll(".grown").forEach(e => e.remove());
         document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));

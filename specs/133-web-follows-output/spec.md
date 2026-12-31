@@ -48,28 +48,42 @@ The TUI scrolls with the model's reply; the browser view doesn't. It scrolled on
 | AC-08 | A replay line may give `deltaMs` (0 to 1000): the wait before each streamed line after the first, so a check can watch a reply arrive; a cancel ends the wait. Without it, replay is unchanged. |
 | AC-09 | `ViewerFollowTest` and `ReplayProviderTest` cover AC-01 to AC-08 statically; `viewer-check.mjs` checks a live streamed reply in Chromium, Firefox and WebKit: following while it streams, a wheel and PageUp stopping it, the jump button and End resuming it. The user guide, manual checks, D-168, Q179 and the roadmap say so. |
 
-## Mended after it was done (2026-12-31)
+## Who scrolled (mended 2026-12-31)
 
-Three moments in which the page took its own moves for the reader's, or the reader's for its own. All come from scroll events that arrive later than the scroll.
+The page took its own moves for the reader's, or the reader's for its own, in several moments. They had one root: scroll events arrive later than the scroll, and say neither who scrolled nor from where. Instead of a rule for each moment there are now four states and the rules below. Being taken back while one reads is the worst that can happen; not being followed is mild, as the button shows. So where it is unknown who scrolled, the page doesn't follow.
 
-| Moment | What happened | Since then |
-| --- | --- | --- |
-| A key, wheel or finger up while a reply grows, where the browser scrolls smoothly (WebKit) | The first step up is small. Measured from the place before the page's last own scroll it looked like a step down near the bottom, or it was within the 2 px that count as the bottom: the page followed again | The page knows its place at once after each scroll of its own and each sign of the reader's. After a sign upwards nothing resumes following as long as the page stays or goes up |
-| Jump to latest or End while each frame brings a line | The click's scroll used up the frame's one scroll. The next came at the start of a frame, before its line was laid out, and used up that one: the page stayed a line behind | Only the observer's own scroll counts for AC-05 |
-| The page gets shorter while it follows, such as just after loading | The browser moves the page up to its new end. The event came when more had grown, and counted as a reader's way up: the page didn't follow from the first line on | The observer sees the shorter page first and notes the place |
+| State | Meaning |
+| --- | --- |
+| `following` | The page stays at its end |
+| `lastY` | The page's last known place. It is noted at once at each scroll of the page's own, and where the browser put a page that got shorter |
+| `up` | The reader's last sign was upwards |
+| `pulled` | The page was pulled beyond its end, as Safari allows, and isn't at rest there yet |
+
+| Who, and what | Then |
+| --- | --- |
+| **The page itself:** its height changes while it follows | It goes to its end, before the frame is painted. The observer tells of one element once a frame, so AC-05 needs nothing more |
+| **The reader for sure:** a wheel, a key, or a finger that moved more than 8 px, upwards | Following stops at once and for good, whether the page moves or not: a scroll of the page's own may have undone the reader's before the page heard of it |
+| The same downwards, with the end in sight; End; Jump to latest | Follows |
+| The same where something else takes it: something around the target that still scrolls that way, the menu, Settings, a field with its own use for the key; two fingers that change the size | Nothing |
+| **Unknown:** the page is a pixel or more higher than its last place | Following stops, except right at the end, where the browser puts a page that got shorter, and while it is `pulled` |
+| Unknown: it is lower | Follows from 40 px before the end on; after a sign upwards at the end only |
+| Less than a pixel from its last place, such as the late event of a scroll of its own | Nothing. Steps under a pixel add up |
+| A window that got taller has the end in sight | Follows |
 
 | ID | Criterion |
 | --- | --- |
-| AC-10 | A way up by key, wheel, finger or scroll bar holds whatever its first step is, and a way back to the bottom by any of them is followed again, also when a finger turns without leaving the screen |
-| AC-11 | After Jump to latest and End the newest line is in view at each frame, also when each brings one |
-| AC-12 | A page that gets shorter, a message box that grows, and a window of another size don't end following |
-| AC-13 | `viewer-check.mjs --only follow` makes these moments happen in each run, in all three browsers |
-| AC-14 | A sign upwards counts only for the page: not from inside something that scrolls that way itself, nor from Settings, nor two fingers that change the size. Where it moves nothing, the page is followed again after half a second. A wheel, finger or key down at the end follows again at once |
-| AC-15 | A check box or a button in focus leaves PageUp, the arrows and Home to the page; fields and lists take them themselves |
+| AC-10 | A way up by key, wheel, finger or scroll bar holds whatever its steps are, down to half a pixel on a screen with two for each of the page's, and also when nothing moves. Nothing takes the reader back |
+| AC-11 | Coming back to the end by key, wheel, finger or scroll bar is followed again, also when a finger turns without leaving the screen |
+| AC-12 | After Jump to latest and End the newest line is in view at each frame, also when each brings one |
+| AC-13 | A page that gets shorter, a message box that grows and a window of another size don't end following; a sign that isn't for the page doesn't either, nor a tap that slips |
+| AC-14 | `viewer-check.mjs --only follow` makes these moments happen in each run, in all three browsers |
 
-Safari lets a trackpad pull the page beyond its end and moves it back by itself. If the reply grew meanwhile, that way back looked like a reader's; it doesn't end following now. This is known from the code alone, as no test can pull a page so.
+What remains:
 
-A scroll bar gives no sign before it moves, so a drag of a few pixels in the very frame that brings a line is undone once; the next move of the mouse holds.
+- A scroll bar gives no sign before it moves, so a drag of a few pixels in the very frame that brings a line is undone once; the next move of the mouse holds.
+- A wheel that turns once may be lost, when a scroll of the page's own falls in the same moment. The page stops following but stays where it is: it can't tell whether the browser has yet to scroll, and would move the reader twice.
+- A page that got shorter while it wasn't followed isn't followed again by that alone.
+- That a page comes back from beyond its end is known from reading the code alone; no browser under test can pull a page so.
 
 ## Out of scope
 
