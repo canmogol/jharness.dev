@@ -215,6 +215,16 @@ describe("api.git", () => {
     expect(git("ls-files", "-s").split("\n").length).toBe(2);
     expect(git("log", "--all", "--oneline")).toBe("");
   });
+  // Spec 262: the views put a call's lookups on one line, which its own end closes.
+  test("a call's end says which lookups were its own", async () => {
+    fx.write("a.txt", "1\n");
+    expect((await ran(fx.services(), { op: "add", paths: ["a.txt"] })).error).toBeUndefined();
+    expect((await ran(fx.services(), { op: "add", paths: ["../b.txt"] })).error).toBeDefined();
+    expect((await ran(fx.services(new Asked(() => false)), { op: "commit", message: "m" })).error).toStartWith("permission denied");
+    const about = (type: string): unknown[] => [...new Set(fx.of(type).map(b => b["lookup"]).filter(l => l !== undefined))];
+    expect(fx.of("api.call").map(b => b["lookup"])).toEqual(["git add", "git add", "git commit"]);
+    expect([about("process.started"), about("process.completed")]).toEqual([["git add", "git commit"], ["git add", "git commit"]]);
+  });
   test("another agent's add waits for a commit, and isn't in it", async () => {
     fx.write("a.txt", "1\n");
     git("add", "a.txt");

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, linkSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import type { Event } from "../../src/events/bus.ts";
 import type { Fields } from "../../src/events/json.ts";
 import { isFile } from "../../src/events/files.ts";
@@ -10,7 +10,7 @@ import { MAX } from "../../src/process/nestedrepositories.ts";
 import { OperationException } from "../../src/process/operationexception.ts";
 import type { ProcessResult } from "../../src/process/runner.ts";
 import * as Spelling from "../../src/security/spelling.ts";
-import { argvs, boxOf, commitFile, gitIn, identity, ok, policyFor, refusal, repository, sh, stub, tryGit, type Setup } from "../support/git.ts";
+import { argvs, boxOf, commitFile, gitIn, holds, identity, ok, policyFor, refusal, repository, sh, stub, tryGit, type Setup } from "../support/git.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
 import { failure } from "../support/sandbox.ts";
 
@@ -955,6 +955,23 @@ describe("OtherSpellingsTest", () => {
       expect(await refusal(await asHere({ exe: stub(ws, command, instead) }), SWITCH), command).toContain("couldn't check");
       expect(read("sub/s.txt")).toBe("mine\n");
     }
+  });
+
+  // Spec 262: the lookup of what changed on disk reads the files.
+  test("aFilterThatComesBeforeTheLookupDoesNotRun", async () => {
+    commitFile(ws, ".gitattributes", "* filter=late\n");
+    other(FILE, "SUB");
+    mine("sub/s.txt");
+    const program = file(ws + "/.git/late.sh", `#!/bin/sh\ntouch '${ws}/.git/ran'\ncat\n`), events: Event[] = [];
+    chmodSync(program, 0o755);
+    let came = false;
+    const g = await asHere({ events, runner: r => { r.beforeStart = () => {
+      if (came || !holds(argvs(events).at(-1)!, "diff --name-only -z --no-renames")) return;
+      came = true;
+      here("config", "filter.late.clean", program);
+    }; } });
+    expect(await refusal(g, SWITCH)).toStartWith("the repository's settings changed while JHarness looked at it");
+    expect([came, existsSync(ws + "/.git/ran"), read("sub/s.txt")]).toEqual([true, false, "mine\n"]);
   });
 
   // A restore leaves a file out when a folder stands at its place under another spelling.

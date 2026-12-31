@@ -1,7 +1,7 @@
 // The places in a repository's own folder that git writes, checked before it does. git follows a link there: .git/FETCH_HEAD -> ../notes.txt makes a fetch
 // overwrite the user's notes, and refs/remotes/origin -> ../heads makes it move the user's branches. Any process that may write in the workspace can put one
 // there, and nobody is asked about it.
-import { lstatSync, readdirSync, readlinkSync, type Stats } from "node:fs";
+import { accessSync, constants, lstatSync, readdirSync, readlinkSync, type Stats } from "node:fs";
 import * as F from "../events/files.ts";
 import * as P from "../events/paths.ts";
 import { readText } from "../events/readtext.ts";
@@ -111,6 +111,23 @@ export function placeOf(...paths: readonly string[]): string {
     return s === undefined ? "none" : `${s.dev} ${s.ino} ${s.mode & 0o170000n}${s.isDirectory() ? "" : ` ${s.size} ${s.mtimeNs} ${s.ctimeNs}`}`;
   };
   return paths.map(p => `${at(p)} ${RealPath.orAbsolute(p)}`).join("\n");
+}
+/**
+ * Whether git still takes `dir` for a repository, and `common` for what it shares, by the files that it asks: HEAD, commondir, and that objects/ and refs/ are
+ * there. Without any of them it looks on, in the workspace itself, which may have been made to look like a repository, and in the folders above it; with
+ * another commondir it takes settings and branches from elsewhere. What HEAD says doesn't count, as a switch changes it.
+ */
+export function isStillOne({ dir, common }: GitFolders): boolean {
+  const read = (name: string): string => { const p = P.resolve(dir, name); return look(p)?.isFile() ? readText(p, { limit: 8192 }) : ""; };
+  try {
+    const shares = P.resolve(dir, "commondir"), leads = look(shares) === null ? dir : RealPath.of(P.resolve(dir, read("commondir").replace(/[\r\n]+$/, "")));
+    if (leads !== common || !/^(?:ref:\s*refs\/|[0-9a-f]{40})/.test(read("HEAD"))) return false;
+    return ["objects", "refs"].every(n => {
+      const p = P.resolve(common, n);
+      accessSync(p, constants.X_OK);
+      return look(p)!.isDirectory();
+    });
+  } catch { return false; }
 }
 /**
  * Refuses a .git that is a link, and one that names a folder outside the workspace which doesn't name this one back, as a linked worktree's and a submodule's

@@ -560,7 +560,7 @@ describe("TuiEscapeTest", () => {
     };
     for (const [exitCode, durationMs, more] of ends) ran(["ls-files"], { exitCode, durationMs, lookup, ...more });
     if (work) ran(["update-index"], { durationMs: 7 });
-    u.event(agent, "api.call", { api: "git", status, summary: "git add a.txt" });
+    u.event(agent, "api.call", { api: "git", status, summary: "git add a.txt", lookup });
   };
   test("aCallsLookupsAreOneLine", () => {
     for (const events of ["details", "all"]) {
@@ -574,7 +574,7 @@ describe("TuiEscapeTest", () => {
       // The next call starts at none; one that was refused before git ran has its line too.
       call(u, "main", { lookup: "git push", status: "denied", ends: [[128, 4, { output: "fatal: x" }]], work: false });
       expect(u.plain, events).toContain("▸ git push: 1 check, 4 ms, 1 failed\n");
-      u.event("main", "api.call", { api: "git", status: "ok", summary: "git log" });
+      u.event("main", "api.call", { api: "git", status: "ok", summary: "git log", lookup: "git log" });
       expect(times(u.plain, " check"), events).toBe(2);
     }
   });
@@ -595,8 +595,22 @@ describe("TuiEscapeTest", () => {
     u.tui.setEvents("all");
     call(u, "sub-1");
     expect(u.plain).toContain("▸ [sub-1] git add: 3 checks, 55 ms");
-    u.event("main", "api.call", { api: "git", status: "ok", summary: "git diff" });
+    u.event("main", "api.call", { api: "git", status: "ok", summary: "git diff", lookup: "git diff" });
     expect(u.plain).toContain("▸ git diff: 1 check, 1 ms\n");
+  });
+  test("aCallThatGoesOnKeepsItsLookups", () => {
+    const u = new Ui(), looked = (): void =>
+      u.event("main", "process.completed", { executable: "git", exitCode: 0, durationMs: 5, timedOut: false, output: "", lookup: "git add" });
+    u.tui.setEvents("details");
+    looked();
+    // Other calls end while its git goes on.
+    u.event("main", "api.call", { api: "readFile", status: "ok", summary: "a.txt" });
+    call(u, "main", { lookup: "git log" });
+    expect(u.plain).not.toContain("git add: ");
+    looked();
+    u.event("main", "api.call", { api: "git", status: "ok", summary: "git add a.txt", lookup: "git add", late: true });
+    expect(times(u.plain, "▸ git add: "), "one line").toBe(1);
+    expect(u.plain).toContain("▸ git add: 2 checks, 10 ms\n");
   });
   test("aLookupThatWasStoppedDidNotFail", () => {
     const u = new Ui();

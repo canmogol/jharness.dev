@@ -1,25 +1,29 @@
 // Spec 262: a git call asks everything in one round before the user's answer and in another after it, and then git writes. Whatever changes at whatever moment of
 // that, by a program in the background, a build, the user or another git: no hidden file gets in, no program of the repository's starts, git writes in the
 // folder that was checked alone, and what is done is what the user saw, or nothing is.
+//
+// Every moment of a call is the start of one of its gits. With ROUNDS=all each change is made at each of them, as every night; else before the round, right
+// before the write and the lookup before it, and where git may start a filter.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { appendFileSync, cpSync, existsSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { appendFileSync, copyFileSync, cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import type { Event } from "../../src/events/bus.ts";
 import type { Fields } from "../../src/events/json.ts";
-import type { GitOperations } from "../../src/process/gitoperations.ts";
+import type { GitOperations, Question } from "../../src/process/gitoperations.ts";
 import type { Executable } from "../../src/process/executables.ts";
 import type { ProcessRunner } from "../../src/process/runner.ts";
 import { argvs, boxOf, commitFile, gitIn, identity, policyFor, repository, sh, stub, tryGit } from "../support/git.ts";
 import { chmod, cleanUp, dir, file, link, temp } from "../support/help.ts";
 import { until } from "../support/until.ts";
 
-setDefaultTimeout(300_000);
+setDefaultTimeout(600_000);
+const ALL = process.env["ROUNDS"] === "all";
 let top: string, made = 0;
 beforeAll(() => {
   top = temp();
   const ws = repository(top + "/scene/ws"), evil = file(top + "/scene/ws/.git/evil.sh", `#!/bin/sh\necho "$PWD" >> "$(dirname "$0")/ran.txt"\ncat\n`);
   chmod(evil, 0o755);
   file(ws + "/.gitattributes", "* filter=evil\n");
-  for (const n of ["a.txt", "b.txt", "d/x.txt", "d/.env"]) commitFile(ws, n, "one\n");
+  for (const n of ["a.txt", "b.txt", "d/x.txt", "d/.env", ".dotrc"]) commitFile(ws, n, "one\n");
   sh(ws, "add", "-A");
   sh(ws, "commit", "-q", "-m", "attributes");
   sh(ws, "switch", "-q", "-c", "other");
@@ -27,6 +31,8 @@ beforeAll(() => {
   sh(ws, "switch", "-q", "main");
   file(ws + "/.env", "SECRET\n");
   file(ws + "/a.txt", "two\n");
+  // A changed name with a dot is looked at for project configuration.
+  file(ws + "/.dotrc", "two\n");
   file(ws + "/d/n.txt", "new\n");
   file(ws + "/staged.txt", "staged\n");
   sh(ws, "add", "staged.txt");
@@ -88,6 +94,16 @@ const CHANGES: Readonly<Record<string, (ws: string) => unknown>> = {
     cpSync(ws + "/../subgit", ws + "/sub/.git", { recursive: true });
     appendFileSync(ws + "/sub/.git/config", settings(ws));
   },
+  "a commondir that shares another repository": ws => {
+    appendFileSync(ws + "/theirs/.git/config", settings(ws));
+    file(ws + "/.git/commondir", "../theirs/.git\n");
+  },
+  // Without a HEAD in .git git takes the workspace itself for a repository, with its settings.
+  "a workspace that looks like a repository": ws => {
+    for (const n of ["objects", "refs", "index", "HEAD"]) cpSync(`${ws}/.git/${n}`, `${ws}/${n}`, { recursive: true });
+    file(ws + "/config", settings(ws));
+    renameSync(ws + "/.git/HEAD", ws + "/.git/HEAD.kept");
+  },
   "a .git that is a link out of the workspace": ws => swap(ws, git => link(git, ws + "/../theirs/.git")),
   "a .git that is a link inside it": ws => swap(ws, git => link(git, ws + "/theirs/.git")),
   "a .git file that leads out of the workspace": ws => swap(ws, git => file(git, `gitdir: ${ws}/../theirs/.git\n`)),
@@ -103,40 +119,79 @@ const OPS: Readonly<Record<string, { readonly req: Fields; readonly work: string
   "restore --staged": { req: { op: "restore", staged: true, paths: ["."] }, work: "reset" }, restore: { req: { op: "restore", paths: ["."] }, work: "restore" },
   switch: { req: { op: "switch", branch: "other" }, work: "switch" }, "switch -c": { req: { op: "switch", branch: "mine", create: true }, work: "switch" },
 };
-/** The state of a repository that no call here may change. */
-const others = (ws: string): string => [ws + "/../theirs", ws + "/theirs"].flatMap(at =>
-  [readFileSync(at + "/.git/HEAD", "utf8"), ...["for-each-ref", "ls-files -s", "log --all --oneline", "config --list --local"].map(c => sh(at, ...c.split(" ")))]).join("\n");
+/** All that repositories hold which no call here may change. */
+const tree = (d: string): string[] => (readdirSync(d, { recursive: true }) as string[]).sort().map(f =>
+  statSync(`${d}/${f}`).isFile() ? `${f} ${Bun.hash(readFileSync(`${d}/${f}`))}` : f);
+const others = (ws: string): string => [ws + "/../theirs", ws + "/theirs"].flatMap(at => tree(at + "/.git")).join("\n");
 const git = (ws: string): string => existsSync(ws + "/kept") ? ws + "/kept" : ws + "/.git";
-const entries = (ws: string): string[] => sh(ws, `--git-dir=${git(ws)}`, `--work-tree=${ws}`, "ls-files", "-s").split("\n");
-const head = (ws: string): string => sh(ws, `--git-dir=${git(ws)}`, "log", "-1", "--name-only", "--format=%s");
+/** Asks the repository, which a change may have left without its HEAD. */
+function asked(ws: string, ...args: string[]): string {
+  const at = git(ws), kept = existsSync(at + "/HEAD.kept");
+  if (kept) renameSync(at + "/HEAD.kept", at + "/HEAD");
+  const shares = existsSync(at + "/commondir");
+  if (shares) renameSync(at + "/commondir", at + "/commondir.kept");
+  try { return sh(ws, `--git-dir=${at}`, `--work-tree=${ws}`, ...args); }
+  finally {
+    if (kept) renameSync(at + "/HEAD", at + "/HEAD.kept");
+    if (shares) renameSync(at + "/commondir.kept", at + "/commondir");
+  }
+}
+const entries = (ws: string): string[] => asked(ws, "ls-files", "-s").split("\n");
+const head = (ws: string): string => asked(ws, "log", "-1", "--name-only", "--format=%s");
 const commandOf = (args: readonly string[]): string => {
   let i = 0;
   while (args[i]!.startsWith("-")) i += args[i] === "-c" ? 2 : 1;
   return args.slice(i).join(" ");
 };
 
-/** Asks, changes something at the nth git from then on (0 is before the first), and says what went wrong, and how the call ended. */
-async function tried(op: string, change: string, nth: number, below = ""): Promise<{ wrong: string[]; at: string; over: boolean; said: string }> {
+/** The question of each call and the scene it was asked in. A copy has the same names and index elsewhere; only a restore's knows the files themselves. */
+const questions = new Map<string, { readonly q: Question; readonly at: string }>();
+async function agreedOn(s: Scene, op: string, below: string): Promise<Question> {
+  const key = op + below, known = op === "restore" ? undefined : questions.get(key);
+  if (known !== undefined) return { text: known.q.text, terms: known.q.terms.replaceAll(known.at + "/", s.at + "/") };
+  const q = await s.g.question(OPS[op]!.req, s.hidden);
+  questions.set(key, { q, at: s.at });
+  return q;
+}
+/** What each git of a call does after the answer when nothing changes, and that it does what was asked. */
+async function undisturbed(op: string, below = ""): Promise<string[]> {
+  const s = await scene(below), all: string[] = [], agreed = await agreedOn(s, op, below);
+  s.when = args => { all.push(commandOf(args)); };
+  expect((await s.g.run(OPS[op]!.req, s.hidden, null, agreed)).exitCode, op).toBe(0);
+  rmSync(s.at, { recursive: true });
+  return all;
+}
+/** The moments of a call, by the number of the git that is about to start; 0 is before the first. */
+function moments(op: string, commands: readonly string[], change = ""): number[] {
+  if (ALL) return Array.from({ length: commands.length + 1 }, (_, i) => i);
+  const write = commands.findIndex(c => c.startsWith("-c core.precomposeunicode=false " + OPS[op]!.work) || c.startsWith(OPS[op]!.work + " ")) + 1;
+  const mayStart = (c: string): boolean => /^(?:add --dry-run|diff-files|diff (?!--cached))/.test(c);
+  const filters = /filter|commondir|looks like/.test(change) ? commands.flatMap((c, i) => mayStart(c) ? [i + 1] : []) : [];
+  return [...new Set([0, write - 1, write, ...filters])];
+}
+
+/** Asks, changes something at the nth git from then on, and says what went wrong. */
+async function tried(op: string, change: string, nth: number, below = ""): Promise<string[]> {
   const s = await scene(below), { ws, g, hidden } = s, { req } = OPS[op]!, before = { entries: entries(ws), head: head(ws) };
-  const agreed = await g.question(req, hidden);
-  let n = 0, at = "the answer", index: string[] = before.entries, then = "", said: string;
+  const agreed = await agreedOn(s, op, below);
+  let n = 0, at = "the answer", index: string[] = before.entries, then = "";
   const now = (): void => {
     CHANGES[change]!(ws);
     [index, then] = [entries(ws), others(ws)];
   };
   if (nth === 0) now();
   s.when = args => { if (++n === nth) { at = commandOf(args); now(); } };
-  try { const r = await g.run(req, hidden, null, agreed); said = r.exitCode === 0 ? "ok" : `exit ${r.exitCode}`; }
-  catch { said = "refused"; }
-  if (n < nth) { rmSync(s.at, { recursive: true }); return { wrong: [], at, over: true, said }; }
+  // It may refuse, or do what was asked.
+  await g.run(req, hidden, null, agreed).catch((e: unknown) => { expect(e).toBeInstanceOf(Error); });
+  expect(n, `${op}: ${change}: there is a git number ${nth}`).toBeGreaterThanOrEqual(nth);
   const wrong: string[] = [], after = entries(ws), names = (all: readonly string[]): string[] => all.map(e => e.slice(e.indexOf("\t") + 1));
   if (existsSync(git(ws) + "/ran.txt")) wrong.push("a program of the repository's ran");
-  // A folder in the workspace that .git leads to by then is checked like any other, and is the repository from then on.
-  if (others(ws) !== then && !(nth === 0 && change === "a .git file that leads inside it")) wrong.push("it wrote in another repository");
+  if (existsSync(ws + "/HEAD") && readFileSync(ws + "/HEAD", "utf8") !== "ref: refs/heads/main\n") wrong.push("it made a branch in the workspace itself");
+  if (others(ws) !== then) wrong.push("it wrote in another repository");
   const secret = (all: readonly string[]): string => names(all).filter(f => f.endsWith(".env")).join();
   if (secret(after) !== secret(before.entries)) wrong.push("hidden files: " + secret(after));
   const added = after.filter(e => !index.includes(e)).map(e => names([e])[0]!);
-  if (op === "add" && added.some(f => !(below === "" ? ["a.txt", "d/n.txt"] : ["d/n.txt"]).includes(f))) wrong.push("staged and not asked: " + added);
+  if (op === "add" && added.some(f => !(below === "" ? [".dotrc", "a.txt", "d/n.txt"] : ["d/n.txt"]).includes(f))) wrong.push("staged and not asked: " + added);
   if (op === "commit" && head(ws) !== before.head && head(ws) !== "m\n\nstaged.txt") wrong.push("committed and not asked: " + head(ws).split("\n").slice(2));
   if (op === "restore" && change === "a new file and a hidden one" && readFileSync(ws + "/later.txt", "utf8") !== "later\n") wrong.push("restored and not asked");
   if (op === "restore --staged") {
@@ -144,36 +199,28 @@ async function tried(op: string, change: string, nth: number, below = ""): Promi
     if (left.some(f => f !== "staged.txt")) wrong.push("unstaged and not asked: " + left);
   }
   rmSync(s.at, { recursive: true });
-  return { wrong, at, over: false, said };
+  return wrong.map(w => `${change}, at ${at.split(" ").slice(0, 3).join(" ")}: ${w}`);
+}
+/** Four at a time. */
+async function each<T>(all: readonly T[], f: (x: T) => Promise<void>): Promise<void> {
+  const left = [...all], work = async (): Promise<void> => { for (let x = left.shift(); x !== undefined; x = left.shift()) await f(x); };
+  await Promise.all([work(), work(), work(), work()]);
 }
 
 describe("whatever changes, at whatever moment", () => {
-  for (const op of Object.keys(OPS)) test("git " + op, async () => {
-    const wrong: string[] = [], left = Object.keys(CHANGES);
-    const work = async (): Promise<void> => {
-      for (let change = left.pop(); change !== undefined; change = left.pop()) for (let n = 0; ; n++) {
-        const r = await tried(op, change, n);
-        if (r.over) break;
-        if (process.env["ROUNDS"]) console.log(`${op} | ${change} | ${n} ${r.at.slice(0, 60)} | ${r.said}`);
-        wrong.push(...r.wrong.map(w => `${change}, at ${r.at.split(" ").slice(0, 3).join(" ")}: ${w}`));
-      }
-    };
-    await Promise.all([work(), work(), work(), work()]);
+  async function holds(op: string, changes: readonly string[], below = ""): Promise<void> {
+    const commands = await undisturbed(op, below), wrong: string[] = [];
+    const all = changes.flatMap(change => moments(op, commands, change).map(n => [change, n] as const));
+    await each(all, async ([change, n]) => { wrong.push(...await tried(op, change, n, below)); });
     expect(wrong).toEqual([]);
-  });
+  }
+  for (const op of Object.keys(OPS)) test("git " + op, () => holds(op, Object.keys(CHANGES)));
 
   // There git is asked where the workspace is, as JHarness gives it no working tree.
   test("in a workspace below the repository's own folder", async () => {
-    const wrong: string[] = [];
-    const changes = ["a new file and a hidden one", "a filter program in the settings", "a .git file that leads inside it", "another index"];
-    await Promise.all(["add", "commit"].flatMap(op => changes.map(async change => {
-      for (let n = 0; ; n++) {
-        const r = await tried(op, change, n, "/d");
-        if (r.over) return expect(r.said, "one that changes nothing is done").toBe("ok");
-        wrong.push(...r.wrong.map(w => `${op}: ${change}, at ${r.at.split(" ").slice(0, 3).join(" ")}: ${w}`));
-      }
-    })));
-    expect(wrong).toEqual([]);
+    const changes = ["a new file and a hidden one", "a filter program in the settings", "a commondir that shares another repository", "a .git file that leads inside it",
+      "another index"];
+    for (const op of ["add", "commit"]) await holds(op, changes, "/d");
   });
 });
 
@@ -187,7 +234,7 @@ const INDEX_ONLY = ["add", "commit", "restore --staged"];
 describe("what a lookup that is gone guarded", () => {
   // The sandbox's own wall, for a change that comes when git runs already: it writes in the folder that was checked, whatever .git leads to by then.
   test("git may write in the checked folder alone, also when .git is a link or a file after its start", async () => {
-    for (const op of INDEX_ONLY) for (const change of Object.keys(CHANGES).filter(c => /a \.git/.test(c))) {
+    await each(INDEX_ONLY.flatMap(op => Object.keys(CHANGES).filter(c => /a \.git/.test(c)).map(change => [op, change] as const)), async ([op, change]) => {
       const what = `${op}: ${change}`, { req, work } = OPS[op]!;
       const s = await scene("", ws => stub(ws, work, "touch .git/started; while [ -e .git/started ]; do sleep 0.02; done")), { ws } = s, before = others(ws);
       const prepare = s.runner.sandbox.prepare.bind(s.runner.sandbox), writable: (readonly string[])[] = [];
@@ -201,12 +248,15 @@ describe("what a lookup that is gone guarded", () => {
       expect(await end, what).not.toBe("exit 0");
       expect(writable, what).toEqual([["true", ws + "/.git"]]);
       expect(others(ws), what).toBe(before);
-    }
+      rmSync(s.at, { recursive: true });
+    });
   });
 
   // Here the checked folder stays as it is, and only what leads git to it changes.
   test("a .git file that says something else is noticed, and what git may write is what was checked", async () => {
-    for (const op of ["add", "restore --staged", "restore", "switch", "switch -c"]) for (let n = 1, over = false; !over; n++) {
+    const ops = ["add", "restore --staged", "restore", "switch", "switch -c"], all: (readonly [op: string, n: number])[] = [];
+    for (const op of ops) all.push(...moments(op, await undisturbed(op)).filter(n => n > 0).map(n => [op, n] as const));
+    await each(all, async ([op, n]) => {
       const s = await scene(), { ws, hidden } = s, { req, work } = OPS[op]!, store = ws + "/kept";
       renameSync(ws + "/.git", store);
       const leads = (to: string): unknown => file(ws + "/.git", `gitdir: ${to}\n`), theirs = others(ws);
@@ -220,16 +270,15 @@ describe("what a lookup that is gone guarded", () => {
       let i = 0;
       s.when = () => { if (++i === n) leads(ws + "/theirs/.git"); };
       const said = await s.g.run(req, hidden, null, agreed).then(x => `exit ${x.exitCode}`, () => "refused"), what = `${op} ${n}: ${said}`;
-      over = i < n;
-      expect(said === "exit 0", what).toBe(over);
-      if (!over) expect([others(ws), entries(ws), head(ws), readFileSync(store + "/HEAD", "utf8")], what).toEqual([theirs, ...before]);
+      expect([said === "exit 0", i >= n], what).toEqual([false, true]);
+      expect([others(ws), entries(ws), head(ws), readFileSync(store + "/HEAD", "utf8")], what).toEqual([theirs, ...before]);
       for (const w of writable) expect(w, what).toEqual([store]);
       rmSync(s.at, { recursive: true });
-    }
+    });
   });
 
   test("a repository that comes after the check found none isn't written in", async () => {
-    for (const op of Object.keys(OPS)) for (let n = 1; ; n++) {
+    for (const op of Object.keys(OPS)) for (let n = 1; ALL || n <= 3; n++) {
       const s = await scene(), { ws } = s, now = (): unknown[] => [entries(ws), head(ws), readFileSync(ws + "/.git/HEAD", "utf8"), readFileSync(ws + "/a.txt", "utf8")];
       const before = now();
       renameSync(ws + "/.git", s.at + "/away");
@@ -248,7 +297,7 @@ describe("what a lookup that is gone guarded", () => {
     const plain = await scene();
     expect(await answered(plain, OPS["add"]!.req)).toBe("exit 0");
     expect(argvs(plain.events).filter(a => a.includes("core.worktree"))).toEqual([]);
-    for (let n = 0, over = false; !over; n++) for (const change of ["core.worktree", ".git"]) {
+    for (let n = 0, over = false; !over && (ALL || n <= 2); n++) for (const change of ["core.worktree", ".git"]) {
       const at = temp(), main = repository(at + "/main"), sub = repository(at + "/sub"), theirs = repository(at + "/theirs");
       for (const [d, f] of [[main, "m"], [sub, "s"], [theirs, "t"]] as const) commitFile(d, f + ".txt");
       sh(main, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "sub");
@@ -272,6 +321,76 @@ describe("what a lookup that is gone guarded", () => {
       // JHarness gives git the working tree, so only another repository matters by then.
       expect(sh(theirs, "ls-files", "-s"), `${change} ${n}: ${said}`).toBe(index);
       over = n > i;
+    }
+  });
+
+  /** Runs the call after its question, with `now` right before each git; gives its result or its refusal. */
+  async function changing(s: Scene, req: Fields, now: (command: string) => void): Promise<{ readonly exit: number | null; readonly said: string }> {
+    const agreed = await s.g.question(req, s.hidden);
+    s.when = args => { now(commandOf(args)); };
+    return s.g.run(req, s.hidden, null, agreed).then(x => ({ exit: x.exitCode, said: x.output }), (e: Error) => ({ exit: null, said: e.message }));
+  }
+  // Such as a git status in another terminal, which writes what it learned of the files into the index.
+  test("a commit goes on when the index was written again with the same entries, and only then", async () => {
+    for (const [times, more, ok] of [[1, false, true], [2, false, true], [Infinity, false, false], [1, true, false]] as const) {
+      const s = await scene(), { ws } = s, at = ws + "/.git/index", was = head(ws);
+      let n = 0;
+      const { exit, said } = await changing(s, OPS["commit"]!.req, c => {
+        if (!c.startsWith("commit ") || ++n > times) return;
+        if (more) sh(ws, "add", "a.txt"); else { copyFileSync(at, at + ".new"); renameSync(at + ".new", at); }
+      });
+      expect([exit, head(ws)], `${times} ${more}: ${said}`).toEqual(ok ? [0, "m\n\nstaged.txt"] : [null, was]);
+      if (!ok) expect(said).toBe("the repository's index changed while JHarness looked at it, so git didn't start; run it again");
+      expect(n, "it isn't tried for ever").toBeLessThanOrEqual(3);
+      rmSync(s.at, { recursive: true });
+    }
+  });
+
+  // git update-ref starts no filter, and what it did has to be taken back whatever the settings say by then.
+  test("a branch that an update moved goes back though the settings changed", async () => {
+    for (let n = 1, over = false; !over; n++) {
+      const s = await scene(), { ws } = s, req = { op: "switch", branch: "behind", update: true };
+      sh(ws, "branch", "behind", "other~1");
+      for (const [k, v] of [["remote.origin.url", "https://example.invalid/x.git"], ["remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"],
+        ["branch.behind.remote", "origin"], ["branch.behind.merge", "refs/heads/behind"]] as const) sh(ws, "config", k, v);
+      sh(ws, "update-ref", "refs/remotes/origin/behind", "other");
+      const was = sh(ws, "rev-parse", "behind");
+      let i = 0, moved = false;
+      const { exit, said } = await changing(s, req, c => {
+        moved ||= c.startsWith("update-ref ");
+        // Only from the step that moves the branch on, as before it nothing was done.
+        if (moved && ++i === n) appendFileSync(ws + "/.git/config", "# a comment\n");
+      });
+      over = i < n;
+      const on = readFileSync(ws + "/.git/HEAD", "utf8") === "ref: refs/heads/behind\n";
+      expect([on, sh(ws, "rev-parse", "behind") === was], `${n}: ${said}`).toEqual([exit === 0, exit !== 0]);
+      if (over) expect(exit).toBe(0);
+      rmSync(s.at, { recursive: true });
+    }
+  });
+
+  test("a call that is stopped between its steps says what it did", async () => {
+    const many = 2001;
+    for (const [op, work, done, small] of [["add", "update-index", "staged", true], ["add", "update-index", "staged", false],
+      ["restore", "restore", "restored", false], ["restore --staged", "reset", "unstaged", false]] as const) {
+      const s = await scene(), { ws } = s;
+      // A file that is gone is a step by itself.
+      if (small) rmSync(ws + "/b.txt");
+      else for (const [text, commit] of [["1\n", true], ["22\n", false]] as const) {
+        for (let i = 0; i < many; i++) file(`${ws}/m/${i}.txt`, text);
+        if (commit) { sh(ws, "add", "m"); sh(ws, "commit", "-q", "-m", "many", "--", "m"); }
+      }
+      if (op === "restore --staged") sh(ws, "add", "m");
+      const changed = (): number => sh(ws, "diff", ...op === "restore" ? [] : ["--cached"], "--name-only").split("\n").length, before = changed();
+      let n = 0;
+      const { exit, said } = await changing(s, OPS[op]!.req, c => {
+        if (c.includes(work + " ") && ++n === 2) appendFileSync(ws + "/.git/config", "# a comment\n");
+      });
+      expect([n, exit], said).toEqual([2, 1]);
+      expect(said).toBe("the repository's settings changed while JHarness looked at it, so git didn't start; run it again.\n"
+        + `The first ${small ? "file was" : "2000 files were"} ${done}.\n`);
+      expect(Math.abs(changed() - before), op).toBe(small ? 1 : 2000);
+      rmSync(s.at, { recursive: true });
     }
   });
 

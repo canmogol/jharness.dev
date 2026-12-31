@@ -275,17 +275,21 @@ describe("ViewerEventsTest", () => {
     git("sub-1", ["ls-files"], { lookup: "git log" });
     git("main", ["ls-files", "-o"], { lookup: "git add" });
     git("main", ["update-index", "a.txt"]);
-    tell("main", "api.call", { api: "git", status: "ok", summary: "git add a.txt" });
+    tell("main", "api.call", { api: "readFile", status: "ok", summary: "a.txt" });
+    git("main", ["ls-files", "-k", "\u202egnp.\u001b[31m\u0085"], { lookup: "git add" });
+    tell("main", "api.call", { api: "git", status: "ok", summary: "git add a.txt", lookup: "git add" });
     git("main", ["rev-parse", "--git-dir"], { lookup: "git add" });
     expect(groups()).toEqual([
-      { agent: "main", level: "details", open: false, line: "git add: 3 checks, 30 ms, 1 failed",
-        each: ["step: git rev-parse --git-dir exited 0 in 10 ms", "step bad: git config --list exited 128 in 10 ms", "step: git ls-files -o exited 0 in 10 ms"] },
+      { agent: "main", level: "details", open: false, line: "git add: 4 checks, 40 ms, 1 failed",
+        each: ["step: git rev-parse --git-dir exited 0 in 10 ms", "step bad: git config --list exited 128 in 10 ms", "step: git ls-files -o exited 0 in 10 ms",
+          // A name can't turn the line around.
+          "step: git ls-files -k ?gnp.?[31m? exited 0 in 10 ms"] },
       { agent: "sub-1", level: "details", open: false, line: "[sub-1]git log: 1 check, 10 ms", each: ["step: git ls-files exited 0 in 10 ms"] },
       { agent: "main", level: "details", open: false, line: "git add: 1 check, 10 ms", each: ["step: git rev-parse --git-dir exited 0 in 10 ms"] },
     ]);
     // The git that does the work has its own line, and the lookups have no others.
     const text = String(run('document.getElementById("log").textContent'));
-    expect([count(text, "▸ git exited 0"), count(text, "process.completed"), count(text, "api.call")]).toEqual([1, 1, 1]);
+    expect([count(text, "▸ git exited 0"), count(text, "process.completed"), count(text, "api.call")]).toEqual([1, 1, 2]);
   });
   test("old results that went", () => {
     for (const [results, says] of [[14, "let go of 14 old results: about 82,000 → 31,000 tokens"], [1, "let go of 1 old result: about 82,000 → 31,000 tokens"]] as const) {

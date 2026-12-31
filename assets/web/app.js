@@ -11,6 +11,11 @@ function jharnessShows(choice, level) {
   return (l < 0 ? 3 : l) <= (c < 0 ? 1 : c);
 }
 
+// A repository's text on one line: controls, and the marks that turn the reading direction around, become "?".
+function jharnessPlain(text) {
+  return String(text).replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "?");
+}
+
 // Spec 262: what JHarness asked git around a call, as the terminal's line says it.
 function jharnessLookupsLine(l) {
   return l.what + ": " + l.checks + " check" + (l.checks === 1 ? "" : "s") + ", " + l.ms + " ms" + (l.failed ? ", " + l.failed + " failed" : "");
@@ -27,7 +32,7 @@ function jharnessLookupCommand(executable, args) {
   const all = Array.isArray(args) ? args.map(String) : [];
   let i = 0;
   while (i < all.length && all[i].startsWith("-")) i += all[i] === "-c" ? 2 : 1;
-  return [executable].concat(all.slice(i)).join(" ");
+  return jharnessPlain([executable].concat(all.slice(i)).join(" "));
 }
 
 // Spec 176: this browser's Events choice: the stored one, else "details" for a browser that had spec 126's details on,
@@ -435,7 +440,7 @@ function jharnessSections(stored) {
 // Spec 137: the header's place: the workspace with its branch, "/src/shop (main)", then trusted and offline. The branch is
 // cut to 32 characters, and controls and bidi marks become "?" (it is a cloned repository's text).
 function jharnessWhere(w) {
-  let b = typeof w.branch === "string" ? w.branch.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "?") : "";
+  let b = typeof w.branch === "string" ? jharnessPlain(w.branch) : "";
   if (b.length > 32) b = b.slice(0, 31) + "…";
   return [(w.workspace || "") + (b ? " (" + b + ")" : ""), w.trusted ? "trusted" : "not trusted", w.offline ? "offline" : ""]
     .filter(Boolean).join(" · ");
@@ -680,7 +685,7 @@ function jharnessFollowing(following, y, lastY, gap) {
     const key = ev.agent + " " + ev.lookup;
     let l = lookups.get(key);
     if (!l) {
-      l = { agent: ev.agent, what: ev.lookup, checks: 0, ms: 0, failed: 0, command: "", node: el("details", "lookups"), text: el("span") };
+      l = { what: ev.lookup, checks: 0, ms: 0, failed: 0, command: "", node: el("details", "lookups"), text: el("span") };
       const summary = el("summary", "step");
       summary.appendChild(l.text);
       l.node.appendChild(who(ev, summary));
@@ -696,7 +701,6 @@ function jharnessFollowing(following, y, lastY, gap) {
       + (ev.timedOut ? " (timed out)" : "")));
     if (l.checks === 1) add(ev, l.node, "details");
   }
-  function lookupsEnd(agent) { for (const [key, l] of lookups) if (l.agent === agent) lookups.delete(key); }
 
   // Spec 139: one row per item, its text wrapping under itself rather than under the mark.
   function todoRow(r, tag, text) {
@@ -1223,7 +1227,8 @@ function jharnessFollowing(following, y, lastY, gap) {
     }
     noteAgent(ev);
     if (ev.lookup && (ev.type === "process.started" || ev.type === "process.completed")) { lookup(ev); return; }
-    if (ev.type === "api.call") lookupsEnd(ev.agent);
+    // Its own call's end closes the line, and no other call's.
+    if (ev.type === "api.call" && ev.lookup) lookups.delete(ev.agent + " " + ev.lookup);
     if (ev.type !== "model.delta" && ev.type !== "model.thinking_delta") {
       const raw = el("div", "raw", (ev.ts || "").slice(11, 19) + "  t" + ev.turn + "  " + (ev.agent || "") + "  " + ev.type);
       add(ev, raw, "all");

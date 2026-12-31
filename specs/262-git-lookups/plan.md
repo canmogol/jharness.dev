@@ -81,7 +81,7 @@ The same machine, repository and calls.
 
 ## What the tests found
 
-`test/process/gitrounds.test.ts` makes each of 11 changes right before each git that a call starts after the answer. The code before this spec fails it in 93 places that are closed now:
+`test/process/gitrounds.test.ts` makes a change right before each git that a call starts after the answer. The code before this spec fails its first 11 changes in 93 places that are closed now:
 
 | Change | The code before | Now |
 | --- | --- | --- |
@@ -91,6 +91,24 @@ The same machine, repository and calls.
 | A filter program in the settings, or in a repository that comes into this one | It runs, in the sandbox | Stopped |
 
 None of these needed a lookup that is gone; the last two were open in the new order too, one or two lookups long, and the look right before the start closed them.
+
+## What decides where git works
+
+git reads these before anything else, or could be led elsewhere by them. Right before a write JHarness looks at those that count, without a process.
+
+| File | Counts | Why |
+| --- | --- | --- |
+| `.git` | Yes: which file or folder it is, its text's size and times | A link, another folder or another `gitdir:` leads to another repository |
+| `commondir` in it | Yes: it is absent, or leads to the folder that was checked | One line there makes git take settings, branches and objects from elsewhere |
+| `HEAD`, `objects/`, `refs/` | Yes: they are there, and `HEAD` is a file that git accepts | Without one of them git doesn't take the folder for a repository, and goes on to the workspace itself, which may have a `HEAD` and a `config` of its own, and to the folders above |
+| What `HEAD` says | No | It chooses the branch, not the repository, and a switch changes it |
+| `config`, `config.worktree` | Yes: which file, size and times | Filter programs, and whether `config.worktree` counts |
+| `index` | For a commit: its entries | They are what is committed |
+| `sharedindex.*` | No | The index names it by its checksum, and the entries were read through it. Nobody but git writes one |
+| `gitdir` in `worktrees/*/` | At the check only | git doesn't go by it to find a repository; the check does, to see whether a worktree is this one's |
+| `objects/info/alternates` | At the check, that it is no link | More places to read objects from. An object is named by what it holds, so another one can't take its place |
+| `packed-refs`, `shallow`, `refs/`, `logs/` | At the check, that they are no links | What they say are branches, which any git may move at any time; they lead no write elsewhere |
+| `info/attributes`, `.gitattributes` | No | They choose among filters, which are all off |
 
 ## Tried
 
@@ -116,9 +134,11 @@ None of these needed a lookup that is gone; the last two were open in the new or
 | --- | --- |
 | A file becomes hidden, or a hidden one gets a visible name, while the question is open | The second round asks the file policy for each name anew |
 | A file comes after the second round's listing | It isn't in the list, and git gets names only |
+| `.git` leads to another repository of the workspace by the time of the answer, or git takes the workspace itself for one | The question holds which repository it is about, so the call refuses |
 | `.git` or its folder is replaced after the check | The write may go only where the check was; that place is looked at once more without git |
 | A filter is written into the settings after the listings | Asked again right before the write, and the settings files are compared once more when it starts |
-| Another program of the user's rewrites the index or `.git/config` in the same moment, such as an editor's git status | The call says so and changes nothing; the next try works |
+| Another terminal's git status writes the index again in the same moment | The entries are read again, at most twice; when they are those that were agreed on, the commit goes on |
+| Somebody changes `.git/config` in the same moment | The call says so, and what earlier steps did; the next try works. A branch that an update moved goes back all the same |
 | git fails only in the second round, or its time runs out there | Its own words are the answer, nothing was changed |
 | The call's own short `timeoutMs` ends the comparison | It is said to be out of time, not that something changed |
 | A call goes on after its turn | Its lookups are counted when it ends |

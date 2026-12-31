@@ -68,11 +68,11 @@ function* hidesNameIn(entry: string, hidden: HidesPath): Generator<void, boolean
 export async function changedProjectFile(g: GitRuns, between: readonly string[], hidden: HidesPath | null): Promise<string | null> {
   // Patterns, so without --literal-pathspecs; they are fixed, and nothing of the request is among the paths.
   // Filters are off, and git doesn't look into the folders of other repositories, whose own configuration names programs too.
-  const r = answered(await g.run([...HARDENING_MAGIC, ...await g.filtersOff(g.checkTime), "diff", "--name-only", "-z", "--relative", "--no-renames",
+  const r = answered(await g.readsFiles([...HARDENING_MAGIC, ...await g.filtersOff(g.checkTime), "diff", "--name-only", "-z", "--relative", "--no-renames",
     "--no-ext-diff", "--no-textconv",
     ...between.length === 0 ? ["--ignore-submodules=dirty"] : [], ...between,
     "--",
-    ...PROJECT_CANDIDATES], g.checkTime));
+    ...PROJECT_CANDIDATES]));
   const f = await inSlices(projectFile(r.full, hidden));
   if (f === null && r.fullTruncated) throw new OperationException("too many changed files to check that .jharness/ stays as it is; ask the user to do it");
   return f;
@@ -178,7 +178,7 @@ export class GitSwitch {
     if (names.isEmpty) return null;
     await g.eachName(b => names.entry(b), "ls-files", "-v", "-z", "--full-name", "--", ":/");
     if (!names.meets) return null;
-    await g.eachName(b => names.changed(b), ...await g.filtersOff(g.checkTime), "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv",
+    await g.eachChanged(b => names.changed(b), "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv",
       "--ignore-submodules=all", await this.#headOrEmpty(), "--");
     if (names.tooMany)
       throw new OperationException(`too many files (over ${MAX_AT_RISK}) would meet another spelling of their name to check that none is lost; ask the user to do it`);

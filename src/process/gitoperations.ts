@@ -181,7 +181,9 @@ const DONE = refusedWith(0, "", { timedOut: false, durationMs: 0 });
 /** What is left of a call's time for checking its output: a second at least, so that a call that used it all can say why. */
 const left = (timeoutMs: number, t0: number): number => Math.max(1000, Math.floor(timeoutMs - (performance.now() - t0)));
 const onNewLine = (text: string, lines: string): string => text + (lines === "" || text === "" || text.endsWith("\n") ? "" : "\n") + lines;
-const suffixed = (r: ProcessResult, lines: string): ProcessResult => ({ ...r, output: onNewLine(r.output, lines), full: onNewLine(r.full, lines) });
+const suffixed = (r: ProcessResult, lines: string, exitCode = r.exitCode): ProcessResult =>
+  ({ ...r, exitCode, output: onNewLine(r.output, lines), full: onNewLine(r.full, lines) });
+const firstWere = (n: number, done: string): string => `The first ${n === 1 ? "file was" : count(n, "file") + " were"} ${done}.\n`;
 const isHttps = (url: string): boolean => /^https:\/\//i.test(url);
 /** A URL fit to show: any user:password@ before the host is dropped. */
 export function withoutUserInfo(url: string): string {
@@ -239,7 +241,7 @@ export class GitOperations {
   #switcher(g: GitRuns, hidden: HidesPath | null): GitSwitch { return new GitSwitch(g, this.#workspace, hidden, this.#o.samePlace ?? samePlace); }
   /** Spec 216: a filter whose git runs share the time `t`, with these filter-driver overrides. */
   #filter(g: GitRuns, op: string, hidden: HidesPath, t: number, filters: readonly string[] = [], given: readonly string[] = []): GitOutputFilter {
-    return new GitOutputFilter(g.apart(op, t, filters), hidden, this.#workspace.root, this.#runner.outputChars, given);
+    return new GitOutputFilter(g.apart(op, t, filters, op === "commit"), hidden, this.#workspace.root, this.#runner.outputChars, given);
   }
   async #workFiles(g: GitRuns, op: string, hidden: HidesPath | null, t: number): Promise<GitWorkFiles> {
     return new GitWorkFiles(g.apart(op, t, await g.filtersOff(t), true), hidden ?? NOTHING_HIDDEN, this.#workspace.root, () => g.nested(null));
@@ -328,7 +330,7 @@ export class GitOperations {
     const args = await this.#args(req), t = this.timeout(req);
     const plan = Request.network(req) ? await this.#plan(req, args, t, hidden) : null;
     if (plan) given.push(...op === "clone" ? [args.at(-1)!] : op === "push" ? [plan.args.at(-1)!.split(":")[0]!.replace(/^refs\/[a-z]+\//, "")] : [], ...urls(plan.url));
-    const agrees: Agrees = async (acts, ff = null) => { if (agreed) sameAsAsked(agreed, await this.#whole(req, args, acts, ff)); };
+    const agrees: Agrees = async (acts, ff = null) => { if (agreed) sameAsAsked(agreed, await this.#whole(g, req, args, acts, ff)); };
     if (agreed && plan) sameAsAsked(agreed, plan);
     if (op === "pull") return this.#pull(plan!, hidden, t, closing);
     if (op === "clone") closing.clones(P.resolve(this.#workspace.root, args.at(-1)!), args.at(-1)!);
@@ -474,13 +476,16 @@ export class GitOperations {
       let r: ProcessResult;
       try { r = await ran([...NAMES_AS_LISTED, ...command, ...group]); }
       catch (e) {
-        if (!(e instanceof OutOfTime) || before === 0) throw e;
-        r = refusedWith(-1, "", { timedOut: true, durationMs: 0 }); // the groups before this one are done
+        if (before === 0 || !(e instanceof OperationException)) throw e;
+        // The groups before this one are done. In JHarness's own words, as when the settings changed since, nothing has to be left out.
+        if (e.constructor === OperationException) return suffixed(all, `${e.message}.\n${firstWere(before, done)}`, 1);
+        if (!(e instanceof OutOfTime)) throw e;
+        r = refusedWith(-1, "", { timedOut: true, durationMs: 0 });
       }
       // Its files were shown; why it failed can name another.
       if (hidden !== null && r.exitCode !== 0 && !P.isBlank(r.full)) r = await this.#filter(g, done === "staged" ? "add" : "restore", hidden, left(step, t0)).withoutHiddenNames(r);
       all = prefixed(r, all.full);
-      if (r.exitCode !== 0) return before === 0 || r.timedOut || killed(r) ? all : suffixed(all, `The first ${count(before, "file")} were ${done}.\n`);
+      if (r.exitCode !== 0) return before === 0 || r.timedOut || killed(r) ? all : suffixed(all, firstWere(before, done));
       before += group.length;
       closing.did(group.length);
     }
@@ -763,11 +768,12 @@ export class GitOperations {
     const op = Request.op(req), g = this.#runs(op);
     if (WRITES.includes(op)) await g.checkFolder(hidden);
     const ff = op === "switch" && Request.bool(req, "update") ? await this.#switcher(g, hidden).fastForward(a.at(-1)!) : null;
-    return this.#whole(req, a, await this.#acts(g, req, a, hidden, undo), ff);
+    return this.#whole(g, req, a, await this.#acts(g, req, a, hidden, undo), ff);
   }
-  async #whole(req: Fields, a: readonly string[], acts: Question, ff: FastForward | null): Promise<Question> {
+  /** @param g its look at git's folder says which repository the question is about */
+  async #whole(g: GitRuns, req: Fields, a: readonly string[], acts: Question, ff: FastForward | null): Promise<Question> {
     const text = await this.#question(req, a, ff, acts.text);
-    return { text, terms: `${text} ${acts.terms}${ff === null ? "" : ` ${ff.from} ${ff.to}`}` };
+    return { text, terms: `${text} ${acts.terms}${ff === null ? "" : ` ${ff.from} ${ff.to}`} ${g.where}` };
   }
   async #question(req: Fields, a: readonly string[], ff: FastForward | null, acts: string): Promise<string> {
     const op = Request.op(req);

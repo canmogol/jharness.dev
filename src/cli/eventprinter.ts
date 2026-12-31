@@ -121,8 +121,7 @@ export class EventPrinter {
     screen.follow(e);
     if (screen.plugins?.onEvent(e)) screen.statusLine?.request();
     if (this.#lookups.took(e)) return;
-    const own = agent === "main" ? "▸ " : `▸ ${this.tag(agent)} `;
-    const checks = type === "api.call" ? this.#lookups.ended(agent).map(l => tui.styler.dim(escape(own + l))) : [];
+    const line = this.#lookups.ended(e), checks = line && tui.styler.dim(escape(`▸ ${agent === "main" ? "" : this.tag(agent) + " "}${line}`));
     // Spec 128: a plugin's own steps stay out of the conversation; /plugins shows them.
     if (agent.startsWith("plugin-")) { this.#aside(checks); this.#plugin(e); return; }
     if (type === "extensions.reloaded") { for (const l of this.reloadedLines(b)) tui.line(l); return; }
@@ -162,7 +161,7 @@ export class EventPrinter {
     if (beside) tui.endOpenLine();
     // Step lines start on a line of their own.
     else if (tui.events !== "none") tui.lineOpen = false;
-    for (const l of checks) tui.ownLine(l);
+    if (checks !== null) tui.ownLine(checks);
     this.#print(e, sub ? this.tag(agent) + " " : "", flushed);
     if (tui.events === "all") tui.ownLine(this.#asLine(e));
   }
@@ -435,7 +434,7 @@ export class EventPrinter {
     this.#beside(e, l);
   }
   /** The lookups of an agent whose steps don't show: only /events all has them. */
-  #aside(checks: readonly string[]): void { if (this.tui.events === "all") for (const l of checks) this.tui.line(l); }
+  #aside(checks: string | null): void { if (checks !== null && this.tui.events === "all") this.tui.line(checks); }
   /** Lines from beside the conversation; with /events all, each event is one too. */
   #beside(e: Event, l: string | null): void {
     if (l !== null) this.tui.line(l);

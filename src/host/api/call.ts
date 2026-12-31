@@ -43,6 +43,8 @@ export class Call {
   readonly origin: Origin;
   /** Spec 165: the workspace folders that the call works in, for its api.call. */
   #folders = new Set<string>();
+  /** What its lookups say that they are for (spec 262), so that its api.call closes theirs and no other call's. */
+  lookup: string | null = null;
   /** Whether its run ended without it, so that its api.call comes in another step or turn. */
   #late = false;
 
@@ -52,6 +54,7 @@ export class Call {
   }
   readonly #unheard = (): Fields => { this.#late = true; return {}; };
 
+  get #about(): Fields { return this.lookup === null ? {} : { lookup: this.lookup }; }
   get late(): boolean { return this.#late; }
   get root(): string { return this.s.files.workspace.root; }
   get turn(): number { return this.origin.turn; }
@@ -100,7 +103,7 @@ export class Call {
     this.#folders = new Set();
     summary = shown(summary);
     const ended = async (status: Status, result: string | null, error: string | null, more: Fields = {}): Promise<void> => {
-      this.publish("api.call", { api, status, summary, ...this.#late && { late: true }, ...more });
+      this.publish("api.call", { api, status, summary, ...this.#late && { late: true }, ...this.#about, ...more });
       // These hooks only watch: one that fails changes nothing that was done, and none runs in the name of a run that is over.
       if (hooks) await this.asking(() => hooks.postTool(agent, api, kind, summary, status, result, error)).catch(() => {});
     };
@@ -143,7 +146,7 @@ export class Call {
   /** For failures before the gate: bad arguments, paths outside the workspace. */
   reject(e: unknown): Answer {
     const error = this.said(e);
-    this.publish("api.call", { api: this.api, status: "error", summary: this.api, error });
+    this.publish("api.call", { api: this.api, status: "error", summary: this.api, error, ...this.#about });
     return { error };
   }
   /**

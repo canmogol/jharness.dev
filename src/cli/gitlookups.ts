@@ -28,10 +28,11 @@ export class GitLookups {
     mine.set(what, { what, checks: checks + 1, ms: ms + asCount(b["durationMs"]), failed: failed + (programFailed(b) ? 1 : 0) });
     return true;
   }
-  /** The lines for what was counted, once the agent's call has ended. */
-  ended(agent: string): string[] {
-    const mine = this.#open.get(agent);
-    this.#open.delete(agent);
-    return [...mine?.values() ?? []].map(lookupsLine);
+  /** The line for what was counted, with the api.call that ends the call; null when that is another one, or there were none. */
+  ended({ type, agent, body: b }: Event): string | null {
+    const mine = this.#open.get(agent), l = type === "api.call" ? mine?.get(asText(b["lookup"])) : undefined;
+    if (l === undefined) return null;
+    mine!.delete(l.what);
+    return lookupsLine(l);
   }
 }

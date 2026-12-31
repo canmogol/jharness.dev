@@ -70,6 +70,7 @@ export async function git(c: Call, request: string | null): Promise<Answer> {
   const { files, git, checkpoints = null } = c.s, undo = checkpoints && new GitUndo(c, checkpoints), hidden = (p: string): boolean => files.hidden(p);
   if (!git) throw new ApiError("git is not installed");
   const a = await c.args(request), kind = Git.kind(a), op = asText(a["op"]);
+  c.lookup = "git " + op;
   // The new folder must pass the file policy like any write (spec 017), as the agent wrote it too: the target has its links resolved, and a .jharness that is a
   // link is off limits by its name.
   if (op === "clone") {
