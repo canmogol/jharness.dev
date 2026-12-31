@@ -2,6 +2,10 @@
 
 <!-- last-commit: 62bc134b07dca0165ac8af2f6b451073c9728219 -->
 
+## 2026-12-31 · Replies of Mistral's models
+
+- Fix: when a Mistral model thinks before it answers, the first piece of its reply is no longer lost, such as the ``` before a code block or an answer's first word. 0.0.7 has the fault too.
+
 ## 2026-12-31 · The browser view and the example rules
 
 - Fix: in the browser view the menu, the plugins pane and the message box no longer move by a fraction of a pixel with each line that comes in. It showed in Chrome and Safari. 0.0.7 has the fault too.
