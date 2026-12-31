@@ -10,6 +10,13 @@ import { ThinkSplitter } from "./thinksplitter.ts";
 /** Fields of a chunk that carry thinking: llama.cpp, LM Studio and vLLM use the first; Ollama and others the second. */
 const REASONING_FIELDS = ["reasoning_content", "reasoning"];
 
+/** What a field of a list's parts of one type says, all of it; "" for anything that isn't a list. */
+const ofParts = (parts: unknown, type: string, says: (part: unknown) => string): string =>
+  Array.isArray(parts) ? parts.map(p => at(p, "type") === type ? says(p) : "").join("") : "";
+const textOf = (parts: unknown): string => ofParts(parts, "text", p => str(at(p, "text")));
+/** The thinking in a list of parts, each of which has it as a list of text parts or as a text. */
+const thinkingOf = (parts: unknown): string => ofParts(parts, "thinking", p => { const t = at(p, "thinking"); return str(t) || textOf(t); });
+
 /** Streaming Chat Completions: Ollama, llama.cpp, vLLM and other OpenAI-compatible servers (D-013, D-035). */
 export class OpenAiCompatibleProvider extends HttpProvider {
   readonly endpoint = this.profile.baseUrl + "/chat/completions";
@@ -43,7 +50,13 @@ export class OpenAiCompatibleProvider extends HttpProvider {
         const t = str(at(choice, "delta", field));
         if (t !== "") think(t);
       }
-      split.feed(asText(at(choice, "delta", "content")));
+      const content = at(choice, "delta", "content");
+      // Mistral sends lists while a model thinks; the last of them also has the first piece of the reply.
+      if (Array.isArray(content)) {
+        const t = thinkingOf(content);
+        if (t !== "") think(t);
+        split.feed(textOf(content));
+      } else split.feed(asText(content));
       if (why !== undefined && why !== null) stop = asText(why);
       usage = at(j, "usage") ?? usage;
       return true;

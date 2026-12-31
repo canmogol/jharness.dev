@@ -61,6 +61,16 @@ describe("a server that sends a lot", () => {
     const { longest, took } = await longestWait(() => p.parse(bytes(...event.match(/[^]{1,65536}/g)!), () => {}, () => {}, REQ));
     expect(longest).toBeLessThan(fair(took));
   });
+  test("nor does a list of a great many parts hold it", async () => {
+    const p = new Kit().provider(OPENAI, "http://127.0.0.1:1"), n = 140_000, part = '{"type":"text","text":"a"}',
+      event = `data: {"choices":[{"delta":{"content":[${(part + ",").repeat(n)}${part}]}}]}\n\ndata: [DONE]\n\n`;
+    let deltas = 0, thoughts = 0, text = "";
+    const { longest, took } = await longestWait(async () => { ({ text } = await p.parse(bytes(...event.match(/[^]{1,65536}/g)!), () => { deltas++; }, () => { thoughts++; }, REQ)); });
+    expect(text).toBe("a".repeat(n + 1));
+    expect(deltas, "one for the list, not one for each part").toBe(1);
+    expect(thoughts, "none for a list without thinking").toBe(0);
+    expect(longest).toBeLessThan(fair(took));
+  });
 });
 
 describe("ThinkSplitterTest", () => {
