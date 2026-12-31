@@ -16,26 +16,40 @@ import { asBool, asText, at, items } from "../net/jsonfields.ts";
 import { updateLines } from "../process/tooldefinitions.ts";
 import { Lines, type Output } from "./output.ts";
 import * as Safe from "./terminalsafe.ts";
+import type { TimeLimit } from "./timelimit.ts";
 import { dollars, millionths, Tally } from "./usage.ts";
 
 export const OUTPUTS = ["text", "json", "stream-json"] as const;
 export type Format = typeof OUTPUTS[number];
-/** max_cost: --max-cost ended the run (spec 214). */
-type Outcome = Omit<TurnResult, "stopReason"> & { readonly stopReason: TurnResult["stopReason"] | "max_cost" };
+/** max_cost: --max-cost ended the run (spec 214); max_time: --max-time did (spec 223). */
+type Outcome = Omit<TurnResult, "stopReason"> & { readonly stopReason: TurnResult["stopReason"] | "max_cost" | "max_time" };
 
 /** The result object of --output json and stream-json (spec 047, D-082), gathered from the session's events. */
 export class HeadlessResult {
   readonly #started = performance.now();
   readonly #usage = new Tally();
+  /** Spec 223: each agent's request under way, and whether its answer has begun to come. */
+  readonly #open = new Map<string, boolean>();
+  #brokenOff = 0;
   readonly #files = new Set<string>();
   /** Whether git may have changed files that `#files` doesn't hold. */
   #gitFiles = false;
   readonly #denied: Fields[] = [];
   readonly #subagents = new Set<string>();
-  constructor(private readonly session: string) {}
+  constructor(private readonly session: string | null) {}
   readonly onEvent = ({ type, agent, body: b }: Event): void => {
     switch (type) {
-      case "model.completed": this.#usage.add(b); break;
+      case "model.request": this.#open.set(agent, false); break;
+      case "model.response": if (b["status"] === 200 && this.#open.has(agent)) this.#open.set(agent, true); break;
+      case "model.completed":
+        this.#open.delete(agent);
+        this.#usage.add(b);
+        break;
+      // What the server refused, or never got, isn't billed; an answer that had begun is.
+      case "model.retry": case "model.error":
+        if (this.#open.has(agent) && (this.#open.get(agent) || b["message"] === "interrupted")) this.#brokenOff++;
+        this.#open.delete(agent);
+        break;
       case "file.changed": this.#files.add(asText(b["path"])); break;
       case "api.call": case "sandbox.run_completed": {
         const g = b["git"];
@@ -51,16 +65,24 @@ export class HeadlessResult {
       case "subagent.started": this.#subagents.add(agent); break;
     }
   };
+  /** The usage, and how many requests gave no whole answer. One still under way is broken off by the end that follows. */
+  #used(): Fields {
+    const unfinished = this.#brokenOff + this.#open.size;
+    return { ...this.#usage.json(), ...unfinished > 0 && { unfinishedRequests: unfinished } };
+  }
   result({ stopReason, steps, error, notice, after = "" }: Outcome, reply: string, exitCode: number): Fields {
     return { type: "result", session: this.session, stopReason, reply, steps, ...error !== null && { error }, exitCode,
-      durationMs: Math.floor(performance.now() - this.#started), usage: this.#usage.json(), filesChanged: [...this.#files],
-        ...this.#gitFiles && { gitMayHaveChangedFiles: true }, ...stopReason === "interrupted" && notice !== undefined
+      durationMs: Math.floor(performance.now() - this.#started), usage: this.#used(), filesChanged: [...this.#files],
+        ...this.#gitFiles && { gitMayHaveChangedFiles: true }, ...stopReason !== "error" && notice !== undefined
           && { notice: after === "" ? notice : `${notice} ${after}` }, denied: this.#denied,
         subagents: [...this.#subagents] };
   }
 }
 /** With --output json or stream-json, a failure before the session opens gives a result object too. */
 export const startFailed = (error: string, session: string | null = null): Fields => ({ type: "result", session, stopReason: "error", error, exitCode: 2 });
+/** The result of a run whose time was up before its session was open: no request was sent. */
+export const notOpened = (error: string, exitCode: number): Fields =>
+  new HeadlessResult(null).result({ reply: "", stopReason: "max_time", steps: 0, error }, "", exitCode);
 /** 0 when the turn finished; 1 when it failed or stopped early, such as at agent.maxSteps (spec 047). */
 export const exitCode = (r: Pick<Outcome, "stopReason">): number => r.stopReason === "done" ? 0 : 1;
 export const jsonLine = (v: unknown): string => Safe.escapeJson(write(v)) + "\n";
@@ -70,6 +92,7 @@ export interface Run {
   readonly format: Format;
   readonly debug: boolean;
   readonly maxCost: number | null;
+  readonly time: TimeLimit | null;
   readonly out: Output;
   readonly err: Output;
   /** The events since the session began, which come first in stream-json. */
@@ -78,7 +101,7 @@ export interface Run {
   readonly ended: () => number;
 }
 /** Runs the prompt in an open session; gives the exit code. */
-export async function headless(s: Session, { prompt, format, debug, maxCost, out, err, before, ended }: Run): Promise<number> {
+export async function headless(s: Session, { prompt, format, debug, maxCost, time, out, err, before, ended }: Run): Promise<number> {
   const text = format === "text", say = (line: string): void => err.write(`jharness: ${Safe.text(line)}\n`), result = new HeadlessResult(s.id);
   for (const l of updateLines(s.toolUpdates)) say(l);
   for (const n of s.takeStartNotices()) say(Safe.escape(n));
@@ -93,7 +116,7 @@ export async function headless(s: Session, { prompt, format, debug, maxCost, out
     return ended() || 2;
   }
   // The replies of one run come after each other, each on lines of its own.
-  let open = false, over = false;
+  let open = false, over = false, settled = false;
   const show = (t: string): void => { if (t !== "") { out.write(t); open = !t.endsWith("\n"); } };
   s.bus.subscribe(e => {
     result.onEvent(e);
@@ -103,10 +126,19 @@ export async function headless(s: Session, { prompt, format, debug, maxCost, out
     // Spec 171 (D-207): each retry in words.
     if (text && !debug && e.type === "model.retry" && e.agent === "main") say(Safe.escape(retryLine(e.body)));
     if (text && !debug && e.type === "context.let_go" && e.agent === "main") say(letGoLine(e.body));
-    if (format === "stream-json") lines.add(exact(e));
+    // The session's close still says things, which its log has; here the result is the last line.
+    if (format === "stream-json" && !settled) lines.add(exact(e));
     if (debug && !e.type.endsWith("delta")) log.add(exact(e));
   });
-  const cost = maxCost === null ? null : watchCost(s, maxCost), onDelta: OnDelta = d => {
+  /** Spec 223: the time was up before anything else ended the run; `waited`, that background subagents were still at work, or their replies not read yet. */
+  let timeUp = false, waited = false;
+  time?.onUp(() => {
+    if (settled || ended() !== 0) return;
+    timeUp = true;
+    waited = s.subagents !== null && (s.subagents.running().length > 0 || s.subagents.deliveryPending);
+    s.bus.publish({ agent: "main", turn: 0 }, "time.limit_reached", time.fields);
+  });
+  const cost = maxCost === null ? null : watchCost(s, maxCost, () => timeUp), onDelta: OnDelta = d => {
     if (!text || d === "") return;
     if (over && open) show("\n");
     over = false;
@@ -115,7 +147,7 @@ export async function headless(s: Session, { prompt, format, debug, maxCost, out
   let printed: string | null = null, r: Outcome;
   try {
     const x = await expanded(s, prompt);
-    if (x.print === null) r = await deliver(s, await s.turn(x.prompt ?? "", onDelta), onDelta, say, () => cost?.stopped() != null);
+    if (x.print === null) r = await deliver(s, await s.turn(x.prompt ?? "", onDelta), onDelta, say, () => cost?.stopped() != null, () => timeUp);
     else {
       printed = x.print;
       if (text) out.write(Safe.text(printed) + "\n");
@@ -123,19 +155,23 @@ export async function headless(s: Session, { prompt, format, debug, maxCost, out
     }
   } catch (e) {
     // A signal also ends the loading of the commands, or the one that runs, before there is a turn.
-    if (ended() !== 0 && (e instanceof Interrupted || e instanceof CommandFailed)) r = { reply: "", stopReason: "interrupted", steps: 0, error: null, notice: NOT_ASKED, after: KEPT };
+    if ((ended() !== 0 || timeUp) && (e instanceof Interrupted || e instanceof CommandFailed)) r = { reply: "", stopReason: "interrupted", steps: 0, error: null, notice: NOT_ASKED, after: KEPT };
     else if (e instanceof CommandFailed) r = { reply: "", stopReason: "error", steps: 0, error: e.message };
     else throw e;
   }
-  const stopped = cost?.stopped() ?? null;
-  if (stopped !== null) r = { reply: r.reply, stopReason: "max_cost", steps: r.steps, error: stopped };
+  // So that the result has what the subagents still did, and spent.
+  if (timeUp) await s.stopWork();
+  const stopped = cost?.stopped() ?? null, cut = r.stopReason === "interrupted";
+  if (stopped !== null) r = { reply: r.reply, stopReason: "max_cost", steps: r.steps, error: stopped, ...cut && { notice: r.notice ?? "", after: r.after ?? "" } };
+  else if (timeUp && (cut || r.stopReason === "done" && waited)) r = { ...r, stopReason: "max_time", error: time!.error };
   const code = ended() || exitCode(r);
+  settled = true;
   if (text) out.write("\n"); else lines.add(result.result(r, printed ?? r.reply, code));
   await Promise.all([lines.done(), log.done()]);
   if (r.stopReason === "error") say(r.notice === undefined ? r.error ?? "null" : forPrint(r.notice));
   else if (text && r.stopReason !== "done") {
     say(`stopped: ${r.stopReason}${r.error === null ? "" : ` (${r.error})`}`);
-    if (r.stopReason === "interrupted" && r.after) say(Safe.escape(r.after));
+    if (r.after) say(Safe.escape(r.after));
   }
   return code;
 }
@@ -171,11 +207,13 @@ async function expanded(s: Session, prompt: string): Promise<Expansion> {
  * After the prompt's turn (spec 054): while background subagents run, each reply that comes back starts another turn, up to agent.autoTurns. The result is the
  * last turn's, with every turn's steps.
  */
-async function deliver(s: Session, first: TurnResult, onDelta: OnDelta, say: (line: string) => void, spent: () => boolean): Promise<TurnResult> {
+async function deliver(s: Session, first: TurnResult, onDelta: OnDelta, say: (line: string) => void, spent: () => boolean,
+  late: () => boolean): Promise<TurnResult> {
   const { subagents, settings: { agent: { autoTurns } } } = s;
   let r = first, { steps } = first;
   if (subagents === null) return r;
   for (let n = 0; n < autoTurns && r.stopReason === "done" && !spent() && await subagents.awaitFinished(); n++) {
+    if (late()) break;
     const next = await s.deliveryTurn(onDelta);
     if (next === null) break;
     r = { ...next, steps: steps += next.steps };
@@ -186,16 +224,16 @@ async function deliver(s: Session, first: TurnResult, onDelta: OnDelta, say: (li
 }
 /**
  * Spec 214 (D-252): adds up every agent's costUsd. Once it reaches the limit, or a request comes back without a price, no agent sends another request; those
- * already sent still finish and count. Says why the run was stopped, or null.
+ * already sent still finish and count. Says why the run was stopped, or null; once the run is `over` for another reason, nothing is stopped any more.
  */
-function watchCost(s: Session, limit: number): { stopped(): string | null } {
+function watchCost(s: Session, limit: number, over: () => boolean): { stopped(): string | null } {
   let spent = 0, stopped: string | null = null;
   s.gateRequests(() => stopped !== null);
   s.bus.subscribe(({ type, agent, body }) => {
     if (type !== "model.completed") return;
     const priced = "costUsd" in body;
     if (typeof body["costUsd"] === "number") spent += body["costUsd"];
-    if (stopped !== null || priced && spent < limit) return;
+    if (stopped !== null || over() || priced && spent < limit) return;
     stopped = priced ? `spent ${dollars(spent)} of --max-cost ${dollars(limit)}` : `a request from ${agent} had no price, so --max-cost can't count it`;
     s.bus.publish({ agent: "main", turn: 0 }, "cost.limit_reached", { limitUsd: limit, costUsd: millionths(spent), reason: priced ? "limit" : "unpriced",
       from: agent });

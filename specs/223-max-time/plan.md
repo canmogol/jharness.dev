@@ -31,6 +31,7 @@ From SIGTERM, which ends a run the same way, to the program's end; built program
 - A git that doesn't answer when it is asked to end gets 2 s. **Margin: 3 s**, which holds that, and is over ten times the slowest above.
 - A quarter for short limits: at `--max-time 1` the run stops after 0.75 s, and 0.25 s are left.
 - The program's clock starts 3 ms after its process.
+- **64 MB for a file:** in the kept sessions of three live runs (six packs) the largest file has 0.7 MB, a session's log, and a whole pack 3.3 MB; the largest file of the 25 tasks has 0.16 MB.
 
 ## Design
 
@@ -44,7 +45,7 @@ From SIGTERM, which ends a run the same way, to the program's end; built program
 | The event's contract, level and log line | `src/events/eventtypes.ts`, `eventlevel.ts`, `contracts/events/events.schema.json`, `src/cli/logformat.ts` |
 | The evals | `scripts/eval.py`, `scripts/live-eval.py`, `.github/workflows/live-eval.yml` (`--summary`) |
 
-- **Unfinished** is read from the events of one agent, which has one request at a time: `model.request` opens it; `model.completed` and `model.retry` close it; `model.error` closes it and counts it when it was interrupted or an answer had begun to come (status 200). What is open when the result is written counts too.
+- **Unfinished** is read from the events of one agent, which has one request at a time: `model.request` opens it; `model.completed` closes it; `model.retry` and `model.error` close it too, and count it when an answer had begun to come (`model.response` with status 200) or it was interrupted. What is open when the result is written counts too.
 - **Which came first**, cost or time, is what the first of the two found: each looks whether the other has stopped the run.
 
 ## What could go wrong

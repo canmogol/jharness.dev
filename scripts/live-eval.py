@@ -11,8 +11,10 @@
       The keyed phase: scripts/eval.py --sessions once per model, each with --max-cost min($5, or $8 for Opus; what
       the ledgers leave) and its share of the time. A model left less than its reserve and one task's minimum is left
       out, and the run then exits 4: it has no verdict on that model. Only jharness runs. Writes OUT/spend/MODEL.jsonl
-      as tasks run, then searches OUT/work for the key in any common encoding; if found, removes OUT/work (the ledgers
-      stay) and exits 3. Otherwise packs each model's sessions into OUT/sessions/MODEL.tar.gz.
+      as tasks run, then reads all that the runs left once: searches it for the key in any common encoding, and packs
+      what it searched. If the key is found, removes it all (the ledgers stay) and exits 3; otherwise each model's
+      sessions are in OUT/sessions/MODEL.tar.gz. What can't be searched, such as a named pipe, isn't packed, and
+      --summary FILE says so.
   live-eval.py checks SESSIONS --out DIR
       The check phase, in a job without the key: unpacks each MODEL.tar.gz and runs scripts/eval.py --check on it. Exits
       2 if one of them left no results.
@@ -21,7 +23,8 @@
       Markdown, and exit 1 on a regression (D-252): a score at least 2 tasks below the median of the last 3 runs on the
       tasks all four ran, or a task that passed in 3 runs and then in neither of the last two. Exit 1 too without a
       verdict on every model: no readable results file, no HISTORY folder, or fewer than two thirds of the run's tasks
-      passed or failed, or could be compared. Earlier runs that ran fewer than two thirds of this run's tasks are left
+      passed or failed, or could be compared. And exit 1 for a damaged file in HISTORY, one that `sanitize` would drop,
+      by name; the comparison goes on without it. Earlier runs that ran fewer than two thirds of this run's tasks are left
       out of the comparison. Tasks that passed when they last ran and didn't this time are named.
   live-eval.py sanitize IN OUT
       Rewrites a results file with only the fields and types the comparison reads, for the eval-results branch; a
@@ -38,19 +41,21 @@
   live-eval.py record-results RESULTS STORE --run ID --month M --stamp S --models M1,M2
       Copies RESULTS/MODEL.json of each of the run's models, sanitized, into STORE/results/M; nothing else is read.
   live-eval.py scan NAME PATH...
-      Exits 1 if a file under PATH holds the value of the environment variable NAME, raw or encoded; names the files,
-      never the value.
+      Exits 1 if a file under PATH, its name or a link holds the value of the environment variable NAME, raw or
+      encoded, or if something can't be searched; names the files, never the value.
 """
 import argparse
 import base64
 import datetime
 import glob
 import importlib.util
+import io
 import json
 import math
 import os
 import re
 import shutil
+import stat
 import statistics
 import subprocess
 import sys
@@ -91,18 +96,16 @@ def min_run(home, model):
 
 
 def load_results(history):
-    """Every live results file under history, oldest first."""
-    out = []
+    """The results files under history, oldest first, and those that are damaged, as (path, why). Every file there was
+    checked when it was written: one that doesn't pass now would silently be a run fewer to compare with."""
+    out, damaged = [], []
     for path in sorted(glob.glob(os.path.join(history, "**", "*.json"), recursive=True)):
-        try:
-            with open(path, encoding="utf-8") as f:
-                doc = json.load(f)
-        except (OSError, json.JSONDecodeError):
-            continue
-        if isinstance(doc, dict) and doc.get("mode") == "live" and isinstance(doc.get("summary"), dict):
-            doc["_path"] = path
+        doc, why = read_clean(path)
+        if doc is None:
+            damaged.append((os.path.relpath(path, history), why))
+        else:
             out.append(doc)
-    return sorted(out, key=lambda d: str(d.get("date", "")))
+    return sorted(out, key=lambda d: d["date"]), damaged
 
 
 def this_month():
@@ -167,13 +170,58 @@ def reserve(args):
     return 0
 
 
-def files_under(paths):
-    for p in paths:
-        if os.path.isfile(p):
-            yield p
-        for dirpath, _, names in os.walk(p):
-            for n in names:
-                yield os.path.join(dirpath, n)
+# Far above what a run leaves: the largest file of all kept runs has 0.7 MB (a session's log).
+MAX_FILE = 64 * 1024 * 1024
+KINDS = ((stat.S_ISFIFO, "a named pipe"), (stat.S_ISSOCK, "a socket"), (stat.S_ISCHR, "a device"), (stat.S_ISBLK, "a device"))
+
+
+def open_up(path, st):
+    """Gives us, its owner, the right to read a file or to list a folder, which the agent may have taken."""
+    want = 0o500 if stat.S_ISDIR(st.st_mode) else 0o400
+    if st.st_mode & want != want:
+        # It is no link. Where the system can, it is held to that.
+        os.chmod(path, stat.S_IMODE(st.st_mode) | want, follow_symlinks=os.chmod not in os.supports_follow_symlinks)
+
+
+def read_entry(path, st):
+    """What there is to search and pack at path: a file's bytes, a link's target, b"" for a folder. Raises ValueError
+    with the reason for what has none, and OSError."""
+    if stat.S_ISLNK(st.st_mode):
+        return os.fsencode(os.readlink(path))
+    for of_kind, kind in KINDS:
+        if of_kind(st.st_mode):
+            raise ValueError(kind)
+    open_up(path, st)
+    if stat.S_ISDIR(st.st_mode):
+        return b""
+    # Neither a link nor a pipe that came in its place: opening one of these fails, or doesn't wait.
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise ValueError("no plain file")
+        data = f.read(MAX_FILE + 1) if os.fstat(f.fileno()).st_size <= MAX_FILE else None
+    if data is None or len(data) > MAX_FILE:
+        raise ValueError("larger than %d MB" % (MAX_FILE >> 20))
+    return data
+
+
+def entries(root):
+    """Everything at and under root, no link followed, as (path relative to root, its stat, what read_entry gives, None),
+    or (path, None, None, why) for what can't be read."""
+    todo = [""]
+    while todo:
+        rel = todo.pop()
+        path = os.path.join(root, rel) if rel else root
+        try:
+            st = os.lstat(path)
+            data = read_entry(path, st)
+            if stat.S_ISDIR(st.st_mode):
+                todo += [os.path.join(rel, n) for n in sorted(os.listdir(path), reverse=True)]
+        except ValueError as e:
+            yield rel, None, None, str(e)
+        except OSError as e:
+            yield rel, None, None, "can't be read: %s" % e.strerror
+        else:
+            yield rel, st, data, None
 
 
 def needles(value):
@@ -197,25 +245,109 @@ def needles(value):
 WHITE = re.compile(rb"\s+|\\[nrt]")
 
 
-def scan(name, paths):
-    """The files under paths that hold the value of the environment variable name, in any of needles()' forms, also
-    split across lines (whitespace and escaped newlines between its characters are ignored)."""
+def forms_of(name):
+    """needles() of the environment variable name's value; none for a short or missing one, which can't be told from
+    ordinary text."""
     value = os.environ.get(name, "")
-    if len(value) < 8:
-        # Nothing worth searching for; a short or missing value can't be told from ordinary text.
-        return []
-    forms = needles(value)
-    found = []
-    for path in files_under(paths):
-        try:
-            with open(path, "rb") as f:
-                data = f.read()
-        except OSError:
-            continue
-        flat = WHITE.sub(b"", data)
-        if any(n in data or n in flat for n in forms):
-            found.append(path)
-    return found
+    return needles(value) if len(value) >= 8 else set()
+
+
+def holds(data, forms):
+    """Whether data has one of forms, also split across lines (whitespace and escaped newlines between its characters
+    are ignored)."""
+    if not forms:
+        return False
+    flat = WHITE.sub(b"", data)
+    return any(n in data or n in flat for n in forms)
+
+
+def scan(name, paths):
+    """(what under paths holds the value of the environment variable name, in its text or its name; what couldn't be
+    searched, as (path, why))."""
+    forms = forms_of(name)
+    found, left = [], []
+    for root in paths:
+        for rel, _, data, why in entries(root):
+            path = os.path.join(root, rel) if rel else root
+            if why:
+                left.append((path, why))
+            if holds(os.fsencode(rel), forms) or data and holds(data, forms):
+                found.append(path)
+    return found, left
+
+
+def shown(path, forms):
+    """A path that an agent made, for a log and a summary: on one line in plain characters, cut, and without a name that
+    holds the key."""
+    while path and holds(os.fsencode(path), forms):
+        path = os.path.dirname(path)
+    text = json.dumps(path).replace("`", "'")
+    return text if len(text) <= 200 else text[:200] + "..."
+
+
+def pack(work, model, forms, to):
+    """Searches what model's run left in work and packs what it searched, the same bytes, into the archive `to`. Returns
+    (the paths that hold one of forms, those left out as (path, why)); both relative to the model's folder."""
+    found, left = [], []
+    with tarfile.open(to, "w:gz") as tar:
+        for rel, st, data, why in entries(os.path.join(work, model)):
+            if holds(os.fsencode(rel), forms) or data and holds(data, forms):
+                found.append(rel)
+            if why:
+                left.append((rel, why))
+                continue
+            info = tarfile.TarInfo(os.path.join(model, rel) if rel else model)
+            info.mode, info.mtime = stat.S_IMODE(st.st_mode), int(st.st_mtime)
+            if stat.S_ISDIR(st.st_mode):
+                info.type = tarfile.DIRTYPE
+            elif stat.S_ISLNK(st.st_mode):
+                info.type, info.linkname = tarfile.SYMTYPE, os.fsdecode(data)
+            else:
+                info.size = len(data)
+            tar.addfile(info, io.BytesIO(data) if info.size else None)
+    return found, left
+
+
+def say_left_out(model, left, forms, summary):
+    """Tells what of a model's run the checks don't get."""
+    names = ["`%s` (%s)" % (shown(p, forms), why) for p, why in left[:10]] + (["and %d more" % (len(left) - 10)] if len(left) > 10 else [])
+    text = "%d thing(s) that the agent left couldn't be searched for the key, so the checks don't get them: %s" % (len(left), ", ".join(names))
+    print("::warning title=live eval (%s)::%s" % (model, text), flush=True)
+    if summary:
+        with open(summary, "a", encoding="utf-8") as f:
+            f.write("## Live eval: %s\n\n%s.\n" % (model, text))
+
+
+def pack_all(args, models):
+    """Every model's sessions, searched and packed; none leaves its place before all were searched. The exit code."""
+    work, packs, forms, code, ready = os.path.join(args.out, "work"), os.path.join(args.out, "packs"), forms_of(KEY), 0, []
+    os.makedirs(packs, exist_ok=True)
+    try:
+        for model in models:
+            if not os.path.isdir(os.path.join(work, model)):
+                continue
+            to = os.path.join(packs, model + ".tar.gz")
+            try:
+                found, left = pack(work, model, forms, to)
+            except Exception as e:  # noqa: BLE001 - whatever the agent left or the disk lacks may cost this model's run only
+                print("::error title=live eval, no verdict (%s)::its sessions can't be packed (%s)" % (model, type(e).__name__), flush=True)
+                code = 2
+                continue
+            for p in found:
+                print("::error title=live eval::%s of %s holds the value of %s; the sessions are removed, the spend is kept" % (
+                    shown(p, forms), model, KEY), flush=True)
+                code = 3
+            if code == 3:
+                return 3
+            if left:
+                say_left_out(model, left, forms, args.summary)
+            ready.append(to)
+        for to in ready:
+            os.replace(to, os.path.join(args.out, "sessions", os.path.basename(to)))
+        return code
+    finally:
+        evalpy.remove(packs)
+        evalpy.remove(work)
 
 
 def run(args):
@@ -253,20 +385,8 @@ def run(args):
             code = 2
         # What the ledger counts, which a task can't change: timeouts and lost tasks count at their full limit.
         left -= evalpy.ledger_total(evalpy.ledger_read(ledger))
-    leaked = scan(KEY, [os.path.join(args.out, "work")])
-    if leaked:
-        for p in leaked:
-            print("::error title=live eval::%s holds the value of %s; the sessions are removed, the spend is kept" % (
-                os.path.relpath(p, args.out), KEY))
-        shutil.rmtree(os.path.join(args.out, "work"), ignore_errors=True)
-        return 3
-    for model in models:
-        work = os.path.join(args.out, "work", model)
-        if os.path.isdir(work):
-            with tarfile.open(os.path.join(args.out, "sessions", model + ".tar.gz"), "w:gz") as tar:
-                tar.add(work, arcname=model)
-    shutil.rmtree(os.path.join(args.out, "work"), ignore_errors=True)
-    return code
+    packed = pack_all(args, models)
+    return 3 if packed == 3 else code or packed
 
 
 def time_now():
@@ -293,10 +413,10 @@ def checks(args):
             r = subprocess.run(cmd, check=False)
             if r.returncode not in (0, 1) or not os.path.isfile(out):
                 why = "its checks ended with exit %d and %s results" % (r.returncode, "with" if os.path.isfile(out) else "no")
-        except (tarfile.TarError, OSError) as e:
+        except Exception as e:  # noqa: BLE001 - whatever is in a pack, the other models get their results
             why = "its sessions can't be unpacked (%s)" % type(e).__name__
         finally:
-            shutil.rmtree(tmp, ignore_errors=True)
+            evalpy.remove(tmp)
         if why:
             print("::error title=live eval, no verdict (%s)::%s" % (model, why), flush=True)
             code = 2
@@ -671,10 +791,10 @@ def report(current, history):
 
 def compare(args):
     """Every model of the run gets a section and, for exit 0, a verdict; one without results fails like any other."""
-    history = load_results(args.history) if os.path.isdir(args.history) else None
+    history, damaged = load_results(args.history) if os.path.isdir(args.history) else (None, [])
     models = model_list(args.models)
     text = []
-    failed = not models
+    failed = not models or bool(damaged)
     for model in models:
         path = os.path.join(args.results, model + ".json")
         cur = None
@@ -699,6 +819,11 @@ def compare(args):
         for kind, what in found:
             print("::error title=live eval, %s (%s)::%s" % (kind, cur.get("model"), what))
             failed = True
+    if damaged:
+        for path, why in damaged:
+            print("::error title=live eval::the earlier results file %s is damaged, so the run isn't compared with it: %s" % (path, why))
+        text.append("## Live eval: damaged earlier results\n\nThis run isn't compared with these files. Mend or remove them on the `eval-results` "
+                    "branch:\n\n%s\n" % "\n".join("- `%s`: %s" % d for d in damaged))
     out = "\n".join(text) if text else "## Live eval\n\nNo results.\n"
     if args.summary:
         with open(args.summary, "a", encoding="utf-8") as f:
@@ -732,6 +857,7 @@ def main(argv=None):
     p.add_argument("--time-budget", type=int)
     p.add_argument("--timeout", type=int, default=300)
     p.add_argument("--tasks-dir", default="")
+    p.add_argument("--summary")
     p = sub.add_parser("checks")
     p.add_argument("sessions")
     p.add_argument("--out", required=True)
@@ -794,10 +920,12 @@ def main(argv=None):
         return run(args)
     if args.cmd == "compare":
         return compare(args)
-    found = scan(args.name, args.paths)
+    found, left = scan(args.name, args.paths)
     for p in found:
-        print("live-eval: %s holds the value of %s" % (p, args.name))
-    return 1 if found else 0
+        print("live-eval: %s holds the value of %s" % (shown(p, forms_of(args.name)), args.name))
+    for p, why in left:
+        print("live-eval: %s couldn't be searched (%s)" % (shown(p, forms_of(args.name)), why))
+    return 1 if found or left else 0
 
 
 if __name__ == "__main__":

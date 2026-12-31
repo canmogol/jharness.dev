@@ -1,7 +1,7 @@
 Usage: jharness [-hV] [--debug] [--log-model-bodies] [--no-plugins] [--offline]
                 [--fork[=ID]] [--resume[=ID]] [--agent=NAME] [--cwd=DIR]
-                [--max-cost=USD] [--mode=MODE] [--model=NAME] [--output=FORMAT]
-                [-p=PROMPT] [COMMAND]
+                [--max-cost=USD] [--max-time=TIME] [--mode=MODE] [--model=NAME]
+                [--output=FORMAT] [-p=PROMPT] [COMMAND]
 
 A terminal coding agent whose model acts by writing JavaScript in a sandbox.
 
@@ -22,6 +22,9 @@ Options:
       --max-cost=USD       With -p: stop the run once its model requests,
                              subagents' too, cost this many US dollars; the
                              profile needs a price.
+      --max-time=TIME      With -p: end the run within this many seconds, or
+                             a number with s, m or h (90s, 10m, 1.5h). It stops
+                             shortly before, and says what it did and cost.
       --mode=MODE          Permission mode for this session: ask, accept-edits,
                              plan or auto (default: from settings). With -p,
                              anything left to ask is denied.

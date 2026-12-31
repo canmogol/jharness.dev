@@ -7,7 +7,8 @@ two phases that a live CI run keeps apart, so that code the model wrote never ru
   sessions  For each task: copy repo/ to a fresh workspace and commit it with git; make a fresh home (a live run
             copies settings.json, network.rules and secrets from --home, default your home; the task's settings are
             merged in; a trusted task's folder is marked trusted); run `jharness -p PROMPT --output json` there, with
-            --max-cost when the run has a cap. Only jharness runs here: no check, no task code. Each task's start and
+            the task's timeout as --max-time, and --max-cost when the run has a cap. jharness ends by itself in time and
+            says what it spent; it is killed only when it doesn't. Only jharness runs here: no check, no task code. Each task's start and
             spend go to the spend ledger as they happen. What is kept is the workspace, the session logs and
             jharness's result object; the home, with its settings and keys, is removed.
   checks    For each task: the check on a fresh copy of the untouched repo must fail (else the task is broken), then
@@ -65,6 +66,9 @@ MIN_TASK = 0.25
 NORMAL_TASK = 1.0
 # Seconds kept for a task's setup and its checks on top of its timeout, when deciding whether it can still start.
 TASK_MARGIN = 60
+# Seconds after its --max-time when a jharness that is still there is killed. It ends itself 12 seconds after its stop at
+# the latest, which comes up to 3 seconds before the limit.
+KILL_AFTER = 30
 
 
 class Broken(Exception):
@@ -91,6 +95,13 @@ def load(task_id, tasks=None):
 def task_ids(tasks=None):
     base = tasks or TASKS
     return sorted(d for d in os.listdir(base) if os.path.isdir(os.path.join(base, d)))
+
+
+def remove(path):
+    """Removes a folder of the agent's, whatever it made of it: what nobody may enter, and folders in folders by the
+    thousand, which shutil.rmtree can't do."""
+    for cmd in (["chmod", "-R", "u+rwX"], ["rm", "-rf"]):
+        subprocess.run([*cmd, path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
 
 def git(ws, *args):
@@ -242,7 +253,7 @@ def run_check(t, ws, reply):
     if isinstance(check, dict):
         if check.get("unchanged"):
             status = subprocess.run(["git", "-C", ws, "status", "--porcelain"], capture_output=True, text=True, errors="replace",
-                                    check=True).stdout.strip()
+                                    timeout=CHECK_TIMEOUT, check=True).stdout.strip()
             if status:
                 return False, "files changed: " + status.replace("\n", ", ")
         missing = [w for w in check.get("replyContains", []) if w not in (reply or "")]
@@ -332,6 +343,10 @@ def number(v):
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and not math.isnan(v) else 0.0
 
 
+def time_limit(t, args):
+    return min(t.get("timeout", args.timeout), args.timeout)
+
+
 def ledger_total(entries):
     """The dollars a ledger counts: each ended task's counted spend, and each task that started and never ended at its
     full limit and its reserve, since its last requests may still be billed. No amount counts below zero."""
@@ -359,14 +374,15 @@ def run_session(t, args, work, homes, limit):
         cmd += ["--replay", os.path.join(t["folder"], "replay.jsonl")]
     if args.model:
         cmd += ["--model", args.model]
+    timeout = time_limit(t, args)
+    cmd += ["--max-time", str(timeout)]
     if limit is not None:
         cmd += ["--max-cost", "%.4f" % limit]
     cmd += ["-p", t["prompt"]]
     started = time.monotonic()
     env = dict(os.environ, NO_COLOR="1")
-    timeout = min(t.get("timeout", args.timeout), args.timeout)
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env, check=False)
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + KILL_AFTER, env=env, check=False)
         lines = [l for l in p.stdout.splitlines() if l.strip()]
         result = json.loads(lines[-1]) if lines else {}
         code = p.returncode
@@ -377,7 +393,7 @@ def run_session(t, args, work, homes, limit):
     if not isinstance(result, dict):
         result = {}
     record = {"task": t["id"], "exitCode": code, "seconds": round(time.monotonic() - started, 1),
-              "limitUsd": limit, "result": result}
+              "limitUsd": limit, "limitSeconds": timeout, "result": result}
     # Hand on the session logs only; the home's settings and any key file stay behind and are removed.
     src = os.path.join(home, ".jharness", "sessions")
     if os.path.isdir(src):
@@ -403,7 +419,7 @@ def sessions_phase(tasks, args, work):
     homes = tempfile.mkdtemp(prefix="jharness-eval-homes-")
     try:
         for t in tasks:
-            if args.time_budget is not None and time.monotonic() - began + min(t.get("timeout", args.timeout), args.timeout) + TASK_MARGIN > args.time_budget:
+            if args.time_budget is not None and time.monotonic() - began + time_limit(t, args) + KILL_AFTER + TASK_MARGIN > args.time_budget:
                 records[t["id"]] = {"task": t["id"], "skipped": "time"}
                 print("eval %s skipped  not enough time left for it" % t["id"], flush=True)
                 continue
@@ -423,11 +439,16 @@ def sessions_phase(tasks, args, work):
             ledger_write(spend, dict(base, event="start", limitUsd=limit, reserveUsd=reserve if limit is not None else None, at=now()))
             r = run_session(t, args, work, homes, limit)
             usage = r["result"].get("usage") if isinstance(r["result"].get("usage"), dict) else {}
-            known = r["exitCode"] is not None and "costUsd" in usage
+            # Without a request nothing was spent: the time was up before the session was open.
+            known = r["exitCode"] is not None and ("costUsd" in usage or usage.get("requests") == 0)
             cost = max(0.0, number(usage.get("costUsd")))
-            # A task timed out or killed still has its requests in flight, which finish and are
-            # billed: it counts at its limit and the reserve kept back for them.
-            counted = cost if known else (round(limit + reserve, 6) if limit is not None else cost)
+            # The requests in flight when a task is killed still finish and are billed: it counts at its limit and the
+            # reserve kept back for them. Those that jharness broke off itself may be billed too, on top of its cost.
+            counted = cost
+            if limit is not None and not known:
+                counted = round(limit + reserve, 6)
+            elif limit is not None and number(usage.get("unfinishedRequests")) > 0:
+                counted = round(cost + reserve, 6)
             ledger_write(spend, dict(base, event="end", costUsd=cost, known=known, countedUsd=counted, at=now()))
             # What the task took of the run's cap, so that a run it starved can say which task that was.
             r.update(countedUsd=counted, costUnknown=not known)
@@ -475,6 +496,8 @@ def check_task(t, record, folder, replay):
         passed, reason = False, "jharness timed out"
     elif not result:
         passed, reason = False, "no result object (exit " + str(code) + ")"
+    elif result.get("stopReason") == "max_time":
+        passed, reason = False, "stopped at its time limit of %s s" % record.get("limitSeconds")
     else:
         try:
             passed, reason = run_check(t, ws, result.get("reply", ""))
@@ -608,7 +631,7 @@ def parse(argv):
     ap.add_argument("--model", help="the model profile for a live run (default: your settings' default)")
     ap.add_argument("--home", help="the base home folder: its settings, rules and keys are copied (default for a live run: yours)")
     ap.add_argument("--tasks", help="comma-separated task ids (default: all)")
-    ap.add_argument("--timeout", type=int, default=900, help="seconds per task at most (default: 900)")
+    ap.add_argument("--timeout", type=int, default=900, help="seconds per task at most, its --max-time (default: 900)")
     ap.add_argument("--time-budget", type=int, help="seconds the whole run may take; a task that can't finish in what is left doesn't start")
     ap.add_argument("--max-cost", type=float, help="US dollars the whole run may spend; tasks get what is left (needs a priced profile)")
     ap.add_argument("--reserve", type=float,
@@ -676,7 +699,7 @@ def main(argv=None):
         return report(meta, results, args.out)
     finally:
         if not args.sessions and not args.check:
-            shutil.rmtree(work, ignore_errors=True)
+            remove(work)
 
 
 if __name__ == "__main__":
