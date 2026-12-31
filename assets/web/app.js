@@ -422,6 +422,16 @@ function jharnessWhere(w) {
     .filter(Boolean).join(" · ");
 }
 
+// Spec 261: a path's forms from the whole to the shortest, for a narrow window: names go from its beginning, as the folder's own
+// name says most, "…/portal/frontend"; of a very long name the end stays.
+function jharnessPathForms(path) {
+  const names = path.split("/").filter(Boolean), forms = [path];
+  for (let i = 1; i < names.length; i++) forms.push("…/" + names.slice(i).join("/"));
+  const name = Array.from(names.length ? names[names.length - 1] : "");
+  for (const n of [40, 24, 12]) if (name.length > n) forms.push("…" + name.slice(-n).join(""));
+  return forms;
+}
+
 // Spec 169: whether an event is new to this page. A stream that fell behind is cut by the server, and the browser's
 // reconnect gets the whole backlog again; events already shown are skipped by their id.
 function jharnessFresh(seen, ev) {
@@ -1162,6 +1172,23 @@ function jharnessFollowing(following, y, lastY, gap) {
   let serverStatus = false;
   // Spec 204: the browser view shows the price tier line once, as the terminal does.
   const tierState = { noticed: false };
+  // Spec 261: the header's place. In a narrow window the path is as long as fits in two lines; the branch, the trust and offline are never cut.
+  const wherePath = document.getElementById("wherePath"), whereRest = document.getElementById("whereRest");
+  function showPlace() {
+    where.title = jharnessWhere(placed);
+    fitPlace();
+  }
+  function fitPlace() {
+    const path = placed.workspace || "", put = (e, text) => { if (e.textContent !== text) e.textContent = text; };
+    // In one piece where there is room: letters stand a little differently in two.
+    put(whereRest, narrow.matches ? where.title.slice(path.length) : "");
+    for (const form of narrow.matches ? jharnessPathForms(path) : [where.title]) {
+      put(wherePath, form);
+      if (wherePath.getClientRects().length <= 2) break;
+    }
+  }
+  if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(fitPlace)).observe(document.querySelector(".head"));
+  narrow.addEventListener("change", fitPlace);
   function watchStatus() {
     if (serverStatus) return;
     statusLine.textContent = [watched.model, watched.turn > 0 ? "turn " + watched.turn : ""].filter(Boolean).join(" · ");
@@ -1187,7 +1214,7 @@ function jharnessFollowing(following, y, lastY, gap) {
       case "session.started":
         document.getElementById("title").textContent = document.getElementById("title").title = "JHarness session " + (ev.session || "");
         placed = { workspace: ev.workspace, branch: ev.branch, trusted: ev.trusted, offline: ev.offline };
-        where.textContent = where.title = jharnessWhere(placed);
+        showPlace();
         watched.model = ev.model || "";
         watchStatus();
         followTheme(ev.theme, ev.themeColors);
@@ -1202,7 +1229,7 @@ function jharnessFollowing(following, y, lastY, gap) {
         break;
       case "git.branch":
         placed.branch = ev.branch;
-        where.textContent = where.title = jharnessWhere(placed);
+        showPlace();
         step(ev, "branch: " + (ev.branch || "none"));
         break;
       case "session.model_changed":
@@ -1546,7 +1573,7 @@ function jharnessFollowing(following, y, lastY, gap) {
       if (typeof st.status === "string") { serverStatus = true; statusLine.textContent = st.status; }
       if (st.branch !== undefined && st.branch !== placed.branch) {
         placed.branch = st.branch;
-        if (placed.workspace) where.textContent = where.title = jharnessWhere(placed);
+        if (placed.workspace) showPlace();
       }
       busyEl.textContent = jharnessMainState(st.busy, st.queued, st.waits);
       waits = { of: st.waits, at: Date.now() };

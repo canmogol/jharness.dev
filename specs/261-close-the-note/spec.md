@@ -28,7 +28,7 @@ The browser view always shows one line at the end of the conversation: what the 
 - **Reset to defaults** brings both lines back. Another page of the same browser follows at once, in both directions.
 - **Where nothing can be stored,** as in some private windows, the line goes for this page.
 - **The focus** goes to an empty element right behind the line, so that the next Tab goes on from there: to the message box's area on the control link. It doesn't go into the message box itself, as that opens a phone's keyboard.
-- **The label** is the first word of the header's second line, which wraps in a narrow window, so it is always whole. So that a long path doesn't make the header taller than the window, up to 860 px the title, label with path, and the session's state take two lines each at most, with the whole as their tooltips, and what is longer still scrolls inside the header. Up to 480 px the buttons and the state have a row of their own. Screen readers read the whole sentence there.
+- **The label** is the first word of the header's second line, which wraps in a narrow window, so it is always whole. So that a long path doesn't make the header taller than the window, up to 860 px the title takes one line and the session's state two at most. The path has two lines: it loses names from its beginning, `…/services/customer-portal-frontend`, never the folder's own. The branch, the trust and `offline` follow it and are never cut. Tooltips have the whole, and what is longer still scrolls inside the header. Wider windows are as before. Up to 480 px the buttons and the state have a row of their own. Screen readers read the whole sentence there.
 
 ## Acceptance criteria
 
@@ -36,7 +36,7 @@ The browser view always shows one line at the end of the conversation: what the 
 | --- | --- |
 | AC-01 | A click, Enter or Space on the × takes the line away, and it stays away after a reload; the other link's line stays |
 | AC-02 | Reset to defaults brings both back, in every open page of that browser |
-| AC-03 | The label shows on both links, with the line open or closed, with its tooltip and the whole sentence for screen readers; at 390 px and the largest text it is whole and inside the window. The header stays under half of a narrow window, with the session's state in it |
+| AC-03 | The label shows on both links, with the line open or closed, with its tooltip and the whole sentence for screen readers; at 390 px and the largest text it is whole and inside the window. The header stays under half of a narrow window, with the session's state, the folder's name, the branch and the trust in sight |
 | AC-04 | Without storage the × still works, and nothing fails; another stored value counts as open |
 | AC-05 | After the click the focus is where the next Tab goes on from there; the message box and the panes don't move |
 | AC-06 | The guide says it, and once for all choices that they last only while the address is the same |

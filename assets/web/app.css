@@ -181,14 +181,15 @@ body.with-control .link-kind { color: var(--warn); }
   body:not(.menu-open) #menu { display: none; }
   body.menu-open #menu { display: block; }
   #plugins { left: auto; right: 0; box-shadow: -2px 0 12px rgba(0, 0, 0, 0.15); }
-  /* Spec 261: a long path would make the header taller than a narrow window, and the label and the session's state would scroll away. The title, the
-     label with the path, and the state take two lines each at most, with the whole as their tooltips; what is longer still scrolls inside the header. On a phone the
+  /* Spec 261: a long path would make the header taller than a narrow window, and the label and the session's state would scroll away. The title
+     takes one line and the state two at most, and app.js keeps the end of the path that fits in two, all with the whole as their tooltips. The branch and the
+     trust are never cut. What is longer still scrolls inside the header. On a phone the
      title has a row of its own under the buttons and the state. */
-  h1, #place, #status { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-  #status { min-width: min-content; }
+  h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #status { min-width: min-content; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .head { max-height: 45vh; overflow-y: auto; }
-  #place > span { display: block; }
-  #where { word-break: break-all; }
+  #place { display: block; }
+  #wherePath { word-break: break-all; }
   #place + #statusLine:not(:empty)::before { content: none; }
 }
 @media (max-width: 480px) {
