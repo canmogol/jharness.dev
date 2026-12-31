@@ -74,6 +74,11 @@ describe("what main waits for", () => {
     expect(s.row("itself")).toBe("⧗ main waits for 2 subagents: sub-2 (12s, waits for you) · sub-1 (12s)   /agents");
     expect(s.row("itself", 50), "also where no name has room").toBe("⧗ main waits for 2 subagents, 1 waits for you");
     expect(s.row("written")).toBe("⧗ 2 subagents are still working: sub-2 (12s, waits for you) · sub-1 (12s) · write to main to go on");
+    s.start(3);
+    s.on(3, "subagent.waiting", { summary: "write b.txt" });
+    expect(s.row("itself", 100)).toBe("⧗ main waits for 3 subagents, 2 wait for you   /agents");
+    expect(s.row("itself", 105), "a list is never cut before one that waits for the user").toBe("⧗ main waits for 3 subagents: sub-2 (12s, waits for you) · sub-3 (0s, waits for you) · +1 more   /agents");
+    s.on(3, "subagent.completed");
     s.on(1, "subagent.completed");
     expect(s.row("itself")).toBe("⧗ main waits for sub-2 · 12s · it waits for you   /answer sub-2");
     expect(s.row("written")).toBe("⧗ sub-2 waits for you · 12s · write to main to go on");

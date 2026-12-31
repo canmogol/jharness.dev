@@ -106,7 +106,8 @@ export function waitsRow({ how, agents }: Waits, { now, columns, unicode, groupi
       next = waits ? "   /agents" : sep + (how === "user" ? "their replies show here" : NEXT[how]);
     const parts = agents.map(a => { const about = [...printed ? [] : [time(a)], ...a.held ? ["waits for you"] : []].join(", ");
       return safe(a.label) + (about === "" ? "" : ` (${about})`); });
-    for (let k = n; k > 0; k--) forms.push(`${head}: ${parts.slice(0, k).join(sep)}${k < n ? `${sep}+${n - k} more` : ""}${next}`);
+    // Never cut before one that waits for the user.
+    for (let k = n; k > 0 && k >= held; k--) forms.push(`${head}: ${parts.slice(0, k).join(sep)}${k < n ? `${sep}+${n - k} more` : ""}${next}`);
     forms.push(head + you + next, head + you, ...waits ? [`${n} subagents work${you}`] : [`${n} subagents work${next}`, next.slice(sep.length)]);
   }
   const all = forms.map(f => sign + f);

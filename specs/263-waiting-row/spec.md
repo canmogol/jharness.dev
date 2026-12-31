@@ -47,7 +47,7 @@ With subagents in the background the main agent's turn ends, and the status line
 | The user's | `⧗ jack is still working · 40s · its reply shows here` | `⧗ 2 subagents are still working: jack (40s) · sub-7 (5s) · their replies show here` |
 
 - **One that waits for the user's answer** goes first and says so: `sub-6 (12s, waits for you)`; alone `⧗ main waits for sub-6 · 12s · it waits for you   /answer sub-6`, or `⧗ sub-6 waits for you · 12s · write to main to go on`. Where no name has room: `⧗ main waits for 3 subagents, 1 waits for you`.
-- **Too long for the window:** the task is cut, then left out, then the step, then the command. A list ends in `+2 more`. What to do stays longest.
+- **Too long for the window:** the task is cut, then left out, then the step, then the command. A list ends in `+2 more`, never before one that waits for the user. What to do stays longest.
 - **Where:** under the input with the other live rows, as a row above it would move the prompt each time it comes and goes; under the row of waiting questions and above the status line. In a window with fewer than 10 rows, and while the terminal asks a question, it gives way.
 - **When:** from the event on, and drawn anew at most once a second. It goes when the last one is done, before anything else prints. It takes no key.
 - While `/follow` shows the one that is named, the row leaves the command out.
