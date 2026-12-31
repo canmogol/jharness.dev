@@ -143,7 +143,7 @@ export class GitRuns {
     if (sameIndex && this.#index !== this.#indexNow()) throw new OperationException(changed("index"));
   }
   #sameFilters(): void {
-    if (this.#settings !== this.#settingsNow()) throw new OperationException(changed("settings"));
+    if (this.#settings !== null && this.#settings !== this.#settingsNow()) throw new OperationException(changed("settings"));
     if (this.#absent.some(F.isThere)) throw new OperationException("another repository came into this one while JHarness looked at it, so git didn't start; run it again");
   }
   #settingsNow(): string | null {

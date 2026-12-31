@@ -65,6 +65,33 @@ The order after the answer:
 - The rounds before and after the question.
 - 9 in status, diff and show: with a broken `.git` git takes `git diff A B` for a comparison of two files, whatever they are. This lookup refuses that.
 
+## Measured after (T008)
+
+The same machine, repository and calls.
+
+| Call | Processes | In git |
+| --- | --- | --- |
+| add | 37 → 16 | 456 to 533 → 213 to 221 ms |
+| commit | 27 → 10 | 356 → 150 ms |
+| restore | 18 → 9 | 227 → 144 ms |
+| restore --staged | 21 → 10 | 293 → 175 ms |
+| switch | 21 → 12 | 327 → 137 ms |
+| switch -c | 14 → 5 | 214 → 83 ms |
+| show, diff, status, log, branch | as before | |
+
+## What the tests found
+
+`test/process/gitrounds.test.ts` makes each of 11 changes right before each git that a call starts after the answer. The code before this spec fails it in 76 places that are closed now:
+
+| Change | The code before | Now |
+| --- | --- | --- |
+| `.git` becomes a link or a file that leads to another repository in the workspace | An add stages there | Stopped: the folder isn't the one that was checked |
+| A new file | An add stages it, though nobody was asked | Left out |
+| Something else is staged | A commit takes it, and an unstage drops it | Stopped |
+| A filter program in the settings, or in a repository that comes into this one | It runs, in the sandbox | Stopped |
+
+None of these needed a lookup that is gone; the last two were open in the new order too, one or two lookups long, and the look right before the start closed them.
+
 ## Design
 
 | Piece | Where |
@@ -72,6 +99,7 @@ The order after the answer:
 | The field: an option of a run, on both events | `src/process/runner.ts` |
 | What is a lookup: every run of `GitRuns`, but those marked as the work | `src/process/gitruns.ts`, `Git` in `gitwords.ts` |
 | One round: what the folder's check found, kept for this `GitRuns` | `src/process/gitruns.ts` |
+| What is compared right before the start: `beforeStart`, an option of a run | `src/process/runner.ts`, `placeOf` in `src/process/gitfolder.ts` |
 | The comparison with the list that is acted on | `src/process/gitoperations.ts` |
 | Index entries for the digest and the repositories inside, from one listing | `src/process/gitruns.ts` |
 | One line, terminal | `src/cli/eventprinter.ts` |
@@ -84,7 +112,8 @@ The order after the answer:
 | A file becomes hidden, or a hidden one gets a visible name, while the question is open | The second round asks the file policy for each name anew |
 | A file comes after the second round's listing | It isn't in the list, and git gets names only |
 | `.git` or its folder is replaced after the check | The write may go only where the check was; that place is looked at once more without git |
-| A filter is written into the settings after the listings | Asked again right before the write |
+| A filter is written into the settings after the listings | Asked again right before the write, and the settings files are compared once more when it starts |
+| Another program of the user's rewrites the index or `.git/config` in the same moment, such as an editor's git status | The call says so and changes nothing; the next try works |
 | git fails only in the second round, or its time runs out there | Its own words are the answer, nothing was changed |
 | The call's own short `timeoutMs` ends the comparison | It is said to be out of time, not that something changed |
 | A call goes on after its turn | Its lookups are counted when it ends |

@@ -381,7 +381,7 @@ export class GitOperations {
     const add = await (await this.#workFiles(g, "add", hidden, t)).toAdd(paths);
     if (add.refused) return add.refused;
     const s = add.files, gone = new Set(s.gone);
-    await agrees(await this.#files("add", true, s, null));
+    await agrees(await this.#files(true, s, null));
     // What leaves the index goes first, by name alone: its folder may be a file or a link by now.
     return this.#changed(g, s, [
       [["update-index", "--force-remove", "--"], s.gone],
@@ -425,11 +425,11 @@ export class GitOperations {
       // git reset of paths is restore --staged without its check that each path is still there, which fails where a file and a folder of one name take
       // each other's place. It moves no branch and touches no file on disk.
       const u = await w.toUnstage(paths);
-      await agrees(await this.#files("restore", true, u, null));
+      await agrees(await this.#files(true, u, null));
       return this.#changed(g, u, [[["reset", "-q", "--"], u.files]], DONE, "unstaged", "unstage", t, closing, hidden, await g.gitOnly());
     }
     const s = await this.#toRestore(w, paths, undo);
-    await agrees(await this.#files("restore", false, s, undo));
+    await agrees(await this.#files(false, s, undo));
     const links = new Set(s.links), kept = s.files.filter(f => !links.has(f));
     const saved = undo !== null && kept.length > 0;
     const settle = async (end: Promise<void> | null): Promise<void> => {
@@ -794,9 +794,9 @@ export class GitOperations {
       const w = await this.#workFiles(g, op, hidden, g.checkTime);
       if (op === "add") {
         const add = await w.toAdd(paths);
-        return add.refused ? NO_FILES : await this.#files(op, true, add.files, null);
+        return add.refused ? NO_FILES : await this.#files(true, add.files, null);
       }
-      return await this.#files(op, staged, staged ? await w.toUnstage(paths) : await this.#toRestore(w, paths, undo), undo);
+      return await this.#files(staged, staged ? await w.toUnstage(paths) : await this.#toRestore(w, paths, undo), undo);
     } catch (e) { if (e instanceof Unlisted) return NO_FILES; throw e; }
   }
   /** The files the next commit changes, in as much time as a check gets. */
@@ -804,7 +804,7 @@ export class GitOperations {
     return this.#filter(g, "commit", hidden ?? NOTHING_HIDDEN, g.checkTime).count(STAGED);
   }
   /** @param index whether only the index changes, and no file on disk */
-  async #files(op: string, index: boolean, s: Selection, undo: Undo | null): Promise<Question> {
+  async #files(index: boolean, s: Selection, undo: Undo | null): Promise<Question> {
     const n = s.files.length, h = s.hidden.size, c = s.changed.length;
     // Every name, as the text has some; and of what is thrown away, which state of it.
     const terms = await inSlices(digest(s.files, index ? null : this.#workspace.root));

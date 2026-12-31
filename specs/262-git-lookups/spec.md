@@ -36,7 +36,7 @@ A lookup that failed is counted in the line, `, 1 failed`. Exit code 1 without a
 | Before the question | What the question says | The same |
 | After the answer | The whole question again, to compare; then the folder's check and the files again, to act | The folder's check and the files once. What comes of it is compared with the question, and the same list is acted on |
 
-So what was compared is what git gets. Today the list that is acted on is a later one, which nobody compared.
+So what was compared is what git gets. Today the list that is acted on is a later one, which nobody compared. Right before git starts JHarness looks once more, without a process, whether `.git`, its settings files and, for a commit, the index are still those it asked about; else nothing starts, and the agent hears why.
 
 Within a round the same is asked once, and nothing is asked whose answer JHarness itself gave to git.
 
@@ -55,12 +55,15 @@ Within a round the same is asked once, and nothing is asked whose answer JHarnes
 | AC-09 | User guide and threat model say it |
 | AC-10 | On thousands of random repositories the code before this spec and after it leave the same index and files, with the same exit code and words, but for a failure in the round after the answer, which has git's own words. The comparison is shown to fail |
 | AC-11 | For each lookup that goes, a test changes just what it asked about, between the question and the second round and between that round and the write: no hidden file gets in, no program of the repository starts, git writes nowhere else, and what is staged or committed is what the question said, or the call refuses |
+| AC-12 | What was looked at last is what git starts with: another `.git`, other settings files, a repository that came into this one, and for a commit another index, stop the write right before it starts. It costs no process |
 
 ## What remains
 
 | Limit | Why |
 | --- | --- |
-| A commit takes the index as it is when git starts, one lookup after the comparison | git commit has no way to be given a list that was checked; today nine lookups are in between |
+| Between JHarness's last look and the moment git has read its settings and index, some milliseconds, another process may still change them | git has no way to be given what was checked. Today up to nine lookups are in between |
+| A filter in a file that the repository's settings include, written after the last `config --list`, isn't noticed | Only `.git/config` and `config.worktree` are compared; the sandbox holds, as before (F-35) |
+| An add takes a file's text as it is when git reads it | The question names files, not their text, as before |
 | status, diff and show ask as many times as before | Outside a repository `git diff A B` compares two files whatever they are, so the lookup that finds the repository stays |
 
 ## Out of scope

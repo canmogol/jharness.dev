@@ -97,6 +97,23 @@ describe("GitOperationsTest", () => {
     }
   });
 
+  // Spec 262, AC-04: what each call starts, its question included. Each process is about 15 ms.
+  test("howManyProcessesACallStarts", async () => {
+    commitFile(ws, "A.txt");
+    commitFile(ws, "B.txt");
+    sh(ws, "branch", "other");
+    const all: readonly (readonly [req: Fields, processes: number])[] = [
+      [{ op: "status" }, 3], [{ op: "diff" }, 5], [{ op: "log" }, 2], [{ op: "show", rev: "HEAD" }, 6], [{ op: "branch" }, 2], [{ op: "add", paths: ["A.txt"] }, 16],
+      [{ op: "restore", staged: true, paths: ["A.txt"] }, 10], [{ op: "restore", paths: ["A.txt"] }, 9], [{ op: "add", paths: ["."] }, 16], [{ op: "commit", message: "m" }, 10],
+      [{ op: "switch", branch: "x", create: true }, 5], [{ op: "switch", branch: "other" }, 12],
+    ];
+    for (const [i, [req, processes]] of all.entries()) {
+      if (req["op"] === "add") file(ws + "/A.txt", `changed ${i}\n`);
+      events.length = 0;
+      const r = await git.run(req, NONE_HIDDEN, null, await git.question(req, NONE_HIDDEN));
+      expect([JSON.stringify(req), r.exitCode, argvs(events).length]).toEqual([JSON.stringify(req), 0, processes]);
+    }
+  });
   test("hooksAndFsmonitorDoNotRun", async () => {
     // Inside .git: the sandbox lets git write there, so a hook that ran would leave the marker.
     const marker = ws + "/.git/ran";

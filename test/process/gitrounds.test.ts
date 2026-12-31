@@ -195,6 +195,30 @@ describe("what a lookup that is gone guarded", () => {
     }
   });
 
+  // Here the checked folder stays as it is, and only what leads git to it changes.
+  test("a .git file that says something else is noticed, and what git may write is what was checked", async () => {
+    for (const op of ["add", "restore --staged", "restore", "switch", "switch -c"]) for (let n = 1, over = false; !over; n++) {
+      const s = await scene(), { ws, hidden } = s, { req, work } = OPS[op]!, store = ws + "/kept";
+      renameSync(ws + "/.git", store);
+      const leads = (to: string): unknown => file(ws + "/.git", `gitdir: ${to}\n`), theirs = others(ws);
+      leads(store);
+      const agreed = await s.g.question(req, hidden), before = [entries(ws), head(ws), readFileSync(store + "/HEAD", "utf8")];
+      const prepare = s.runner.sandbox.prepare.bind(s.runner.sandbox), writable: (readonly string[])[] = [];
+      s.runner.sandbox.prepare = (argv, cwd, grants, ...more) => {
+        if (argv.includes(work) && grants?.noWorkspace) writable.push(grants.writable);
+        return prepare(argv, cwd, grants, ...more);
+      };
+      let i = 0;
+      s.when = () => { if (++i === n) leads(ws + "/theirs/.git"); };
+      const said = await s.g.run(req, hidden, null, agreed).then(x => `exit ${x.exitCode}`, () => "refused"), what = `${op} ${n}: ${said}`;
+      over = i < n;
+      expect(said === "exit 0", what).toBe(over);
+      if (!over) expect([others(ws), entries(ws), head(ws), readFileSync(store + "/HEAD", "utf8")], what).toEqual([theirs, ...before]);
+      for (const w of writable) expect(w, what).toEqual([store]);
+      rmSync(s.at, { recursive: true });
+    }
+  });
+
   test("a repository that comes after the check found none isn't written in", async () => {
     for (const op of Object.keys(OPS)) for (let n = 1; ; n++) {
       const s = await scene(), { ws } = s, before = entries(ws), was = [head(ws), readFileSync(ws + "/.git/HEAD", "utf8"), readFileSync(ws + "/a.txt", "utf8")];
