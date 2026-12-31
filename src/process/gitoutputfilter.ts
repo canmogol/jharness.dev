@@ -87,6 +87,10 @@ export class GitOutputFilter {
    * command's (which is never run unchecked).
    */
   async #repository(): Promise<ProcessResult | null> {
+    if (this.#git.top) {
+      this.#words.top = this.#top = this.#git.top;
+      return null;
+    }
     const r = await this.#git.run(true, ["rev-parse", "--show-toplevel", "--show-prefix"]);
     if (r.exitCode !== 0 || r.stdoutCut || r.timedOut) {
       // Without a repository the names in git's message can only be the workspace's.

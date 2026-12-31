@@ -8,8 +8,8 @@ import * as Spelling from "../security/spelling.ts";
 import type { Workspace } from "../security/workspace.ts";
 import { brief, killed, onBranch, type GitClosing } from "./gitclosing.ts";
 import { HIDDEN, type HidesPath } from "./gitwords.ts";
-import { HARDENING, HARDENING_MAGIC, KEEP_IGNORED } from "./gitrequest.ts";
-import { answered, orElse, saidNo, unchecked, WORK, type GitRuns } from "./gitruns.ts";
+import { HARDENING_MAGIC, KEEP_IGNORED } from "./gitrequest.ts";
+import { answered, orElse, saidNo, unchecked, type GitRuns } from "./gitruns.ts";
 import { MAX, NestedRepositories } from "./nestedrepositories.ts";
 import { GitSaid, inTime, OperationException } from "./operationexception.ts";
 import { MAX_AT_RISK, OtherSpellings, type Lost } from "./otherspellings.ts";
@@ -290,9 +290,11 @@ export class GitSwitch {
    * Spec 136: switch with update. Every check runs before anything changes: the fast-forward, the .jharness/ check against the final commit, and
    * other worktrees. The branch ref then moves with the old value checked (never forced); if git then refuses the switch (local changes), it moves
    * back. Not when HEAD turns out to be on it, or can't be read: a branch that moves under HEAD shows the upstream's change as one the user staged.
+   *
+   * @param ff what `fastForward` has just said, which the user agreed to
    */
-  async update(branch: string, timeoutMs: number, closing: GitClosing): Promise<ProcessResult> {
-    const g = this.#g, ff = await this.fastForward(branch);
+  async update(branch: string, ff: FastForward | null, timeoutMs: number, closing: GitClosing): Promise<ProcessResult> {
+    const g = this.#g;
     if (!ff?.moves) return this.plain(branch, timeoutMs, closing);
     const { from, to, upstream } = ff, local = "refs/heads/" + branch;
     await this.refuseConfigChange(to, `switching to ${branch} at ${upstream}`, "switch");
@@ -307,7 +309,7 @@ export class GitSwitch {
     if (answered(await g.asked("worktree", "list", "--porcelain")).full.split("\n").includes("branch " + local))
       throw new OperationException(branch + " is checked out in another worktree; \"update\" won't move it there. Ask the user");
     closing.standsAs(async now => standing(ff, await now.branch(branch)));
-    const u = await g.run([...HARDENING, "update-ref", "-m", "jharness: switch --update to " + upstream, local, to, from], g.checkTime, WORK);
+    const u = await g.movesRef("-m", "jharness: switch --update to " + upstream, local, to, from);
     // It may have moved the branch all the same.
     if (u.timedOut || killed(u))
       throw new OperationException(`git ${u.timedOut ? "ran out of time" : "was stopped"} while moving ${branch}, so there was no switch. `
@@ -336,7 +338,7 @@ export class GitSwitch {
   async #goesBack(ff: FastForward, closing: GitClosing): Promise<string> {
     const { branch, from, to } = ff, head = await closing.head();
     if (head !== null && !onBranch(head, branch)) {
-      try { await this.#g.run([...HARDENING, "update-ref", "-m", "jharness: switch --update failed", "refs/heads/" + branch, from, to], this.#g.checkTime, WORK); }
+      try { await this.#g.movesRef("-m", "jharness: switch --update failed", "refs/heads/" + branch, from, to); }
       catch (e) {
         if (e instanceof Interrupted) throw e;
         if (e instanceof StillRunning) return `Whether ${branch} went back to ${brief(from)} isn't known.`;

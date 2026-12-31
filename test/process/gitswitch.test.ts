@@ -362,8 +362,10 @@ describe("GitSwitchChecksTest", () => {
     here("branch", "plain");
     for (const command of ["ls-files", "rev-parse --show-toplevel", "diff --cached"])
       for (const instead of ["kill -9 $$", "echo broken >&2; exit 1", "printf 'half a name'; exit 0", "exec sleep 60"]) {
-        const what = `${command} ${instead}`;
-        expect(await refusal(await stubbed(command, instead, instead.includes("sleep") ? 3000 : 60_000), PLAIN), what).toContain(UNCHECKED);
+        const what = `${command} ${instead}`, timeoutMs = instead.includes("sleep") ? 3000 : 60_000;
+        // In the repository's own folder JHarness knows where that is; below it git is asked.
+        const g = command.includes("toplevel") ? await gitIn(dir(ws, "low"), { sandbox: sandbox!, exe: stub(ws, command, instead), timeoutMs }) : await stubbed(command, instead, timeoutMs);
+        expect(await refusal(g, PLAIN), what).toContain(UNCHECKED);
         kept(s, what);
         expect(here("symbolic-ref", "HEAD"), what).toBe("refs/heads/main");
       }
@@ -479,7 +481,7 @@ describe("GitSwitchChecksTest", () => {
     here("branch", "behind");
     follows("behind", "plain");
     const behind = update("behind");
-    for (const [req, command] of [[PLAIN, "rev-parse --verify"], [SWITCH, "rev-parse --show-toplevel"], [RESTORE, "rev-parse --git-dir"], [PLAIN, "config --show-scope"], [GUESS, "remote"],
+    for (const [req, command] of [[PLAIN, "rev-parse --verify"], [SWITCH, "ls-files -s"], [RESTORE, "rev-parse --git-dir"], [PLAIN, "config --show-scope"], [GUESS, "remote"],
       [behind, "for-each-ref"], [behind, "rev-list --count"], [behind, "symbolic-ref --quiet HEAD"], [behind, "worktree list --porcelain"], [behind, "update-ref"], [behind, "config --show-scope"],
       [{ op: "log" }, "log"], [{ op: "branch" }, "for-each-ref"], [{ op: "status" }, "rev-parse --show-toplevel"], [{ op: "prList" }, "remote get-url"]] as const)
       for (const f of [".git/../vault/gitconfig", ws + "/vault/gitconfig", ".git/modules/vault/repo/config"]) {

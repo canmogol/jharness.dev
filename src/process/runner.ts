@@ -582,6 +582,8 @@ export interface RunOptions {
   readonly askFirst?: boolean;
   /** What JHarness asks this for, such as "git add": its events say so, and the views show a call's lookups as one line. Not for a run that does the call's work. */
   readonly lookup?: string;
+  /** For what was checked and any process in the workspace could swap: called right before the start, with no wait in between; what it throws stops the run. */
+  readonly beforeStart?: () => void;
   /** For `run`: called once the program has started. */
   readonly onStart?: () => void;
 }
@@ -596,7 +598,7 @@ export interface OutputFilter {
 const forLookup = (lookup: string | undefined): Fields => lookup === undefined ? {} : { lookup };
 /** What the event holds; nothing when that can't be told. */
 const forEvent = (r: ProcessResult, shown: RunOptions["shown"]): Promise<string> | string => shown ? shown(r).catch(() => "") : r.full;
-export interface BackgroundOptions extends Omit<RunOptions, "secrets" | "askFirst" | "lookup" | "onStart" | "filter" | "shown" | "shownArgs"> {
+export interface BackgroundOptions extends Omit<RunOptions, "secrets" | "askFirst" | "lookup" | "beforeStart" | "onStart" | "filter" | "shown" | "shownArgs"> {
   /** Characters of output kept, the latest. */
   readonly keepChars: number;
   /** Runs once when it ended, by itself or stopped. */
@@ -662,7 +664,7 @@ export class ProcessRunner {
 
   /** Everything before the start: the checks, the sandbox's argv and descriptors, and process.started. */
   async #prepare(
-    exe: Executable, args: readonly string[], cwd: string, { env = {}, grants = NO_GRANTS, askFirst = false, lookup }: RunOptions, more: Fields = {}, by?: Origin,
+    exe: Executable, args: readonly string[], cwd: string, { env = {}, grants = NO_GRANTS, askFirst = false, lookup, beforeStart }: RunOptions, more: Fields = {}, by?: Origin,
     quiet = false,
   ): Promise<Prepared> {
     if (askFirst && exe.name !== "git") throw new RangeError("only git is asked to end before it is killed, not " + exe.name);
@@ -695,7 +697,7 @@ export class ProcessRunner {
       executable: exe.name, path: exe.path, cwd: this.cwdShown(cwd), sandbox: sandbox.mechanism, network: grants.network, loopback: grants.loopback,
       ...more, args: more["args"] ?? [...args], ...forLookup(lookup),
     }, by);
-    return { exe, argv, cwd, env: childEnv, grants, launch, askFirst, lookup };
+    return { exe, argv, cwd, env: childEnv, grants, launch, askFirst, lookup, beforeStart };
   }
 
   /** Starts a prepared run, which `end` then finds; JHarness's copies of the descriptors are closed once the child has started. */
@@ -707,6 +709,7 @@ export class ProcessRunner {
       if (Cancel.cancelled()) throw interrupted(run.exe.name);
       // Again, as the sandbox took a while, and every process in the workspace goes on meanwhile. No wait from here to the start.
       if (run.grants.checked) stillChecked(run.grants.checked);
+      run.beforeStart?.();
       run.exe.verify();
       const c = new Child(launch.argv, { cwd: run.cwd, env: run.env, pipeStdin, merge, descriptors: launch.descriptors,
         ownGroup: run.askFirst && !this.#wraps });
@@ -892,7 +895,7 @@ export class ProcessRunner {
   }
 
   /** Starts a program in the OS sandbox with pipes, for a process that keeps running, such as a stdio MCP server (spec 037). */
-  async start(exe: Executable, args: readonly string[], cwd: string, o: Omit<RunOptions, "askFirst" | "lookup" | "onStart" | "filter" | "shown" | "shownArgs"> = {}): Promise<Live> {
+  async start(exe: Executable, args: readonly string[], cwd: string, o: Omit<RunOptions, "askFirst" | "lookup" | "beforeStart" | "onStart" | "filter" | "shown" | "shownArgs"> = {}): Promise<Live> {
     const { grants, secrets } = o;
     const { run, c } = await this.#begin(() => this.#prepare(exe, args, cwd, o, grants?.userTemp ? { userTemp: true } : {}, undefined, true), true, false);
     return new Live(c, exe.name, this.#wraps, this.#hidden(secrets), {
@@ -971,6 +974,7 @@ interface Prepared {
   readonly launch: Launch;
   readonly askFirst: boolean;
   readonly lookup: string | undefined;
+  readonly beforeStart: (() => void) | undefined;
 }
 
 interface LiveEvents {

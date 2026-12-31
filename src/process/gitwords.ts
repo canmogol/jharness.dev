@@ -20,6 +20,8 @@ export interface Git {
   run(literal: boolean, args: readonly string[], work?: boolean): Promise<Separate>;
   /** When the time these runs share ends, as performance.now(). */
   readonly deadline: number;
+  /** The repository's top folder, when it is sure without asking to be the workspace (GitRuns.top). */
+  readonly top?: string | null;
 }
 
 /** What stands for a file, and for a line of git's, that the agent may not see. */
@@ -118,7 +120,7 @@ export class GitWords {
   }
 
   async #top(): Promise<string | null> {
-    if (this.top !== null) return this.top;
+    if ((this.top ??= this.#git.top ?? null) !== null) return this.top;
     try {
       const r = await this.#git.run(true, ["rev-parse", "--show-toplevel"]), at = r.stdout.toString().split("\n", 1)[0]!;
       if (r.timedOut) return null;

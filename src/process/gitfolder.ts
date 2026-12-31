@@ -97,6 +97,20 @@ function leadsTo(link: string, hidden: (path: string) => boolean): string {
   const to = readlinkSync(link), at = P.normalize(P.resolve(P.parent(link)!, to));
   return hidden(at) ? SOMEWHERE_HIDDEN : to;
 }
+const inside = ({ dir, common }: GitFolders, workspace: string): boolean => P.startsWith(dir, workspace) && P.startsWith(common, workspace);
+/** Whether the check goes by the repository's core.worktree: .git leads out of the workspace to a folder that is no linked worktree's. */
+export const asksWorktree = (f: GitFolders, workspace: string): boolean => f.common === f.dir && !inside(f, workspace) && look(P.resolve(workspace, ".git")) !== null;
+/**
+ * What tells that these are still the files and folders they were, such as git's own folder and the .git that leads to it. Compared right before git starts: a
+ * link, another folder, or another text in a .git file would lead git, or what it may write, elsewhere.
+ */
+export function placeOf(...paths: readonly string[]): string {
+  const at = (p: string): string => {
+    const s = lstatSync(p, { bigint: true, throwIfNoEntry: false });
+    return s === undefined ? "none" : `${s.dev} ${s.ino} ${s.mode & 0o170000n}${s.isDirectory() ? "" : ` ${s.size} ${s.mtimeNs} ${s.ctimeNs}`}`;
+  };
+  return paths.map(p => `${at(p)} ${RealPath.orAbsolute(p)}`).join("\n");
+}
 /**
  * Refuses a .git that is a link, and one that names a folder outside the workspace which doesn't name this one back, as a linked worktree's and a submodule's
  * do: git would write in a repository that nobody opened here. Without a .git in the workspace itself the repository is one above it, where git found it.
@@ -108,7 +122,7 @@ function belongs(dir: string, common: string, workspace: string, worktree: strin
   const linked = common !== dir;
   if (linked && (P.fileName(P.parent(dir) ?? "/") !== "worktrees" || P.parent(P.parent(dir)!) !== common))
     no(`the repository's folder ${shown(dir)} says that it shares ${shown(common)}, which has no such worktree; the user removes the file commondir in it`);
-  if (s === null || P.startsWith(dir, workspace) && P.startsWith(common, workspace)) return;
+  if (s === null || inside({ dir, common }, workspace)) return;
   let back: string | null = null;
   if (linked) try { back = P.strip(readText(P.resolve(dir, "gitdir"), { limit: 8192 })); } catch { /* it names none */ }
   else if (worktree !== null) back = P.resolve(P.resolve(dir, worktree), ".git");
