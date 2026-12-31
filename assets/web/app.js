@@ -375,7 +375,7 @@ function jharnessClock(seconds) {
 
 // Spec 146: what the Settings panel's reset buttons clear. "prefs" is the panel's own settings (theme, font, size, line
 // spacing, and since spec 174 the dictation key), the menu's open sections (spec 174) and the filter of its subagents
-// (spec 263): the localStorage keys to remove
+// (spec 263), and the line that says which link this is (spec 261): the localStorage keys to remove
 // and the value each select goes back to (the theme's "" is "terminal's"; the rest are jharnessTextStyle's defaults; the
 // dictation key's default is the platform's, and no section is open). "widths" is the menu's and the plugins pane's widths
 // (spec 130). Nothing else is touched: the menu's filters, whether the menu is shown and whether the plugins pane is are
@@ -383,8 +383,17 @@ function jharnessClock(seconds) {
 function jharnessResetKeys(what) {
   if (what === "widths") return { remove: ["jharness.menuWidth", "jharness.pluginsWidth"], values: {} };
   if (what !== "prefs") return { remove: [], values: {} };
-  return { remove: ["jharness.theme", "jharness.font", "jharness.size", "jharness.spacing", "jharness.width", "jharness.dictationKey", "jharness.sections", "jharness.agents"],
+  return { remove: ["jharness.theme", "jharness.font", "jharness.size", "jharness.spacing", "jharness.width", "jharness.dictationKey", "jharness.sections", "jharness.agents",
+    "jharness.line.control", "jharness.line.watch"],
     values: { theme: "", font: "system", size: "medium", spacing: "normal", width: "normal" } };
+}
+
+// Spec 261: the line that says which link this is, the short label of it that stays in the header, and the key under which this
+// browser remembers that the line was closed, for each link by itself.
+function jharnessLinkLine(control) {
+  const text = control ? "Control link: this page can message the agent and answer its questions. Share the watch link instead."
+    : "Read-only: this page shows the session and can't change it.";
+  return { key: "jharness.line." + (control ? "control" : "watch"), label: text.slice(0, text.indexOf(":")), text };
 }
 
 // Spec 174: the sections of the menu and the plugins pane not in their default state, as stored in jharness.sections: a
@@ -1116,7 +1125,7 @@ function jharnessFollowing(following, y, lastY, gap) {
     applyText();
     closeSections();
     onReset.forEach(f => f());
-    resetMsg.textContent = "Theme, font, size, line spacing, text width and the dictation key are back to their defaults, all subagents show, and the menu's sections are closed.";
+    resetMsg.textContent = "Theme, font, size, line spacing, text width and the dictation key are back to their defaults, all subagents show, the line that says which link this is has come back, and the menu's sections are closed.";
   });
   document.getElementById("resetWidths").addEventListener("click", () => {
     for (const k of resetPrefs("widths").remove) if (widthResets[k]) widthResets[k]();
@@ -1435,10 +1444,26 @@ function jharnessFollowing(following, y, lastY, gap) {
   // Spec 097: the control link adds a footer that sends messages, answers questions, stops a turn and switches the mode.
   // Every request carries the control token in a header; the page never builds markup from the answers either.
   const control = document.body.dataset.control === "1";
+  const line = jharnessLinkLine(control), noteLine = document.getElementById("note"), linkKind = document.getElementById("linkKind");
+  document.getElementById("noteText").textContent = document.getElementById("linkText").textContent = linkKind.title = line.text;
+  document.getElementById("linkLabel").textContent = line.label;
+  function showLine(closed) { noteLine.classList.toggle("hidden", closed); }
+  const drawLine = () => showLine(stored(line.key) === "closed");
+  drawLine();
+  onReset.push(drawLine);
+  // Another page of this browser closed it, or brought it back.
+  window.addEventListener("storage", e => { if (e.key === line.key || e.key === null) drawLine(); });
+  document.getElementById("noteClose").onclick = () => {
+    store(line.key, "closed");
+    showLine(true);
+    // The focus goes on from here, but not into the message box, which would open a phone's keyboard.
+    const next = control ? footer : log;
+    next.tabIndex = -1;
+    next.focus({ preventScroll: true });
+  };
   let refreshSoon = null;
   let streamLost = null;
   if (control) {
-    document.getElementById("note").textContent = "Control link: this page can message the agent and answer its questions. Share the watch link instead.";
     const panel = document.getElementById("control");
     const questions = document.getElementById("questions");
     const message = document.getElementById("message");

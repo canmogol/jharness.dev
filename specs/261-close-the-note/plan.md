@@ -1,6 +1,6 @@
 # Plan 261 — The line that says which link this is can be closed
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-31
+Spec: `spec.md` · Status: Done · Created: 2026-12-31
 
 ## Constitution check
 
@@ -30,3 +30,8 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-31
 | The line's end moves what one reads | It stands under the conversation, above the message box, which sticks to the window's bottom; measured |
 | `localStorage` throws | Caught, as for the other choices |
 | A page's tab was open since before Reset | It hears of the change by the `storage` event |
+
+## Tried
+
+- 12 faults planted by hand in the page, each noticed by `viewer-check.mjs --only note` in Chromium.
+- The check passes in Chromium 159, Firefox 159 and WebKit 27.2 on Linux. Its first pictures showed the × alone on a line of its own where the text just fits; now the text wraps and the × stays at its end.

@@ -122,7 +122,8 @@ aside input:not([type=checkbox]) { font: inherit; font-size: calc(13rem / 15); c
 /* Spec 174: the text width from Settings (760, 980, 1280 px or none), the same for the conversation and the message box. */
 main, .control { width: 100%; max-width: var(--text-width, 980px); margin: 0 auto; padding-left: 16px; padding-right: 16px; }
 main { flex: 1 0 auto; padding-top: 8px; padding-bottom: 24px; }
-.note { text-align: center; color: var(--dim); font-size: calc(12rem / 15); margin: 0 0 8px; }
+.note { display: flex; justify-content: center; align-items: center; gap: 4px; text-align: center; color: var(--dim); font-size: calc(12rem / 15); margin: 0 0 8px; padding: 0 12px; }
+.note.hidden { display: none; }
 .control { position: sticky; bottom: 0; background: var(--bg); padding-top: 8px; padding-bottom: 12px; }
 .control .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 4px 0; font-size: calc(13rem / 15); }
 .control .row:empty { display: none; }
@@ -137,6 +138,15 @@ main { flex: 1 0 auto; padding-top: 8px; padding-bottom: 24px; }
 .control .composer-buttons button.send:not(:disabled) { color: var(--bg); background: var(--accent); border-color: var(--accent); }
 .control .composer-buttons button.stop:not(:disabled) { color: var(--del); border-color: var(--line); }
 .control .hidden, aside .hidden { display: none; }
+/* Spec 261: the × that closes that line, and the label in the header that always says which link this is. `spoken` is for screen readers. */
+.note-close { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; margin: -4px 0; padding: 0;
+  color: var(--dim); background: transparent; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
+.note-close:hover { color: var(--fg); background: var(--card); border-color: var(--line); }
+.note-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.link-kind { position: relative; display: inline-block; white-space: nowrap; margin-right: 8px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; color: var(--fg); }
+body.with-control .link-kind { color: var(--warn); }
+.spoken { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#log:focus, #control:focus { outline: none; }
 /* Spec 263: what the main agent waits for, on one line above the message box; what to do next is never cut. */
 .waits { display: flex; align-items: center; gap: 6px; margin: 4px 0; font-size: calc(13rem / 15); }
 .waits-sign { flex: none; color: var(--accent); }

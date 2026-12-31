@@ -1,6 +1,6 @@
 # Spec 261 — The line that says which link this is can be closed
 
-Status: In progress · Phase: Bun · Created: 2026-12-31
+Status: Done · Phase: Bun · Created: 2026-12-31
 
 ## Summary
 

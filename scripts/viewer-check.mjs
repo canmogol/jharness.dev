@@ -72,6 +72,10 @@
 // Spec 263 (ended): a session per browser whose main agent waits for a subagent. While the state polls fail, and once the session
 // has ended with the page open, the row and the header's words are gone and the card's clock stands still; a good poll brings
 // them back.
+// Spec 261 (note): on a live session's two links in one browser: the line that says which link it is closes by click and by key, for
+// each link by itself, and stays closed after a reload; Reset to defaults brings both back, in the other page too; the header's
+// label stays, also at 390 px and the largest text; the focus goes on behind the line, and the message box and the panes don't
+// move; an odd stored value counts as open, and without localStorage the button works all the same.
 // Spec 226 (stop): on a live session's control link, a message sent while a reply streams is queued; Stop ends that reply, and
 // the queued message's reply comes next.
 // "safari" drives the real Safari through safaridriver (macOS, "Allow Remote Automation" on); WebDriver has no
@@ -173,7 +177,7 @@ const TERMINAL_EVENTS = ["session.started", "turn.started", "model.completed", "
 
 function usage(msg) {
   if (msg) console.error("viewer-check: " + msg);
-  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS] [--only viewer,todos,text,settings,menu,agents,waits,target,plugins,plugins-empty,follow,ended,stop,dictation,events] [--safaridriver-url http://127.0.0.1:PORT]");
+  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS] [--only viewer,todos,text,settings,menu,agents,note,waits,target,plugins,plugins-empty,follow,ended,stop,dictation,events] [--safaridriver-url http://127.0.0.1:PORT]");
   console.error("  --safaridriver-url URL  use the safaridriver already listening at URL for safari, instead of starting one");
   process.exit(2);
 }
@@ -1507,6 +1511,117 @@ async function checkWaits(pw, name, url, out, timeout, last) {
   }
 }
 
+// Spec 261: runs in the page: the line, its label, and where things are.
+function noteFacts() {
+  const at = id => document.getElementById(id), box = e => { const r = e.getBoundingClientRect(); return r.width ? [r.left, r.top, r.width, r.height].map(Math.round).join() : "none"; };
+  const label = at("linkLabel").getBoundingClientRect(), a = document.activeElement;
+  return {
+    beside: at("noteClose").getBoundingClientRect().left >= at("noteText").getBoundingClientRect().right,
+    line: at("note").getClientRects().length ? at("noteText").textContent : "", button: box(at("noteClose")), label: at("linkLabel").textContent, title: at("linkKind").title, spoken: at("linkText").textContent,
+    inside: label.width > 0 && label.left >= 0 && label.right <= innerWidth && label.top >= 0 && label.bottom <= document.querySelector("header").getBoundingClientRect().bottom,
+    whole: at("linkKind").scrollWidth <= at("linkKind").clientWidth + 1, focus: a.id || a.tagName,
+    still: ["#menu", "#message", "header"].map(s => box(document.querySelector(s))).join(" "), stored: ["control", "watch"].map(k => localStorage.getItem("jharness.line." + k)).join(),
+  };
+}
+async function checkNote(pw, name, urls, out, timeout) {
+  const fails = [], shots = [];
+  const browser = await pw[name].launch();
+  const CONTROL = "Control link: this page can message the agent and answer its questions. Share the watch link instead.", WATCH = "Read-only: this page shows the session and can't change it.";
+  const want = (what, got, wanted) => { if (got !== wanted) fails.push(what + ": " + JSON.stringify(got) + ", want " + JSON.stringify(wanted)); };
+  const live = page => page.waitForFunction(() => document.getElementById("status")?.textContent === "live", null, { timeout: timeout * 1000 });
+  const open = async (context, url) => {
+    const page = await context.newPage();
+    await page.addInitScript(CSP_WATCH);
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
+    page.on("pageerror", e => fails.push("page error: " + e.message));
+    await page.goto(url);
+    await live(page);
+    return page;
+  };
+  const hears = async (what, page, line) => {
+    try { await page.waitForFunction(l => (document.getElementById("note").getClientRects().length > 0) === l, line, { timeout: 5000 }); } catch { fails.push(what); }
+  };
+  try {
+    const context = await browser.newContext({ viewport: { width: 1100, height: 800 } });
+    const watch = await open(context, urls.watch), control = await open(context, urls.control), second = await open(context, urls.control);
+    for (const [page, text, label] of [[watch, WATCH, "Read-only"], [control, CONTROL, "Control link"]]) {
+      const f = await page.evaluate(noteFacts);
+      want("the line", f.line, text);
+      want("the label, its tooltip and what is spoken", [f.label, f.title, f.spoken].join("|"), [label, text, text].join("|"));
+      want("the button's size", f.button.split(",").slice(2).join(), "24,24");
+      if (!f.beside) fails.push("the button isn't at the line's end");
+      if (!f.inside || !f.whole) fails.push("the label isn't whole in the header: " + JSON.stringify(f));
+    }
+    want("the button's name", await control.getByRole("button", { name: "Close this line" }).count(), 1);
+    // By key on the watch link; the control link's line stays.
+    await watch.focus("#noteClose");
+    await watch.keyboard.press("Enter");
+    let f = await watch.evaluate(noteFacts);
+    want("closed by Enter", [f.line, f.label, f.focus, f.stored].join("|"), "|Read-only|log|,closed");
+    want("the control link's line", (await control.evaluate(noteFacts)).line, CONTROL);
+    const before = (await control.evaluate(noteFacts)).still;
+    await control.click("#noteClose");
+    f = await control.evaluate(noteFacts);
+    want("closed by a click", [f.line, f.label, f.focus, f.stored].join("|"), "|Control link|control|closed,closed");
+    await control.waitForTimeout(200);
+    want("what stays where it was", (await control.evaluate(noteFacts)).still, before);
+    await control.keyboard.press("Tab");
+    if (!await control.evaluate(() => document.getElementById("control").contains(document.activeElement))) fails.push("Tab after the click goes to " + (await control.evaluate(noteFacts)).focus);
+    await hears("the other open page kept the line", second, false);
+    for (const page of [watch, control]) {
+      await page.reload();
+      await live(page);
+      const g = await page.evaluate(noteFacts);
+      if (g.line || !g.label) fails.push("after a reload: " + JSON.stringify(g));
+    }
+    // A phone's width and the largest text.
+    await control.setViewportSize({ width: 390, height: 700 });
+    await pickSetting(control, "#size", "largest");
+    f = await control.evaluate(noteFacts);
+    if (!f.inside || !f.whole) fails.push("390 px wide at Largest the label isn't whole in the header: " + JSON.stringify(f));
+    fails.push(...(await control.evaluate(fitFacts)).map(x => "390 px wide: " + x));
+    await control.setViewportSize({ width: 1100, height: 800 });
+    await control.click("#settingsBtn");
+    await control.click("#resetPrefs");
+    await control.click("#settingsClose");
+    f = await control.evaluate(noteFacts);
+    want("after Reset", f.line + f.stored, CONTROL + ",");
+    for (const width of [390, 860, 1100]) {
+      await control.setViewportSize({ width, height: 700 });
+      if (!(await control.evaluate(noteFacts)).beside) fails.push(width + " px wide the button isn't at the line's end");
+      fails.push(...(await control.evaluate(fitFacts)).map(x => width + " px wide: " + x));
+    }
+    await hears("Reset didn't bring the watch page's line back", watch, true);
+    await control.evaluate(() => localStorage.setItem("jharness.line.control", "true"));
+    await control.reload();
+    await live(control);
+    want("with an odd stored value", (await control.evaluate(noteFacts)).line, CONTROL);
+    for (const page of [watch, control]) for (const v of await page.evaluate(() => window.__cspViolations || [])) fails.push("CSP violation: " + v);
+    // A window that stores nothing.
+    const none = await browser.newContext({ viewport: { width: 1100, height: 800 } });
+    await none.addInitScript(() => { for (const m of ["getItem", "setItem", "removeItem"]) Storage.prototype[m] = () => { throw new DOMException("no storage", "SecurityError"); }; });
+    const bare = await open(none, urls.watch), shows = () => bare.evaluate(() => document.getElementById("note").getClientRects().length > 0);
+    if (!await shows()) fails.push("without storage there is no line");
+    await bare.click("#noteClose");
+    if (await shows()) fails.push("without storage the line doesn't close");
+    const judged = [...fails];
+    for (const [page, what] of [[control, "control"], [watch, "watch"]]) {
+      await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+      const shot = path.join(out, "note-" + name + "-" + what + "-" + os.platform() + ".png");
+      await page.screenshot({ path: shot, caret: "initial" });
+      shots.push(shot);
+    }
+    await control.setViewportSize({ width: 390, height: 700 });
+    if (await control.evaluate(() => !document.getElementById("plugins").classList.contains("hidden"))) await control.click("#pluginsBtn");
+    const phone = path.join(out, "note-" + name + "-phone-" + os.platform() + ".png");
+    await control.screenshot({ path: phone, caret: "initial" });
+    shots.push(phone);
+    return { version: browser.version(), fails: judged, shots };
+  } finally {
+    await browser.close();
+  }
+}
+
 // Spec 263: what the page says when nobody tells it any more what main does.
 async function checkEnded(pw, name, live, timeout) {
   const fails = [];
@@ -2707,6 +2822,33 @@ async function main() {
           const ok = r.fails.length === 0;
           failed = failed || !ok;
           console.log("follow " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
+            + (ok ? "" : "\n  " + r.fails.join("\n  ")));
+        }
+      } finally {
+        live.stop();
+      }
+    }
+    // Spec 261: the line that says which link it is, on both links of one session.
+    if (cardBrowsers.length && want("note")) {
+      const live = startLive(args.bin, tmp, args.timeout, "note", [{ reply: "Nothing to do." }], "go", "Nothing to do.");
+      try {
+        let urls = null;
+        try {
+          urls = await live.urls;
+        } catch (e) {
+          console.log("note fail  " + String(e.message));
+          failed = true;
+        }
+        for (const name of urls ? cardBrowsers : []) {
+          let r;
+          try {
+            r = await checkNote(pw, name, urls, args.out, args.timeout);
+          } catch (e) {
+            r = { fails: [String(e.message).split("\n")[0]], shots: [] };
+          }
+          const ok = r.fails.length === 0;
+          failed = failed || !ok;
+          console.log("note " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
             + (ok ? "" : "\n  " + r.fails.join("\n  ")));
         }
       } finally {

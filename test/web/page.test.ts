@@ -378,10 +378,10 @@ describe("ViewerMenuSectionsTest", () => {
     expect(app, "no section opens from the script").not.toMatch(
       /\.open = (?!atDefault\(\) \? byDefault : !byDefault;|d\.dataset\.openDefault === "1"|opened\.has)/);
     has(css, "aside summary .status.warn { color: var(--warn); }");
-    has(html, "and the menu&rsquo;s sections close.");
+    has(html, "the line that says which link this is comes back, and the menu&rsquo;s sections close.");
   });
   test("busyIsInTheHeader", () => {
-    has(header, '<div id="meta"><span id="where"></span><span id="statusLine"></span><span id="busy"></span></div>');
+    has(header, '<span id="where"></span><span id="statusLine"></span><span id="busy"></span></div>');
     expect(count(html, 'id="busy"')).toBe(1);
     has(css, '#busy:not(:empty)::before { content: " · "; }');
   });
@@ -511,6 +511,24 @@ describe("ViewerPluginsTest", () => {
   });
 });
 
+/** Spec 261: the line that says which link this is, and its label in the header. */
+describe("the line of the link", () => {
+  test("each link has its sentence, its label and its key", () => {
+    const line = page["jharnessLinkLine"]!;
+    expect([true, false].map(c => line(c))).toEqual([
+      { key: "jharness.line.control", label: "Control link", text: "Control link: this page can message the agent and answer its questions. Share the watch link instead." },
+      { key: "jharness.line.watch", label: "Read-only", text: "Read-only: this page shows the session and can't change it." }]);
+    const { remove } = page["jharnessResetKeys"]!("prefs");
+    for (const c of [true, false]) expect(remove, "Reset brings both back").toContain(line(c).key);
+  });
+  test("it is a button, and the label stays", () => {
+    has(html, '<button id="noteClose" type="button" class="note-close" aria-label="Close this line" title="Close this line">', '<span id="linkKind" class="link-kind">');
+    has(app, 'noteLine.classList.toggle("hidden", closed)', 'stored(line.key) === "closed"', "onReset.push(drawLine);");
+    expect(html.indexOf('id="linkKind"'), "first in the header's second line").toBeLessThan(html.indexOf('id="where"'));
+    expect(between(css, "/* Spec 261", "/* Spec 263: what")).not.toMatch(COLOR);
+  });
+});
+
 /** Spec 263: what the page still says once the session is gone. */
 describe("a poll that fails, and the clocks", () => {
   test("a poll that fails is told, one that the page ended isn't", async () => {
@@ -603,7 +621,7 @@ describe("ViewerSettingsTest", () => {
   });
   test("resetKeysArePure", () => {
     const keys = page["jharnessResetKeys"]!, { remove, values } = keys("prefs"), { font, size, spacing, width } = page["jharnessTextStyle"]!();
-    expect(remove).toEqual(["theme", "font", "size", "spacing", "width", "dictationKey", "sections", "agents"].map(k => "jharness." + k));
+    expect(remove).toEqual(["theme", "font", "size", "spacing", "width", "dictationKey", "sections", "agents", "line.control", "line.watch"].map(k => "jharness." + k));
     expect(keys("widths").remove).toEqual(["jharness.menuWidth", "jharness.pluginsWidth"]);
     for (const none of [keys("everything"), keys()]) expect(none.remove).toEqual([]);
     expect(values).toMatchObject({ theme: "", font: "system", size: "medium", spacing: "normal" });
