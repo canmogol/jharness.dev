@@ -54,7 +54,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-31
 
 - The reader takes a reply of 5 MB in 0.1 to 0.6 s when it comes as one part, and in 0.6 to 1.5 s in parts of 4 characters.
 - 20,000 random replies end where a plain reading of the whole text says, and the code that runs is the same before and after the cut. The code finder still agrees with 0.0.6 on 36,000 replies.
-- 48 faults planted by hand are each noticed; one only after a test was added (the prompt's estimate when a server says nothing of it).
+- 65 faults planted by hand are each noticed; one only after a test was added (the prompt's estimate when a server says nothing of it).
 - Not measured: that the API stops as documented, and how often. Only a run with a real model shows it.
 
 Sources, read on 2026-12-31: Anthropic, Messages API reference (`stop_sequences`), Stop reasons, Streaming messages, Thinking pricing, Thinking configuration, Prompt caching; an empty text block is refused, `minLength: 1`; OpenAI, Create chat completion (`stop`, `finish_reason`, `include_usage`); Ollama, OpenAI compatibility; llama.cpp, server README; vLLM, Sampling parameters; OpenRouter, Streaming.

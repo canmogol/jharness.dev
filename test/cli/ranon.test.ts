@@ -12,12 +12,13 @@ import { Cli } from "./help.ts";
 import { event } from "./ui.ts";
 
 afterEach(cleanUp);
-async function run(replies: readonly Reply[], ...args: string[]): Promise<[c: Cli, code: number]> {
+async function run(replies: readonly Reply[], ...more: (string | { how: (c: Cli) => Promise<number> })[]): Promise<[c: Cli, code: number]> {
+  const args = more.filter(a => typeof a === "string"), how = more.find(a => typeof a !== "string")?.how ?? ((c: Cli) => c.run("--output", "json", ...args, "-p", "go"));
   using stub = new StubModel();
   stub.enqueue(...replies);
   const c = new Cli(), price: Fields = { input: 1, output: 10_000 };
   c.settings({ model: "m", models: { m: { provider: "openai-compatible", baseUrl: stub.baseUrl + "/v1", model: "q", contextWindow: 32768, maxTokens: 4000, price } } });
-  return [c, await c.run("--output", "json", ...args, "-p", "go")];
+  return [c, await how(c)];
 }
 /** One that goes on, which only a closed stream ends in time. */
 const ON = hanging(openAi(`${js("1")}\n\nAnd then:\n\n${js("2")}`), 60_000);
@@ -43,6 +44,24 @@ describe("a run whose model went on after its first block", () => {
     expect(c.result["error"]).toMatch(/^spent about \$0\.\d{4} of --max-cost \$0\.0500$/);
     expect(c.result).toMatchObject({ stopReason: "max_cost", usage: { requests: 1, estimatedRequests: 1 } });
   });
+});
+const text = (c: Cli): Promise<number> => c.run("-p", "go");
+test("an answer cut off at its limit is done with 0, and says so", async () => {
+  const cut = sse(chunk("It is", "length") + "data: [DONE]\n\n"), LINE = "the reply was cut off at maxTokens (4000)";
+  const [c, code] = await run([cut]);
+  expect([code, c.result["stopReason"], c.result["reply"], c.result["error"]]).toEqual([0, "done", "It is", LINE]);
+  const [whole] = await run([sse(openAiReply("It is so."))]);
+  expect(whole.result).not.toHaveProperty("error");
+  const [t, zero] = await run([cut], { how: text });
+  expect([zero, t.out.trim()]).toEqual([0, "It is"]);
+  expect(t.err).toContain(`jharness: ${LINE}\n`);
+});
+test("the text of -p says when a reply was ended, on stderr", async () => {
+  const [t] = await run([ON, sse(openAiReply("Done."))], { how: text });
+  expect(t.err).toContain("jharness: the reply was ended at its second code block\n");
+  expect(t.out).not.toContain("was ended");
+  const [json] = await run([ON, sse(openAiReply("Done."))]);
+  expect(json.err).not.toContain("was ended");
 });
 test("a cost is at least that, about that, or that", () => {
   const all = (...requests: Fields[]): Tally => { const t = new Tally(); for (const r of requests) t.add({ inputTokens: 1, outputTokens: 1, costUsd: 0.5, ...r }); return t; };

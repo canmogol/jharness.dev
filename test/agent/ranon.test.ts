@@ -127,8 +127,23 @@ describe("a reply cut off at its limit", () => {
     expect(s.asked(1)).toEndWith(INSIDE + ", which is why nothing ran" + PARTS);
     expect(exists(join(s.root, "a.txt"))).toBeFalse();
     expect(s.asked(2)).toContain("began");
-    expect(s.asked(2)).toEndWith(INSIDE + "; only what came before that ran" + PARTS);
+    expect(s.asked(2)).toEndWith(INSIDE + "; at most what came before that ran" + PARTS);
     for (const i of [3, 4]) expect(s.asked(i)).not.toContain("Note:");
+  });
+  test("a SyntaxError of code that ran doesn't say that nothing ran", async () => {
+    await using s = await open({ replies: ["new RegExp('(')", "BigInt('x')", "JSON.parse('{')"].map((c, i) => cut(`\`\`\`js\napi.writeFile('${i}.txt', 'x');\n${c};\n`)).concat(cut("done")), claims, gate: allowAll });
+    await s.turn("go");
+    for (const i of [0, 1, 2]) {
+      expect(exists(join(s.root, i + ".txt"))).toBeTrue();
+      expect(s.asked(i + 1)).toContain("SyntaxError");
+      expect(s.asked(i + 1)).toContain("; at most what came before that ran.");
+    }
+  });
+  test("the main agent's own answer is done, and its event says that it was cut off", async () => {
+    await using s = await open({ replies: [cut("It is"), "Whole."], claims });
+    expect(await s.turn("go")).toMatchObject({ stopReason: "done", error: null, cutOff: "the reply was cut off at maxTokens (4000)" });
+    await s.turn("again");
+    expect(s.of("turn.completed").map(e => e["cutOff"])).toEqual(["the reply was cut off at maxTokens (4000)", undefined]);
   });
 });
 test("a reply without text that ends as it should leaves no empty message either", async () => {
@@ -173,6 +188,32 @@ describe("with a provider and its server", () => {
     expect(seen.map(([, e]) => e)).toEqual([false, true]);
     expect(s.loop.context()).toMatchObject({ tokens: 20_110, estimated: false });
     expect(s.of("turn.completed")[0]).not.toHaveProperty("contextEstimated");
+  });
+  test("thinking that the user saw doesn't pile up in it", async () => {
+    using stub = new StubModel();
+    const thought = `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: "m-1", choices: [{ index: 0, delta: { reasoning_content: "Let me think. ".repeat(1000) }, finish_reason: null }] })}\n\n`;
+    for (const first of [[], [sse(chunk(js("1")) + chunk(null, "stop") + usage(9000))]]) {
+      await using s = await serving("openai-compatible", stub, [...first, ...Array.from({ length: 5 }, () => ({ ...ON, body: thought + ON.body })), sse(chunk("done", "stop") + "data: [DONE]\n\n")], { contextWindow: 200_000 });
+      await s.turn("go");
+      const [one, ...more] = s.of("model.completed").filter(e => e["inputEstimated"] === true).map(e => e["inputTokens"] as number);
+      expect(more).toHaveLength(4);
+      // Each step adds the reply, its result and the note: some 100 tokens, where the thinking has 4,000.
+      expect(more.at(-1)! - one!).toBeWithin(100, 1200);
+      expect(s.of("model.completed").at(-2)!["outputTokens"], "it was paid for").toBeGreaterThan(4000);
+    }
+  });
+  test("the cached share is forgotten with /clear, /undo and another model", async () => {
+    const cached = { reply: "ok", inputTokens: 5000, outputTokens: 10, cacheReadTokens: 4000 };
+    await using s = await open({ replies: Array<Fields>(8).fill(cached) });
+    const next = async (): Promise<number> => { await s.turn("go"); return s.replay.requests.at(-1)!.expected!.cached; };
+    expect([await next(), await next()]).toEqual([0, 4000]);
+    await s.loop.clear();
+    expect(await next(), "/clear").toBe(0);
+    s.loop.useProvider(s.loop.provider);
+    expect(await next(), "another model").toBe(0);
+    await s.loop.undo();
+    expect(await next(), "/undo").toBe(0);
+    expect(await next()).toBe(4000);
   });
   test("so a context that fills up is compacted", async () => {
     using stub = new StubModel();

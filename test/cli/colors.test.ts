@@ -564,3 +564,19 @@ test("a line says that a reply was ended, and where, in the terminal and the bro
   }
   expect(page("app.js")).toContain('if (ended) step(ev, ended, "", "steps");');
 });
+test("a report and an answer that were cut off say so, in the terminal and the browser", async () => {
+  const LINE = "the reply was cut off at maxTokens (4000)";
+  for (const [body, line] of [[{ stopReason: "done", error: LINE }, `▸ done after 2 steps: ${LINE}`], [{ stopReason: "done" }, "▸ done after 2 steps\n"], [{ stopReason: "no_action", error: "x" }, "▸ no_action after 2 steps\n"]] as const) {
+    const u = new Ui({ input: "" });
+    u.tui.following = "sub-1";
+    u.event("sub-1", "subagent.completed", { steps: 2, durationMs: 1, ...body });
+    expect(u.screen.replace(/\x1b\[[0-9;]*m/g, "").replace("[sub-1] ", "")).toContain(line);
+  }
+  for (const level of ["none", "steps", "details", "all"] as const) {
+    const u = new Ui({ input: "go\n/exit\n" });
+    await u.run({ settings: JSON.stringify({ ui: { events: level } }), replies: [{ reply: "It is", stopReason: "max_tokens" }], claims: { maxTokens: 4000 } });
+    expect(times(u.screen, "▸ " + LINE), level).toBe(level === "none" ? 0 : 1);
+  }
+  expect(page("app.js")).toContain('if (ev.cutOff && ev.agent === "main") step(ev, ev.cutOff, "", "steps");');
+  expect(page("app.js")).toContain('(ev.stopReason === "done" && ev.error ? ": " + ev.error : "")');
+});

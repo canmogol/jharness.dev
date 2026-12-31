@@ -371,7 +371,7 @@ async function* watch(body: Body, ms: number, cut: AbortController): AsyncGenera
 
 /**
  * What the agent gets of a reply that `end` read. One that was ended while it still came has no count of its output, as providers give that last: it took at
- * least what its text and visible thinking would. Its prompt's count came first, or never; then the caller's stands, unless the text alone gives more.
+ * least what its text and visible thinking would. Its prompt's count came first, or never; then the caller's stands, or without one what the text gives.
  */
 function endedBy(end: ReplyEnd, r: ChatReply, req: ChatRequest): ChatReply {
   if (r.stopSequence !== null) end.met(r.stopSequence);
@@ -380,8 +380,8 @@ function endedBy(end: ReplyEnd, r: ChatReply, req: ChatRequest): ChatReply {
   if (!r.usageEstimated) return read;
   const guess = { ...read, stopReason: "ended", outputTokens: Math.max(r.outputTokens, estimate(r.text) + estimate(r.thinking)) };
   if (r.inputTokens > 0) return guess;
-  const { tokens = 0, cached = 0 } = req.expected ?? {}, sent = estimate(systemText(req.system)) + req.messages.reduce((n, m) => n + estimate(m.content), 0);
-  const inputTokens = Math.max(tokens, sent);
+  const { tokens = 0, cached = 0 } = req.expected ?? {};
+  const inputTokens = tokens || estimate(systemText(req.system)) + req.messages.reduce((n, m) => n + estimate(m.content), 0);
   return { ...guess, inputEstimated: true, inputTokens, cacheReadTokens: Math.min(cached, inputTokens) };
 }
 

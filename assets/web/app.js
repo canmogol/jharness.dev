@@ -1222,7 +1222,7 @@ function jharnessFollowing(following, y, lastY, gap) {
         step(ev, "closed by " + (ev.by === "user" ? "the user" : ev.by === "agent" ? "the agent" : "JHarness") + (ev.reason ? " (" + cut(ev.reason, 100) + ")" : ""));
         break;
       case "subagent.completed":
-        step(ev, ev.stopReason + " after " + count(ev.steps, "step"), ev.stopReason === "done" ? "" : "bad");
+        step(ev, ev.stopReason + " after " + count(ev.steps, "step") + (ev.stopReason === "done" && ev.error ? ": " + ev.error : ""), ev.stopReason === "done" ? "" : "bad");
         break;
       case "context.compacted":
         step(ev, "context compacted: " + ev.tokensBefore + " → " + ev.tokensAfter + " tokens");
@@ -1281,6 +1281,8 @@ function jharnessFollowing(following, y, lastY, gap) {
         // Spec 171: a stopped or failed turn says where it stood or what failed, and what is left.
         if (ev.notice) step(ev, "turn " + ev.turn + ": " + ev.notice, ev.stopReason === "interrupted" ? "ask" : "bad");
         else step(ev, "turn " + ev.turn + " " + ev.stopReason + " after " + count(ev.steps, "step") + (ev.error ? ": " + ev.error : ""), ev.stopReason === "done" ? "" : "bad");
+        // Spec 264: a subagent's own line says it.
+        if (ev.cutOff && ev.agent === "main") step(ev, ev.cutOff, "", "steps");
         break;
       case "result":
         step(ev, "result: " + ev.stopReason + ", exit " + ev.exitCode, ev.exitCode === 0 ? "" : "bad");

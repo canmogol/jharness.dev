@@ -135,9 +135,9 @@ export const cutOff = (sequence: string): string => `Your last reply was cut off
   : "a place that looked like its second code block"}. Nothing of it ran. Send it again, whole.`;
 /** What stands in the conversation for a reply without text: Anthropic's API takes no text block without a character. */
 const NO_TEXT = "(This reply had no text.)", NO_TEXT_AT_LIMIT = "(This reply reached its token limit without text.)";
-/** For code that the token limit cut off inside its block. What doesn't parse didn't run at all; the start of a program may. */
-const cutInside = (limit: string, r: RunResult): string => `\n\nNote: your reply reached ${limit} inside its code block, so the code was cut off` +
-  (/^SyntaxError: (?!JSON Parse error)/.test(r.error ?? "") ? ", which is why nothing ran" : "; only what came before that ran") +
+/** For code that the token limit cut off inside its block. Half a program may still parse, and run. */
+const cutInside = (limit: string, parses: boolean): string => `\n\nNote: your reply reached ${limit} inside its code block, so the code was cut off` +
+  (parses ? "; at most what came before that ran" : ", which is why nothing ran") +
   ". Write a long file in parts, one part in each reply.";
 
 const SHORT: Readonly<Record<string, string>> = { '"': '\\"', "\\": "\\\\", "\b": "\\b", "\t": "\\t", "\n": "\\n", "\f": "\\f", "\r": "\\r" };
@@ -558,6 +558,7 @@ export class AgentLoop {
     for (const t of undone) this.#liveTurns.delete(t);
     this.#old.keep(this.#conversation);
     this.#undoNote = null;
+    this.#knownTokens = this.#knownCached = 0;
     await this.#save();
     return { ...r, turns: undone };
   }
@@ -669,7 +670,7 @@ export class AgentLoop {
       partial = "";
       let reply: ChatReply;
       try { reply = await this.#stream({ ...chat(this.system, this.#conversation, 0, true, this.#marks()), oneBlock: true, ...noStops && { noStops },
-        expected: { tokens: this.#tokensNow(), cached: this.#knownCached } }, streamed); }
+        expected: { tokens: this.#counted ? this.#tokensNow() : 0, cached: this.#knownCached } }, streamed); }
       catch (e) {
         if (!(e instanceof ModelException)) throw e;
         const stopped = this.#interrupted, declined = !stopped && e instanceof Declined;
@@ -691,7 +692,9 @@ export class AgentLoop {
       this.#conversation.push(assistant(nothing ? NO_TEXT_AT_LIMIT : isBlank(last) ? NO_TEXT : last));
       if (this.#interrupted) return end("interrupted");
       if (reply.inputTokens > 0) {
-        [this.#knownTokens, this.#knownSize, this.#knownRoughly] = [reply.inputTokens + reply.outputTokens, this.#conversation.length, reply.inputEstimated];
+        // Of an estimated output only the text: thinking is never sent back, and the next estimate builds on this one.
+        this.#knownTokens = reply.inputTokens + (reply.usageEstimated ? estimate(last) : reply.outputTokens);
+        [this.#knownSize, this.#knownRoughly] = [this.#conversation.length, reply.inputEstimated];
         this.#knownCached = reply.cacheReadTokens;
       }
       const { maxTokens } = this.provider, limit = maxTokens > 0 ? `maxTokens (${maxTokens})` : "its token limit";
@@ -757,7 +760,7 @@ export class AgentLoop {
     const feedback = all(this.checks?.feedback(this.turnCounter.origin, this.#check) ?? null, this.stepFeedback);
     feedback?.beginStep(agent);
     this.#old.beginStep();
-    const r = await this.#execute(code), folders = await this.#folderText(), said = resultText(r);
+    const r = await this.#execute(code), parses = cutAt === null || await this.#parses(code, r), folders = await this.#folderText(), said = resultText(r);
     this.#publish("loop.result", { step, status: r.status, ...r.limit !== null && { limit: r.limit },
       ...r.status !== "ok" && { error: cut(r.error ?? said, ERROR_CHARS), line: r.line } });
     if (this.#interrupted) {
@@ -768,7 +771,7 @@ export class AgentLoop {
     // The folder files, the checks and diagnostics, and what the hooks said come after the cap, so that it cuts none of them.
     const found = await feedback?.afterStep(this.turnCounter.origin(), step, () => this.#interrupted) ?? "";
     const printed = capped(said, this.#old.room(this.resultChars));
-    this.#tell(RESULT_PREFIX + printed + endedNote(endedAt) + (cutAt === null ? "" : cutInside(cutAt, r)) + folders + found + this.#hookNotes() +
+    this.#tell(RESULT_PREFIX + printed + endedNote(endedAt) + (cutAt === null ? "" : cutInside(cutAt, parses)) + folders + found + this.#hookNotes() +
       (this.#interrupted ? "\n\n" + this.#whoStopped("turn") : ""), printed.length);
     return r;
   }
@@ -796,6 +799,10 @@ export class AgentLoop {
       throw e;
     }
   }
+  /** Whether code that ran as `r` parsed. A SyntaxError says nothing by itself: `new RegExp("(")` throws one while the code runs. */
+  async #parses(code: string, r: RunResult): Promise<boolean> {
+    return !(r.error ?? "").startsWith("SyntaxError") || this.#interrupted || !(await this.engine.check(code))?.error.startsWith("SyntaxError");
+  }
   /** Spec 164: one check's code, run as a block of the agent's own would be. */
   readonly #check = (code: string): Promise<RunResult> => this.#execute(code);
   /** Spec 165: the folder files that the last block's calls reached, as text for its result; an event for each folder. */
@@ -818,7 +825,7 @@ export class AgentLoop {
   async #end(r: TurnResult, unsent = false, partialKept = false): Promise<TurnResult> {
     const stop = this.#stops?.describe(r, unsent, partialKept) ?? null;
     this.#publish("turn.completed", { steps: r.steps, stopReason: r.stopReason, contextTokens: this.#tokensNow(), contextWindow: this.#window(),
-      ...this.#counted && this.#knownRoughly && { contextEstimated: true },
+      ...this.#counted && this.#knownRoughly && { contextEstimated: true }, ...r.cutOff !== undefined && { cutOff: r.cutOff },
       ...r.error !== null && { error: r.error }, ...stop ? fields(stop) : unsent && { unsent } });
     await this.#save();
     return { ...r, ...stop && { notice: stop.notice, after: stop.after }, ...unsent && { unsent } };

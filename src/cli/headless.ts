@@ -3,6 +3,7 @@ import type { Expansion } from "../agent/commandrunner.ts";
 import * as InstructionFiles from "../agent/instructionfiles.ts";
 import * as Mentions from "../agent/mentions.ts";
 import { retryLine } from "../agent/modeltrouble.ts";
+import { endedLine } from "./eventprinter.ts";
 import type { Session } from "../agent/session.ts";
 import { letGoLine } from "../agent/oldresults.ts";
 import { forPrint, KEPT, NOT_ASKED, type TurnResult } from "../agent/turnstop.ts";
@@ -136,6 +137,9 @@ export async function headless(s: Session, { prompt, format, debug, maxCost, tim
     if (e.type === "prompt.attached") notAttached(items(e.body["skipped"]), say);
     // Spec 171 (D-207): each retry in words.
     if (text && !debug && e.type === "model.retry" && e.agent === "main") say(Safe.escape(retryLine(e.body)));
+    // Spec 264: else nothing says that the model wrote more than what is printed.
+    const ended = text && !debug && e.type === "model.completed" && e.agent === "main" ? endedLine(e.body) : null;
+    if (ended !== null) say(ended);
     if (text && !debug && e.type === "context.let_go" && e.agent === "main") say(letGoLine(e.body));
     // The session's close still says things, which its log has; here the result is the last line.
     if (format === "stream-json" && !settled) lines.add(exact(e));
@@ -180,8 +184,10 @@ export async function headless(s: Session, { prompt, format, debug, maxCost, tim
   else if (timeUp && (cut || r.stopReason === "done" && waited)) r = { ...r, stopReason: "max_time", error: time!.error };
   const code = ended() || exitCode(r);
   settled = true;
+  if (r.stopReason === "done" && r.cutOff !== undefined) r = { ...r, error: r.cutOff };
   if (text) out.write("\n"); else lines.add(result.result(r, printed ?? r.reply, code));
   await Promise.all([lines.done(), log.done()]);
+  if (text && r.stopReason === "done" && r.error !== null) say(r.error);
   if (r.stopReason === "error") say(r.notice === undefined ? r.error ?? "null" : forPrint(r.notice));
   else if (text && r.stopReason !== "done") {
     say(`stopped: ${r.stopReason}${r.error === null ? "" : ` (${r.error})`}`);

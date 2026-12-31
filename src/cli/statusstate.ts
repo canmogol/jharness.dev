@@ -4,6 +4,7 @@ import type { Event } from "../events/bus.ts";
 import type { Fields } from "../events/json.ts";
 import { strip } from "../events/paths.ts";
 import { asBool, asInt, asText } from "../net/jsonfields.ts";
+import { estimate } from "../llm/modelprovider.ts";
 import { marked, millionths } from "./usage.ts";
 
 /** The most of a branch's name that shows. */
@@ -88,7 +89,7 @@ export class StatusState {
         if (!main) return costed;
         this.#waitingSince = 0;
         const input = asInt(b["inputTokens"]);
-        if (input > 0) { this.#inputTokens = input; this.contextTokens = input + asInt(b["outputTokens"]); this.contextEstimated = b["inputEstimated"] === true; }
+        if (input > 0) { this.#inputTokens = input; this.contextTokens = input + (b["usageEstimated"] === true ? estimate(asText(b["text"])) : asInt(b["outputTokens"])); this.contextEstimated = b["inputEstimated"] === true; }
         this.#cacheRead = asInt(b["cacheReadTokens"]);
         this.#cacheWrite = asInt(b["cacheWriteTokens"]);
         this.#cacheReadTotal += this.#cacheRead;

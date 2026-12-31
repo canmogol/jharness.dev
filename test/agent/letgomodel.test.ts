@@ -256,6 +256,7 @@ class World {
   turning = false;
   async act(): Promise<void> {
     const { g, loop } = this, cut = (turn: number): void => {
+      this.counted = 0;
       const at = Math.min(...[...this.starts].filter(([t]) => t >= turn).map(([, i]) => i));
       this.msgs.length = Math.min(this.msgs.length, at);
       for (const t of [...this.starts.keys()]) if (t >= turn) this.starts.delete(t);

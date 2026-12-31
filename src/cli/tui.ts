@@ -660,6 +660,7 @@ export class Tui {
       if (r.notice === undefined) this.error(what(`[${r.stopReason}${r.error === null ? "" : ": " + r.error}]`)); else this.error(what("✗ " + r.notice));
     }
     if (after !== "" && (r.stopReason === "interrupted" || r.stopReason !== "done" && r.notice !== undefined)) this.dim(what(after));
+    if (r.cutOff !== undefined && this.events !== "none") this.dim(what("▸ " + r.cutOff));
     if (now !== null && r.stopReason !== "interrupted") this.say(now);
   }
 

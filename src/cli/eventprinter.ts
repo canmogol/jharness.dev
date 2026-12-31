@@ -187,7 +187,7 @@ export class EventPrinter {
       }
       case "subagent.continued": gap(); step(`▸ ${who}continued: ${cutLine(text("message"), 100)}`); break;
       case "subagent.completed": {
-        const stop = text("stopReason"), l = `▸ ${who}${stop} after ${count(asInt(b["steps"]), "step")}`;
+        const stop = text("stopReason"), l = `▸ ${who}${stop} after ${count(asInt(b["steps"]), "step")}${stop === "done" && "error" in b ? ": " + text("error") : ""}`;
         if (flushed) gap();
         if (stop === "done") step(l); else error(l);
         break;

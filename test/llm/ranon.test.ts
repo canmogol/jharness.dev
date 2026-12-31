@@ -132,13 +132,14 @@ describe("what a closed reply counts", () => {
     expect(done).toMatchObject({ inputTokens: 1000, cacheReadTokens: 900, usageEstimated: true });
     expect(done).not.toHaveProperty("inputEstimated");
   });
-  test("where it isn't, the larger of what the caller knows and what the text gives, with the cached share that was known", async () => {
+  test("where it isn't, what the caller knows stands, and only without that what the text gives, with the cached share that was known", async () => {
     const at = (tokens: number, cached: number, chars = 70): Promise<Fields> => closed(OPENAI, openAi(reply), { ...TALK, messages: [user("x".repeat(chars))], expected: { tokens, cached } });
     expect(await at(20_033, 19_000)).toMatchObject({ inputTokens: 20_033, cacheReadTokens: 19_000, inputEstimated: true, usageEstimated: true });
-    const text = await at(500, 400, 7000);
+    expect(await at(500, 400, 7000), "also when the text gives more").toMatchObject({ inputTokens: 500, cacheReadTokens: 400 });
+    const text = await at(0, 0, 7000);
     expect(text["inputTokens"]).toBeWithin(2000, 2100);
-    expect(text).toMatchObject({ cacheReadTokens: 400 });
-    expect(await at(10, 90_000), "never more than the prompt").toMatchObject({ cacheReadTokens: (await at(10, 90_000))["inputTokens"] });
+    expect(text).not.toHaveProperty("cacheReadTokens");
+    expect(await at(10, 90_000), "never more than the prompt").toMatchObject({ inputTokens: 10, cacheReadTokens: 10 });
   });
   test("visible thinking is part of the output", async () => {
     const thought = "Let me think. ".repeat(500), line = `data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"m-1","choices":[{"index":0,"delta":{"reasoning_content":"${thought}"},"finish_reason":null}]}\n\n`;

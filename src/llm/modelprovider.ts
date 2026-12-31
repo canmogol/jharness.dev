@@ -23,7 +23,7 @@ export interface ChatRequest {
   readonly oneBlock?: boolean;
   /** Without what makes the model stop there by itself, as it once stopped too early. */
   readonly noStops?: boolean;
-  /** What the caller knows of this prompt, for a reply whose provider doesn't say: its tokens, and how many the prompt cache gave for the last one. */
+  /** What the caller knows of this prompt, for a reply whose provider doesn't say: its tokens, 0 when nobody counted it, and how many the prompt cache gave for the last one. */
   readonly expected?: { readonly tokens: number; readonly cached: number };
 }
 /** About 3.5 characters a token, which overestimates a little for code and English. */
