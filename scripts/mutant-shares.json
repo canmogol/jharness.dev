@@ -20,7 +20,7 @@
   "src/process/runner.ts": {"seconds": 7581},
   "src/process/tooldefinitions.ts": {"share": 0.781, "seconds": 5236, "tests": "db13e73b"},
   "src/process/walksearch.ts": {"share": 0.988, "seconds": 3991, "tests": "e62d5f40"},
-  "src/process/workspacehides.ts": {"share": 0.974, "seconds": 1811, "tests": "13916393"},
+  "src/process/workspacehides.ts": {"share": 0.963, "seconds": 1811, "tests": "13916393"},
   "src/security/denylist.ts": {"share": 0.988, "seconds": 8975, "tests": "3d854534"},
   "src/security/filepolicy.ts": {"share": 1, "seconds": 398, "tests": "e5e20663"},
   "src/security/hiddenhome.ts": {"share": 1, "seconds": 81, "tests": "051ce613"},

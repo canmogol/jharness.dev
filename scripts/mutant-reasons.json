@@ -401,34 +401,6 @@
   },
   {
     "file": "src/process/workspacehides.ts",
-    "in": "chain",
-    "within": "for (let at = link; «steps.length < 40»; steps.push(at)) {",
-    "fault": "((steps.length) <= (40))",
-    "reason": "The system follows 40 links at most and is asked first, so there are never more than 39 behind the first one. Only links changed in that moment could be more"
-  },
-  {
-    "file": "src/process/workspacehides.ts",
-    "in": "chain",
-    "within": "if («name === \"\" || name === \".\" || name === \"..\"») break;",
-    "fault": "((name === \"\" || name === \".\" || name === \"..\"), false)",
-    "reason": "A link that says so leads to a folder, by its real path, which is no link: the same end two lines further on"
-  },
-  {
-    "file": "src/process/workspacehides.ts",
-    "in": "chain",
-    "within": "if («name === \"\" || name === \".\" || name === \"..\"») break;",
-    "fault": "((name === \"\" || name === \".\") && (name === \"..\"))",
-    "reason": "A link that says so leads to a folder, by its real path, which is no link: the same end two lines further on"
-  },
-  {
-    "file": "src/process/workspacehides.ts",
-    "in": "chain",
-    "within": "if («name === \"\" || name === \".\"» || name === \"..\") break;",
-    "fault": "((name === \"\") && (name === \".\"))",
-    "reason": "A link that says so leads to a folder, by its real path, which is no link: the same end two lines further on"
-  },
-  {
-    "file": "src/process/workspacehides.ts",
     "in": "Walk.#project",
     "within": "if («(p.left -= performance.now() - began) < 0») {",
     "fault": "((p.left -= performance.now() - began) <= (0))",
