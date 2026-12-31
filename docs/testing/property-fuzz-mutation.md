@@ -92,6 +92,8 @@ of the machine, no large files written.
 **Survivors.** Write a test that notices it. When nobody could notice it, say why in `scripts/mutant-reasons.json`: that fault isn't tried at night any more. An entry is for exactly one
 place, named by its file, the classes and functions around it (`in`) and its line's text, with the code between « and ». Where a function has several alike, `nth` says which of how many
 (`2 of 2`). `test/mutantnights.test.ts` fails when an entry names no place, or more than one.
+What only macOS runs (`process.platform === "darwin"`) gets no reason: a test there may notice it, but faults are planted on Linux. It stays among the survivors and keeps
+the file's share below 1.
 
 **Runs that say nothing.** A run counts as noticed when tests failed, when it ended early, or when a fault kept the test file from loading. When Bun never started, as the user's
 systemd gave no scope, it is tried twice more, on CI in a new session, and then the job stops as broken. What it had done before is kept.
@@ -113,7 +115,7 @@ session when a fault ended the old one, ended a part of it, stopped it or asked 
 
 - All files share the fourteen nights of a round, by date: **every file once in two weeks**. `src/security` with `src/engine` alone would fill a night. After a change to a file, run its night by
   hand: the workflow `nightly` with `strength` and a date of that night (`plan` numbers them; 2027-01-01 is night 2).
-- Four jobs share a night's faults, four at a time each, for at most 45 minutes. A file that takes over 20 minutes of runs is cut into a piece for each job, so its share is whole when the
+- Four jobs share a night's faults, four at a time each, for at most 45 minutes. A run still at work 8 minutes later is ended, and its fault counts as not tried. A file that takes over 20 minutes of runs is cut into a piece for each job, so its share is whole when the
   night is over, and all jobs have as much to do. Small files are packed together and come first; so it is a large one that isn't finished when the time was too short.
 - What a file takes is stored once it was measured, and until then worked out from its places and the times of its tests: 300 to 1,400 faults a night, and 10 to 32 minutes for the fullest job.
 - A file whose faults weren't all tried is named, and has no share that night. It fails all the same when it couldn't reach its stored share even if all others were noticed. Store the seconds that are printed, and it gets more room. When a night gets too long,

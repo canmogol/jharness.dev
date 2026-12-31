@@ -577,13 +577,18 @@ describe("DenyListEntryTest", () => {
       [[long(50_000)], false], [[long(50_001)], true], [[long(30_000)], false], [[long(30_000), long(29_999)], true]] as const)
       expect(atOnce(list(...globs).namesEntry(".jharness/skills", "mine", true)), globs.map(g => `${g.slice(0, 30)} ${g.length}`).join()).toBe(is);
   });
+  test("a glob that names the folder only in another case doesn't take the entry's name from it", () => {
+    // What doesn't end in an S: with case kept the folder too, and without only the release in it.
+    expect(names(".jharness/**[!S]", "release")).toBe(true);
+    expect(names(".jharness/**[!S]", "releases")).toBe(false);
+  });
   test("a group of very many empty choices is given up at once", () => {
     const glob = ".jharness/skills/*{" + ",".repeat(50_000) + "}";
     expect(spent(() => { expect(names(glob, "mine")).toBe(true); })).toBeLessThan(2000);
   }, 60_000);
   test("each glob is read once for all entries", () => {
     const d = list(...Array.from({ length: 20 }, (_, i) => `x${i}/${"{a,b}".repeat(2000)}`), "?*");
-    const all = (): void => { for (let i = 0; i < 100; i++) expect(atOnce(d.namesEntry(".jharness/skills", "r" + i, true))).toBe(true); };
+    const all = (): void => { for (let i = 0; i < 300; i++) expect(atOnce(d.namesEntry(".jharness/skills", "r" + i, true))).toBe(true); };
     expect(spent(all)).toBeLessThan(2500);
   }, 60_000);
 });
@@ -631,9 +636,9 @@ describe("the folders above a path", () => {
   test("a deep path in a build folder takes one match", () => {
     const slow = "{**,a}".repeat(66) + "[!a-z]", yes = (): boolean => true;
     for (const depth of [600, 2000]) {
-      const path = "a/".repeat(depth) + "target/x.key", d = list(slow), only = DenyList.only([slow, "**/*.key"]), t = performance.now();
-      expect([d.deniedInWorkspace(path, yes), d.inBuildFolder(path, yes), only.deniedInWorkspace(path, yes)]).toEqual([false, true, false]);
-      expect(performance.now() - t, String(depth)).toBeLessThan(1500);
+      const path = "a/".repeat(depth) + "target/x.key", d = list(slow), only = DenyList.only([slow, "**/*.key"]);
+      // One match of the longer path takes a second. Each of 600 folders by itself took 29.
+      expect(spent(() => { expect([d.deniedInWorkspace(path, yes), d.inBuildFolder(path, yes), only.deniedInWorkspace(path, yes)]).toEqual([false, true, false]); }), String(depth)).toBeLessThan(6000);
     }
   }, 120_000);
   // What each folder's own answer adds up to, asked of random globs and paths.
@@ -666,13 +671,11 @@ describe("a project's globs take bounded time", () => {
   test("for many paths and for a long one", () => {
     for (const deny of [slow, classes]) {
       const p = policyWith(deny);
-      let t = performance.now();
+      const t = performance.now();
       for (let i = 0; i < 1000; i++) p.hidden(`a/some/folder/of/the/project/with/a/longer/name/File${i}.java`);
       expect(performance.now() - t, "1000 files").toBeLessThan(20_000);
       for (const long of ["a/" + "bcdefghi".repeat(490), "a/" + "\u4e01".repeat(1300)]) {
-        t = performance.now();
-        expect(p.hidden(long)).toBe(true);
-        expect(performance.now() - t, "a long path").toBeLessThan(300);
+        expect(spent(() => { expect(p.hidden(long)).toBe(true); }), "a long path").toBeLessThan(300);
       }
     }
   }, 600_000);

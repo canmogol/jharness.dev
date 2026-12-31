@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, renameSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { chmodSync, readdirSync, renameSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { watchOpens } from "../../src/events/safefs.ts";
 import { DenyList } from "../../src/security/denylist.ts";
 import { FilePolicy } from "../../src/security/filepolicy.ts";
@@ -14,8 +14,9 @@ import { MAX_FILE_BYTES, WalkSearch } from "../../src/process/walksearch.ts";
 import { FILES, RG_ALSO_FINDS, TABLE } from "../support/denytable.ts";
 import { gitIn, repository, sh } from "../support/git.ts";
 import { cleanUp, dir, file, link } from "../support/help.ts";
+import { mkfifo } from "../support/files.ts";
 import { fair, longestWait } from "../support/holds.ts";
-import { box, failure, policyOf, runner, sandbox, type Box } from "../support/sandbox.ts";
+import { box, failure, LINUX, policyOf, runner, sandbox, type Box } from "../support/sandbox.ts";
 
 afterEach(cleanUp);
 setDefaultTimeout(120_000);
@@ -148,6 +149,136 @@ describe("SearchTest", () => {
     setTimeout(() => { stop.abort(); }, 200);
     expect(await failure(() => Cancel.by(stop.signal, () => new WalkSearch(ws, 60_000, NONE).grep(slow, ws.root)))).toBeInstanceOf(Interrupted);
     expect(performance.now() - t0).toBeLessThan(1000);
+  });
+
+  /** How many turns a search gives to others: at each it asks whether it was cancelled. `each` is called then. */
+  async function turns(call: (s: WalkSearch) => Promise<unknown>, each = (_: number): void => {}): Promise<number> {
+    let n = 0;
+    const signal = Object.defineProperty(new AbortController().signal, "aborted", { get: () => { each(++n); return false; } });
+    await Cancel.by(signal, () => call(new WalkSearch(ws, 60_000, NONE)));
+    return n;
+  }
+  // Too seldom holds the prompt up, and too often costs more than the work. The bounds are a tenth around what the parts are said to cost: 2,000 for a folder or
+  // file that is opened, 200 for a name, 100 for a path that is put in order and 10 each time it is merged, with a turn for each 50,000.
+  test("a search gives others a turn after about as much work, whatever the work is", async () => {
+    const at = dir(ws.root, "many");
+    for (let i = 0; i < 10_000; i++) writeFileSync(`${at}/f${i}`, "");
+    // One is asked for, so nearly all of it is names (40), their order (20) and merging (12).
+    expect(await turns(s => s.listFiles(at, { max: 1 }))).toBeWithin(66, 80);
+    // 400 more for looking at each of them, and as many for opening.
+    expect(await turns(s => s.listFiles(at, { max: 10_000 }))).toBeWithin(430, 520);
+    expect(await turns(s => s.grep("x", at))).toBeWithin(430, 520);
+    const folders = dir(ws.root, "folders"), large = dir(ws.root, "large");
+    for (let i = 0; i < 1000; i++) dir(folders, "d" + i);
+    expect(await turns(s => s.listFiles(folders))).toBeWithin(40, 50);
+    // A text without the word is only looked through once, at an eighth for each character.
+    for (let i = 0; i < 20; i++) writeFileSync(`${large}/f${i}`, "some words\n".repeat(40_000));
+    expect(await turns(s => s.grep("other", large))).toBeWithin(20, 24);
+  });
+  test("a long listing is in order, whatever its length", async () => {
+    const at = dir(ws.root, "many"), names: string[] = [], s = new WalkSearch(ws, 60_000, NONE);
+    for (const n of [256, 300, 512, 700, 1100]) {
+      for (let i = names.length; i < n; i++) { names.push(`many/${(i * 7919 % 10_007).toString(36)}`); writeFileSync(`${ws.root}/${names[i]!}`, ""); }
+      expect((await s.listFiles(at, { max: 5000 })).files, String(n)).toEqual(names.toSorted());
+    }
+  });
+  test("files that go while they are listed are left out", async () => {
+    const at = dir(ws.root, "many");
+    for (let i = 0; i < 2000; i++) writeFileSync(`${at}/f${i}`, "");
+    let found = -1;
+    const gone = (n: number): void => { if (n === 3) rmSync(at, { recursive: true }); };
+    await turns(async s => { found = (await s.listFiles(at, { max: 5000 })).files.length; }, gone);
+    expect(found).toBeWithin(200, 1000);
+  });
+  test("a file is listed and searched by its own path, and a folder that isn't there has nothing", async () => {
+    const s = new WalkSearch(ws, 60_000, NONE), outside = file(b.outside + "/x.txt", "TODO\n"), list = async (p: string): Promise<string[]> => (await s.listFiles(p)).files;
+    expect(await list(ws.root + "/README.md")).toEqual(["README.md"]);
+    expect(await list(file(ws.root + "/.dot"))).toEqual([]);
+    link(ws.root + "/file", ws.root + "/README.md");
+    expect(await list(ws.root + "/file")).toEqual([]);
+    expect((await s.grep("TODO", outside)).matches).toEqual([{ path: outside, line: 1, text: "TODO" }]);
+    for (const none of [ws.root + "/none", b.outside + "/none"]) expect(await s.grep("TODO", none)).toEqual({ matches: [], truncated: false });
+  });
+  test("a wrong glob is told before a wrong pattern, and one for a file isn't looked at; the longest are taken", async () => {
+    const s = new WalkSearch(ws, 60_000, NONE), glob = "a".repeat(500);
+    expect(await refused(() => s.grep("(", ws.root, { glob: glob + "a" }))).toContain("the glob is longer than 500 characters");
+    expect((await s.grep("TODO", ws.root + "/README.md", { glob: glob + "a" })).matches).toHaveLength(1);
+    expect((await s.listFiles(ws.root, { glob })).files).toEqual([]);
+    expect((await s.grep("ab".repeat(5000), ws.root)).matches).toEqual([]);
+  });
+  test("a search outside some folders keeps case", async () => {
+    expect((await new WalkSearch(ws, 60_000, NONE).grepOutside("todo", [])).matches.map(m => m.path)).toEqual([UTIL]);
+  });
+  test("lines end at each kind of break, and an empty one after the last isn't there", async () => {
+    const s = new WalkSearch(ws, 60_000, NONE), at = ws.root + "/x.txt", lines = async (text: string | Buffer, pattern: string): Promise<number[]> => {
+      writeFileSync(at, text);
+      return (await s.grep(pattern, at)).matches.map(m => m.line);
+    };
+    expect(await lines("a\rTODO\nTODO\r\nTODO\n\rTODO", "^TODO$")).toEqual([2, 3, 4, 6]);
+    expect(await lines("\nTODO\n", "^TODO$")).toEqual([2]);
+    expect(await lines("\rTODO\r", "^TODO$")).toEqual([2]);
+    expect(await lines("a\n\nb\n", "^$")).toEqual([2]);
+    expect(await lines("", "^$")).toEqual([]);
+  });
+  // Looked for anew in each line, the other kind would take half a minute here.
+  test("a long text with one kind of break takes no longer for the other", async () => {
+    for (const end of ["\n", "\r"]) {
+      file(ws.root + "/x.txt", ("a" + end).repeat(150_000) + "TODO" + end + "x".repeat(6 << 20));
+      expect(await new WalkSearch(ws, 10_000, NONE).grep("^TODO|b$", ws.root + "/x.txt", { max: 0 })).toEqual({ matches: [], truncated: true });
+    }
+  });
+  test("only a whole mark at its start makes a text UTF-16, and a file of the largest size is searched", async () => {
+    const s = new WalkSearch(ws, 60_000, NONE), at = ws.root + "/x.txt";
+    for (const start of ["\xff", "\xfe", "\xff\xff", "\xfe\xfe", "a\xfe", "a\xff"]) {
+      writeFileSync(at, Buffer.from(start + " TODO\n", "latin1"));
+      expect((await s.grep("TODO", at)).matches, start).toEqual([{ path: "x.txt", line: 1, text: start + " TODO" }]);
+    }
+    truncateSync(file(at, "TODO\n".repeat(2000)), MAX_FILE_BYTES);
+    expect(await s.grep("TODO", at, { max: 5000 })).toMatchObject({ matches: { length: 2000 }, truncated: false });
+  });
+  test.if(LINUX)("a file whose name isn't valid text is listed, and named among those that weren't searched", async () => {
+    const at = dir(ws.root, "odd"), s = new WalkSearch(ws, 60_000, NONE);
+    file(at + "/a.txt", "TODO\n");
+    writeFileSync(Buffer.concat([Buffer.from(at + "/b"), Buffer.from([0xff])]), "TODO\n");
+    expect((await s.listFiles(at)).files).toEqual(["odd/a.txt", "odd/b\ufffd"]);
+    expect(await s.grep("TODO", at)).toEqual({ matches: [{ path: "odd/a.txt", line: 1, text: "TODO" }], truncated: false, unsearched: ["odd/b\ufffd"] });
+  });
+  test("a folder that goes while the search runs takes no other with it, and none stays open", async () => {
+    const FOUND = ["a/a.txt", "a/b/c/f.txt", "a/b/g.txt", "a/z.txt", "d/e/f.txt", "h/f.txt"].map(f => "go/" + f), at = dir(ws.root, "go"), s = new WalkSearch(ws, 60_000, NONE);
+    const open = (): number => readdirSync(LINUX ? "/proc/self/fd" : "/dev/fd").length;
+    let opens = 0;
+    const plant = (): void => { rmSync(at, { recursive: true }); for (const f of FOUND) file(`${ws.root}/${f}`, "TODO\n"); };
+    const counted = <T>(call: Promise<T>): Promise<T> => call.finally(() => { watchOpens(null); });
+    plant();
+    watchOpens(() => { opens++; });
+    await counted(s.listFiles(at));
+    const listed = opens;
+    // Each is gone when the files are listed and the first folder is opened to read one.
+    for (const gone of ["go/a", "go/a/b", "go/a/b/c", "go/d/e", "go/h"]) {
+      plant();
+      opens = 0;
+      const before = open(), lost = FOUND.filter(f => f.startsWith(gone + "/"));
+      watchOpens(() => { if (++opens === listed + 1) rmSync(`${ws.root}/${gone}`, { recursive: true }); });
+      const { matches, unsearched } = await counted(s.grep("TODO", at));
+      expect([matches.map(m => m.path), unsearched], gone).toEqual([FOUND.filter(f => !lost.includes(f)), lost]);
+      expect(open(), gone).toBe(before);
+    }
+  });
+
+  // Who waits to write into a pipe goes on once anybody opens it.
+  test("a pipe that took a file's place isn't opened", async () => {
+    const at = dir(ws.root, "swap"), f = at + "/f.txt", s = new WalkSearch(ws, 5000, NONE);
+    let opens = 0;
+    const search = async (each: () => void): Promise<{ found: number; unsearched: string[] | undefined; opened: number }> => {
+      opens = 0;
+      watchOpens(() => { opens++; each(); });
+      const r = await s.grep("TODO", at).finally(() => { watchOpens(null); });
+      return { found: r.matches.length, unsearched: r.unsearched, opened: opens };
+    };
+    file(f, "TODO\n");
+    // Its folder for the list, the folder once more to read in it, and the file.
+    expect(await search(() => {})).toEqual({ found: 1, unsearched: undefined, opened: 3 });
+    expect(await search(() => { if (opens === 2) { rmSync(f); mkfifo(f); } })).toEqual({ found: 0, unsearched: ["swap/f.txt"], opened: 2 });
   });
 
   // Between the list and the reading another process puts something else there.

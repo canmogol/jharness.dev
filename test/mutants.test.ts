@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } 
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { NOT_BESIDE, chosen, controlled, CONTROLS, listed, mutants, places, second, stale, testsOf, UNKNOWN_MS, wall, where, worth } from "../scripts/mutants.ts";
-import type { FileResult, Machine } from "../scripts/mutants.ts";
+import type { FileResult, Machine, Options } from "../scripts/mutants.ts";
 import { modules } from "../scripts/modules.ts";
 import { cleanUp, dir, file, link, temp } from "./support/help.ts";
 
@@ -145,7 +145,7 @@ describe.if(LINUX)("planted faults", () => {
   const SMALL = "export const small = (n: number): boolean => n < 10;\n", head = 'import { expect, test } from "bun:test";\n';
   /** A test that loads the file and asks nothing of it. */
   const LOADS = `${head}import "../src/a.ts";\ntest("x", () => { expect(1).toBe(1); });\n`;
-  const plant = (root: string, files = ["src/a.ts"]): Promise<FileResult[]> => mutants(root, files, { jobs: 2, walled: true });
+  const plant = (root: string, files = ["src/a.ts"], o: Options = {}): Promise<FileResult[]> => mutants(root, files, { jobs: 2, walled: true, ...o });
   const left = ([r]: FileResult[]): string[] => r!.faults.filter(f => f.result === "survived").map(f => f.fault);
   test("one that only one test notices survives without that test", async () => {
     const inner = `${head}import { small } from "../src/a.ts";\ntest("far from the edge", () => { expect([small(1), small(99)]).toEqual([true, false]); });\n`,
@@ -239,6 +239,15 @@ test("environ", () => { for (const p of readdirSync("/proc").filter(p => /^[0-9]
     const [r] = await plant(root);
     expect(r!.leftOut).toEqual(["test/a.test.ts: broken"]);
     expect(r!.faults.map(f => [f.fault, f.result])).toEqual([["(!!(i >= n))", "timed out"], ["((i) > (n))", "noticed"], ["true", "survived"]]);
+  });
+  test("one that is still at work when all has to end counts as not tried, and so does what comes after", async () => {
+    const root = repo({ "src/a.ts": "export const up = (n: number): number => { let i = 0; while (!(i >= n)) i++; return i; };\n",
+      "test/a.test.ts": `${head}import { up } from "../src/a.ts";\ntest("up", () => { expect(up(0)).toBe(0); });\n` });
+    const [r] = await plant(root, ["src/a.ts"], { end: Date.now() + 4000, jobs: 1 });
+    expect(r!.faults.filter(f => f.result === "timed out" || f.fault === "(!!(i >= n))")).toEqual([]);
+    expect(r!.places).toBeGreaterThan(r!.faults.length);
+    // Left alone it would have had 5 seconds and more.
+    expect(r!.seconds).toBeLessThan(5);
   });
   test("what one writes doesn't get out", async () => {
     const marker = `.mutants-${crypto.randomUUID()}`, outside = join(userInfo().homedir, marker);

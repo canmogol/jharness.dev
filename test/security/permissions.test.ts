@@ -357,6 +357,8 @@ describe("SavedRuleOverReviewerTest", () => {
     expect(modelAsked).toEqual(["edit docs/OTHER.md"]);
     await allowed(reviewed("ask", "once", "deny").decide(edit("docs/OTHER.md")), false);
     expect(asked.length, "a refusal doesn't ask").toBe(1);
+    await allowed(reviewed("auto", "deny", "keep").decide(edit("docs/OTHER.md")), true);
+    expect(modelAsked.length).toBe(3);
     expect(ofType("review.skipped")).toEqual([]);
   });
   test("aRuleCheckStillAsks", async () => {

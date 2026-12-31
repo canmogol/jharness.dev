@@ -362,6 +362,8 @@ export interface Options {
   readonly pieces?: ReadonlyMap<string, Piece>;
   /** No run begins after this time, by Date.now(). */
   readonly until?: number;
+  /** No run with a fault goes on after this time, by Date.now(). One that is cut off by it says nothing, and its fault counts as not tried. */
+  readonly end?: number;
   /** Tries no fault that has its reason in the list. Such a one costs the most, as every test has its turn. */
   readonly trusting?: boolean;
   /** Behind the wall on CI too. */
@@ -371,6 +373,8 @@ export interface Options {
   readonly say?: (line: string) => void;
 }
 export const WITHIN_MS = 60_000;
+/** With less time than this left nothing is begun: a run ended before Bun has started looks like one that can't start here, which stops the job. */
+const LEAST_MS = 2000;
 
 /**
  * Why faults that no test can notice change nothing (scripts/mutant-reasons.json). A place is named by its line's text and what is around it, as lines move,
@@ -403,7 +407,7 @@ async function shared<T, W>(workers: readonly W[], work: readonly T[], one: (w: 
   if (wrong.length > 0) throw wrong[0];
 }
 export async function mutants(root: string, files: readonly string[], o: Options = {}): Promise<FileResult[]> {
-  const top = realpathSync(root), { say = (): void => {}, withinMs = WITHIN_MS, until = Infinity } = o;
+  const top = realpathSync(root), { say = (): void => {}, withinMs = WITHIN_MS, until = Infinity, end = Infinity } = o;
   const found = places(top, files, o.walled === true ? { ...HERE, env: {} } : HERE);
   const tests = testsOf(modules(top, ["src", "test"])), base = join(top, "work"), out: FileResult[] = [];
   const reasons = reasonsOf(top), old = stale(reasons, found);
@@ -450,16 +454,23 @@ export async function mutants(root: string, files: readonly string[], o: Options
             if (r === undefined) break;
             if (unsteady.has(r.test)) { without.add(r.test); continue; }
             // The first test that fails says enough, unless some fail without a fault.
-            const limit = 5000 + Math.min(4 * r.run.ms, 60_000 + 2 * r.run.ms);
+            // Four run side by side, and one that keeps all processors busy by itself takes up to four times as long then.
+            const room = (): number => Math.min(5000 + 4 * r.run.ms, end - Date.now()), cut = (x: Run): boolean => x.timedOut && Date.now() >= end;
+            const limit = room();
+            if (limit < LEAST_MS) { faults.delete(p); return; }
             const run = await copy.run(r.test, limit, { change: planted(p.fault), bail: r.run.ok });
             tried++;
             ms += run.ms;
             r.spent += run.ms;
+            if (cut(run)) { faults.delete(p); return; }
             if (same(run, r.run)) continue;
             r.found++;
             if (controlled(r.found, r.run.ms, asked.get(r.test)?.of ?? 0)) {
-              const control = await copy.run(r.test, limit, { change: planted(`(${p.code})`), bail: r.run.ok }), failed = !same(control, r.run);
+              const left = room();
+              if (left < LEAST_MS) { faults.delete(p); return; }
+              const control = await copy.run(r.test, left, { change: planted(`(${p.code})`), bail: r.run.ok }), failed = !same(control, r.run);
               ms += control.ms;
+              if (cut(control)) { faults.delete(p); return; }
               for (const m of [asked, controls]) {
                 const c = m.get(r.test) ?? { failed: 0, of: 0 };
                 m.set(r.test, { failed: c.failed + (failed ? 1 : 0), of: c.of + 1 });

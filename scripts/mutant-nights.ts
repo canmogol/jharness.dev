@@ -18,6 +18,8 @@ export const WORKERS = 4;
 const ROOT = join(import.meta.dir, "..");
 /** What a job may plant in. What it sets up before, and the run under way at the end, have the rest of its hour. */
 export const PLANTING_MS = 45 * 60_000;
+/** What has begun by then may go on for so long, which leaves the rest of the job's hour to set up and to keep the results. */
+const LAST_RUNS_MS = 8 * 60_000;
 
 // ---- What is stored of each file
 
@@ -215,7 +217,7 @@ if (import.meta.main) {
     let error: string | undefined;
     // After each file, so that a job that GitHub stops leaves what it has.
     const save = (): void => { writeFileSync(more[1]!, JSON.stringify({ date: day, job: Number(more[0]), files: done, error } satisfies Part, null, 1) + "\n"); };
-    try { await mutants(ROOT, [...mine.keys()], { jobs: WORKERS, until, pieces: mine, trusting: true, say: l => console.log(l), done: r => { done.push(r); save(); } }); }
+    try { await mutants(ROOT, [...mine.keys()], { jobs: WORKERS, until, end: until + LAST_RUNS_MS, pieces: mine, trusting: true, say: l => console.log(l), done: r => { done.push(r); save(); } }); }
     catch (e) {
       error = (e as Error).message;
       console.error("::error::" + error);

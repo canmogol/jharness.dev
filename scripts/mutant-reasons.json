@@ -365,6 +365,90 @@
     "reason": "An empty path gives no part instead of an empty one, and neither is a test's"
   },
   {
+    "file": "src/process/walksearch.ts",
+    "in": "WalkSearch.#within",
+    "within": "if («performance.now() > end») throw new OperationException(`the search timed out after ${Math.floor(this.#timeoutMs / 1000)} s`);",
+    "fault": "((performance.now()) >= (end))",
+    "reason": "The time is over at its last instant or a moment later"
+  },
+  {
+    "file": "src/process/walksearch.ts",
+    "in": "sorted",
+    "within": "for (let i = 0; «i < paths.length»; i += TOGETHER) {",
+    "fault": "((i) <= (paths.length))",
+    "reason": "An empty piece more, which changes neither the paths nor their order"
+  },
+  {
+    "file": "src/process/walksearch.ts",
+    "in": "sorted",
+    "within": "both.push(y >= b.length || x < a.length && «Buffer.compare(a[x]!.key, b[y]!.key) <= 0» ? a[x++]! : b[y++]!);",
+    "fault": "((Buffer.compare(a[x]!.key, b[y]!.key)) < (0))",
+    "reason": "It differs only for two paths that are the same text, as two names that aren't valid text can be, and nobody can tell which of them comes first"
+  },
+  {
+    "file": "src/process/walksearch.ts",
+    "in": "inFile",
+    "within": "if («nl < at») nl = indexOr(text, \"\\n\", at);",
+    "fault": "((nl) <= (at))",
+    "reason": "A break that lies right there is found there again"
+  },
+  {
+    "file": "src/process/walksearch.ts",
+    "in": "inFile",
+    "within": "if («cr < at») cr = indexOr(text, \"\\r\", at);",
+    "fault": "((cr) <= (at))",
+    "reason": "A break that lies right there is found there again"
+  },
+  {
+    "file": "src/process/workspacehides.ts",
+    "in": "Walk.#project",
+    "within": "if («(p.left -= performance.now() - began) < 0») {",
+    "fault": "((p.left -= performance.now() - began) <= (0))",
+    "reason": "It differs only when an answer took exactly the time that was left; then the project's globs end one question earlier"
+  },
+  {
+    "file": "src/process/workspacehides.ts",
+    "in": "Walk.#add",
+    "within": "if («this.#hide.size + this.#readOnly.size» <= MAX_HIDDEN_FILES) to.add(x);",
+    "fault": "((this.#hide.size) - (this.#readOnly.size))",
+    "reason": "What is noted past the most changes nothing: the next line refuses the run"
+  },
+  {
+    "file": "src/process/workspacehides.ts",
+    "in": "Walk.#add",
+    "within": "if («this.#hide.size + this.#readOnly.size <= MAX_HIDDEN_FILES») to.add(x);",
+    "fault": "((this.#hide.size + this.#readOnly.size <= MAX_HIDDEN_FILES), true)",
+    "reason": "What is noted past the most changes nothing: the next line refuses the run"
+  },
+  {
+    "file": "src/process/workspacehides.ts",
+    "in": "Walk.#file",
+    "within": "if («this.#reads.globs.length > 0» && this.#whole === null && this.#reads.denied(rel)) this.#wanted.push(f);",
+    "fault": "((this.#reads.globs.length) >= (0))",
+    "reason": "It only saves asking: what no reads glob names, or lies in a denied folder, isn't given back at the end either"
+  },
+  {
+    "file": "src/process/workspacehides.ts",
+    "in": "Walk.#file",
+    "within": "if («this.#reads.globs.length > 0 && this.#whole === null» && this.#reads.denied(rel)) this.#wanted.push(f);",
+    "fault": "((this.#reads.globs.length > 0) || (this.#whole === null))",
+    "reason": "It only saves asking: what no reads glob names, or lies in a denied folder, isn't given back at the end either"
+  },
+  {
+    "file": "src/process/workspacehides.ts",
+    "in": "Walk.#leads",
+    "within": "if («!(e instanceof OperationException)») throw e;",
+    "fault": "((!(e instanceof OperationException)), false)",
+    "reason": "On Linux nothing in the try throws another error: what can't be resolved counts by its absolute form"
+  },
+  {
+    "file": "src/process/workspacehides.ts",
+    "in": "Walk.#file",
+    "within": "if («!(e instanceof OperationException)») throw e;",
+    "fault": "((!(e instanceof OperationException)), false)",
+    "reason": "On Linux nothing in the try throws another error: what can't be resolved counts by its absolute form"
+  },
+  {
     "file": "src/security/denylist.ts",
     "in": "alternatives",
     "within": "if («done.length > room.choices») return null;",
@@ -428,6 +512,153 @@
     "reason": "A short cut: the one part of these two is odd, so the same false follows"
   },
   {
+    "file": "src/security/denylist.ts",
+    "in": "formsOf",
+    "within": "if («ignoreCase && /^[\\0-\\x7f]*$/.test(name)») return [name.toLowerCase()];",
+    "fault": "((ignoreCase && /^[\\0-\\x7f]*$/.test(name)), false)",
+    "reason": "A short cut: of a name in ASCII the long way gives the same one form, in small letters"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "",
+    "within": "const EXCEPTION: How = { ignoreCase: READS_IGNORE_CASE, oneWay: «false», reading: \"exception\" };",
+    "fault": "true",
+    "reason": "Only a list whose reading is that of a deny list looks at it, and this one's isn't"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "Globs.#match",
+    "within": "if (kind === \"entry\") return «this.#byName.length > 0» && any(this.#byName, q.nameForms, steps) || this.#byPath.length > 0 && any(this.#byPath, q.forms, steps)",
+    "fault": "((this.#byName.length) >= (0))",
+    "reason": "It only saves working out the path's forms: without a glob none of them matches"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "Globs.#match",
+    "within": "if (kind === \"entry\") return this.#byName.length > 0 && any(this.#byName, q.nameForms, steps) || «this.#byPath.length > 0» && any(this.#byPath, q.forms, steps)",
+    "fault": "((this.#byPath.length) >= (0))",
+    "reason": "It only saves working out the path's forms: without a glob none of them matches"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "Globs.#match",
+    "within": "|| «this.#named.length > 0» && any(this.#named, q.forms, steps);",
+    "fault": "((this.#named.length) >= (0))",
+    "reason": "It only saves working out the path's forms: without a glob none of them matches"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "Globs.#match",
+    "within": "|| «this.#byName.length > 0» && any(this.#byName, q.names, steps);",
+    "fault": "((this.#byName.length) >= (0))",
+    "reason": "It only saves working out the path's forms: without a glob none of them matches"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "Globs.#match",
+    "within": "if («kind === \"folders\"») this.#byPathWithContents ??= this.#asWritten.map(({ parts, bounded }) => new Pattern([...parts, CONTENTS], this.#how.ignoreCase, bounded));",
+    "fault": "((kind === \"folders\"), true)",
+    "reason": "The patterns are made before they are needed; only a question about folders is given to them"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "naming",
+    "within": "const ignored = new Asked(path, true, «true»), kept = new Asked(path, false, true);",
+    "fault": "false",
+    "reason": "It only saves looking for a '/' too many: whoever asks has taken them out of the path"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "naming",
+    "within": "const ignored = new Asked(path, true, true), kept = new Asked(path, false, «true»);",
+    "fault": "false",
+    "reason": "It only saves looking for a '/' too many: whoever asks has taken them out of the path"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "last",
+    "within": "const ignored = new Asked(entry, true, «true»), kept = new Asked(entry, false, true);",
+    "fault": "false",
+    "reason": "It only saves looking for a '/' too many: whoever asks has taken them out of the path"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "last",
+    "within": "const ignored = new Asked(entry, true, true), kept = new Asked(entry, false, «true»);",
+    "fault": "false",
+    "reason": "It only saves looking for a '/' too many: whoever asks has taken them out of the path"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "downTo",
+    "within": "for (let end = path.indexOf(\"/\", 1); «end > 0»; end = path.indexOf(\"/\", end + 1)) yield path.slice(0, end);",
+    "fault": "((end) >= (0))",
+    "reason": "It is looked for from the second character on, so it is never the first"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#singles",
+    "within": "for (const [i, line] of this.#lines.entries()) if («!line.opens») {",
+    "fault": "((!line.opens), true)",
+    "reason": "A list of lines that all open denies nothing, so one more of those changes no answer"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.eachInTurn",
+    "within": "out.push(alone({ oneWay: true, ignoreCase }), alone({ oneWay: «true», ignoreCase, reading: \"as-written\" }));",
+    "fault": "false",
+    "reason": "Only a list whose reading is that of a deny list looks at it, and this one's isn't"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.byItself",
+    "within": "if («one.#how.ignoreCase !== ignoreCase» || !one.#asks(\"entry\", entry, steps)) return false;",
+    "fault": "((one.#how.ignoreCase) === (ignoreCase))",
+    "reason": "Both ways are asked, now in the other order"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#asks",
+    "within": "if («kind !== \"entry\"») {",
+    "fault": "((kind !== \"entry\"), true)",
+    "reason": "An entry comes from a folder's listing, which has no empty name, no dot alone, no NUL and only valid text"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#eachLine",
+    "within": "if («opens.length > 0» && this.#lines.length - opens.length > 1) this.#exceptions = new Globs(opens.map(l => l.glob), EXCEPTION);",
+    "fault": "((opens.length) >= (0))",
+    "reason": "It only says sooner what the lines say one by one, and that they open nothing"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#opened",
+    "within": "if (kind === \"entry\") return last(lines, q.path)?.opens ?? «false»;",
+    "fault": "true",
+    "reason": "It is asked only of what a line that protects names, so there is a last one"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.#opened",
+    "within": "let opened = «false»;",
+    "fault": "true",
+    "reason": "It is asked only of a path that a line names by itself or by a folder above it, so it is set on the way down"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.deniedByEither",
+    "within": "if («!this.denied(path)») return false;",
+    "fault": "((!this.denied(path)), false)",
+    "reason": "A short cut: what the whole list doesn't deny, no line with the exceptions behind it does, and no glob"
+  },
+  {
+    "file": "src/security/denylist.ts",
+    "in": "DenyList.why",
+    "within": "if («this.#bounded.size > 0» && this.#isAlways(\"path\", q, steps)) return { by: \"project\" };",
+    "fault": "((this.#bounded.size) >= (0))",
+    "reason": "Without a project's globs the two questions before have asked all globs that no line opens"
+  },
+  {
     "file": "src/security/filepolicy.ts",
     "in": "FilePolicy.#mountFor",
     "within": "if («!P.isAbsolute(n)») return undefined;",
@@ -461,6 +692,13 @@
     "within": "if («s === root») return \".\";",
     "fault": "((s === root), false)",
     "reason": "The root itself is on no deny list and in no build folder, by its name and without one"
+  },
+  {
+    "file": "src/security/filepolicy.ts",
+    "in": "FilePolicy.#refusal",
+    "within": "if («why !== null») this.onRefuse(why);",
+    "fault": "((why !== null), true)",
+    "reason": "Only a path with a NUL or half a character is denied without a why, and none comes so far: each call refuses those before"
   },
   {
     "file": "src/security/linkedfiles.ts",

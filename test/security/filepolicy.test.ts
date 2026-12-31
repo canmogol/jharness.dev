@@ -86,6 +86,16 @@ describe("FilePolicyTest", () => {
     expect(policy.read("App.java").display).toBe("App.java");
     for (const p of ["src/env.txt", ".gitignore"]) expect(policy.write(p).display).toBe(p);
   });
+  test("aRefusalByTheDenyListIsToldWithWhatDenies", () => {
+    const told: string[] = [];
+    policy.onRefuse = why => { told.push(why.by); };
+    for (const p of [".git/config", "secrets/a", "x.pem"]) refused(() => policy.read(p), p, "is on the deny list");
+    expect(told).toEqual(["fixed", "settings", "line"]);
+    policy.read("App.java");
+    refused(() => policy.read(".env\0"), "no name of a file");
+    refused(() => policy.write(docs + "/guide.md"), "read-only");
+    expect(told).toHaveLength(3);
+  });
   test("aFolderDeniedByItsPathIsDeniedWithItsContents", () => {
     file(ws + "/a/vault/x");
     file(ws + "/a/vault/d/x");
