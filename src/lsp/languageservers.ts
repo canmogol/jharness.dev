@@ -19,7 +19,7 @@ import { Breath, inSlices } from "../events/slices.ts";
 import { Cancel } from "../process/cancel.ts";
 import { resolve, type Executable } from "../process/executables.ts";
 import { grants } from "../process/policy.ts";
-import type { Live, ProcessRunner } from "../process/runner.ts";
+import { pathWith, type Live, type ProcessRunner } from "../process/runner.ts";
 import { CodeEdits, Failed } from "./codeedits.ts";
 import { count, GET_MISSING, isError, isWarning, label, missesFromMaven, seconds, type Diagnostic } from "./diagnostics.ts";
 import { MAX_FILE } from "./documents.ts";
@@ -253,7 +253,7 @@ export class LanguageServers {
       // A shell or a command runner, which never is one of them.
       try { const x = resolve(p, workspace); if (x) dirs.add(x.searchDir); } catch (e) { if (!(e instanceof RangeError)) throw e; }
     }
-    const env = new Map([["PATH", [...dirs, "/usr/bin:/bin:/usr/sbin:/sbin"].join(":")]]);
+    const env = new Map([["PATH", pathWith([...dirs], workspace)]]);
     for (const [k, v] of s.env) env.set(k, v.replaceAll("{cache}", () => cache).replaceAll("{home}", () => home));
     const writable = [cache, ...s.writable.map(w => {
       const p = P.normalize(P.resolve(home, w.slice(2)));

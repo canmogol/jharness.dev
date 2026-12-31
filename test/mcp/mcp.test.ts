@@ -315,6 +315,10 @@ describe("McpServersTest", () => {
     expect(handshakeError(S, "closed", "seatbelt")).toBe("closed" + keychainNote("seatbelt"));
     expect(handshakeError(H, "closed", "seatbelt"), "HTTP servers run no process here").toBe("closed");
     expect(handshakeError(S, "closed", "bubblewrap"), "Linux").toBe("closed");
+    const gone = "closed (stderr: env: node: No such file or directory)";
+    expect(handshakeError(S, gone, "seatbelt"), "a program that is missing").toBe(gone);
+    expect(handshakeError(S, "closed", "seatbelt", 127), "a shell's exit code for it").toBe("closed");
+    expect(handshakeError(S, "closed", "seatbelt", 1)).toBe("closed" + keychainNote("seatbelt"));
     const s = await sandbox(policyOf(box()));
     expect(mechanism(runner(s))).toBe(s.mechanism);
   });

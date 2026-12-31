@@ -1,7 +1,7 @@
 // The session's servers in the real sandbox, and what a hostile one may do: things the original leaves to its agent tests, or that only
 // one thread makes a question.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, readFileSync } from "node:fs";
+import { chmodSync, copyFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as settings } from "../../src/config/mcpsettings.ts";
 import { from } from "../../src/config/jsonread.ts";
@@ -13,9 +13,10 @@ import { McpServers, type Session } from "../../src/mcp/mcpservers.ts";
 import { client as http } from "../../src/net/httpclient.ts";
 import { Cancel } from "../../src/process/cancel.ts";
 import { ChildSandbox } from "../../src/process/childsandbox.ts";
+import { resolve } from "../../src/process/executables.ts";
 import { ProcessRunner } from "../../src/process/runner.ts";
 import * as Chaos from "../support/chaosserver.ts";
-import { cleanUp, dir, exists, file } from "../support/help.ts";
+import { cleanUp, dir, exists, file, link } from "../support/help.ts";
 import { fair, longestWait } from "../support/holds.ts";
 import { proxied } from "../support/proxied.ts";
 import { box, failure, main, policyOf, processesWith, sandbox } from "../support/sandbox.ts";
@@ -80,6 +81,49 @@ describe("servers in the sandbox", () => {
     expect([...m.servers.keys()]).toEqual(["a", "b", "c"]);
     expect(m.servers.get("a")!.process).toBe(kept);
     expect(kept!.alive).toBeTrue();
+  }), 60_000);
+
+  /**
+   * A server as npx is one: a link to a script elsewhere, whose first line asks for a program that lies only beside the link. The link's folder comes first on
+   * JHarness's PATH.
+   */
+  const besideIts = (use: (o: { s: Session; start: (servers: Fields) => Promise<McpServers>; bin: string; program: (folder: string, body: string) => void;
+    args: string[] }) => Promise<void>): Promise<void> => session(async (s, start) => {
+    const bin = dir(s.home, "../outside/tools/bin"), path = process.env["PATH"];
+    const program = (at: string, text: string): void => chmodSync(file(at, text), 0o755);
+    link(bin + "/fake-server", "../lib/fake/fake-server.py");
+    program(bin + "/../lib/fake/fake-server.py", "#!/usr/bin/env fake-node\n" + readFileSync(s.workspace + "/server.py", "utf8"));
+    process.env["PATH"] = `${bin}:${path}`;
+    try { await use({ s, start, bin, program: (folder, body) => program(folder + "/fake-node", `#!/bin/sh\n${body}\n`), args: [s.workspace + "/server.py"] }); }
+    finally { process.env["PATH"] = path; }
+  });
+  const RUNS = `exec ${resolve("python3", null)?.launchPath} -I "$@"`, WRONG = "echo the wrong one >&2; exit 3";
+
+  test("a server that is a script finds the program beside it", () => besideIts(async ({ start, bin, program, args }) => {
+    program(bin, RUNS);
+    const m = await start({ a: { command: "fake-server", args } });
+    expect(m.servers.get("a")!.error).toBeNull();
+    expect(texts(await m.call("a", "add", { a: 2, b: 3 }))).toEqual(["5"]);
+  }), 60_000);
+
+  test("a PATH in its env setting wins", () => besideIts(async ({ s, start, bin, program, args }) => {
+    const other = dir(s.home, "../outside/other/bin");
+    program(bin, WRONG);
+    program(other, RUNS);
+    const m = await start({ a: { command: "fake-server", args, env: { PATH: other + ":/usr/bin:/bin" } }, b: { command: "fake-server", args } });
+    expect(m.servers.get("a")!.error).toBeNull();
+    expect(m.servers.get("b")!.error).toContain("(stderr: the wrong one)");
+  }), 60_000);
+
+  // The link could be made to lead elsewhere at any time. What the server says then has no word of the keychain on macOS.
+  test("a folder that is reached through the workspace isn't on its PATH", () => besideIts(async ({ s, start, bin, program, args }) => {
+    program(bin, RUNS);
+    process.env["PATH"] = `${link(s.workspace + "/bin", bin)}:/usr/bin:/bin`;
+    const m = await start({ a: { command: "fake-server", args }, b: python(s.workspace),
+      c: { command: "python3", args: ["-c", "import sys; sys.exit(127)"] } }), { error } = m.servers.get("a")!;
+    expect(error).toMatch(/env: .?fake-node.?: No such file or directory/);
+    expect(error).not.toContain("keychain");
+    expect(m.servers.get("c")!.error).not.toContain("keychain");
   }), 60_000);
 
   test("the proxy password a server sends back isn't shown", () => session(async (s, start, _, proxy) => {
