@@ -1,6 +1,6 @@
 # Spec 223 — `--max-time`, and a live eval that survives what an agent leaves
 
-Status: In progress · Phase: Bun · Created: 2026-12-31
+Status: Done · Phase: Bun · Created: 2026-12-31
 
 ## Summary
 

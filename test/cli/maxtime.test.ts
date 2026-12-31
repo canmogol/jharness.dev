@@ -202,6 +202,17 @@ describe("a run is stopped", () => {
     stopped(r, "just open");
     expect(r.model.asked).toBe(0);
   });
+  test("between the opening's end and the first turn", async () => {
+    using model = new Model({ main: ["Done."] });
+    const c = new Cli(), clock = new SimClock();
+    c.settings(model.settings());
+    // The time is up when nothing can break the opening off any more, and the program doesn't have the session yet.
+    class Late extends Opening { override finish(): void { super.finish(); clock.advance(UP); } }
+    expect(await c.bare(["--home", c.home, "--cwd", c.ws, "--max-time", LIMIT, "--output", "json", "-p", "PROMPT"], { clock, session: { opening: new Late() } })).toBe(1);
+    expect(c.result).toMatchObject({ stopReason: "max_time", error: ERROR, session: expect.stringMatching(/^s-/) });
+    expect(model.asked).toBe(0);
+    expect(c.logged("time.limit_reached")).toHaveLength(1);
+  });
   test("while its session opens", async () => {
     using silent = Bun.listen({ port: 0, hostname: "127.0.0.1", socket: { data() {} } });
     for (const format of ["json", "stream-json", "text"]) {

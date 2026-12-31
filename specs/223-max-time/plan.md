@@ -1,6 +1,6 @@
 # Plan 223 — `--max-time`, and a live eval that survives what an agent leaves
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-31
+Spec: `spec.md` · Status: Done · Created: 2026-12-31
 
 ## Constitution check
 

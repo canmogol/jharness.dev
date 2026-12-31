@@ -147,7 +147,8 @@ export async function headless(s: Session, { prompt, format, debug, maxCost, tim
   let printed: string | null = null, r: Outcome;
   try {
     const x = await expanded(s, prompt);
-    if (x.print === null) r = await deliver(s, await s.turn(x.prompt ?? "", onDelta), onDelta, say, () => cost?.stopped() != null, () => timeUp);
+    if (x.print === null) r = await deliver(s, await s.turn(x.prompt ?? "", onDelta), onDelta, say,
+      () => cost?.stopped() != null, () => timeUp);
     else {
       printed = x.print;
       if (text) out.write(Safe.text(printed) + "\n");
@@ -155,14 +156,16 @@ export async function headless(s: Session, { prompt, format, debug, maxCost, tim
     }
   } catch (e) {
     // A signal also ends the loading of the commands, or the one that runs, before there is a turn.
-    if ((ended() !== 0 || timeUp) && (e instanceof Interrupted || e instanceof CommandFailed)) r = { reply: "", stopReason: "interrupted", steps: 0, error: null, notice: NOT_ASKED, after: KEPT };
+    if ((ended() !== 0 || timeUp) && (e instanceof Interrupted || e instanceof CommandFailed))
+      r = { reply: "", stopReason: "interrupted", steps: 0, error: null, notice: NOT_ASKED, after: KEPT };
     else if (e instanceof CommandFailed) r = { reply: "", stopReason: "error", steps: 0, error: e.message };
     else throw e;
   }
   // So that the result has what the subagents still did, and spent.
   if (timeUp) await s.stopWork();
   const stopped = cost?.stopped() ?? null, cut = r.stopReason === "interrupted";
-  if (stopped !== null) r = { reply: r.reply, stopReason: "max_cost", steps: r.steps, error: stopped, ...cut && { notice: r.notice ?? "", after: r.after ?? "" } };
+  if (stopped !== null)
+    r = { reply: r.reply, stopReason: "max_cost", steps: r.steps, error: stopped, ...cut && { notice: r.notice ?? "", after: r.after ?? "" } };
   else if (timeUp && (cut || r.stopReason === "done" && waited)) r = { ...r, stopReason: "max_time", error: time!.error };
   const code = ended() || exitCode(r);
   settled = true;

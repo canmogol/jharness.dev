@@ -163,14 +163,16 @@ class Main {
     return resume !== undefined && fork !== undefined ? "use --resume or --fork, not both" : null;
   }
   async call(): Promise<number> {
-    const { o: { cwd = "", prompt, output, maxTime }, p: { signals = false, clock = SYSTEM, began = clock.now() }, say } = this, workspace = RealPath.shorter(P.normalize(P.absolute(cwd)));
+    const { o: { cwd = "", prompt, output, maxTime }, p: { signals = false, clock = SYSTEM, began = clock.now() }, say } = this,
+      workspace = RealPath.shorter(P.normalize(P.absolute(cwd)));
     const unnamed = unnamedFolder([this.#home, workspace, userHome()]);
     if (unnamed !== null) { say(Safe.escape(unnamed)); return 2; }
     if (!F.isDirectory(workspace)) { say(Safe.text(workspace) + " is not a folder"); return 2; }
     const wrong = this.#wrong();
     if (wrong !== null) { say(wrong); return 2; }
     // Its nudge ends what the UI waits for at the terminal; there is none while there is no UI.
-    const ending = signals || maxTime !== undefined ? new Ending(() => this.#session, this.#opening, () => this.#tui?.end()) : null, format = (output ?? "text") as Format;
+    const ending = signals || maxTime !== undefined ? new Ending(() => this.#session, this.#opening, () => this.#tui?.end()) : null,
+      format = (output ?? "text") as Format;
     /** A promise nobody waited for, or an event's handler: a report and a line, and the session goes on. */
     const beside = (e: unknown): void => this.#beside(e, "main");
     if (maxTime !== undefined) this.#limit = new TimeLimit(maxTime, millisOf(maxTime)!, clock, began, () => ending!.timeUp());
