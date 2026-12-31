@@ -6,7 +6,10 @@ import { openAi } from "../support/ranon.ts";
 import { chunk, openAiReply } from "../support/streams.ts";
 import { hanging, sse, StubModel, type Reply } from "../support/stubmodel.ts";
 import { js } from "../agent/opened.ts";
+import { StatusState } from "../../src/cli/statusstate.ts";
+import { numbers, Tally, usageNotes } from "../../src/cli/usage.ts";
 import { Cli } from "./help.ts";
+import { event } from "./ui.ts";
 
 afterEach(cleanUp);
 async function run(replies: readonly Reply[], ...args: string[]): Promise<[c: Cli, code: number]> {
@@ -23,12 +26,12 @@ describe("a run whose model went on after its first block", () => {
   test("counts what was estimated, which isn't unfinished", async () => {
     const [c, code] = await run([ON, sse(openAiReply("Done."))]);
     expect(code, c.err).toBe(0);
-    expect(c.result).toMatchObject({ stopReason: "done", reply: "Done.", usage: { requests: 2, estimatedRequests: 1 } });
+    expect(c.result).toMatchObject({ stopReason: "done", reply: "Done.", usage: { requests: 2, estimatedRequests: 1, inputEstimatedRequests: 1 } });
     expect(c.result.usage).not.toHaveProperty("unfinishedRequests");
     expect(c.result.usage["costUsd"]).toBeGreaterThan(0.05);
     expect(await c.run("usage", c.result["session"] as string)).toBe(0);
-    expect(c.out).toMatch(/\$0\.\d{4}\+/);
-    expect(c.out).toContain("1 reply was ended where a second code block began, before the provider said what it took: OUTPUT and COST have at least that.");
+    expect(c.out).toMatch(/ {2}~\$0\.\d{4}\n/);
+    expect(c.out).toContain("1 reply was ended where a second code block or a made-up result began, before the provider said what it took: OUTPUT has at least that, INPUT and COST about that.");
   });
   test("one that wasn't has no such number", async () => {
     const [c] = await run([sse(openAiReply(js("1"))), sse(openAiReply("Done."))]);
@@ -37,8 +40,22 @@ describe("a run whose model went on after its first block", () => {
   test("the estimate counts for --max-cost", async () => {
     const [c, code] = await run([ON, sse(openAiReply("Done."))], "--max-cost", "0.05");
     expect(code).toBe(1);
+    expect(c.result["error"]).toMatch(/^spent about \$0\.\d{4} of --max-cost \$0\.0500$/);
     expect(c.result).toMatchObject({ stopReason: "max_cost", usage: { requests: 1, estimatedRequests: 1 } });
   });
+});
+test("a cost is at least that, about that, or that", () => {
+  const all = (...requests: Fields[]): Tally => { const t = new Tally(); for (const r of requests) t.add({ inputTokens: 1, outputTokens: 1, costUsd: 0.5, ...r }); return t; };
+  const LEAST = { usageEstimated: true }, ABOUT = { ...LEAST, inputEstimated: true }, UNPRICED = { costUsd: undefined };
+  for (const [t, cost, note] of [[all({}), "$0.5000", ""], [all({}, LEAST), "$1.00+", "OUTPUT and COST have at least that."], [all(LEAST, ABOUT), "~$1.00", "OUTPUT has at least that, INPUT and COST about that."],
+    [all(ABOUT, UNPRICED), "~$0.5000+", "about that."], [all({}, UNPRICED), "$0.5000+", "1 request has no price"]] as const) {
+    expect(numbers(t).at(-1)).toBe(cost);
+    expect(usageNotes(t).join("\n")).toContain(note);
+  }
+  const s = new StatusState(), costs = [{}, LEAST, ABOUT].map(b => { s.apply(event("main", "model.completed", { inputTokens: 9, costUsd: 0.5, ...b })); return [s.line(["cost"]), s.contextEstimated]; });
+  expect(costs).toEqual([["$0.5000", false], ["$1.00+", false], ["~$1.50", true]]);
+  s.apply(event("main", "turn.completed", { contextTokens: 9, contextEstimated: true }));
+  expect(s.contextEstimated).toBeTrue();
 });
 test("a reply without text at its limit ends with 1 and says so", async () => {
   const [c, code] = await run([sse(chunk(null, "length") + "data: [DONE]\n\n")]);

@@ -5,7 +5,7 @@
 
 /** The words that a message with a result starts with. */
 export const RESULT_LINE = "Result of your code:";
-/** Why a reply ended early: at a second block, at a made-up result, or by a stop sequence in a place where it wasn't over. */
+/** Why a reply ended early: at a second block, at a made-up result, or by a stop sequence before its first js block was whole. */
 export type EndedAt = "block" | "result" | "sequence";
 /**
  * What makes a model stop by itself in the usual shapes, so that the provider still says what the reply took. Each has the end of a block or a line of its own in
@@ -23,7 +23,7 @@ export class ReplyEnd {
   /** What was let through. */
   text = "";
   ended: Exclude<EndedAt, "sequence"> | null = null;
-  readonly #out: (text: string) => void;
+  #out: (text: string) => void;
   /** Text that may be the start of what ends the reply: a line that isn't decided yet, another block that is empty so far, and the line ends before them. */
   #held = "";
   /** The open block, or null outside of one. */
@@ -60,6 +60,22 @@ export class ReplyEnd {
     if (sure >= 0) this.#pass(part.slice(0, sure));
     this.#held += part.slice(Math.max(sure, 0));
     return this.ended === null;
+  }
+  /**
+   * The model stopped at one of STOP_SEQUENCES, which it wrote and the provider leaves out. Once the first js block is whole the reply ends there, also where
+   * nothing would end it, such as inside a block of text: the block runs, and what the model wanted to add is lost anyway. Before that the reply isn't over.
+   */
+  met(sequence: string): void {
+    if (this.ended !== null) return;
+    const ran = this.#ran, out = this.#out, before = this.text, said: string[] = [];
+    this.#out = t => { said.push(t); };
+    this.feed(sequence);
+    this.#out = out;
+    if (this.ended === null && ran) {
+      this.text = before;
+      this.#held = "";
+      this.ended = sequence.includes(RESULT_LINE) ? "result" : "block";
+    } else for (const t of said) out(t);
   }
   /** The text is over: what was held back belongs to the reply, unless it is a second block after all. */
   finish(): void {

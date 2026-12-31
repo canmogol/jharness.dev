@@ -32,7 +32,7 @@ const FIELDS: Readonly<Record<string, string>> = {
   "review.failed": "api error outcome durationMs waitedMs inputChars", "review.check": "api check outcome", "review.skipped": "api reason",
   "git.credentials_needed": "op target key secret refused", "turn.started": "prompt", "turn.completed": "steps stopReason contextTokens error",
   "model.request": "profile model attempt messages cacheTtl", "model.response": "status attempt durationMs requestId",
-  "model.completed": "stopReason endedAt inputTokens outputTokens thinkingTokens usageEstimated cacheReadTokens cacheWriteTokens cacheWrite1hTokens cacheTtl costUsd priceTier answeredBy text",
+  "model.completed": "stopReason endedAt inputTokens outputTokens thinkingTokens usageEstimated inputEstimated cacheReadTokens cacheWriteTokens cacheWrite1hTokens cacheTtl costUsd priceTier answeredBy text",
   "model.error": "message", "model.retry": "reason attempt attempts waitMs", "cost.limit_reached": "reason costUsd limitUsd from", "time.limit_reached": "limitMs elapsedMs", "loop.code": "step lines fence",
   "loop.nudged": "reason attempt", "loop.result": "step status limit error", "api.call": "api status summary", "permission.asked": "api kind summary",
   "permission.decided": "api allowed reason summary by", "permission.rule_added": "kind path op", "process.started": "process executable args serves",

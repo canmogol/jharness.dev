@@ -33,12 +33,13 @@ export class AnthropicProvider extends HttpProvider {
   readonly endpoint = this.profile.baseUrl + "/v1/messages";
   protected headers(): Header[] { return [["x-api-key", this.apiKey(true)!], ["anthropic-version", Probe.VERSION]]; }
 
+  #stops(req: ChatRequest): readonly string[] { return req.oneBlock && !req.noStops ? STOP_SEQUENCES : []; }
   body(req: ChatRequest): Fields {
     // The last message's mark: the next request reads everything up to here from the cache (spec 040).
     const ttl = this.ttl(req), marks = new Set([...req.marks ?? [], req.messages.length - 1]), prompt = systemText(req.system);
     return {
       model: this.model, max_tokens: req.maxTokens > 0 ? req.maxTokens : this.maxTokens, stream: true,
-      ...req.oneBlock && !req.noStops && { stop_sequences: STOP_SEQUENCES },
+      ...this.#stops(req).length > 0 && { stop_sequences: this.#stops(req) },
       // Without the cache one text: blocks would gain nothing, and a server like Anthropic's may take nothing else.
       ...prompt && { system: ttl ? system(typeof req.system === "string" ? [prompt] : req.system!, ttl, MAX_MARKS - marks.size) : prompt },
       messages: req.messages.map(({ role, content }, i) => ({ role, content: ttl && marks.has(i) ? cached(content, ttl) : content })),
@@ -46,7 +47,8 @@ export class AnthropicProvider extends HttpProvider {
   }
 
   async parse(body: AsyncIterable<Uint8Array>, delta: OnText, thinkingDelta: OnDelta, req: ChatRequest): Promise<ChatReply> {
-    let text = "", thinking = "", stopReason = "end_turn", input = 0, outputTokens = 0, read = 0, written = 0, thinkingTokens: number | null = null, usageEstimated = false;
+    let text = "", thinking = "", stopReason = "end_turn", input = 0, outputTokens = 0, read = 0, written = 0, thinkingTokens: number | null = null, usageEstimated = false, stopSequence: string | null = null;
+    const stops = this.#stops(req);
     /** What went to the 1-hour cache; null until the reply splits its writes by TTL. */
     let hour: number | null = null;
     const split = (usage: unknown): void => {
@@ -76,8 +78,9 @@ export class AnthropicProvider extends HttpProvider {
         case "message_delta": {
           const why = at(j, "delta", "stop_reason"), usage = at(j, "usage"), now = (name: string, before: number): number => set(at(usage, name)) ? asCount(at(usage, name)) : before;
           if (set(why)) stopReason = asText(why);
-          // Spec 264: what the model wrote last, which the API leaves out; whether the reply is over there isn't for the sequence to say.
-          if (stopReason === "stop_sequence") { const s = asText(at(j, "delta", "stop_sequence")); text += s; delta(s); }
+          // Spec 264: only one that this request asked for; a server may name another, or stop so by itself.
+          const met = asText(at(j, "delta", "stop_sequence"));
+          if (stopReason === "stop_sequence" && stops.includes(met)) stopSequence = met;
           if (at(usage, "output_tokens") !== undefined) outputTokens = asCount(at(usage, "output_tokens"));
           if (set(at(usage, "output_tokens_details", "thinking_tokens"))) thinkingTokens = asCount(at(usage, "output_tokens_details", "thinking_tokens"));
           // Spec 168: these counts are cumulative; input or cache counts here replace message_start's (a request whose server
@@ -97,7 +100,7 @@ export class AnthropicProvider extends HttpProvider {
     // Spec 163: retryable, so that a stream that ended before any text is sent again; text the user saw never is.
     if (!stopped) throw new ModelException("the stream from Anthropic ended before message_stop", true);
     return reply({
-      text, thinking, stopReason, inputTokens: input + read + written, outputTokens, cacheReadTokens: read, cacheWriteTokens: written, thinkingTokens, usageEstimated,
+      text, thinking, stopReason, inputTokens: input + read + written, outputTokens, cacheReadTokens: read, cacheWriteTokens: written, thinkingTokens, usageEstimated, stopSequence,
       // Spec 205: writes the reply didn't split by TTL went to the cache this request asked for.
       cacheWrite1hTokens: hour !== null && hour >= 0 ? hour : this.ttl(req) === "1h" ? written : 0,
     });

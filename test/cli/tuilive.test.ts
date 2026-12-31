@@ -86,14 +86,20 @@ describe("a reply that was ended early", () => {
     expect(from).toBeGreaterThanOrEqual(0);
     return all.slice(from, all.findIndex(l => l.includes("All done.")) + 1);
   };
+  /** The rows without the one that says that the reply was ended, which is there once. */
+  const but = (rows: string[]): string[] => {
+    const at = rows.findIndex(r => r.startsWith("▸ the reply was ended at "));
+    expect(rows.filter(r => r.includes("was ended"))).toHaveLength(1);
+    return rows.toSpliced(at, 1);
+  };
   const ONE = "Reading.\n\n" + js("1"), MORE = "\n\n" + js("2");
   for (const columns of [38, 100]) test(`leaves no half line and no blank row, ${columns} columns`, async () => {
     const want = await rows(ONE, { columns }), then = await rows(ONE + "\n\nThen the next:", { columns });
     expect(want.join("\n")).toContain("Reading.");
     expect(then.join("\n")).toContain("Then the next:");
     for (const rest of [MORE, "\n" + js("2"), "\n\n```js\n```".repeat(400), "\n\n```\n```", "\n\n\nResult of your code:\n1\n\nSo it is 1.", "\n\nResult of your code: 1"])
-      expect(await rows(ONE + rest, { columns }), JSON.stringify(rest.slice(0, 40))).toEqual(want);
-    expect(await rows(`${ONE}\n\nThen the next:${MORE}`, { columns })).toEqual(then);
+      expect(but(await rows(ONE + rest, { columns })), JSON.stringify(rest.slice(0, 40))).toEqual(want);
+    expect(but(await rows(`${ONE}\n\nThen the next:${MORE}`, { columns }))).toEqual(then);
   }, 60_000);
   test("empty blocks in a row are one row", async () => {
     const shown = await rows("Hm.\n\n" + "```\n```\n".repeat(30) + "All done.", { columns: 60 });

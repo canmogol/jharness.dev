@@ -241,14 +241,15 @@ async function deliver(s: Session, first: TurnResult, onDelta: OnDelta, say: (li
  * already sent still finish and count. Says why the run was stopped, or null; once the run is `over` for another reason, nothing is stopped any more.
  */
 function watchCost(s: Session, limit: number, over: () => boolean): { stopped(): string | null } {
-  let spent = 0, stopped: string | null = null;
+  let spent = 0, about = "", stopped: string | null = null;
   s.gateRequests(() => stopped !== null);
   s.bus.subscribe(({ type, agent, body }) => {
     if (type !== "model.completed") return;
     const priced = "costUsd" in body;
     if (typeof body["costUsd"] === "number") spent += body["costUsd"];
+    if (body["inputEstimated"] === true) about = "about ";
     if (stopped !== null || over() || priced && spent < limit) return;
-    stopped = priced ? `spent ${dollars(spent)} of --max-cost ${dollars(limit)}` : `a request from ${agent} had no price, so --max-cost can't count it`;
+    stopped = priced ? `spent ${about}${dollars(spent)} of --max-cost ${dollars(limit)}` : `a request from ${agent} had no price, so --max-cost can't count it`;
     s.bus.publish({ agent: "main", turn: 0 }, "cost.limit_reached", { limitUsd: limit, costUsd: millionths(spent), reason: priced ? "limit" : "unpriced",
       from: agent });
   });

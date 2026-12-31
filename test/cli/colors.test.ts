@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ContextUsage } from "../../src/agent/agentloop.ts";
 import { compactsAt, context, field, help, labeled, nearlyFull, profile, restore } from "../../src/cli/commandstyle.ts";
 import { profileLine } from "../../src/cli/commands.ts";
-import { codeLine, lspLine, tierNotice } from "../../src/cli/eventprinter.ts";
+import { codeLine, endedLine, lspLine, tierNotice } from "../../src/cli/eventprinter.ts";
 import { HELP } from "../../src/cli/helptext.ts";
 import * as Highlighter from "../../src/cli/highlighter.ts";
 import { StatusState } from "../../src/cli/statusstate.ts";
@@ -548,4 +548,19 @@ describe("PromptCacheTtlLinesTest", () => {
     expect(row("local")).toBe("  local  openai-compatible  q");
     expect([cacheTtl(models.resolve("hour")), cacheTtl(models.resolve("local"))]).toEqual(["1h", null]);
   });
+});
+
+/** Spec 264: what the model wrote after its first block shows nowhere, so a line says that there was more. */
+test("a line says that a reply was ended, and where, in the terminal and the browser", () => {
+  const line = pageFunction("jharnessEndedLine");
+  for (const [endedAt, said] of [["block", "the reply was ended at its second code block"], ["result", "the reply was ended at a result that it made up"], ["sequence", null], [undefined, null]] as const) {
+    expect([endedLine({ endedAt }), line({ endedAt })]).toEqual([said, said]);
+    for (const level of ["none", "steps"] as const) {
+      const u = new Ui({ input: "" });
+      u.tui.events = level;
+      u.event("main", "model.completed", { provider: "p", model: "m", stopReason: "stop", text: "x", endedAt });
+      expect(times(u.screen, "▸ the reply was ended"), `${endedAt}, ${level}`).toBe(said !== null && level === "steps" ? 1 : 0);
+    }
+  }
+  expect(page("app.js")).toContain('if (ended) step(ev, ended, "", "steps");');
 });

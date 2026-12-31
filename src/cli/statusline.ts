@@ -51,7 +51,7 @@ export class StatusLine {
   async readCost(): Promise<void> {
     try {
       const { total } = await Usage.ofLog(this.session.logPath);
-      this.state.cost = total.cost;
+      Object.assign(this.state, { cost: total.cost, estimated: total.estimated, about: total.about });
       this.state.priced = total.requests > total.unpriced;
     } catch { /* it starts at nothing */ }
   }

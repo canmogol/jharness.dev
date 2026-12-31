@@ -235,7 +235,7 @@ export abstract class HttpProvider extends ModelProvider {
     this.#publish("model.request", { ...requested, ...id });
     try {
       const done = await this.#exchange(r, ex, id, req, onDelta, attempt, cut);
-      await ex.ended("complete");
+      await ex.ended(done.usageEstimated ? "closed" : "complete");
       return done;
     } catch (e) {
       await ex.ended(this.#cancelled ? "cancelled" : "error", (e as Error).message);
@@ -370,14 +370,19 @@ async function* watch(body: Body, ms: number, cut: AbortController): AsyncGenera
 }
 
 /**
- * What the agent gets of a reply that `end` read. One that was ended while it still came has no counts of its output, as providers give them last: it took at least
- * what its text and visible thinking would, and its prompt is what the provider said before, or an estimate too.
+ * What the agent gets of a reply that `end` read. One that was ended while it still came has no count of its output, as providers give that last: it took at
+ * least what its text and visible thinking would. Its prompt's count came first, or never; then the caller's stands, unless the text alone gives more.
  */
 function endedBy(end: ReplyEnd, r: ChatReply, req: ChatRequest): ChatReply {
+  if (r.stopSequence !== null) end.met(r.stopSequence);
   end.finish();
-  const read = { ...r, text: end.text, endedAt: end.ended ?? (r.stopReason === "stop_sequence" ? "sequence" as const : null) };
-  return !r.usageEstimated ? read : { ...read, stopReason: "ended", outputTokens: Math.max(r.outputTokens, estimate(r.text) + estimate(r.thinking)),
-    inputTokens: r.inputTokens || estimate(systemText(req.system)) + req.messages.reduce((n, m) => n + estimate(m.content), 0) };
+  const read = { ...r, text: end.text, endedAt: end.ended ?? (r.stopSequence === null ? null : "sequence" as const) };
+  if (!r.usageEstimated) return read;
+  const guess = { ...read, stopReason: "ended", outputTokens: Math.max(r.outputTokens, estimate(r.text) + estimate(r.thinking)) };
+  if (r.inputTokens > 0) return guess;
+  const { tokens = 0, cached = 0 } = req.expected ?? {}, sent = estimate(systemText(req.system)) + req.messages.reduce((n, m) => n + estimate(m.content), 0);
+  const inputTokens = Math.max(tokens, sent);
+  return { ...guess, inputEstimated: true, inputTokens, cacheReadTokens: Math.min(cached, inputTokens) };
 }
 
 /** Response headers that go on model.response: none can hold a credential (spec 021 AC-02). */

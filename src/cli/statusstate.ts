@@ -4,7 +4,7 @@ import type { Event } from "../events/bus.ts";
 import type { Fields } from "../events/json.ts";
 import { strip } from "../events/paths.ts";
 import { asBool, asInt, asText } from "../net/jsonfields.ts";
-import { cost, millionths } from "./usage.ts";
+import { marked, millionths } from "./usage.ts";
 
 /** The most of a branch's name that shows. */
 export const BRANCH_MAX = 32;
@@ -30,6 +30,9 @@ export class StatusState {
   busy = false;
   /** Every agent's cost so far, and whether any request had a price (spec 049). */
   cost = 0;
+  /** How many of its requests are estimated (spec 264). */
+  estimated = 0;
+  about = 0;
   priced = false;
   workspace = "";
   /** The workspace's branch, or the short commit of a detached HEAD; null outside git (spec 137). */
@@ -65,7 +68,7 @@ export class StatusState {
         if (!main) return false;
         this.busy = false;
         this.#waitingSince = 0;
-        if (has(b, "contextTokens")) { this.contextTokens = asInt(b["contextTokens"]); this.contextEstimated = false; }
+        if (has(b, "contextTokens")) { this.contextTokens = asInt(b["contextTokens"]); this.contextEstimated = b["contextEstimated"] === true; }
         if (has(b, "contextWindow")) this.contextWindow = asInt(b["contextWindow"]);
         return true;
       case "model.request":
@@ -80,10 +83,12 @@ export class StatusState {
       case "model.completed": {
         const costed = has(b, "costUsd");
         if (costed) { this.cost += typeof b["costUsd"] === "number" ? b["costUsd"] : 0; this.priced = true; }
+        if (b["usageEstimated"] === true) this.estimated++;
+        if (b["inputEstimated"] === true) this.about++;
         if (!main) return costed;
         this.#waitingSince = 0;
         const input = asInt(b["inputTokens"]);
-        if (input > 0) { this.#inputTokens = input; this.contextTokens = input + asInt(b["outputTokens"]); this.contextEstimated = false; }
+        if (input > 0) { this.#inputTokens = input; this.contextTokens = input + asInt(b["outputTokens"]); this.contextEstimated = b["inputEstimated"] === true; }
         this.#cacheRead = asInt(b["cacheReadTokens"]);
         this.#cacheWrite = asInt(b["cacheWriteTokens"]);
         this.#cacheReadTotal += this.#cacheRead;
@@ -193,7 +198,7 @@ export class StatusState {
       case "agents": { const { running, held } = this.#counts();
         return [...running > 0 ? [running + " running"] : [], ...held > 0 ? [held + " held"] : []].join(", "); }
       case "cache": return this.#cacheRead > 0 ? `cache ${kilo(this.#cacheRead)} read` : null;
-      case "cost": return this.priced ? cost(this.cost) : null;
+      case "cost": return this.priced ? marked(this.cost, this) : null;
       case "turn": return [...this.turn > 0 ? ["turn " + this.turn] : [], ...this.busy ? [this.#doing()] : []].join(" · ");
       case "workspace": return this.workspace === "" ? null : this.branch === null || this.branch === "" ? this.workspace :
         `${this.workspace} (${cutBranch(this.branch)})`;

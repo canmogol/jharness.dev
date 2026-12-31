@@ -301,7 +301,9 @@ export class SubagentRunner implements SessionSubagents {
       engine.rest();
     }
   }
-  #finish(run: Run, { reply: said, stopReason, steps, error }: TurnResult): string {
+  #finish(run: Run, { reply: said, stopReason, steps, error: failure, cutOff }: TurnResult): string {
+    // A report that was cut off looks whole to whoever waits for it.
+    const error = failure ?? cutOff ?? null;
     const status = run.stopped ? "stopped" : stopReason, durationMs = Math.floor(SYSTEM.now() - run.startedAt), reply = capped(said, this.s.loop.resultChars);
     Object.assign(run, { status, steps: run.steps + steps, durationMs, endedAt: SYSTEM.now(), reply, replyLine: firstLine(said), error, current: "" });
     const why = error === null ? {} : { error };

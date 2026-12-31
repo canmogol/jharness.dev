@@ -214,7 +214,7 @@ class World {
     // An old result may take a little more, so that one that was cut isn't cut again.
     const said = "Result: " + r.value, most = what === "old" && this.given.get(Number(arg)) === r.value ? Math.min(Math.max(30_000, r.value.length + 100), 31_000) : 30_000;
     const printed = said.length <= most ? said : `[${said.length - most} characters cut]\n${said.slice(-most)}`;
-    const more = this.msgs.at(-1)!.full.endsWith("```\n") ? "\n\nNote: your reply was ended where its second code block began, as only the first one runs. Send the next one after you have read this result." : "";
+    const more = this.msgs.at(-1)!.full.endsWith("```\n") ? "\n\nNote: your reply was ended where its second code block began, as only the first one runs. Send the next one after you have read this result. If it was an answer for the user, they saw nothing from there on: write it again, with another label than js." : "";
     this.push("user", RESULT_PREFIX + printed + more + rest, printed.length);
     return r;
   };

@@ -1,12 +1,13 @@
 // Spec 264: a reply that goes on after its first js block ends there, whoever streams it.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { parse } from "../../src/events/json.ts";
+import { parse, type Fields } from "../../src/events/json.ts";
 import { forgetReported } from "../../src/llm/contextprobe.ts";
 import { chat, user, type ChatRequest } from "../../src/llm/modelprovider.ts";
+import { STOP_SEQUENCES } from "../../src/llm/replyend.ts";
 import { ReplayProvider } from "../../src/llm/replay.ts";
 import { broken, CHAT, MESSAGES } from "../support/shapes.ts";
 import { proxied } from "../support/proxied.ts";
-import { anthropic, openAi, SHAPES, WHOLE } from "../support/ranon.ts";
+import { anthropic, FIRST, openAi, SHAPES, WHOLE } from "../support/ranon.ts";
 import { chunk } from "../support/streams.ts";
 import { hanging, sse, StubModel } from "../support/stubmodel.ts";
 import { ANTHROPIC, Kit, OPENAI, REQ } from "./help.ts";
@@ -85,6 +86,70 @@ test("one whose last words come with their finish still has the provider's usage
   expect((await kit.provider(OPENAI, stub.baseUrl, {}).stream(TALK, nothing)).text).toBe("```js\n1\n```");
   expect(kit.first("model.completed")).toMatchObject({ endedAt: "block", stopReason: "stop", inputTokens: 12, outputTokens: 34 });
   expect(kit.first("model.completed")).not.toHaveProperty("usageEstimated");
+});
+describe("a stop sequence that the model met", () => {
+  const met = async (kind: string, stream: string, req = TALK): Promise<[Fields, Kit]> => {
+    const k = new Kit();
+    stub.enqueue(sse(stream));
+    await k.provider(kind, stub.baseUrl, {}).stream(req, nothing);
+    return [k.first("model.completed"), k];
+  };
+  const [SECOND, MADE_UP] = [STOP_SEQUENCES[1]!, STOP_SEQUENCES.at(-1)!], stopped = (text: string, sequence: string): string => anthropic(text, { reason: "stop_sequence", sequence });
+  test("once the first block is whole the reply ends there, wherever that is", async () => {
+    const MD = FIRST + "\n\n````md\n# Use\n";
+    for (const [text, sequence, kept, ended] of [[FIRST + "\n\n```text", MADE_UP, FIRST, "result"], [FIRST + "\n\n```text\nIt prints:", MADE_UP, FIRST + "\n\n```text\nIt prints:", "result"],
+      [MD, SECOND, MD, "block"], [FIRST + "\n\n~~~", MADE_UP, FIRST, "result"], [FIRST.slice(0, -3), SECOND, FIRST, "block"], [FIRST + "\n\n```json\n{}\n", SECOND, FIRST + "\n\n```json\n{}\n```", "block"]] as const) {
+      const [done, k] = await met(ANTHROPIC, stopped(text, sequence));
+      expect([done["text"], k.deltas.join(""), done["endedAt"]], text).toEqual([kept, kept, ended]);
+    }
+  });
+  test("before that it isn't over, and what was met is part of it", async () => {
+    for (const [text, sequence] of [["````js\n/*\n", SECOND], ["```json\n{}\n", SECOND], ["```js\n`\n", MADE_UP], ["Hm.", MADE_UP]] as const) {
+      const [done, k] = await met(ANTHROPIC, stopped(text, sequence));
+      expect([done["endedAt"], k.deltas.join("")], text).toEqual(["sequence", text + sequence]);
+    }
+  });
+  test("one that the request didn't ask for changes nothing", async () => {
+    const text = "```js\n1";
+    for (const [kind, stream, req] of [[ANTHROPIC, stopped(text, SECOND), { ...TALK, noStops: true }], [ANTHROPIC, stopped(text, SECOND), REQ], [ANTHROPIC, stopped(text, "END"), TALK],
+      [ANTHROPIC, anthropic(text, { reason: "stop_sequence", sequence: null }), TALK], [OPENAI, chunk(text) + chunk(null, "stop_sequence") + DONE, TALK]] as const) {
+      const [done] = await met(kind, stream, req);
+      expect(done).toMatchObject({ text, stopReason: "stop_sequence" });
+      expect(done).not.toHaveProperty("endedAt");
+    }
+  });
+});
+describe("what a closed reply counts", () => {
+  const closed = async (kind: string, stream: string, req = TALK): Promise<Fields> => {
+    const k = new Kit();
+    stub.enqueue(hanging(stream, HOLD));
+    await k.provider(kind, stub.baseUrl, {}).stream(req, nothing);
+    return k.first("model.completed");
+  };
+  const { reply } = SHAPES[4]!;
+  test("where the prompt is the provider's, only the output is an estimate, whatever the caller knows", async () => {
+    const done = await closed(ANTHROPIC, anthropic(reply, null), { ...TALK, expected: { tokens: 77_000, cached: 50_000 } });
+    expect(done).toMatchObject({ inputTokens: 1000, cacheReadTokens: 900, usageEstimated: true });
+    expect(done).not.toHaveProperty("inputEstimated");
+  });
+  test("where it isn't, the larger of what the caller knows and what the text gives, with the cached share that was known", async () => {
+    const at = (tokens: number, cached: number, chars = 70): Promise<Fields> => closed(OPENAI, openAi(reply), { ...TALK, messages: [user("x".repeat(chars))], expected: { tokens, cached } });
+    expect(await at(20_033, 19_000)).toMatchObject({ inputTokens: 20_033, cacheReadTokens: 19_000, inputEstimated: true, usageEstimated: true });
+    const text = await at(500, 400, 7000);
+    expect(text["inputTokens"]).toBeWithin(2000, 2100);
+    expect(text).toMatchObject({ cacheReadTokens: 400 });
+    expect(await at(10, 90_000), "never more than the prompt").toMatchObject({ cacheReadTokens: (await at(10, 90_000))["inputTokens"] });
+  });
+  test("visible thinking is part of the output", async () => {
+    const thought = "Let me think. ".repeat(500), line = `data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"m-1","choices":[{"index":0,"delta":{"reasoning_content":"${thought}"},"finish_reason":null}]}\n\n`;
+    const [without, with_] = [await closed(OPENAI, openAi(reply)), await closed(OPENAI, line + openAi(reply))].map(d => d["outputTokens"] as number);
+    expect(with_! - without!).toBe(2000);
+  });
+});
+test("OpenAI's reasoning tokens are the thinking's", async () => {
+  stub.enqueue(sse(chunk("ok", "stop") + `data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"m-1","choices":[],"usage":{"prompt_tokens":12,"completion_tokens":34,"total_tokens":46,"completion_tokens_details":{"reasoning_tokens":30}}}\n\n` + DONE));
+  await kit.provider(OPENAI, stub.baseUrl, {}).stream(TALK, nothing);
+  expect(kit.first("model.completed")).toMatchObject({ outputTokens: 34, thinkingTokens: 30 });
 });
 describe("what stays as it is", () => {
   test("a reply with one block, character for character", async () => {

@@ -23,6 +23,8 @@ export interface ChatRequest {
   readonly oneBlock?: boolean;
   /** Without what makes the model stop there by itself, as it once stopped too early. */
   readonly noStops?: boolean;
+  /** What the caller knows of this prompt, for a reply whose provider doesn't say: its tokens, and how many the prompt cache gave for the last one. */
+  readonly expected?: { readonly tokens: number; readonly cached: number };
 }
 /** About 3.5 characters a token, which overestimates a little for code and English. */
 export const estimate = (text: string): number => Math.trunc((text.length * 2 + 6) / 7);
@@ -51,11 +53,15 @@ export interface ChatReply {
   readonly thinkingTokens: number | null;
   /** Why the reply was ended early (spec 264), or null. */
   readonly endedAt: EndedAt | null;
-  /** The stream was closed before the provider said what the reply took: the counts are at least what it was. */
+  /** Which of our stop sequences the model stopped at, or null. */
+  readonly stopSequence: string | null;
+  /** The stream was closed before the provider said what the reply took: outputTokens is at least what it was. */
   readonly usageEstimated: boolean;
+  /** Not even the prompt's tokens are the provider's: they, their cached share and the cost are about what it was, more or less. */
+  readonly inputEstimated: boolean;
 }
 export const reply = (r: Partial<ChatReply> & Pick<ChatReply, "text" | "stopReason">): ChatReply =>
-  ({ thinking: "", inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, thinkingTokens: null, endedAt: null, usageEstimated: false, ...r });
+  ({ thinking: "", inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, thinkingTokens: null, endedAt: null, stopSequence: null, usageEstimated: false, inputEstimated: false, ...r });
 
 /** A model call failed: an HTTP error, a provider's error event, a stream cut off or a missing key. */
 export class ModelException extends Error {

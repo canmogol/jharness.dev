@@ -87,6 +87,11 @@ function jharnessNudgeLine(ev) {
   return "that code didn't run (" + ev.reason + "); asking " + (ev.attempt > 1 ? "again " : "") + "for it in a js block";
 }
 
+// Spec 264: that a reply was ended early, as the TUI writes it; null for any other.
+function jharnessEndedLine(ev) {
+  return ev.endedAt === "block" ? "the reply was ended at its second code block" : ev.endedAt === "result" ? "the reply was ended at a result that it made up" : null;
+}
+
 // Spec 204 (D-233): the one-time line for a request priced past a price tier, as the TUI writes it; null for any other.
 function jharnessTierNotice(ev) {
   if (!ev || ev.type !== "model.completed" || !(Number(ev.priceTier) > 0)) return null;
@@ -563,8 +568,8 @@ function jharnessFollowing(following, y, lastY, gap) {
     return node;
   }
 
-  function step(ev, text, cls) {
-    return add(ev, who(ev, el("div", "step" + (cls ? " " + cls : ""), "▸ " + text)));
+  function step(ev, text, cls, level) {
+    return add(ev, who(ev, el("div", "step" + (cls ? " " + cls : ""), "▸ " + text)), level);
   }
 
   // Spec 139: one row per item, its text wrapping under itself rather than under the mark.
@@ -1154,6 +1159,8 @@ function jharnessFollowing(following, y, lastY, gap) {
         replies.delete(ev.agent);
         const tier = jharnessTierOnce(tierState, ev);
         if (tier) step(ev, tier);
+        const ended = jharnessEndedLine(ev);
+        if (ended) step(ev, ended, "", "steps");
         if (ev.thinking) {
           const d = el("details", "think");
           d.appendChild(el("summary", null, "thinking"));

@@ -20,7 +20,7 @@ export function completed(provider: string, model: string, r: ChatReply, price: 
     provider, model, stopReason: r.stopReason, inputTokens: r.inputTokens, outputTokens: r.outputTokens,
     ...some("cacheReadTokens", r.cacheReadTokens), ...some("cacheWriteTokens", r.cacheWriteTokens), ...some("cacheWrite1hTokens", r.cacheWrite1hTokens),
     ...cacheTtl !== null && { cacheTtl }, ...r.thinkingTokens !== null && { thinkingTokens: r.thinkingTokens },
-    ...r.endedAt !== null && { endedAt: r.endedAt }, ...r.usageEstimated && { usageEstimated: true },
+    ...r.endedAt !== null && { endedAt: r.endedAt }, ...r.usageEstimated && { usageEstimated: true }, ...r.inputEstimated && { inputEstimated: true },
     ...price && { costUsd: Math.round(Price.cost(price, r.inputTokens, r.outputTokens, r.cacheReadTokens, r.cacheWriteTokens, r.cacheWrite1hTokens) * 1e8) / 1e8 },
     ...price && price.tiers.length > 0 && { priceTier: tier, ...tier > 0 && { priceTierAbove: price.tiers[tier - 1]!.above } },
     ...capped("text", r.text),

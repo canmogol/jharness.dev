@@ -46,6 +46,9 @@ export const shortSecrets = (b: Fields): string =>
 /** Spec 204 (D-233): for a request that was priced past a price tier, else null. */
 export const tierNotice = ({ type, body: b }: Event): string | null => type !== "model.completed" || asInt(b["priceTier"]) <= 0 ? null
   : `▸ this request passed the ${grouped(asCount(b["priceTierAbove"]))}-token price tier; it costs the tier's price`;
+/** Spec 264: that a reply was ended early, as what the model wrote from there on shows nowhere; else null. The browser says the same. */
+export const endedLine = (b: Fields): string | null => b["endedAt"] === "block" ? "the reply was ended at its second code block"
+  : b["endedAt"] === "result" ? "the reply was ended at a result that it made up" : null;
 /** Spec 171: a retry as a line; the first one of a request names the keys. */
 export const retryLine = (b: Fields): string => "▸ " + retried(b) + (asInt(b["attempt"]) === 2 ? " · Esc stops, /model NAME switches" : "");
 /** Spec 180: what api.code did, as the browser says it too: `code rename (go): 2 files, 3 edits — rename foo to bar`. */
@@ -100,6 +103,8 @@ export class EventPrinter {
   /** The name of each agent's run that isn't over. */
   readonly #started = new Map<string, string>();
   #tierNoticed = false;
+  /** The last line said that a reply was ended; its step's line follows without a gap. */
+  #ended = false;
   /** The reply that each subagent writes now. */
   readonly #replies = new Map<string, Unseen>();
   /** What to show of an agent's reply to somebody who begins to follow it. */
@@ -212,9 +217,11 @@ export class EventPrinter {
         break;
       case "question.wait_ended": if (b["outcome"] === "stopped") error("▸ that question was denied"); break;
       // Spec 083: the model is asked up to twice in a row to send its code in a js block.
+      case "model.completed": { const l = endedLine(b); if (l !== null && tui.events !== "none") { gap(); dim(`▸ ${who}${l}`); this.#ended = true; } break; }
       case "loop.nudged": gap(); dim(`▸ ${who}that code didn't run (${text("reason")}); asking ${asInt(b["attempt"]) > 1 ? "again " : ""}for it in a js block`); break;
       case "loop.code": {
-        gap();
+        if (!this.#ended) gap();
+        this.#ended = false;
         // The reply streamed as text, not as code, so the line says that it ran.
         const n = asInt(b["lines"]), missing = text("fence") === "missing" ? ` (the js line before ${n === 1 ? "it" : "them"} was missing)` : "";
         step(`▸ ${who}step ${asInt(b["step"])}: running ${count(n, "line")}${missing}`);

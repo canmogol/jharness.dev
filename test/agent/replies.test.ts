@@ -14,7 +14,7 @@ describe("JsBlocksTest", () => {
   test("a run of fence characters one short of the fence that opened the block takes no time", async () => {
     for (const c of ["`", "~"]) {
       const n = 300_000, reply = `${c.repeat(n)}js\n${c.repeat(n - 1)}\n${"x".repeat(n)}`, t0 = performance.now();
-      expect(await find(reply), c).toEqual({ code: `${c.repeat(n - 1)}\n${"x".repeat(n)}` });
+      expect(await find(reply), c).toEqual({ code: `${c.repeat(n - 1)}\n${"x".repeat(n)}`, unclosed: true });
       expect(await unrun(`${c.repeat(n)}text\n${c.repeat(n - 1)}\n${"x".repeat(n)}`)).toBeNull();
       expect(performance.now() - t0, c).toBeLessThan(1000);
     }

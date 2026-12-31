@@ -518,9 +518,11 @@ def sessions_phase(tasks, args, work):
 
 
 def cost_text(usage):
-    """What a task cost. The requests whose reply JHarness ended itself are in it with an estimate, at least what they took."""
-    estimated = int(number(usage.get("estimatedRequests")))
-    return "$%.4f" % max(0.0, number(usage.get("costUsd"))) + ("+ (%d estimated)" % estimated if estimated > 0 else "")
+    """What a task cost. The requests whose reply JHarness ended itself are in it with an estimate: at least what they took (+),
+    or about that (~) when a server didn't even say what the prompt took."""
+    estimated, about = (int(number(usage.get(k))) for k in ("estimatedRequests", "inputEstimatedRequests"))
+    cost = "$%.4f" % max(0.0, number(usage.get("costUsd")))
+    return cost if estimated <= 0 else "%s (%d estimated)" % ("~" + cost if about > 0 else cost + "+", estimated)
 
 
 # ---------------------------------------------------------------- phase 2: the checks

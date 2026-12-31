@@ -12,7 +12,7 @@ import { isBlank } from "../events/paths.ts";
 import { readText } from "../events/readtext.ts";
 import { asBool, asInt, asText, at } from "../net/jsonfields.ts";
 import { completed } from "./modelevents.ts";
-import { ReplyEnd } from "./replyend.ts";
+import { ReplyEnd, STOP_SEQUENCES } from "./replyend.ts";
 import { ModelException, ModelProvider, reply, type ChatReply, type ChatRequest, type OnDelta } from "./modelprovider.ts";
 
 /** Spec 133: the longest wait between a reply's streamed lines. */
@@ -86,10 +86,13 @@ export class ReplayProvider extends ModelProvider {
       if (i > 0) try { await sleep(SYSTEM, pause, o.cut.signal); } catch (e) { fail(e as ModelException); }
       if (end === null) say(t); else if (!end.feed(t)) break;
     }
+    // "stopSequence" in a recording: where the model stopped, as Anthropic names it, if the request asked for it.
+    const named = asText(at(line, "stopSequence")), stopSequence = request.oneBlock && !request.noStops && STOP_SEQUENCES.includes(named) ? named : null;
+    if (stopSequence !== null) end?.met(stopSequence);
     end?.finish();
     // A recording may give the token counts that the real model reported (spec 039).
     const r = reply({
-      text: end?.text ?? text, thinking, endedAt: end?.ended ?? (request.oneBlock && at(line, "stopReason") === "stop_sequence" ? "sequence" : null),
+      text: end?.text ?? text, thinking, stopSequence, endedAt: end?.ended ?? (stopSequence === null ? null : "sequence"),
       stopReason: asText(at(line, "stopReason"), "replay"), inputTokens: n("inputTokens"), outputTokens: n("outputTokens"),
       cacheReadTokens: n("cacheReadTokens"), cacheWriteTokens: n("cacheWriteTokens"), cacheWrite1hTokens: n("cacheWrite1hTokens"),
     });
