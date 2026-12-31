@@ -1,6 +1,6 @@
 # Changelog
 
-<!-- last-commit: 62bc134b07dca0165ac8af2f6b451073c9728219 -->
+<!-- last-commit: fd053288e9af230b4705cd26f403d2fb7e9fe2b5 -->
 
 ## 2026-12-31 · Replies of Mistral's models
 
