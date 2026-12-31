@@ -22,12 +22,13 @@ import { isExecutable } from "./hostpaths.ts";
 import { OperationException } from "./operationexception.ts";
 import { grants, type Confined, type Grants, type ProxyRoute, type Reads } from "./policy.ts";
 import { pipRequirements, yarnPlugins } from "./projectchecks.ts";
-import { pathWith, proxyRefused, type Background, type Env, type ProcessResult, type ProcessRunner } from "./runner.ts";
+import { proxyRefused, type Background, type Env, type ProcessResult, type ProcessRunner } from "./runner.ts";
 import { keychainMentioned } from "./seatbelt.ts";
 import { describe, fieldsOf, filled, FOLDER, placeholders, PROXY_SETTINGS, valueError, type Field, type ToolDefinition } from "./tooldefinition.ts";
 import { forms, type ToolDefinitions, type Writes } from "./tooldefinitions.ts";
 import { workspaceHides } from "./workspacehides.ts";
 
+const BASE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
 /** The most of a package.json and of a wrapper's properties that is read. */
 const MAX_PACKAGE = 10 << 20, MAX_PROPERTIES = 64 << 10;
 
@@ -457,7 +458,7 @@ export class BuildOperations {
     const env = new Map<string, string>(), java = d.javaHome ? this.#javaHome : null, proxy = `http://${route.user}:${route.password}@127.0.0.1:${route.port}`;
     const set = (value: string, ...names: string[]): void => { for (const n of names) env.set(n, value); };
     if (java !== null) set(java, "JAVA_HOME");
-    set([...java === null ? [] : [P.resolve(java, "bin")], pathWith([exe.searchDir], this.#root)].join(":"), "PATH");
+    set([...java === null ? [] : [P.resolve(java, "bin")], ...P.startsWith(exe.searchDir, this.#root) ? [] : [exe.searchDir], BASE_PATH].join(":"), "PATH");
     switch (d.proxy) {
       case "maven-settings": case "java-options": set(javaToolOptions(route, tmp), "JAVA_TOOL_OPTIONS"); break;
       case "npm": set(proxy, "npm_config_proxy", "npm_config_https_proxy"); break;

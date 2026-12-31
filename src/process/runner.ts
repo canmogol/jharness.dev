@@ -42,9 +42,8 @@ export const TOO_SLOW = "bubblewrap didn't set its sandbox up in time; is the ma
 const GRACE = 5000;
 /** How long a git that was asked to end may take before it is killed, and when memory runs out meanwhile. */
 const ASKED = 2000, ASKED_SHORT = 100;
-const BASE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
-/** The PATH of a program that needs others beside it, as npx needs node: these folders, but none in the workspace, then the system's. */
-export const pathWith = (folders: readonly string[], workspace: string): string => [...folders.filter(f => !P.startsWith(f, workspace)), BASE_PATH].join(":");
+/** The PATH of every child whose run gives no other. */
+export const BASE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
 
 export type Env = Readonly<Record<string, string>>;
 

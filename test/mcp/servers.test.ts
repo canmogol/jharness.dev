@@ -1,7 +1,7 @@
 // The session's servers in the real sandbox, and what a hostile one may do: things the original leaves to its agent tests, or that only
 // one thread makes a question.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, copyFileSync, readFileSync } from "node:fs";
+import { chmodSync, copyFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { parse as settings } from "../../src/config/mcpsettings.ts";
 import { from } from "../../src/config/jsonread.ts";
@@ -19,7 +19,7 @@ import * as Chaos from "../support/chaosserver.ts";
 import { cleanUp, dir, exists, file, link } from "../support/help.ts";
 import { fair, longestWait } from "../support/holds.ts";
 import { proxied } from "../support/proxied.ts";
-import { box, failure, main, policyOf, processesWith, sandbox } from "../support/sandbox.ts";
+import { box, failure, LINUX, main, policyOf, processesWith, sandbox } from "../support/sandbox.ts";
 import { REASON, shortMemory } from "../support/shortmemory.ts";
 import { TestProxy } from "../support/testproxy.ts";
 import { fails, INFO, stdio } from "./help.ts";
@@ -83,47 +83,92 @@ describe("servers in the sandbox", () => {
     expect(kept!.alive).toBeTrue();
   }), 60_000);
 
-  /**
-   * A server as npx is one: a link to a script elsewhere, whose first line asks for a program that lies only beside the link. The link's folder comes first on
-   * JHarness's PATH.
-   */
-  const besideIts = (use: (o: { s: Session; start: (servers: Fields) => Promise<McpServers>; bin: string; program: (folder: string, body: string) => void;
-    args: string[] }) => Promise<void>): Promise<void> => session(async (s, start) => {
-    const bin = dir(s.home, "../outside/tools/bin"), path = process.env["PATH"];
-    const program = (at: string, text: string): void => chmodSync(file(at, text), 0o755);
+  const SHORT = "/usr/bin:/bin:/usr/sbin:/sbin", RUNS = `exec ${resolve("python3", null)?.launchPath} -I "$@"`, WRONG = "echo the wrong one >&2; exit 3";
+  const program = (at: string, first: string, body: string): void => chmodSync(file(at, `#!${first}\n${body}\n`), 0o755);
+  interface Beside {
+    readonly s: Session;
+    /** A folder that isn't in the workspace or under /tmp. */
+    readonly out: string;
+    /** The folder with the link `fake-server` to the script. */
+    readonly bin: string;
+    /** Starts it as `a`, and what else is given, with `folder` first on JHarness's PATH. */
+    start(folder: string, a?: Fields, more?: Fields): Promise<McpServers>;
+    /** The PATH each start got, in turn. */
+    readonly paths: string[];
+  }
+  /** A server as npx is one: a link to a script elsewhere, whose first line asks for a program that lies beside the link. */
+  const beside = (use: (b: Beside) => Promise<void>, first = "/usr/bin/env fake-node"): Promise<void> => session(async (s, start) => {
+    const out = dir(s.home, "../outside"), bin = dir(out, "tools/bin"), path = process.env["PATH"], paths: string[] = [];
+    const { runner } = s, starts = runner.start.bind(runner);
+    runner.start = (...a) => { paths.push(a[3]?.env?.["PATH"] ?? SHORT); return starts(...a); };
+    program(out + "/tools/lib/fake/fake-server.py", first, readFileSync(s.workspace + "/server.py", "utf8"));
     link(bin + "/fake-server", "../lib/fake/fake-server.py");
-    program(bin + "/../lib/fake/fake-server.py", "#!/usr/bin/env fake-node\n" + readFileSync(s.workspace + "/server.py", "utf8"));
-    process.env["PATH"] = `${bin}:${path}`;
-    try { await use({ s, start, bin, program: (folder, body) => program(folder + "/fake-node", `#!/bin/sh\n${body}\n`), args: [s.workspace + "/server.py"] }); }
-    finally { process.env["PATH"] = path; }
+    program(bin + "/fake-node", "/bin/sh", RUNS);
+    try {
+      await use({ s, out, bin, paths, start: (folder, a = {}, more = {}) => {
+        process.env["PATH"] = `${folder}:${path}`;
+        return start({ a: { command: "fake-server", args: [s.workspace + "/server.py"], ...a }, ...more });
+      } });
+    } finally { process.env["PATH"] = path; }
   });
-  const RUNS = `exec ${resolve("python3", null)?.launchPath} -I "$@"`, WRONG = "echo the wrong one >&2; exit 3";
 
-  test("a server that is a script finds the program beside it", () => besideIts(async ({ start, bin, program, args }) => {
-    program(bin, RUNS);
-    const m = await start({ a: { command: "fake-server", args } });
+  const FIRST = ["/usr/bin/env fake-node", "/usr/bin/env -S fake-node -B"];
+  test.each(FIRST)("a server that is a script finds the program beside it: %s", first => beside(async ({ bin, start, paths }) => {
+    const m = await start(bin);
     expect(m.servers.get("a")!.error).toBeNull();
     expect(texts(await m.call("a", "add", { a: 2, b: 3 }))).toEqual(["5"]);
-  }), 60_000);
+    expect(paths).toEqual([`${bin}:${SHORT}`]);
+  }, first), 60_000);
 
-  test("a PATH in its env setting wins", () => besideIts(async ({ s, start, bin, program, args }) => {
-    const other = dir(s.home, "../outside/other/bin");
-    program(bin, WRONG);
-    program(other, RUNS);
-    const m = await start({ a: { command: "fake-server", args, env: { PATH: other + ":/usr/bin:/bin" } }, b: { command: "fake-server", args } });
+  test("a PATH in its env setting wins", () => beside(async ({ s, out, bin, start, paths }) => {
+    const other = dir(out, "other/bin"), PATH = other + ":/usr/bin:/bin";
+    program(bin + "/fake-node", "/bin/sh", WRONG);
+    program(other + "/fake-node", "/bin/sh", RUNS);
+    const m = await start(bin, { env: { PATH } }, { b: { command: "fake-server", args: [s.workspace + "/server.py"] } });
     expect(m.servers.get("a")!.error).toBeNull();
     expect(m.servers.get("b")!.error).toContain("(stderr: the wrong one)");
+    expect(paths).toEqual([PATH, `${bin}:${SHORT}`]);
   }), 60_000);
 
-  // The link could be made to lead elsewhere at any time. What the server says then has no word of the keychain on macOS.
-  test("a folder that is reached through the workspace isn't on its PATH", () => besideIts(async ({ s, start, bin, program, args }) => {
-    program(bin, RUNS);
-    process.env["PATH"] = `${link(s.workspace + "/bin", bin)}:/usr/bin:/bin`;
-    const m = await start({ a: { command: "fake-server", args }, b: python(s.workspace),
-      c: { command: "python3", args: ["-c", "import sys; sys.exit(127)"] } }), { error } = m.servers.get("a")!;
-    expect(error).toMatch(/env: .?fake-node.?: No such file or directory/);
-    expect(error).not.toContain("keychain");
-    expect(m.servers.get("c")!.error).not.toContain("keychain");
+  // fnm's folder on PATH is a link in a place that a Linux child has empty, as it has /tmp.
+  test("a folder that is a link the sandbox doesn't have is given by its real path", () => beside(async ({ s, out, bin, start, paths }) => {
+    const m = await start(link(join(s.workspace, "../fnm"), out + "/tools") + "/bin");
+    expect(m.servers.get("a")!.error).toBeNull();
+    expect(paths).toEqual([`${bin}:${SHORT}`]);
+  }), 60_000);
+
+  // A project could lead its link elsewhere while the server runs.
+  test("a folder reached through the workspace isn't on its PATH, by another name of the workspace only its real path", () => beside(async o => {
+    const { s, bin, start, paths } = o;
+    link(s.workspace + "/bin", bin);
+    const m = await start(s.workspace + "/bin", {}, { b: python(s.workspace) });
+    expect(m.servers.get("a")!.error).toMatch(/env: .?fake-node.?: No such file or directory/);
+    const alias = link(join(s.workspace, "../alias"), s.workspace), n = await start(alias + "/bin");
+    expect(n.servers.get("a")!.error).toBeNull();
+    expect(paths).toEqual([SHORT, SHORT, `${bin}:${SHORT}`]);
+  }), 60_000);
+
+  test("a script whose program isn't beside it, or is in a system folder too, keeps the short PATH", () => beside(async ({ s, out, bin, start, paths }) => {
+    rmSync(bin + "/fake-node");
+    program(out + "/tools/other/bin/fake-node", "/bin/sh", RUNS);
+    program(bin + "/with-sh", "/usr/bin/env sh", "echo the system\\'s >&2; exit 3");
+    program(bin + "/sh", "/bin/sh", WRONG);
+    const m = await start(bin, {}, { b: python(s.workspace), c: { command: "with-sh" } });
+    expect(m.servers.get("a")!.error).toMatch(/env: .?fake-node.?: No such file or directory/);
+    expect(m.servers.get("c")!.error).toContain("(stderr: the system's)");
+    expect(paths).toEqual([SHORT, SHORT, SHORT]);
+  }), 60_000);
+
+  // As pipx and uv lay it out: ~/.local/bin/srv is a link to a script that names its interpreter by an absolute path.
+  test("a server with an absolute interpreter keeps the short PATH, and doesn't see what is beside its folder", () => beside(async o => {
+    const { s, out, start, paths } = o;
+    const local = out + "/local", venv = local + "/pipx/venvs/srv/bin", keys = file(local + "/share/keyrings/login"), bin = dir(local, "bin");
+    link(dir(venv) + "/python", "/bin/sh");
+    program(venv + "/srv", venv + "/python", `[ -e ${venv}/srv ] && echo itself >&2; [ -e ${keys} ] && echo the keys >&2; exit 3`);
+    link(bin + "/srv", venv + "/srv");
+    const m = await start(bin, { command: "srv" }, { b: python(s.workspace) });
+    expect(m.servers.get("a")!.error).toContain(LINUX ? "(stderr: itself)" : "(stderr: itself");
+    expect(paths).toEqual([SHORT, SHORT]);
   }), 60_000);
 
   test("the proxy password a server sends back isn't shown", () => session(async (s, start, _, proxy) => {

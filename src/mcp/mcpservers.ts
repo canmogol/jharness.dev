@@ -11,11 +11,14 @@ import { SYSTEM, within } from "../events/clock.ts";
 import type { Exact, Fields } from "../events/json.ts";
 import { Mutex } from "../events/mutex.ts";
 import * as P from "../events/paths.ts";
+import * as RealPath from "../events/realpath.ts";
 import { client } from "../net/httpclient.ts";
 import type { Mechanism } from "../process/childsandbox.ts";
-import { resolve } from "../process/executables.ts";
+import { resolve, type Executable } from "../process/executables.ts";
+import { isExecutable } from "../process/hostpaths.ts";
 import { grants } from "../process/policy.ts";
-import { pathWith, type Live, type ProcessRunner } from "../process/runner.ts";
+import { soughtOnPath } from "../process/rootallowlist.ts";
+import { BASE_PATH, type Live, type ProcessRunner } from "../process/runner.ts";
 import { asBool, asText, at, said, type Json } from "../process/serverjson.ts";
 import { McpClient, McpException } from "./mcpclient.ts";
 
@@ -142,7 +145,7 @@ export class McpServers {
     if (route === null) throw new Error("stdio servers need the egress proxy, and this session has none");
     const proxy = `http://${route.user}:${route.password}@127.0.0.1:${route.port}`, direct = "localhost,127.0.0.1";
     const env = new Map([
-      ["PATH", pathWith([exe.searchDir], workspace)],
+      ["PATH", pathOf(exe, workspace)],
       ["HTTP_PROXY", proxy], ["HTTPS_PROXY", proxy], ["http_proxy", proxy], ["https_proxy", proxy], ["NO_PROXY", direct], ["no_proxy", direct], ...cfg.env,
     ]);
     // The server holds the proxy password in its proxy variables, so whatever it answers has it replaced, like its own secrets.
@@ -162,19 +165,19 @@ export class McpServers {
   }
 
   async #handshake(cfg: McpServer, { client: c, live }: Opened): Promise<Server> {
-    let code = -1, why = `it didn't answer within ${START / 1000} s`;
+    let why = `it didn't answer within ${START / 1000} s`;
     const hands = (async () => { await c.initialize(START); return c.listTools(START); })();
     try {
       if (await within(SYSTEM, START_IN_ALL, hands))
         return { name: cfg.name, kind: kind(cfg), client: c, tools: await hands, error: null, timeout: cfg.timeout, process: live };
     } catch (e) { why = (e as Error).message || (e as Error).name; }
     if (live) {
-      if (why.startsWith("the server closed the connection")) code = await live.awaitExit(LAST_WORDS);
+      if (why.startsWith("the server closed the connection")) await live.awaitExit(LAST_WORDS);
       const err = P.strip(live.stderr);
       if (err !== "") why += ` (stderr: ${err.length > 500 ? err.slice(-500) : err})`;
     }
     await this.#stop(c, live);
-    return failed(cfg, handshakeError(cfg, why, mechanism(this.#session!.runner), code));
+    return failed(cfg, handshakeError(cfg, why, mechanism(this.#session!.runner)));
   }
 
   get servers(): ReadonlyMap<string, Server> { return this.#servers; }
@@ -229,6 +232,16 @@ export class McpServers {
 const kind = (cfg: McpServer): Server["kind"] => cfg.command === null ? "http" : "stdio";
 const failed = (cfg: McpServer, error: string): Server => ({ name: cfg.name, kind: kind(cfg), client: null, tools: [], error, timeout: cfg.timeout,
   process: null });
+/**
+ * A server's PATH: the system's folders. When it is a script whose first line has env look for a program that lies beside it and not in those, as npx does for
+ * node, that folder comes first. Only then, as the Linux sandbox shows a PATH folder with all of its installation: ~/.local, for ~/.local/bin. By its real
+ * path, which the sandbox has and which no link in the workspace can lead elsewhere later.
+ */
+function pathOf({ path, searchDir }: Executable, workspace: string): string {
+  const name = soughtOnPath(path), real = RealPath.orAbsolute(searchDir), has = (folder: string): boolean => isExecutable(`${folder}/${name}`);
+  const needed = name !== null && has(real) && !BASE_PATH.split(":").some(has);
+  return needed && !real.includes(":") && ![searchDir, real].some(d => P.startsWith(d, workspace)) ? `${real}:${BASE_PATH}` : BASE_PATH;
+}
 function secret(secrets: Lookup, name: string, what: string): string {
   const v = secrets(name) ?? "";
   if (P.isBlank(v)) throw new Error(`secret ${name}${what} is not set (environment or ~/.jharness/secrets)`);
@@ -237,11 +250,10 @@ function secret(secrets: Lookup, name: string, what: string): string {
 
 /** The OS sandbox the servers' processes run in. */
 export const mechanism = (runner: ProcessRunner): Mechanism => runner.sandbox.mechanism;
-/** Spec 184: a failed handshake's error; a stdio server's gets the keychain note on macOS, unless a program was missing (exit code 127), which explains it. */
-export const handshakeError = (cfg: McpServer, why: string, m: Mechanism, code = -1): string =>
-  cfg.command === null || code === 127 || /\benv: .+: No such file or directory/.test(why) ? why : why + keychainNote(m);
+/** Spec 184: a failed handshake's error; a stdio server's gets the keychain note on macOS. */
+export const handshakeError = (cfg: McpServer, why: string, m: Mechanism): string => cfg.command === null ? why : why + keychainNote(m);
 /**
- * Spec 184 (D-220): on macOS, a stdio server that started but failed its handshake is told what to do if it read its token from
+ * Spec 184 (D-220): on macOS, every stdio server that started but failed its handshake is told what to do if it read its token from
  * the keychain. Keytar says only "An unknown error occurred.", so no output test can tell; the note is conditional.
  */
 export const keychainNote = (m: Mechanism): string => m !== "seatbelt" ? ""
