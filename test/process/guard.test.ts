@@ -57,7 +57,7 @@ describe("a jharness that is killed", () => {
       const [hold, word] = pipe(), [info, tell] = pipe(), b = Buffer.alloc(500);
       Kin.starting();
       const p = Bun.spawn(["/usr/bin/bwrap", ...Kin.marked, "--unshare-all", "--unshare-user", "--die-with-parent", "--info-fd", "3", "--userns-block-fd", "4", "--ro-bind", "/", "/", "--", "/usr/bin/sleep", "${n}"], { stdio: ["ignore", "ignore", "ignore", tell, hold, word] });
-      Kin.started(p.pid, p.exited);
+      Kin.started(p.pid, p.exited, () => false);
       closeSync(tell);
       let said = ""; for (let r = readSync(info, b); r > 0 && !said.includes("}"); r = readSync(info, b)) said += b.toString("utf8", 0, r); console.log(said);
       await Bun.sleep(100); process.kill(process.pid, "SIGKILL"); await Bun.sleep(9000);`;
@@ -72,6 +72,25 @@ describe("a jharness that is killed", () => {
       expect(await host(true, held(guarded))).toContain("child-pid");
       await until("its end", () => running(guarded).length === 0, 8000);
     } finally { end(alone); end(guarded); }
+  }, 30_000);
+  // As Ctrl-C does before the terminal is ours: it goes to bubblewrap too, wherever that is in its start. Then all that this program started has ended.
+  test.skipIf(MAC)("or ends by itself after a signal ended bubblewrap in the middle of its start, leaves nothing", async () => {
+    const cut = (n: string, signal: string): string => `import { closeSync, openSync, readSync } from "node:fs"; import { pipe } from ${from("events/libc.ts")};
+      const [hold, word] = pipe(), [info, tell] = pipe(), b = Buffer.alloc(500);
+      const c = new Child(["/usr/bin/bwrap", "--unshare-all", "--unshare-user", "--die-with-parent", "--info-fd", "3", "--userns-block-fd", "4", "--ro-bind", "/", "/", "--", "/usr/bin/sleep", "${n}"],
+        { cwd: "/", env: {}, merge: true, descriptors: [tell, hold, word] });
+      closeSync(tell);
+      let said = ""; for (let r = readSync(info, b); r > 0 && !said.includes("}"); r = readSync(info, b)) said += b.toString("utf8", 0, r);
+      await Bun.sleep(100); process.kill(c.pid, "${signal}"); await c.ended; console.log(c.exitCode); process.exit(0);`;
+    const alone = seconds(), guarded = seconds(), killed = seconds();
+    try {
+      expect(await host(false, cut(alone, "SIGINT"))).toBe("130");
+      await Bun.sleep(300);
+      expect(running(alone).length, "without a guard its first process waits for ever").toBe(1);
+      // The kernel's for want of memory is a SIGKILL too, and not one of ours, which would take the first process along.
+      expect(await Promise.all([host(true, cut(guarded, "SIGINT")), host(true, cut(killed, "SIGKILL"))])).toEqual(["130", "137"]);
+      await until("their end", () => running(guarded).length + running(killed).length === 0, 8000);
+    } finally { [alone, guarded, killed].forEach(end); }
   }, 30_000);
   test("with a session and tools takes all of it along, and its guard goes too", async () => {
     const c = new Cli(), n = seconds();

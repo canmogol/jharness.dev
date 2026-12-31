@@ -41,7 +41,7 @@ describe("ToolsFlowTest", () => {
   const GO = '{"executable":"go","proxy":"env","operations":{"build":{"args":["build","./..."]},"vet":{"args":["vet"]}}}';
   const project = (): Cli => { const c = new Cli(); file(join(c.ws, ".jharness/tools/go.json"), GO); return c; };
   /** The tools of the last session, with whose they are. */
-  const tools = (c: Cli): string[] => (c.logged("tools.loaded").sort((a, b) => String(a["ts"]) < String(b["ts"]) ? -1 : 1).at(-1)!["tools"] as Fields[]).map(
+  const tools = (c: Cli): string[] => (c.logged("tools.loaded").sort((a, b) => Date.parse(String(a["ts"])) - Date.parse(String(b["ts"]))).at(-1)!["tools"] as Fields[]).map(
     t => `${t["name"]}:${t["source"]}`);
   test("inTheHomeFolderTheUsersToolsStayTheirs", async () => {
     const c = new Cli(), other = join(c.tmp, "link");

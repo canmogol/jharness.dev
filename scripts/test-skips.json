@@ -164,6 +164,7 @@
     "tests": [
       "test/engine/lock.test.ts",
       "test/engine/standin.test.ts: starting and ending the process > the real one is held by bubblewrap, which is told its CPU time and little else, and its filter's file is closed",
+      "test/engine/standin.test.ts: the guard is still needed after a bubblewrap that another ended, and after nothing else",
       "test/engine/standin.test.ts: whether systemd still makes scopes is asked after a start that failed, but not after one that was closed meanwhile"
     ]
   },
@@ -228,7 +229,8 @@
       "test/process/chaos.test.ts: ProcessChaosTest > aGrandchildHoldingTheOutputDoesNotHoldTheRun",
       "test/process/chaos.test.ts: ProcessChaosTest > aKillWhileBubblewrapIsStillStartingStopsTheSandboxedProgram",
       "test/process/chaos.test.ts: the port's own > a run ends when the host itself is killed",
-      "test/process/guard.test.ts: a jharness that is killed > while bubblewrap lets its first process wait leaves nothing"
+      "test/process/guard.test.ts: a jharness that is killed > while bubblewrap lets its first process wait leaves nothing",
+      "test/process/guard.test.ts: a jharness that is killed > or ends by itself after a signal ended bubblewrap in the middle of its start, leaves nothing"
     ]
   },
   {

@@ -40,6 +40,31 @@ test("systemd is asked only for an engine that is to have a limit from it", () =
   expect(said[5], "the last is one that asks, but on macOS, which has no systemd").toBe(!MAC);
 }, 20_000);
 
+test.if(!MAC)("the guard is still needed after a bubblewrap that another ended, and after nothing else", () => {
+  const folder = temp(), script = (name: string, does: string): string => {
+    writeFileSync(join(folder, name), `#!/bin/sh\n${does}\n`, { mode: 0o755 });
+    return JSON.stringify(join(folder, name));
+  };
+  // In a program of its own, as it is said once for all of a program's processes. What bubblewrap leaves holds the output open, as the last one's sleep does.
+  const code = `import { Engine, PROFILES } from ${JSON.stringify(join(import.meta.dir, "../../src/engine/engine.ts"))};
+    import { allEnded, lastEnded } from ${JSON.stringify(join(import.meta.dir, "../../src/events/kin.ts"))};
+    const said = [], real = ${JSON.stringify(ENGINE)}, spawn = Bun.spawn;
+    // Asked after a start that failed, systemd always still makes scopes.
+    Bun.spawn = (a, o) => Array.isArray(a) && a.at(-1) === "true" ? { exited: Promise.resolve(0) } : spawn(a, o);
+    for (const o of [{ program: ${JSON.stringify(standIn('process.kill(process.pid, "SIGKILL"); deaf();').program)}, bare: true }, { program: real, cgroup: "none" },
+      { program: real, startMs: 200, scopeProgram: ${script("waits", "read line")} }, { program: real, scopeProgram: ${script("dies", "/bin/sleep 3 &\nkill -KILL $$")} }]) {
+      const e = new Engine(PROFILES.main, { spare: false, ...o });
+      said.push((await e.run("1 + 1", () => "{}").catch(() => ({ status: "failed" }))).status);
+      e.close();
+      await lastEnded();
+      said.push(allEnded());
+    }
+    console.log(JSON.stringify(said));
+    process.exit();`;
+  const r = Bun.spawnSync([process.execPath, "-e", code], { env: { PATH: "/usr/bin:/bin" }, stderr: "inherit", timeout: 15_000 });
+  expect(JSON.parse(r.stdout.toString()), "no bubblewrap; closed; given up by us; ended by another").toEqual(["failed", true, "ok", true, "failed", true, "failed", false]);
+}, 20_000);
+
 test.if(!MAC)("whether systemd still makes scopes is asked after a start that failed, but not after one that was closed meanwhile", () => {
   const folder = temp(), log = join(folder, "log"), script = (name: string, does: string): string => {
     writeFileSync(join(folder, name), `#!/bin/sh\necho $$ >> ${log}\n${does}\nexit 1\n`, { mode: 0o755 });
@@ -226,6 +251,14 @@ describe("starting and ending the process", () => {
     const second = await make(once).run("", NO);
     expect([second.status, second.unstarted, once.pids().length]).toEqual(["ok", undefined, 2]);
   });
+  // What such a one had started holds its output open, as bubblewrap's first process does when a signal ends bubblewrap in the middle of its start.
+  test("one that a signal ends while it starts is given up at once, whoever holds its output", async () => {
+    const s = standIn(`log(Bun.spawn(["/bin/sleep", "30"], { env: {}, stdio: ["ignore", "inherit", "ignore"] }).pid); process.kill(process.pid, "SIGINT"); deaf();`), t0 = performance.now();
+    try {
+      expect(await make(s).run("", NO)).toMatchObject({ status: "failed", unstarted: true });
+      expect(performance.now() - t0).toBeLessThan(10_000);
+    } finally { for (const p of s.pids()) try { process.kill(p, "SIGKILL"); } catch { /* it has ended */ } }
+  }, 40_000);
   test("a known reason why none can start is told when none does", async () => {
     const o = { without: "there is no bubblewrap" };
     expect(await make(standIn("process.exit(1);"), {}, o).run("", NO)).toMatchObject({ status: "failed", unstarted: true, error: "agent code can't run here: there is no bubblewrap" });
