@@ -2,6 +2,13 @@
 # JHarness ships no allow rules. Without a rule a host asks at the proxy, and "always" saves an allow here.
 default ask
 
+# To connect to every public host without a question, put these lines in place of "default ask" (a file has one default line):
+#   default allow
+#   deny pastebin.com
+# A deny line wins over the default. This machine and private networks stay closed until a rule names them, such as
+# allow localhost:8080. The questions are what keeps a harmful package, or an agent misled by a web page, from sending your
+# files to a server you don't know: so better in one project's .jharness/network.rules than here for all of them.
+
 # Maven Central and the npm registry, for the maven, gradle and npm tools.
 allow repo.maven.apache.org
 allow registry.npmjs.org
