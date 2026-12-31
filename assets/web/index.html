@@ -15,7 +15,7 @@
   </button>
   <div class="head">
     <h1 id="title">JHarness session</h1>
-    <div id="meta"><span id="linkKind" class="link-kind"><span id="linkLabel" aria-hidden="true"></span><span id="linkText" class="spoken"></span></span><span id="where"></span><span id="statusLine"></span><span id="busy"></span></div>
+    <div id="meta"><span id="place"><span><span id="linkKind" class="link-kind"><span id="linkLabel" aria-hidden="true"></span><span id="linkText" class="spoken"></span></span><span id="where"></span></span></span><span id="statusLine"></span><span id="busy"></span></div>
   </div>
   <span id="status" class="status">connecting…</span>
   <button id="pluginsBtn" type="button" class="icon hidden" aria-label="Plugins" aria-controls="plugins" aria-expanded="false" title="Plugins">
@@ -78,6 +78,8 @@
     </div>
     <!-- Spec 261: which link this is; app.js fills it in, and the header's label says it when it is closed. -->
     <p class="note" id="note"><span id="noteText"></span><button id="noteClose" type="button" class="note-close" aria-label="Close this line" title="Close this line"><svg viewBox="0 0 20 20" width="12" height="12" aria-hidden="true"><path d="M4 4l12 12M16 4L4 16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button></p>
+    <!-- Where the focus goes when the line is closed: the next Tab goes on from here. -->
+    <div id="noteEnd" tabindex="-1"></div>
     <footer id="control" class="control hidden">
       <pre id="diffOut" class="diff hidden"></pre>
       <pre id="cmdOut" class="hidden"></pre>

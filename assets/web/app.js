@@ -1185,9 +1185,9 @@ function jharnessFollowing(following, y, lastY, gap) {
     }
     switch (ev.type) {
       case "session.started":
-        document.getElementById("title").textContent = "JHarness session " + (ev.session || "");
+        document.getElementById("title").textContent = document.getElementById("title").title = "JHarness session " + (ev.session || "");
         placed = { workspace: ev.workspace, branch: ev.branch, trusted: ev.trusted, offline: ev.offline };
-        where.textContent = jharnessWhere(placed);
+        where.textContent = where.title = jharnessWhere(placed);
         watched.model = ev.model || "";
         watchStatus();
         followTheme(ev.theme, ev.themeColors);
@@ -1202,7 +1202,7 @@ function jharnessFollowing(following, y, lastY, gap) {
         break;
       case "git.branch":
         placed.branch = ev.branch;
-        where.textContent = jharnessWhere(placed);
+        where.textContent = where.title = jharnessWhere(placed);
         step(ev, "branch: " + (ev.branch || "none"));
         break;
       case "session.model_changed":
@@ -1457,9 +1457,7 @@ function jharnessFollowing(following, y, lastY, gap) {
     store(line.key, "closed");
     showLine(true);
     // The focus goes on from here, but not into the message box, which would open a phone's keyboard.
-    const next = control ? footer : log;
-    next.tabIndex = -1;
-    next.focus({ preventScroll: true });
+    document.getElementById("noteEnd").focus({ preventScroll: true });
   };
   let refreshSoon = null;
   let streamLost = null;
@@ -1548,7 +1546,7 @@ function jharnessFollowing(following, y, lastY, gap) {
       if (typeof st.status === "string") { serverStatus = true; statusLine.textContent = st.status; }
       if (st.branch !== undefined && st.branch !== placed.branch) {
         placed.branch = st.branch;
-        if (placed.workspace) where.textContent = jharnessWhere(placed);
+        if (placed.workspace) where.textContent = where.title = jharnessWhere(placed);
       }
       busyEl.textContent = jharnessMainState(st.busy, st.queued, st.waits);
       waits = { of: st.waits, at: Date.now() };
@@ -2204,10 +2202,10 @@ function jharnessFollowing(following, y, lastY, gap) {
   const shownIds = new Set();
   let dropped = false;
   source.onopen = () => {
-    status.textContent = dropped ? "live (reconnected; caught up from the backlog)" : "live";
+    status.textContent = status.title = dropped ? "live (reconnected; caught up from the backlog)" : "live";
     status.className = "status live";
   };
-  source.onerror = () => { dropped = true; status.textContent = "disconnected (the session may have ended)"; status.className = "status"; if (streamLost) streamLost(); };
+  source.onerror = () => { dropped = true; status.textContent = status.title = "disconnected (the session may have ended)"; status.className = "status"; if (streamLost) streamLost(); };
   source.onmessage = (m) => {
     let ev;
     try { ev = JSON.parse(m.data); } catch (e) { return; }

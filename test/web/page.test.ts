@@ -197,7 +197,7 @@ describe("ViewerBranchTest", () => {
   });
   test("controlsInTheNameAreReplaced",
     () => { expect(where({ workspace: "/w", branch: "x\x1b]0;p\x07\x1b[2J\x9b\u202eabc", trusted: true })).toBe("/w (x?]0;p??[2J??abc) · trusted"); });
-  test("thePageSetsItWithTextContent", () => { has(app, "where.textContent = jharnessWhere(placed);", 'case "git.branch":', "st.branch !== undefined");
+  test("thePageSetsItWithTextContent", () => { has(app, "where.textContent = where.title = jharnessWhere(placed);", 'case "git.branch":', "st.branch !== undefined");
     onlyText(); });
 });
 
@@ -381,7 +381,7 @@ describe("ViewerMenuSectionsTest", () => {
     has(html, "the line that says which link this is comes back, and the menu&rsquo;s sections close.");
   });
   test("busyIsInTheHeader", () => {
-    has(header, '<span id="where"></span><span id="statusLine"></span><span id="busy"></span></div>');
+    has(header, '<span id="where"></span></span></span><span id="statusLine"></span><span id="busy"></span></div>');
     expect(count(html, 'id="busy"')).toBe(1);
     has(css, '#busy:not(:empty)::before { content: " · "; }');
   });

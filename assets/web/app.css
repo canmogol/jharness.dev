@@ -77,7 +77,7 @@ header { position: sticky; top: 0; background: var(--bg); border-bottom: 1px sol
 .head { flex: 1 1 auto; min-width: 0; }
 h1 { font-size: calc(16rem / 15); margin: 0; overflow-wrap: anywhere; }
 #meta { color: var(--dim); font-size: calc(13rem / 15); overflow-wrap: anywhere; }
-#where:not(:empty) + #statusLine:not(:empty)::before { content: " · "; }
+#place + #statusLine:not(:empty)::before { content: " · "; }
 /* Spec 174: the control link's working or idle, after the status items (it was on the menu's Session title). */
 #busy:not(:empty)::before { content: " · "; }
 button.icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0;
@@ -146,7 +146,7 @@ main { flex: 1 0 auto; padding-top: 8px; padding-bottom: 24px; }
 .link-kind { position: relative; display: inline-block; white-space: nowrap; margin-right: 8px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; color: var(--fg); }
 body.with-control .link-kind { color: var(--warn); }
 .spoken { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-#log:focus, #control:focus { outline: none; }
+#noteEnd:focus { outline: none; }
 /* Spec 263: what the main agent waits for, on one line above the message box; what to do next is never cut. */
 .waits { display: flex; align-items: center; gap: 6px; margin: 4px 0; font-size: calc(13rem / 15); }
 .waits-sign { flex: none; color: var(--accent); }
@@ -181,6 +181,20 @@ body.with-control .link-kind { color: var(--warn); }
   body:not(.menu-open) #menu { display: none; }
   body.menu-open #menu { display: block; }
   #plugins { left: auto; right: 0; box-shadow: -2px 0 12px rgba(0, 0, 0, 0.15); }
+  /* Spec 261: a long path would make the header taller than a narrow window, and the label and the session's state would scroll away. The title, the
+     label with the path, and the state take two lines each at most, with the whole as their tooltips; what is longer still scrolls inside the header. On a phone the
+     title has a row of its own under the buttons and the state. */
+  h1, #place, #status { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  #status { min-width: min-content; }
+  .head { max-height: 45vh; overflow-y: auto; }
+  #place > span { display: block; }
+  #where { word-break: break-all; }
+  #place + #statusLine:not(:empty)::before { content: none; }
+}
+@media (max-width: 480px) {
+  header { flex-wrap: wrap; gap: 4px 12px; }
+  .head { order: 1; flex: 1 0 100%; max-height: 36vh; }
+  #status { flex: 1 1 0; text-align: right; }
 }
 /* Spec 128: the plugins pane on the right; each plugin a section built with textContent. Tones are classes, never a plugin's styles. */
 #plugins { border-right: 0; border-left: 1px solid var(--line); }

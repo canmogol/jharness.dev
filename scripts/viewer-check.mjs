@@ -74,8 +74,8 @@
 // them back.
 // Spec 261 (note): on a live session's two links in one browser: the line that says which link it is closes by click and by key, for
 // each link by itself, and stays closed after a reload; Reset to defaults brings both back, in the other page too; the header's
-// label stays, also at 390 px and the largest text; the focus goes on behind the line, and the message box and the panes don't
-// move; an odd stored value counts as open, and without localStorage the button works all the same.
+// label stays, also at 390 px and the largest text; the focus goes on behind the line, where the next Tab scrolls nothing, and the
+// message box and the panes don't move; with a long path the header stays under half of a narrow window, in "ended" too; an odd stored value counts as open, and without localStorage the button works all the same.
 // Spec 226 (stop): on a live session's control link, a message sent while a reply streams is queued; Stop ends that reply, and
 // the queued message's reply comes next.
 // "safari" drives the real Safari through safaridriver (macOS, "Allow Remote Automation" on); WebDriver has no
@@ -1533,6 +1533,19 @@ function noteFacts() {
     still: ["#menu", "#message", "header"].map(s => box(document.querySelector(s))).join(" "), stored: ["control", "watch"].map(k => localStorage.getItem("jharness.line." + k)).join(),
   };
 }
+// Spec 261: runs in the page: whether the header is under half of the window, with the label and the start of the session's state in it.
+function headerFacts() {
+  const out = [], h = document.querySelector("header").getBoundingClientRect(), size = innerWidth + "x" + innerHeight + ": ";
+  if (h.top !== 0 || h.height > innerHeight / 2) out.push(size + "the header is " + Math.round(h.height) + " px high, from " + Math.round(h.top));
+  for (const id of ["linkLabel", "status"]) {
+    const range = document.createRange(), text = document.getElementById(id).firstChild;
+    range.setStart(text, 0);
+    range.setEnd(text, /^\S+/.exec(text.data)[0].length);
+    const r = range.getBoundingClientRect();
+    if (!r.width || r.left < 0 || r.right > innerWidth + 1 || r.top < 0 || r.bottom > h.bottom + 1) out.push(size + id + " isn't in sight: " + [r.left, r.top, r.right, r.bottom].map(Math.round).join());
+  }
+  return out;
+}
 async function checkNote(pw, name, urls, out, timeout) {
   const fails = [], shots = [];
   const browser = await pw[name].launch();
@@ -1567,12 +1580,19 @@ async function checkNote(pw, name, urls, out, timeout) {
     await watch.focus("#noteClose");
     await watch.keyboard.press("Enter");
     let f = await watch.evaluate(noteFacts);
-    want("closed by Enter", [f.line, f.label, f.focus, f.stored].join("|"), "|Read-only|log|,closed");
+    want("closed by Enter", [f.line, f.label, f.focus, f.stored].join("|"), "|Read-only|noteEnd|,closed");
+    // The conversation is long and has a link at its top: a focus before the line would take the reader there.
+    const y = await watch.evaluate(() => scrollY);
+    if (!(y > 500)) fails.push("the conversation is too short to show a jump: " + y);
+    await watch.keyboard.press("Tab");
+    await watch.waitForTimeout(200);
+    const tab = await watch.evaluate(() => ({ y: scrollY, inLog: document.getElementById("log").contains(document.activeElement) }));
+    if (Math.abs(tab.y - y) > 40 || tab.inLog) fails.push("Tab after Enter goes from " + y + " to " + JSON.stringify(tab));
     want("the control link's line", (await control.evaluate(noteFacts)).line, CONTROL);
     const before = (await control.evaluate(noteFacts)).still;
     await control.click("#noteClose");
     f = await control.evaluate(noteFacts);
-    want("closed by a click", [f.line, f.label, f.focus, f.stored].join("|"), "|Control link|control|closed,closed");
+    want("closed by a click", [f.line, f.label, f.focus, f.stored].join("|"), "|Control link|noteEnd|closed,closed");
     await control.waitForTimeout(200);
     want("what stays where it was", (await control.evaluate(noteFacts)).still, before);
     await control.keyboard.press("Tab");
@@ -1584,6 +1604,17 @@ async function checkNote(pw, name, urls, out, timeout) {
       const g = await page.evaluate(noteFacts);
       if (g.line || !g.label) fails.push("after a reload: " + JSON.stringify(g));
     }
+    // Narrow windows, the largest text and a long path.
+    await pickSetting(watch, "#size", "largest");
+    want("the path's tooltip", await watch.evaluate(() => document.getElementById("where").title === document.getElementById("where").textContent && document.getElementById("where").title.length > 10), true);
+    await watch.evaluate(() => { document.getElementById("where").textContent = "/home/someone" + "/a-long-folder-name".repeat(12) + " (a-branch) · trusted"; });
+    // A long model name and many items: whatever the session says, the header has a limit.
+    await watch.evaluate(() => { document.getElementById("statusLine").textContent = "a-long-model-name · ".repeat(12) + "turn 3"; });
+    for (const [width, height] of [[320, 600], [390, 700], [600, 400], [860, 600]]) {
+      await watch.setViewportSize({ width, height });
+      fails.push(...await watch.evaluate(headerFacts));
+    }
+    await watch.setViewportSize({ width: 1100, height: 800 });
     // A phone's width and the largest text.
     await control.setViewportSize({ width: 390, height: 700 });
     await pickSetting(control, "#size", "largest");
@@ -1669,6 +1700,11 @@ async function checkEnded(pw, name, live, timeout) {
     live.stop();
     const f = await until("after the end the page still says what main does", f => silent(f) && /^disconnected/.test(f.status));
     if (silent(f)) await still("after the end");
+    await pickSetting(page, "#size", "largest");
+    for (const [width, height] of [[320, 600], [390, 700], [600, 400], [860, 600]]) {
+      await page.setViewportSize({ width, height });
+      fails.push(...(await page.evaluate(headerFacts)).map(x => "disconnected, " + x));
+    }
     return { version: browser.version(), fails };
   } finally {
     await browser.close();
@@ -2841,7 +2877,7 @@ async function main() {
     }
     // Spec 261: the line that says which link it is, on both links of one session.
     if (cardBrowsers.length && want("note")) {
-      const live = startLive(args.bin, tmp, args.timeout, "note", [{ reply: "Nothing to do." }], "go", "Nothing to do.");
+      const live = startLive(args.bin, tmp, args.timeout, "note", [{ reply: "See [the docs](https://example.com/docs).\n\n" + "A line.\n\n".repeat(120) + "Nothing to do." }], "go", "Nothing to do.");
       try {
         let urls = null;
         try {
