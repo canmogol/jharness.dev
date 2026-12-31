@@ -118,8 +118,8 @@ export class RootAllowlist {
   }
 }
 
-/** The absolute path a script's #! line starts with, or null. */
-export function interpreter(program: string): string | null {
+/** What stands after #! in a script's first line, or null. */
+function firstLine(program: string): string | null {
   const head = Buffer.alloc(256);
   let n: number;
   try {
@@ -128,9 +128,16 @@ export function interpreter(program: string): string | null {
     finally { closeSync(fd); }
   } catch { return null; }
   if (n < 3 || head.toString("latin1", 0, 2) !== "#!") return null;
-  const first = head.toString("utf8", 2, n).split(/[\r\n]/, 1)[0]!.trim().split(/[ \t\v\f]/, 1)[0]!;
-  return first.startsWith("/") ? first : null;
+  return head.toString("utf8", 2, n).split(/[\r\n]/, 1)[0]!.trim();
 }
+/** The absolute path a script's #! line starts with, or null. */
+export function interpreter(program: string): string | null {
+  const first = firstLine(program)?.split(/[ \t\v\f]/, 1)[0];
+  return first?.startsWith("/") ? first : null;
+}
+/** The program that a script's #! line has env look for on PATH, such as npx's node, or null. */
+export const soughtOnPath = (program: string): string | null =>
+  /^\/usr\/bin\/env[ \t]+(?:-S[ \t]*)?([^\s/=-][^\s/=]*)(?!\S)/.exec(firstLine(program) ?? "")?.[1] ?? null;
 
 class Builder {
   readonly #homes: string[] = [];

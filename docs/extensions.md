@@ -428,7 +428,7 @@ MCP servers go in your own `~/.jharness/settings.json`; a project's `mcp` is ign
 }
 ```
 
-- **stdio servers** take `command` (on `PATH`), `args`, `env`, `secretEnv` (variable name to secret name) and `writable` home folders. They run in the OS sandbox, with the network only through the proxy and your rules.
+- **stdio servers** take `command` (on `PATH`), `args`, `env`, `secretEnv` (variable name to secret name) and `writable` home folders. They run in the OS sandbox, with the network only through the proxy and your rules. A server's `PATH` is `/usr/bin:/bin:/usr/sbin:/sbin`; when its `command` is a script that starts with `#!/usr/bin/env NAME` and NAME lies beside it but not in those folders, as `node` does beside nvm's and Homebrew's `npx`, their folder comes first; a `PATH` in `env` replaces it all.
 - **HTTP servers** take `url` and `tokenSecret`, a secret sent as a bearer token. Their endpoint is allowed through the proxy automatically.
 - **Both** take `timeout` (default `60s`).
 - **Using them.** The agent lists tools with `api.mcp({list: true})` and calls one with `api.mcp({server, tool, input})`, which asks unless you answered "always". `/extensions mcp` lists the servers and their tools.
