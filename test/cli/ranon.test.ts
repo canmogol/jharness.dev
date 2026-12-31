@@ -56,6 +56,18 @@ test("an answer cut off at its limit is done with 0, and says so", async () => {
   expect([zero, t.out.trim()]).toEqual([0, "It is"]);
   expect(t.err).toContain(`jharness: ${LINE}\n`);
 });
+test("the text of -p says so of each turn's answer, and of no subagent's", async () => {
+  // The main agent's answer and the subagent's report are asked for at the same time, so both are cut off with the same words.
+  const cut = sse(chunk("Half of it", "length") + "data: [DONE]\n\n"), spawn = sse(openAiReply(js("api.spawnAgent({task: 'look', background: true})")));
+  const [t, code] = await run([spawn, cut, cut, sse(openAiReply("All of it."))], { how: text });
+  expect(code, t.err).toBe(0);
+  expect(t.out).toContain("Half of it");
+  expect(t.out).toContain("All of it.");
+  expect(t.err.split("jharness: the reply was cut off at maxTokens (4000)\n")).toHaveLength(2);
+  const [json] = await run([spawn, cut, cut, sse(openAiReply("All of it."))]);
+  expect(json.result, "the last turn's").not.toHaveProperty("error");
+  expect(json.err).not.toContain("cut off");
+});
 test("the text of -p says when a reply was ended, on stderr", async () => {
   const [t] = await run([ON, sse(openAiReply("Done."))], { how: text });
   expect(t.err).toContain("jharness: the reply was ended at its second code block\n");

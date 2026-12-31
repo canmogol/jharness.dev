@@ -140,6 +140,8 @@ export async function headless(s: Session, { prompt, format, debug, maxCost, tim
     // Spec 264: else nothing says that the model wrote more than what is printed.
     const ended = text && !debug && e.type === "model.completed" && e.agent === "main" ? endedLine(e.body) : null;
     if (ended !== null) say(ended);
+    // Of each turn, as a background subagent's report starts another one after an answer that was printed too.
+    if (text && e.type === "turn.completed" && e.agent === "main" && "cutOff" in e.body) say(asText(e.body["cutOff"]));
     if (text && !debug && e.type === "context.let_go" && e.agent === "main") say(letGoLine(e.body));
     // The session's close still says things, which its log has; here the result is the last line.
     if (format === "stream-json" && !settled) lines.add(exact(e));
@@ -187,7 +189,6 @@ export async function headless(s: Session, { prompt, format, debug, maxCost, tim
   if (r.stopReason === "done" && r.cutOff !== undefined) r = { ...r, error: r.cutOff };
   if (text) out.write("\n"); else lines.add(result.result(r, printed ?? r.reply, code));
   await Promise.all([lines.done(), log.done()]);
-  if (text && r.stopReason === "done" && r.error !== null) say(r.error);
   if (r.stopReason === "error") say(r.notice === undefined ? r.error ?? "null" : forPrint(r.notice));
   else if (text && r.stopReason !== "done") {
     say(`stopped: ${r.stopReason}${r.error === null ? "" : ` (${r.error})`}`);
