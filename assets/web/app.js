@@ -1201,7 +1201,7 @@ function jharnessFollowing(following, y, lastY, gap) {
   // Spec 204: the browser view shows the price tier line once, as the terminal does.
   const tierState = { noticed: false };
   // Spec 261: the header's place. In a narrow window the path is as long as fits in two lines; the branch, the trust and offline are never cut.
-  const wherePath = document.getElementById("wherePath"), whereRest = document.getElementById("whereRest");
+  const wherePath = document.getElementById("wherePath"), whereRest = document.getElementById("whereRest"), whereSpoken = document.getElementById("whereSpoken");
   function showPlace() {
     where.title = jharnessWhere(placed);
     fitPlace();
@@ -1212,8 +1212,13 @@ function jharnessFollowing(following, y, lastY, gap) {
     put(whereRest, narrow.matches ? where.title.slice(path.length) : "");
     for (const form of narrow.matches ? jharnessPathForms(path) : [where.title]) {
       put(wherePath, form);
-      if (wherePath.getClientRects().length <= 2) break;
+      // By lines and not by boxes: names that are written from right to left have boxes of their own.
+      if (new Set(Array.from(wherePath.getClientRects(), r => Math.round(r.bottom))).size <= 2) break;
     }
+    // Screen readers get the whole path, never a cut one.
+    const cut = narrow.matches && wherePath.textContent !== path;
+    wherePath.ariaHidden = cut ? "true" : null;
+    put(whereSpoken, cut ? path : "");
   }
   if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(fitPlace)).observe(document.querySelector(".head"));
   narrow.addEventListener("change", fitPlace);

@@ -188,7 +188,7 @@ body.with-control .link-kind { color: var(--warn); }
   h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #status { min-width: min-content; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .head { max-height: 45vh; overflow-y: auto; }
-  #place { display: block; }
+  #place { display: block; position: relative; }
   #wherePath { word-break: break-all; }
   #place + #statusLine:not(:empty)::before { content: none; }
 }
