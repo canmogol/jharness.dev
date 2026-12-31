@@ -2,6 +2,17 @@
 
 <!-- last-commit: 62bc134b07dca0165ac8af2f6b451073c9728219 -->
 
+## 2026-12-31 · Ctrl-C right after the start
+
+- Fix, on Linux: Ctrl-C right after the start could leave a `bubblewrap` process behind. It did nothing but hold some memory until the machine was started again. JHarness now ends what is left. 0.0.7 has the fault too.
+- Fix, on Linux: when something else ended a sandbox while it started, as the system does for want of memory, the next agent code waited for ever. Such a start is given up at once now, and tried once more.
+
+## 2026-12-31 · Tests
+
+- The tests notice more of the small faults that are planted every night in the code that hides files from builds: 97 % in its main file, 76 % the night before. No fault that matters came out of it; a few small ones are left for a later change.
+- A test asks that only macOS ends a run for all the memory its process holds.
+- The nightly comparison of Linux and macOS no longer fails on a log line that is cut within a folder's name.
+
 ## 2026-12-30 · 260 /diffs show|short|hide
 
 - `/diffs` sets how much of a changed file the terminal shows, whatever `/events` says: `show`, its diff, as before; `short`, one line such as `▸ edited src/app.ts (+12 −3)`; `hide`, nothing. It holds for the session, in the main view and in `/follow`.
