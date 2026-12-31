@@ -128,7 +128,9 @@ const AGENT_REPLIES = [
   "```js\napi.writeFile('c.txt', 'saved')\n```",
   "Started them.",
 ];
-// Spec 263: eight subagents one after another, the last one out of steps; then sub-9 asks, and sub-10 works until it is stopped.
+// Spec 263: eight subagents one after another, the last one out of steps; then sub-9 asks, and sub-10 works until it is stopped. A loop would be ended after
+// 30 s of CPU time (sandbox.MaxCPUTime), so sub-10 loops only until main's turn is over, and then writes a reply of 15 minutes, a line a second. Replies come one
+// at a time, in this order, so it must not begin before main has its last one.
 const WAITS_REPLIES = [
   "```js\nconst until = ok => { while (!ok(JSON.parse(api.agents()).at(-1))) { for (let i = 0, n = 0; i < 1e7; i++) n ^= i; } };\n"
     + "for (let i = 1; i <= 7; i++) api.spawnAgent({task: 'Check part ' + i + ' of the notes'});\n"
@@ -139,15 +141,16 @@ const WAITS_REPLIES = [
   "```js\n1\n```",
   "```js\n2\n```",
   "```js\napi.writeFile('c.txt', 'saved')\n```",
-  "```js\nwhile (!JSON.parse(api.stat('never.txt')).exists) { for (let i = 0, n = 0; i < 1e8; i++) n ^= i; }\n```",
+  "```js\nwhile (!JSON.parse(api.stat('started.txt')).exists) { for (let i = 0, n = 0; i < 1e7; i++) n ^= i; }\n```",
   "Started them.",
-];
+].map(reply => ({ reply })).concat([{ reply: "Watching.\n" + "\n".repeat(900), deltaMs: 1000 }]);
+// Its subagent asks something, which takes no CPU time however long it lasts.
 const ENDED_REPLIES = [
-  "```js\napi.spawnAgent({task: 'Watch the build', background: true});\n"
-    + "while (!(JSON.parse(api.agents())[0].steps > 0)) { for (let i = 0, n = 0; i < 1e7; i++) n ^= i; }\n'started'\n```",
-  WAITS_REPLIES.at(-2),
+  "```js\napi.spawnAgent({task: 'Save c.txt', background: true});\n"
+    + "while (JSON.parse(api.agents())[0].status !== 'waiting') { for (let i = 0, n = 0; i < 1e7; i++) n ^= i; }\n'started'\n```",
+  "```js\napi.writeFile('c.txt', 'saved')\n```",
   "Started it.",
-];
+].map(reply => ({ reply }));
 // Spec 133: long replies streamed a line at a time, three per browser (A and B check following, C the jump button's looks).
 const FOLLOW_PACE_MS = 25;
 function streamedReply(tag, lines) {
@@ -1004,6 +1007,7 @@ function startLive(bin, tmp, timeout, tag, lines, prompt, until, opts = {}) {
     if (prompt) {
       tmux("send-keys", "-t", "=" + name + ":", prompt, "Enter");
       if (!await waitFor(until)) throw new Error("the main agent didn't finish its turn:\n" + screen().trim().slice(-600));
+      if (opts.started) opts.started(ws);
     }
     tmux("send-keys", "-t", "=" + name + ":", "/view", "Enter");
     if (!await waitFor("Control: http")) throw new Error("/view printed no control link:\n" + screen().trim().slice(-400));
@@ -1393,6 +1397,12 @@ async function checkCards(pw, name, url, out, timeout, ws) {
   }
 }
 
+// Spec 263: a time as the page writes it, in seconds: "45s", "1m", "1m 5s", "1h 5m"; NaN for anything else.
+function secondsOf(time) {
+  const [all, h, m, s] = /^(?:(\d+)h ?)?(?:(\d+)m ?)?(?:(\d+)s)?$/.exec(time || "") || [];
+  return all ? (Number(h) || 0) * 3600 + (Number(m) || 0) * 60 + (Number(s) || 0) : NaN;
+}
+
 // Spec 263: runs in the page: the row, the header, the filter and the cards that show.
 function waitsFacts() {
   const shows = e => e.getClientRects().length > 0, at = id => document.getElementById(id), box = id => at(id).getBoundingClientRect();
@@ -1441,7 +1451,7 @@ async function checkWaits(pw, name, url, out, timeout, last) {
     want("the search field", f.search, true);
     want("all cards", f.cards, "sub-10 sub-9 sub-8 sub-7 sub-6 sub-5 sub-4 sub-3 sub-2 sub-1");
     // A click draws the cards anew, long after their last change; no clock goes back.
-    const seconds = () => page.evaluate(() => parseInt(document.querySelector("#agents .agent-card[data-agent=sub-10] .card-time").textContent, 10));
+    const seconds = async () => secondsOf(await page.textContent("#agents .agent-card[data-agent=sub-10] .card-time"));
     const before = await seconds();
     await pick("Active");
     if (!(await seconds() >= before)) fails.push("a click set sub-10's clock back from " + before + "s to " + await seconds() + "s");
@@ -1533,7 +1543,7 @@ async function checkEnded(pw, name, live, timeout) {
       await page.waitForTimeout(2300);
       const f = await facts();
       if (!silent(f)) fails.push(when + " the page speaks again: " + JSON.stringify(f));
-      if (!/^\d+s$/.test(time) || f.time !== time) fails.push(when + " the card's clock goes on from " + time + " to " + f.time);
+      if (Number.isNaN(secondsOf(time)) || f.time !== time) fails.push(when + " the card's clock goes on from " + time + " to " + f.time);
     };
     await until("no row at first", says);
     await page.route("**/control/state", r => r.abort());
@@ -2578,7 +2588,8 @@ async function main() {
     }
     // Spec 263: what main waits for, and the filter of the subagents.
     if (cardBrowsers.length && want("waits")) {
-      const live = startLive(args.bin, tmp, args.timeout, "waits", WAITS_REPLIES.map(reply => ({ reply })), "go", "Started them.");
+      const live = startLive(args.bin, tmp, args.timeout, "waits", WAITS_REPLIES, "go", "Started them.",
+        { started: ws => fs.writeFileSync(path.join(ws, "started.txt"), "") });
       try {
         let url = null;
         try {
@@ -2715,7 +2726,7 @@ async function main() {
     }
     // Spec 263: the session ends while the page is open; a session per browser, as each ends its own.
     for (const name of want("ended") ? cardBrowsers : []) {
-      const live = startLive(args.bin, tmp, args.timeout, "ended-" + name, ENDED_REPLIES.map(reply => ({ reply })), "go", "Started it.");
+      const live = startLive(args.bin, tmp, args.timeout, "ended-" + name, ENDED_REPLIES, "go", "Started it.");
       let r;
       try {
         r = await checkEnded(pw, name, live, args.timeout);
