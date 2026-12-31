@@ -1,6 +1,6 @@
 # Plan 262 — Fewer and quieter git lookups
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-31
+Spec: `spec.md` · Status: Done · Created: 2026-12-31
 
 ## Constitution check
 
@@ -81,16 +81,21 @@ The same machine, repository and calls.
 
 ## What the tests found
 
-`test/process/gitrounds.test.ts` makes each of 11 changes right before each git that a call starts after the answer. The code before this spec fails it in 76 places that are closed now:
+`test/process/gitrounds.test.ts` makes each of 11 changes right before each git that a call starts after the answer. The code before this spec fails it in 93 places that are closed now:
 
 | Change | The code before | Now |
 | --- | --- | --- |
-| `.git` becomes a link or a file that leads to another repository in the workspace | An add stages there | Stopped: the folder isn't the one that was checked |
+| `.git` becomes a link or a file that leads to another repository in the workspace | An add stages there, and a new branch is made there | Stopped: the folder isn't the one that was checked |
 | A new file | An add stages it, though nobody was asked | Left out |
 | Something else is staged | A commit takes it, and an unstage drops it | Stopped |
 | A filter program in the settings, or in a repository that comes into this one | It runs, in the sandbox | Stopped |
 
 None of these needed a lookup that is gone; the last two were open in the new order too, one or two lookups long, and the look right before the start closed them.
+
+## Tried
+
+- **The code before and after on random repositories,** each a copy of the same one: a workspace at the root or below it, linked worktrees, a `.git` file, nested repositories with filters, links, hidden files staged by the user, merges with conflicts, branches without a commit, filters, `core.worktree`, bare and broken repositories; one to three calls each, with and without a question. 2,560 repositories, 5,000 calls: the same index, files, branches, settings, exit codes and words. Five differed at first, by the comparison's own doing: four staged their own store, where names hold a commit's time, and one had two commits of the same second, which git lists in either order. Repeated without that, they agree.
+- **14 faults planted by hand** in git's part, each noticed: ten by `gitrounds.test.ts`, one of them by the comparison too, and four by the comparison. Two went unnoticed at first, as another look caught the same change; the test with a `.git` file whose text changes tells them apart. The comparison missed two until its cases did more. Six more in the display and the field, each noticed by its tests.
 
 ## Design
 

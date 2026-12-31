@@ -1,6 +1,6 @@
 # Spec 262 — Fewer and quieter git lookups
 
-Status: In progress · Phase: Bun · Created: 2026-12-31
+Status: Done · Phase: Bun · Created: 2026-12-31
 
 ## Summary
 
