@@ -152,6 +152,31 @@ describe("ProvidersTest", () => {
     expect(r.thinking).toContain("api.writeFile('x', 'y')");
     expect(kit.deltas.join("")).not.toContain("think");
   });
+  test("a reply that starts in a list of parts is whole, and the list's thinking is thinking", async () => {
+    stub.enqueue(sse(S.OPENAI_PARTS));
+    expect(await openAi().stream(REQ, nothing)).toMatchObject({ text: "```js\napi.readFile('a.txt')\n```", thinking: "Read a." });
+    expect(kit.deltas).toEqual(["```", "js\napi.readFile('a", ".txt')\n```"]);
+    expect(kit.of("model.thinking_delta").map(b => b["text"])).toEqual(["Read ", "a."]);
+  });
+  test("each shape of a list of parts", async () => {
+    const t = (text: unknown): Fields => ({ type: "text", text }), th = (thinking: unknown): Fields => ({ type: "thinking", thinking });
+    let deep: unknown = "x";
+    for (let i = 0; i < 400; i++) deep = [th(deep)];
+    for (const [what, content, text, thinking] of [
+      ["thinking as a string", [th("Hm."), t("Hi")], "Hi", "Hm."],
+      ["an empty list", [], "", ""],
+      ["other parts", [t("a"), { type: "reference", reference_ids: [1], text: "no" }, { type: "image_url", image_url: "no" }, t("b")], "ab", ""],
+      ["other parts of a thought", [th([t("a"), { type: "tool_reference", title: "no" }, t("b")])], "", "ab"],
+      ["text in two parts", [t("one "), t("two")], "one two", ""],
+      ["think tags over two parts", [t("<thi"), t("nk>Hm.</think>Hi")], "Hi", "Hm."],
+      ["no parts at all", [null, 1, "x", true, [t("no")], {}, { type: 1 }], "", ""],
+      ["parts without text", [t(1), t(null), t([t("no")]), t({}), { type: "text" }, th(1), th(null), th({ type: "text", text: "no" }), th([1, null, "x", [], t(2)])], "", ""],
+      ["deep nesting", [th(deep), t(deep), t("Hi")], "Hi", ""],
+    ] as const) {
+      stub.enqueue(sse(S.contents(content, "!")));
+      expect(await openAi().stream(REQ, nothing), what).toMatchObject({ text: text + "!", thinking });
+    }
+  });
   test("anthropicThinkingBlocks", async () => {
     stub.enqueue(sse(S.ANTHROPIC_THINKING));
     expect(await claude().stream(REQ, nothing)).toMatchObject({ text: "Done.", thinking: "Check the file." });
