@@ -106,7 +106,7 @@ export class Child {
     if (pipeStdin) this.stdin = new Stdin(ours.shift()!);
     [this.stdout, this.stderr] = [ours[0]!, ours[1] ?? null];
     this.ended = this.#p.exited.then(() => {});
-    Kin.started(this.#p.pid, this.ended);
+    Kin.started(this.#p.pid, this.ended, () => this.#p.signalCode);
   }
   get pid(): number { return this.#p.pid; }
   get alive(): boolean { return this.#p.exitCode === null && this.#p.signalCode === null; }
@@ -206,7 +206,7 @@ export async function askThenKill(
       const ended = Promise.withResolvers<void>();
       seen.set(key(p), { pid: p.pid, ended });
       // With nothing around it no namespace takes along what it started, so the guard has to know of it, whatever becomes of its parent.
-      if (wrappers === 0) Kin.started(p.pid, ended.promise);
+      if (wrappers === 0) Kin.started(p.pid, ended.promise, () => null);
     }
     return [...mine];
   };

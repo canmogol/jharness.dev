@@ -13,6 +13,8 @@ export const marked: readonly string[] = ["--unsetenv", MARK];
 
 export interface Watcher { started(pid: number): void; ended(pid: number): void }
 const alive = new Set<number>();
+/** Whether a signal of somebody else's ended one. */
+let cut = false;
 let last = Promise.withResolvers<void>();
 let make: (() => Watcher | null) | null = null, watcher: Watcher | null = null;
 
@@ -24,15 +26,27 @@ export function starting(): void {
   make = null;
   if (start) watcher = start();
 }
-/** Called right after. */
-export function started(pid: number, ended: Promise<unknown>): void {
+/**
+ * Called right after.
+ *
+ * @param signal the name of the signal that ended it, or null, once it has ended
+ */
+export function started(pid: number, ended: Promise<unknown>, signal: () => string | number | null): void {
   if (alive.size === 0) last = Promise.withResolvers();
   alive.add(pid);
   watcher?.started(pid);
-  const over = (): void => { alive.delete(pid); watcher?.ended(pid); if (alive.size === 0) last.resolve(); };
+  // Whoever kills one here takes along what it started. Another signal does not: Ctrl-C before the terminal is ours goes to bubblewrap too, and one that it
+  // ends in the middle of its start leaves its first process waiting for ever.
+  const over = (): void => {
+    const by = signal();
+    if (by !== null && by !== "SIGKILL") cut = true;
+    alive.delete(pid);
+    watcher?.ended(pid);
+    if (alive.size === 0) last.resolve();
+  };
   void ended.then(over, over);
 }
-/** Whether all have ended, as far as this program has heard. */
-export const allEnded = (): boolean => alive.size === 0;
+/** Whether all have ended, as far as this program has heard, and none in a way that may have left something. */
+export const allEnded = (): boolean => alive.size === 0 && !cut;
 /** Ends when they have; at once when none runs. */
 export const lastEnded = (): Promise<void> => alive.size === 0 ? Promise.resolve() : last.promise;

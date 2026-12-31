@@ -294,7 +294,7 @@ class Worker {
       }
       this.proc ??= start(argv);
     } finally { if (filter >= 0) closeSync(filter); }
-    Kin.started(this.proc.pid, this.proc.exited);
+    Kin.started(this.proc.pid, this.proc.exited, () => this.proc.signalCode);
     this.#in = this.proc.stdin;
     this.#out = this.proc.stdout.getReader();
     this.ready = this.#start(o, scoped ? env : null, prog[0]!);
