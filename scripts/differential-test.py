@@ -104,6 +104,17 @@ class NormaliseTest(unittest.TestCase):
         self.assertEqual("── <DATE> ──\n<HH:MM>  t1  process.completed  durationMs=<N> in <DUR>",
                          self.n.screen("── 2026-12-14 ──\n10:33:24  t1  process.completed  durationMs=22 in 13 ms"))
         self.assertIn("sessions/<DIR>/", self.n.screen("/x/.jharness/sessions/abc-123/s.jsonl"))
+
+    def test_a_cut_log_line_ends_at_its_last_path(self):
+        def cut(folder, rest="", at=60):
+            return f'10:33  t0  x  {{"path":"~/.jharness/projects/{folder}/a","found":false,"n":0{rest}'[:at] + "\u2026"
+        short, long = self.n.log(cut("ws-1")), self.n.log(cut("workspace-1"))
+        self.assertEqual(short, long)
+        self.assertEqual(short, '<HH:MM>  t0  x  {"path":"~/.jharness/projects/<DIR>\u2026')
+        # A cut line without a path is the same everywhere, and one that isn't cut is kept whole.
+        self.assertEqual(self.n.log("10:33  t1  a long wor\u2026"), "<HH:MM>  t1  a long wor\u2026")
+        whole = '10:33  t0  x  {"path":"~/.jharness/projects/ws-1/a","found":false}'
+        self.assertTrue(self.n.log(whole + "\n" + cut("ws-1")).startswith('<HH:MM>  t0  x  {"path":"~/.jharness/projects/<DIR>/a","found":false}\n'))
         self.assertEqual("~/.jharness/projects/<DIR>/protected-files", self.n.text("~/.jharness/projects/tmp-jh-x1-ws-0a1b2c3/protected-files"))
         self.assertEqual("src/projects/mine/a.txt", self.n.text("src/projects/mine/a.txt"))
 

@@ -52,6 +52,7 @@ Before it's written:
 | `durationMs` and other `*Ms` fields, `pid`, `port` | `<N>` |
 | `rg --json` timings, what a sandbox limit measured | `<N>` (the limit itself stays) |
 | On screen text (stdout, `jharness log`): times, dates, durations | `<HH:MM>`, `<DATE>`, `<DUR>` |
+| A line that `jharness log` cut (it ends in `…`) and that names a folder | Kept up to that name, as its length decides where the cut falls. The event is compared whole |
 
 Each agent's events keep their order. Agents (subagents, plugins) run side by side, so how their events interleave isn't
 compared. In the TUI run each turn's events are compared as a set: its status line, branch watch and input all log as

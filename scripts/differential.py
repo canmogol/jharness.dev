@@ -140,6 +140,12 @@ class Normaliser:
         s = LOG_VOLATILE.sub(lambda m: m.group(1) + "=<N>", s)
         return DURATION_TEXT.sub("<DUR>", s)
 
+    def log(self, s):
+        """What `jharness log` prints. It cuts a long line at a fixed length, so where the cut falls depends on the length of
+        a path that was replaced: such a line is kept up to its last one. The event itself is compared whole."""
+        names = "|".join(map(re.escape, sorted({name for _, name in self.paths} | {"<DIR>"})))
+        return re.sub(rf"(?m)^(.*(?:{names})).*\u2026$", "\\1\u2026", self.screen(s))
+
 
 def read_jsonl(path, offset=0):
     out = []
@@ -582,7 +588,7 @@ def run(args):
             lg = subprocess.run(cmd + ["log", "--home", h, "--cwd", ws, "last"], check=False, capture_output=True, text=True, timeout=RUN_TIMEOUT,
                                 env=child_env(jtmp), stdin=subprocess.DEVNULL)
             stream += [{"run": name, "agent": "log", "n": i, "event": {"type": "log.line", "text": line}}
-                       for i, line in enumerate(norm.screen(lg.stdout).splitlines() + [f"exit {lg.returncode}"])]
+                       for i, line in enumerate(norm.log(lg.stdout).splitlines() + [f"exit {lg.returncode}"])]
         print(f"differential: {name}: exit {p.returncode}, {len(events)} events, {time.time() - t0:.1f} s", flush=True)
         if not events:
             failures.append(f"{name}: no session log (exit {p.returncode}): {p.stderr[-2000:]}")
