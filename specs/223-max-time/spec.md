@@ -26,7 +26,7 @@ Status: Done · Phase: Bun · Created: 2026-12-31
 | When the time is up | `stopReason` | Exit code |
 | --- | --- | --- |
 | The turn, a command or the wait for background subagents is cut off | `max_time` | 1 |
-| A Stop hook is cut off: nobody has approved the work | `max_time` | 1 |
+| A Stop hook is cut off: nobody has approved the work. The `notice` says `Stopped while a Stop hook ran.` | `max_time` | 1 |
 | The turn had ended before the stop reached it, and no background subagent was left to wait for | As it ended, such as `done` | As it ended |
 | `--max-cost` was reached before | `max_cost` | 1 |
 | A signal came before, or comes while the run ends | As the first of the two says | The signal's |
@@ -52,7 +52,8 @@ Status: Done · Phase: Bun · Created: 2026-12-31
 | An unreadable or unenterable file or folder | Never searched, and the packing dies for all models | Searched and packed: its owner's read right is given back first (`x` too for a folder), no link followed. The pack has the mode that the agent left |
 | A link | The search reads what it leads to, so one to `/dev/zero` never ends | The link itself is searched and packed; nobody follows it |
 | A file over 16 MB, or one that can't be read all the same | Read whole, or not searched but packed | Left out, and the summary says so |
-| More than 100 MB, 50,000 files and folders, or 100 folders in each other, in one model's run | All of it read and packed, however long that takes | The rest is left out, and the summary says so. What jharness wrote itself comes first |
+| More than 100 MB, 50,000 files and folders, or 100 folders in each other, in one model's run | All of it read and packed, however long that takes | The rest is left out, and the summary says so. The results of all tasks come first, then the logs, then what the agents made |
+| So many refused calls that jharness's result is too large | Read and packed whole | `eval.py` keeps 1,000 entries of a list and 1,000 letters of each text in it (100 and 200 when that is still over 2 MB), and `resultCut` says what was cut. A task whose result is missing all the same fails, and isn't skipped |
 | The key in a file's name or a link's target | Not found | Found |
 
 - **The keyed step's summary** and a `::warning` name what was left out, by model. The verdict doesn't change: a check that misses the file fails its task.
@@ -81,6 +82,7 @@ Status: Done · Phase: Bun · Created: 2026-12-31
 ## Out of scope
 
 - A setting, and a limit for terminal sessions.
+- A limit for `denied` in jharness's own result, which grows with every refused call.
 - Budgets, the score and the rules of a verdict.
 - Processes that the agent's checks leave on the check job's machine.
 

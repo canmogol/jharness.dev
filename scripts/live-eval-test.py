@@ -20,6 +20,7 @@ import tempfile
 import unittest
 import urllib.parse
 from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -43,6 +44,7 @@ KEY = "sk-ant-test-0123456789abcdefXYZ"
 # FAKE_SLEEP: seconds to sleep first. FAKE_ECHO_KEY: puts the key's value in the session log. FAKE_LOG: appends the
 # arguments and the home's files there. FAKE_OUT_OF_TIME: ends as at --max-time, with that many requests broken off.
 # FAKE_NOT_OPENED: the same before its session was open. FAKE_NO_ANSWER: ends with an error, without an answered request.
+# FAKE_DENIED: "900 x" for 900 refused calls in the result, each with 3,000 x.
 # FAKE_LEAVES: Python that runs in the workspace, for what an agent may leave there; {"model": code} with a model's name in it.
 FAKE = r'''#!/usr/bin/env python3
 import json, os, sys, time
@@ -94,7 +96,8 @@ if os.environ.get("FAKE_NO_ANSWER"):
 if os.environ.get("FAKE_NOT_OPENED") or os.environ.get("FAKE_NO_ANSWER"):
     usage = {"requests": 0, "inputTokens": 0, "outputTokens": 0, "unpricedRequests": 0}
 print(json.dumps({"type": "result", "session": None if os.environ.get("FAKE_NOT_OPENED") else "s-1", "stopReason": stop, "reply": "done", "steps": 1,
-                  "exitCode": 0 if stop == "done" else 1, "usage": usage, "filesChanged": [], "subagents": []}))
+                  "exitCode": 0 if stop == "done" else 1, "usage": usage, "filesChanged": [], "subagents": [],
+                  "denied": [{"agent": "main", "api": "http", "summary": os.environ["FAKE_DENIED"][-1] * 3000}] * int(os.environ["FAKE_DENIED"][:-2]) if "FAKE_DENIED" in os.environ else []}))
 sys.exit(0 if stop == "done" else 1)
 '''
 
@@ -667,6 +670,54 @@ class Phases(Fixture):
         self.assertLessEqual(own, set(names))
         self.assertLessEqual(len(names), 300)
         self.assertIn(("a/ws/d", "more in it than the 300 files and folders that are searched of one run"), left)
+
+        # Every task's result goes before any log.
+        live.MAX_BYTES = 9_000
+        shutil.rmtree(os.path.join(ws, "d"))
+        with open(os.path.join(work, "m", "b", "session.json"), "w") as f:
+            f.write("x" * 4000)
+        names, _ = packed()
+        self.assertEqual({"m/run.json", "m/a/session.json", "m/b/session.json"}, {n for n, size in names.items() if size and "/ws" not in n})
+
+    def test_a_result_of_any_length_reaches_the_checks(self):
+        """Refused calls in a loop once made a result of 123 MB, which was left out, and its task counted as skipped."""
+        self.task("a")
+        # A control character takes six bytes, so the first step isn't enough for them.
+        for denied, of, kept, letters in ((900, "x", 900, 1000), (50_000, "x", 1000, 1000), (50_000, "\x01", 100, 200)):
+            work, out = os.path.join(self.tmp, "w%d%d" % (denied, kept)), os.path.join(self.tmp, "r.json")
+            self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--sessions", work,
+                          env={"FAKE_DENIED": "%d %s" % (denied, of), "FAKE_OUT_OF_TIME": "0", "FAKE_COST": "0.1"})
+            path = os.path.join(work, "a", "session.json")
+            self.assertLess(os.path.getsize(path), 3 * 1024 * 1024)
+            record = json.loads(text_of(path))
+            self.assertEqual((kept, letters), (len(record["result"]["denied"]), len(record["result"]["denied"][0]["summary"])))
+            self.assertEqual(({"denied": denied - kept} if denied > kept else {}) | {"denied texts": kept * (3000 - letters)}, record["resultCut"])
+            self.evaluate("--check", work, "--out", out)
+            t = self.results(out)["tasks"][0]
+            self.assertEqual("stopped at its time limit of 900 s", t["reason"])
+            self.assertEqual(record["resultCut"], t["resultCut"])
+
+    def test_a_missing_result_is_a_fail(self):
+        for n in ("a", "b"):
+            self.task(n)
+        work, out = os.path.join(self.tmp, "w"), os.path.join(self.tmp, "r.json")
+        self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--sessions", work, env={"FAKE_SOLVE": "1"})
+        os.remove(os.path.join(work, "a", "session.json"))
+        code, text = self.evaluate("--check", work, "--out", out)
+        self.assertEqual(1, code, text)
+        clean = live.sanitize_doc(self.results(out))
+        self.assertEqual(["fail", "pass"], [live.outcome(clean, n) for n in ("a", "b")])
+        self.assertIn("its result was left out", clean["tasks"][0]["reason"])
+        self.assertEqual((1, 2, 0), tuple(clean["summary"][k] for k in ("passed", "total", "skipped")))
+
+    def test_a_removal_has_a_time_limit(self):
+        said = io.StringIO()
+        slow = mock.Mock(side_effect=subprocess.TimeoutExpired("rm", 1))
+        with mock.patch.object(evalpy.subprocess, "run", slow), redirect_stderr(said):
+            evalpy.remove(self.tmp)
+        self.assertEqual(2, slow.call_count)
+        self.assertTrue(all(c.kwargs["timeout"] <= evalpy.REMOVE_TIMEOUT for c in slow.call_args_list))
+        self.assertIn("couldn't be removed whole", said.getvalue())
 
     def test_the_search_needs_little_memory(self):
         import tracemalloc

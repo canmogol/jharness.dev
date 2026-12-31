@@ -368,6 +368,36 @@ def ledger_total(entries):
 
 # ---------------------------------------------------------------- phase 1: jharness sessions
 
+# What is kept of a result: so many entries of a list, letters of a text in one and of a text of its own. An agent can
+# make a result as long as it likes, such as by calls that are refused in a loop, and one that is too large to pack would
+# take the task's outcome along. The second step is for one that is still larger than RESULT_BYTES.
+KEPT = ((1000, 1000, 100_000), (100, 200, 20_000))
+RESULT_BYTES = 2 * 1024 * 1024
+
+
+def bounded(result):
+    """result, and what was cut from it as {field: entries, or letters of a text}, with
+    "denied texts" for those of the texts in a list; empty when nothing was."""
+    for entries, letters, own in KEPT:
+        cut = {}
+
+        def short(v, field, most, cut=cut, entries=entries, letters=letters):
+            if isinstance(v, str) and len(v) > most:
+                cut[field] = cut.get(field, 0) + len(v) - most
+                return v[:most]
+            if isinstance(v, list):
+                if len(v) > entries:
+                    cut[field] = len(v) - entries
+                return [short(x, field.removesuffix(" texts") + " texts", letters) for x in v[:entries]]
+            if isinstance(v, dict):
+                return {k: short(x, field, letters) for k, x in v.items()}
+            return v
+        small = {k: short(v, k, own) for k, v in result.items()}
+        if len(json.dumps(small)) <= RESULT_BYTES:
+            break
+    return small, cut
+
+
 def run_session(t, args, work, homes, limit):
     """Runs jharness on one task; returns the session record, which the caller keeps for the checks."""
     folder = os.path.join(work, t["id"])
@@ -398,8 +428,12 @@ def run_session(t, args, work, homes, limit):
         result, code = {}, p.returncode
     if not isinstance(result, dict):
         result = {}
+    result, cut = bounded(result)
     record = {"task": t["id"], "exitCode": code, "seconds": round(time.monotonic() - started, 1),
               "limitUsd": limit, "limitSeconds": timeout, "result": result}
+    if cut:
+        record["resultCut"] = cut
+        print("eval %s: its result was cut: %s" % (t["id"], ", ".join("%d of %s" % (n, k) for k, n in sorted(cut.items()))), flush=True)
     # Hand on the session logs only; the home's settings and any key file stay behind and are removed.
     src = os.path.join(home, ".jharness", "sessions")
     if os.path.isdir(src):
@@ -497,6 +531,11 @@ def skipped(t, why):
             "session": None, "filesChanged": [], "subagents": [], "usage": {}}
 
 
+def without_result(t):
+    """A task that ran, and whose record isn't there: that says nothing good of it, and is no skip."""
+    return dict(skipped(t, ""), skipped=None, reason="its result was left out: it was too large, or couldn't be read")
+
+
 def check_task(t, record, folder, replay):
     result = record["result"]
     code = record["exitCode"]
@@ -537,6 +576,8 @@ def check_task(t, record, folder, replay):
         out["costUnknown"] = record["costUnknown"]
     if notes:
         out["expectMissed"] = notes
+    if record.get("resultCut"):
+        out["resultCut"] = record["resultCut"]
     if capped:
         out["capped"] = True
     # Spec 214: a model other than the requested one answered some requests (a safeguard's fallback, as the response
@@ -564,6 +605,10 @@ def checks_phase(tasks, work, logs=None, logs_all=False):
         for t in tasks:
             baseline(t, scratch)
         for t in tasks:
+            if t["id"] not in records and t["id"] not in meta.get("skips", {}) and os.path.isdir(os.path.join(work, t["id"])):
+                results.append(without_result(t))
+                print("eval %s fail  %s" % (t["id"], results[-1]["reason"]), flush=True)
+                continue
             if t["id"] not in records:
                 results.append(skipped(t, meta.get("skips", {}).get(t["id"], "not run")))
                 print("eval %s skipped" % t["id"], flush=True)

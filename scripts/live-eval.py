@@ -222,13 +222,13 @@ def list_folder(path, most):
     return sorted(names[:most]), len(names) > most
 
 
-def entries(root, last=lambda rel: False):
+def entries(root, turn=lambda rel: 0):
     """What is at and under root, no link followed, as (path relative to root, its stat, what read_entry gives, None),
-    or (path, None, None, why) for what can't be read or is past a limit. A folder of which `last` holds comes after all
-    else, so that it can't use up the limits of the others."""
-    todo, later, room, count = [""], [], MAX_BYTES, 1
-    while todo or later:
-        rel = todo.pop() if todo else later.pop(0)
+    or (path, None, None, why) for what can't be read or is past a limit. A folder for which `turn` says 1 or 2 comes after
+    all with a lower one, so that it can't use up their part of the limits."""
+    todo, room, count = [[""], [], []], MAX_BYTES, 1
+    while any(todo):
+        rel = next(t for t in todo if t).pop()
         path = os.path.join(root, rel) if rel else root
         names, more = [], False
         try:
@@ -248,10 +248,7 @@ def entries(root, last=lambda rel: False):
         count += len(names)
         for n in reversed(names):
             child = os.path.join(rel, n)
-            if last(child):
-                later.insert(0, child)
-            else:
-                todo.append(child)
+            todo[turn(child)].append(child)
         yield rel, st, data, None
         if more:
             yield rel, None, None, "more in it than the %d files and folders that are searched of one run" % MAX_ENTRIES
@@ -318,13 +315,17 @@ def shown(path, forms):
     return text if len(text) <= 200 else text[:200] + "..."
 
 
+def turn_of(rel):
+    """In a model's folder every task's result comes first, then the tasks' logs, then what the agents made."""
+    return {"sessions": 1, "ws": 2}.get(os.path.basename(rel), 0) if rel.count("/") == 1 else 0
+
+
 def pack(work, model, forms, to):
     """Searches what model's run left in work and packs what it searched, the same bytes, into the archive `to`. Returns
     (the paths that hold one of forms, those left out as (path, why)); both relative to the model's folder."""
     found, left = [], []
     with tarfile.open(to, "w:gz") as tar:
-        # What jharness itself wrote comes before the agents' workspaces, TASK/ws.
-        for rel, st, data, why in entries(os.path.join(work, model), last=lambda p: p.count("/") == 1 and p.endswith("/ws")):
+        for rel, st, data, why in entries(os.path.join(work, model), turn_of):
             if holds(os.fsencode(rel), forms) or data and holds(data, forms):
                 found.append(rel)
             if why:

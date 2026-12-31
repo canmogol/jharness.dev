@@ -197,7 +197,7 @@ describe("a run is stopped", () => {
       runs = (e: Event): boolean => e.type === "sandbox.run_started" && e.agent === "hook-x";
     const r = await cut({ said: { main: ["Done."] }, when: runs, before: hook });
     stopped(r, "a stop hook");
-    expect(r.c.result).toMatchObject({ reply: "Done.", usage: { requests: 1 } });
+    expect(r.c.result).toMatchObject({ reply: "Done.", notice: "Stopped while a Stop hook ran.", usage: { requests: 1 } });
     const esc = await cut({ said: { main: ["Done."] }, when: () => false, before: hook,
       afterOpen: s => s.bus.subscribe(e => { if (runs(e)) queueMicrotask(() => s.loop.interrupt()); }) });
     expect([esc.code, esc.c.result["stopReason"]]).toEqual([0, "done"]);

@@ -705,6 +705,7 @@ export class AgentLoop {
           checks.stillFailing(this.turnCounter.origin, failing, checkTries);
         } else if (ran) checksFailed = false;
       }
+      if (this.stopHook && continued < MAX_CONTINUES) this.#stops?.hooks();
       const more = continued < MAX_CONTINUES ? await this.stopHook?.onStop(this.agent, this.turnCounter.current, last, this.#steps, continued) ?? null : null;
       // Nobody has approved the work then.
       if (this.#interrupted && this.outOfTime) return end("interrupted");
