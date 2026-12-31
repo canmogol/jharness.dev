@@ -19,9 +19,9 @@
   "src/net/gitremote.ts": {"share": 0.85, "seconds": 232, "tests": "120e4fda"},
   "src/process/runner.ts": {"seconds": 7581},
   "src/process/tooldefinitions.ts": {"share": 0.781, "seconds": 5236, "tests": "db13e73b"},
-  "src/process/walksearch.ts": {"share": 0.988, "seconds": 3991, "tests": "e62d5f40"},
-  "src/process/workspacehides.ts": {"share": 0.963, "seconds": 1811, "tests": "13916393"},
-  "src/security/denylist.ts": {"share": 0.988, "seconds": 8975, "tests": "3d854534"},
+  "src/process/walksearch.ts": {"share": 0.994, "seconds": 4003, "tests": "e62d5f40"},
+  "src/process/workspacehides.ts": {"share": 0.969, "seconds": 1848, "tests": "13916393"},
+  "src/security/denylist.ts": {"share": 0.997, "seconds": 4375, "tests": "3d854534"},
   "src/security/filepolicy.ts": {"share": 1, "seconds": 398, "tests": "e5e20663"},
   "src/security/hiddenhome.ts": {"share": 1, "seconds": 81, "tests": "051ce613"},
   "src/security/linkedfiles.ts": {"share": 1, "seconds": 113, "tests": "11de088f"},
@@ -32,5 +32,5 @@
   "src/security/spelling.ts": {"share": 1, "seconds": 109, "tests": "43082435"},
   "src/security/truststore.ts": {"share": 1, "seconds": 123, "tests": "f36a6672"},
   "src/security/userfiles.ts": {"share": 1, "seconds": 104, "tests": "64d244c0"},
-  "src/security/workspace.ts": {"share": 1, "seconds": 194, "tests": "2180cb60"}
+  "src/security/workspace.ts": {"share": 1, "seconds": 194, "tests": "95396fa4"}
 }
