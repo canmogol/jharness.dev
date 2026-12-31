@@ -710,6 +710,17 @@ class Phases(Fixture):
         self.assertIn("its result was left out", clean["tasks"][0]["reason"])
         self.assertEqual((1, 2, 0), tuple(clean["summary"][k] for k in ("passed", "total", "skipped")))
 
+    def test_a_task_that_never_started_is_no_fail(self):
+        """The machine's fault, such as a full disk while the task's workspace is copied."""
+        self.task("a")
+        for broken in ("prepare", "make_home"):
+            work = os.path.join(self.tmp, broken)
+            args = evalpy.parse([self.bin, "--home", self.home(), "--model", "m", "--sessions", work, "--tasks-dir", self.tasks])
+            with self.subTest(broken), mock.patch.object(evalpy, broken, side_effect=OSError("No space left on device")):
+                with self.assertRaises(OSError), redirect_stdout(io.StringIO()):
+                    evalpy.sessions_phase([evalpy.load("a", self.tasks)], args, work)
+                self.assertFalse(os.path.exists(os.path.join(work, "a")))
+
     def test_a_removal_has_a_time_limit(self):
         said = io.StringIO()
         slow = mock.Mock(side_effect=subprocess.TimeoutExpired("rm", 1))

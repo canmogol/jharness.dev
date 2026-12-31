@@ -403,8 +403,13 @@ def run_session(t, args, work, homes, limit):
     folder = os.path.join(work, t["id"])
     ws = os.path.join(folder, "ws")
     os.makedirs(folder)
-    prepare(t, ws)
-    home = make_home(t, args, homes, ws)
+    try:
+        prepare(t, ws)
+        home = make_home(t, args, homes, ws)
+    except Exception:
+        # The machine's fault: the checks take a folder without a result for a task whose result was lost.
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
     cmd = [args.bin, "--cwd", ws, "--home", home, "--output", "json", "--mode", t.get("mode", "accept-edits")]
     if args.replay:
         cmd += ["--replay", os.path.join(t["folder"], "replay.jsonl")]
