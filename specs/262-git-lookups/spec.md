@@ -68,6 +68,7 @@ Within a round the same is asked once, and nothing is asked whose answer JHarnes
 | A `.git` that is swapped for a copy without the filter while the settings are listed, and swapped back before the write | It is the checked folder again by then, with the same settings files. It takes a process that hits both moments (F-35) |
 | A repository that comes into this one together with its entry in the index, once those were listed | Its filter may run. Only the ones recorded then are looked for, and to list them again before each git would cost what this spec saves (F-35) |
 | A filter in a file that the repository's settings include, written after the last `config --list`, isn't noticed | Only `.git/config` and `config.worktree` are compared; the sandbox holds, as before (F-35) |
+| A split index whose shared part is over 64 MB, which is over half a million files: other entries of the same size aren't noticed there | Only which file it is and its size are compared, as to read all of it would hold everything else up for too long (F-35) |
 | An add takes a file's text as it is when git reads it | The question names files, not their text, as before |
 | status, diff and show ask as many times as before | Outside a repository `git diff A B` compares two files whatever they are, so the lookup that finds the repository stays |
 

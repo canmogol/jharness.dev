@@ -423,6 +423,23 @@ describe("what a lookup that is gone guarded", () => {
     }
   });
 
+  test("a fetch, pull or push goes nowhere when the check finds no repository, though one is there a moment later", async () => {
+    for (const req of [{ op: "fetch" }, { op: "pull" }, { op: "push" }]) {
+      const s = await scene(), { ws } = s, at = ws + "/.git/HEAD";
+      sh(ws, "config", "remote.origin.url", "https://example.invalid/x.git");
+      let away = false;
+      s.when = args => {
+        const checks = args.includes("--git-common-dir");
+        if (checks === away) return;
+        if (checks) renameSync(at, at + ".kept"); else renameSync(at + ".kept", at);
+        away = checks;
+      };
+      const said = await s.g.question(req, s.hidden).then(q => "asked: " + q.text, (e: Error) => e.message);
+      expect(said, req.op).toContain("not a git repository");
+      rmSync(s.at, { recursive: true });
+    }
+  });
+
   // With some of them git writes files of its own while it only reads.
   test("the user's settings for git's index and files stop no ordinary call", async () => {
     const some = [["core.splitIndex", "true"], ["splitIndex.maxPercentChange", "0"], ["core.untrackedCache", "true"], ["core.fsmonitor", "true"],

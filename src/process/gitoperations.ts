@@ -666,7 +666,8 @@ export class GitOperations {
     const url = await this.remoteUrl(remote, op === "push", t, op);
     const values = await g.values(t);
     checkRemote(values, remote);
-    await g.checkFolder(hidden);
+    const none = await g.checkFolder(hidden);
+    if (none) answered(none);
     await g.refuseLinkedBranches(remote);
     /**
      * git reads the configuration again, which may be another by then. So it gets a remote that only this run knows, by a name nobody can have written settings
