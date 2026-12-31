@@ -40,6 +40,32 @@ test("systemd is asked only for an engine that is to have a limit from it", () =
   expect(said[5], "the last is one that asks, but on macOS, which has no systemd").toBe(!MAC);
 }, 20_000);
 
+test.if(!MAC)("whether systemd still makes scopes is asked after a start that failed, but not after one that was closed meanwhile", () => {
+  const folder = temp(), log = join(folder, "log"), script = (name: string, does: string): string => {
+    writeFileSync(join(folder, name), `#!/bin/sh\necho $$ >> ${log}\n${does}\nexit 1\n`, { mode: 0o755 });
+    return join(folder, name);
+  };
+  // In a program of its own, whose systemd only counts the questions. The first engine ends when nobody writes to it any more, which is when it is closed.
+  const code = `import { existsSync, readFileSync } from "node:fs";
+    import { Engine, PROFILES } from ${JSON.stringify(join(import.meta.dir, "../../src/engine/engine.ts"))};
+    const real = Bun.spawn, said = [], pids = () => existsSync("${log}") ? readFileSync("${log}", "utf8").split("\\n").filter(Boolean) : [];
+    let asked = 0;
+    Bun.spawn = (a, o) => Array.isArray(a) && a.at(-1) === "true" ? (asked++, { exited: Promise.resolve(0) }) : real(a, o);
+    const closed = new Engine(PROFILES.main, { program: ${JSON.stringify(ENGINE)}, spare: true, scopeProgram: ${JSON.stringify(script("waits", "read line"))} });
+    while (pids().length < 1) await Bun.sleep(5);
+    closed.close();
+    while (existsSync("/proc/" + pids()[0])) await Bun.sleep(5);
+    await Bun.sleep(100);
+    said.push(asked);
+    const e = new Engine(PROFILES.main, { program: ${JSON.stringify(ENGINE)}, spare: false, scopeProgram: ${JSON.stringify(script("fails", ""))} });
+    said.push((await e.run("1", () => "{}").catch(() => ({ status: "failed" }))).status, asked, pids().length);
+    e.close();
+    console.log(JSON.stringify(said));
+    process.exit();`;
+  const r = Bun.spawnSync([process.execPath, "-e", code], { env: { PATH: "/usr/bin:/bin" }, stderr: "inherit", timeout: 15_000 });
+  expect(JSON.parse(r.stdout.toString()), "asked after the closed one; how the next ended, asked by then, and starts").toEqual([0, "failed", 2, 3]);
+}, 20_000);
+
 describe("what the engine's process sends", () => {
   test("a result, output and a call's answer arrive as they are", async () => {
     expect(await run('send("O", "one "); send("E", "two"); done(j.code);')).toMatchObject({ status: "ok", value: "the code", output: "one two", error: "", line: 0, limit: "" });
@@ -138,6 +164,8 @@ describe("how a run ends", () => {
     expect(idleMB).toBeGreaterThan(100);
     // It holds twice as much from the start.
     expect(await make(s, { heap: 50 * MB }).run("", NO)).toMatchObject({ status: "ok", value: "1" });
+    // All that a process holds is the group's to limit, which this one has none of. macOS has no groups, so there JHarness itself ends the run.
+    expect(await make(s, { heap: 50 * MB, memory: 90 * MB }).run("", NO)).toMatchObject(MAC ? { status: "limit", limit: "engine.MaxIsolateMemory" } : { status: "ok", value: "1" });
   }, 20_000);
 });
 
