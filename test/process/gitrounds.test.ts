@@ -167,7 +167,9 @@ function moments(op: string, commands: readonly string[], change = ""): number[]
   const write = commands.findIndex(c => c.startsWith("-c core.precomposeunicode=false " + OPS[op]!.work) || c.startsWith(OPS[op]!.work + " ")) + 1;
   const mayStart = (c: string): boolean => /^(?:add --dry-run|diff-files|diff (?!--cached))/.test(c);
   const filters = /filter|commondir|looks like/.test(change) ? commands.flatMap((c, i) => mayStart(c) ? [i + 1] : []) : [];
-  return [...new Set([0, write - 1, write, ...filters])];
+  // Another .git outside, or none, is like one inside, which has them all.
+  const last = /out of the workspace|no \.git/.test(change) ? [write] : [write - 1, write];
+  return [...new Set([0, ...last, ...filters])];
 }
 
 /** Asks, changes something at the nth git from then on, and says what went wrong. */
@@ -277,19 +279,32 @@ describe("what a lookup that is gone guarded", () => {
     });
   });
 
-  test("a repository that comes after the check found none isn't written in", async () => {
-    await each(Object.keys(OPS), async op => { for (let n = 1; ALL || n <= 3; n++) {
-      const s = await scene(), { ws } = s, now = (): unknown[] => [entries(ws), head(ws), readFileSync(ws + "/.git/HEAD", "utf8"), readFileSync(ws + "/a.txt", "utf8")];
-      const before = now();
-      renameSync(ws + "/.git", s.at + "/away");
-      let i = 0, came = false;
-      s.when = () => { if (++i === n) { came = true; renameSync(s.at + "/away", ws + "/.git"); } };
-      let said: string;
-      try { said = `exit ${(await s.g.run(OPS[op]!.req, s.hidden)).exitCode}`; } catch { said = "refused"; }
-      if (!came) break;
-      // Before the first lookup has begun it is there in time.
-      if (n > 1) expect([said === "exit 0", ...now()], `${op} ${n}: ${said}`).toEqual([false, ...before]);
-    } });
+  // Nobody checked it: its branches may be a link to another repository's.
+  test("where the check finds no repository git writes nothing, whatever is there a moment later", async () => {
+    await each(Object.keys(OPS).flatMap(op => [[op, ""], [op, "/HEAD"]] as const), async ([op, part]) => {
+      for (const n of ALL ? [0, 1, 2, 3] : [0, 2]) {
+        const s = await scene(), { ws } = s, now = (): unknown[] => [entries(ws), head(ws), readFileSync(ws + "/.git/HEAD", "utf8"), readFileSync(ws + "/a.txt", "utf8")], before = now();
+        for (const at of [ws, ws + "/theirs"]) sh(at, "pack-refs", "--all");
+        rmSync(ws + "/.git/refs/heads", { recursive: true });
+        link(ws + "/.git/refs/heads", ws + "/theirs/.git/refs/heads");
+        const theirs = others(ws), back = (): void => renameSync(s.at + "/away", ws + "/.git" + part);
+        renameSync(ws + "/.git" + part, s.at + "/away");
+        let i = 0, asking = true;
+        // In the question's round, or in the one after the answer.
+        s.when = () => { if (asking === (n === 0) && ++i === Math.max(n, 2)) back(); };
+        const q = await s.g.question(OPS[op]!.req, s.hidden).catch((e: Error) => { expect(e.message).toContain("not a git repository"); return null; });
+        asking = false;
+        s.events.length = 0;
+        const said = await s.g.run(OPS[op]!.req, s.hidden, null, n === 0 ? null : q).then(x => `exit ${x.exitCode} ${x.output}`, (e: Error) => e.message), what = `${op}${part} ${n}: ${said}`;
+        if (existsSync(s.at + "/away")) {
+          expect(said, what).toContain("not a git repository");
+          back();
+        }
+        expect(s.events.filter(e => e.type === "process.started" && e.body["lookup"] === undefined), what).toEqual([]);
+        expect([others(ws), ...now()], what).toEqual([theirs, ...before]);
+        rmSync(s.at, { recursive: true });
+      }
+    });
   });
 
   // Outside the workspace only what names it back is its repository, and core.worktree is where a submodule's does.
@@ -353,6 +368,16 @@ describe("what a lookup that is gone guarded", () => {
     tryGit(ws, ["update-index", "-q", "--refresh"]);
     for (let i = 0; i < 2; i++) sh(ws, "update-index", "--split-index");
     expect(readFileSync(ws + "/.git/index").includes(Buffer.from(staged, "hex"))).toBeFalse();
+    // git sets the shared part's time whenever it reads the index, as each lookup of ours does: that alone stops nothing.
+    cpSync(s.at, s.at + "-same", { recursive: true, preserveTimestamps: true });
+    const same = s.at + "-same/ws", g = await gitIn(same, { sandbox: await boxOf(same) });
+    expect((await g.run(OPS["commit"]!.req, null, null, await g.question(OPS["commit"]!.req))).exitCode).toBe(0);
+    expect(head(same)).toBe("m\n\nstaged.txt");
+    const once = await scene(), at = once.ws + "/.git", events = once.events;
+    tryGit(once.ws, ["update-index", "--split-index"]);
+    const time = (): number => statSync(`${at}/${readdirSync(at).find(n => n.startsWith("sharedindex."))!}`).mtimeMs, was0 = time();
+    expect([await answered(once, OPS["commit"]!.req), time() > was0], "git did set it").toEqual(["exit 0", true]);
+    expect(events.filter(e => e.type === "process.started" && (e.body["args"] as string[]).includes("--full-name")).length, "the index is read once a round").toBe(2);
     const shared = readdirSync(ws + "/.git").filter(n => n.startsWith("sharedindex.")).map(n => `${ws}/.git/${n}`);
     expect(shared.length).toBe(1);
     const { exit, said } = await changing(s, OPS["commit"]!.req, c => {
@@ -364,6 +389,63 @@ describe("what a lookup that is gone guarded", () => {
       expect(sh(ws, "rev-parse", ":staged.txt"), "git takes it").toBe(other);
     });
     expect([exit, head(ws), said]).toEqual([null, was, "the repository's index changed while JHarness looked at it, so git didn't start; run it again"]);
+  });
+
+  test("a commit that waits for the index to be the same again shows no failed git", async () => {
+    const s = await scene(), { ws } = s, at = ws + "/.git/index", prepare = s.runner.sandbox.prepare.bind(s.runner.sandbox);
+    let again = 0;
+    // While the sandbox is made ready, which takes the most time by far.
+    s.runner.sandbox.prepare = async (argv, ...more) => {
+      const launch = await prepare(argv, ...more);
+      if (argv.includes("commit") && ++again === 1) { copyFileSync(at, at + ".new"); renameSync(at + ".new", at); }
+      return launch;
+    };
+    expect(await answered(s, OPS["commit"]!.req)).toBe("exit 0");
+    expect(again).toBe(2);
+    expect(s.events.filter(e => e.type === "process.completed" && e.body["exitCode"] !== 0).map(e => e.body)).toEqual([]);
+    expect(s.events.filter(e => e.type === "process.started" && e.body["lookup"] === undefined).length).toBe(1);
+  });
+
+  test("a fetch, pull or push is about the repository that its question was about", async () => {
+    for (const req of [{ op: "fetch" }, { op: "pull" }, { op: "push" }]) {
+      const s = await scene(), { ws } = s;
+      // The same remote and the same commits on the same branch.
+      sh(ws, "config", "remote.origin.url", "https://example.invalid/x.git");
+      sh(ws, "config", "branch.main.remote", "origin");
+      cpSync(ws + "/.git", ws + "/theirs/.git", { recursive: true, force: true });
+      const agreed = await s.g.question(req, s.hidden);
+      swap(ws, git => file(git, `gitdir: ${ws}/theirs/.git\n`));
+      const said = await s.g.run(req, s.hidden, null, agreed).then(() => "done", (e: Error) => e.message);
+      expect(said, req.op).toStartWith("nothing was done: what it would do changed since the question.");
+      rmSync(s.at, { recursive: true });
+    }
+  });
+
+  // With some of them git writes files of its own while it only reads.
+  test("the user's settings for git's index and files stop no ordinary call", async () => {
+    const some = [["core.splitIndex", "true"], ["splitIndex.maxPercentChange", "0"], ["core.untrackedCache", "true"], ["core.fsmonitor", "true"], ["index.version", "4"],
+      ["feature.manyFiles", "true"], ["core.checkStat", "minimal"], ["core.preloadIndex", "true"]] as const;
+    const more = [["index.skipHash", "true"], ["index.threads", "4"], ["core.trustctime", "false"], ["core.sharedRepository", "group"]] as const;
+    await each(ALL ? [...some, ...more] : some, async ([key, value]) => {
+      const s = await scene(), { ws } = s;
+      if (key.startsWith("splitIndex.")) sh(ws, "config", "core.splitIndex", "true");
+      sh(ws, "config", key, value);
+      // As in another terminal, which writes the index the way that the setting says.
+      const status = (): unknown => tryGit(ws, ["-c", "core.fsmonitor=false", "status"]);
+      for (const [i, op] of ["switch", "add", "commit", "add", "restore --staged", "restore", "switch -c"].entries()) {
+        if (["add", "restore"].includes(op)) file(ws + "/a.txt", `edit ${i}\n`);
+        status();
+        expect(await answered(s, OPS[op]!.req), `${key}=${value}: ${i} ${op}`).toBe("exit 0");
+      }
+      expect(s.events.filter(e => e.type === "process.completed" && e.body["exitCode"] === -1), key).toEqual([]);
+      rmSync(s.at, { recursive: true });
+    });
+  });
+
+  test("settings that change once the commit is made raise no doubt about its files", async () => {
+    const s = await scene();
+    const { exit, said } = await changing(s, OPS["commit"]!.req, c => { if (c.startsWith("diff-tree ")) appendFileSync(s.ws + "/.git/config", "# a comment\n"); });
+    expect([exit, said.includes("couldn't")], said).toEqual([0, false]);
   });
 
   // git update-ref starts no filter, and what it did has to be taken back whatever the settings say by then.

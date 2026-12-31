@@ -1,5 +1,4 @@
 // How git operations run git: always the hardening prefix, the call's environment and time, and the repository's filter drivers off.
-import { readdirSync } from "node:fs";
 import { Bell, SYSTEM } from "../events/clock.ts";
 import * as F from "../events/files.ts";
 import * as P from "../events/paths.ts";
@@ -10,7 +9,7 @@ import { Cancel, Interrupted } from "./cancel.ts";
 import type { Executable } from "./executables.ts";
 import { filterOverrides, LIST, settings, VALUES, type Setting } from "./gitconfig.ts";
 import { type Clone, type GitClosing, type Head, type Made } from "./gitclosing.ts";
-import { asksWorktree, checkGitFolder, isStillOne, placeOf, type GitFolders } from "./gitfolder.ts";
+import { asksWorktree, checkGitFolder, isStillOne, placeOf, SharedIndex, type GitFolders } from "./gitfolder.ts";
 import { HASH } from "./gitoutputfilter.ts";
 import { namesHidden, type Git, type HidesPath } from "./gitwords.ts";
 import { HARDENING, HARDENING_MAGIC } from "./gitrequest.ts";
@@ -85,14 +84,15 @@ export class GitRuns {
    * say nothing.
    */
   readonly checkTime: number;
-  /** What `checkFolder` found, for the rest of this call: no folders without a repository. */
-  #checked: { readonly folders: GitFolders | null; readonly paths: readonly string[]; readonly place: string } | null = null;
+  /** What `checkFolder` found, for the rest of this call. */
+  #checked: { readonly folders: GitFolders; readonly paths: readonly string[]; readonly place: string } | null = null;
   /** The repository's settings files as they were before the last look at its filter drivers, and its index before the last look at that. */
   #settings: string | null = null;
   /** Where a repository inside this one is recorded and wasn't there at the last look: each .git, which would bring filter drivers of its own. */
   #absent: readonly string[] = [];
   #index: string | null = null;
   #digest: string | null = null;
+  readonly #shared = new SharedIndex();
 
   /** @param op the call's operation, for its lookups' events */
   constructor(runner: ProcessRunner, git: Executable, workspace: Workspace, op: string, checkTime: number) {
@@ -114,8 +114,13 @@ export class GitRuns {
   query(timeoutMs: number, ...args: readonly string[]): Promise<ProcessResult> { return this.run([...HARDENING, ...args], timeoutMs); }
   /** Where the repository keeps its things, as real paths; null where there is no repository. */
   async folders(): Promise<GitFolders | null> {
+    const f = await this.#found();
+    return "dir" in f ? f : null;
+  }
+  /** The same, or git's answer that there is no repository. */
+  async #found(): Promise<GitFolders | ProcessResult> {
     const r = await this.asked("rev-parse", "--git-dir", "--git-common-dir");
-    if (noRepository(r)) return null;
+    if (noRepository(r)) return r;
     const lines = answered(r).full.split("\n");
     if (lines.length !== 3) throw unchecked("it can't tell the repository's folder");
     const [dir, common] = lines.slice(0, 2).map(l => RealPath.of(P.resolve(this.#cwd, l)));
@@ -124,12 +129,14 @@ export class GitRuns {
   /**
    * Refuses the call when git's own folder would lead its writes elsewhere (gitfolder.ts). The message names no file that `hidden` hides. The local writes
    * after it start only while that folder is in its place.
+   *
+   * @returns null, or git's answer when there is no repository: a write has to end with that, as one that is there a moment later was never checked
    */
-  async checkFolder(hidden: HidesPath | null): Promise<void> {
-    const git = P.resolve(this.#cwd, ".git"), before = placeOf(git), f = await this.folders();
-    const paths = f === null ? [git] : [git, f.dir, f.common], place = placeOf(...paths);
+  async checkFolder(hidden: HidesPath | null): Promise<ProcessResult | null> {
+    const git = P.resolve(this.#cwd, ".git"), before = placeOf(git), f = await this.#found();
+    if (!("dir" in f)) return f;
+    const paths = [git, f.dir, f.common], place = placeOf(...paths);
     if (placeOf(git) !== before) throw new OperationException(MOVED);
-    if (f === null) { this.#checked = { folders: null, paths, place }; return; }
     let worktree: string | null = null;
     // When .git becomes such a one only now, the check refuses for want of this.
     if (asksWorktree(f, this.#cwd)) {
@@ -139,11 +146,12 @@ export class GitRuns {
     await inSlices(within(checkGitFolder(f, this.#cwd, worktree, hidden === null ? undefined : p => namesHidden(p, this.#cwd, hidden)), performance.now() + this.checkTime), Cancel.current());
     this.#checked = { folders: f, paths, place };
     this.#samePlace();
+    return null;
   }
   /** What was checked is where git goes. */
   #samePlace(): void {
     const c = this.#checked;
-    if (c !== null && (placeOf(...c.paths) !== c.place || c.folders !== null && !isStillOne(c.folders))) throw new OperationException(MOVED);
+    if (c !== null && (placeOf(...c.paths) !== c.place || !isStillOne(c.folders))) throw new OperationException(MOVED);
   }
   /**
    * For a run that writes or may start a filter, right before it starts: what was checked is where git goes, and the filters are those that were turned off.
@@ -158,10 +166,9 @@ export class GitRuns {
     const f = this.#checked?.folders;
     return f ? placeOf(P.resolve(f.common, "config"), P.resolve(f.dir, "config.worktree")) : null;
   }
-  /** A split index keeps most entries in another file, whose name git trusts to go with what it holds. */
   #indexNow(): string | null {
     const f = this.#checked?.folders;
-    return f ? placeOf(...["index", ...readdirSync(f.dir).filter(n => n.startsWith("sharedindex.")).sort()].map(n => P.resolve(f.dir, n))) : null;
+    return f ? `${placeOf(P.resolve(f.dir, "index"))}\n${this.#shared.sums(f.dir)}` : null;
   }
   /** Which repository was checked; empty without one, or without a check. */
   get where(): string { const f = this.#checked?.folders; return f ? `${f.dir}\n${f.common}` : ""; }
@@ -169,7 +176,7 @@ export class GitRuns {
    * The repository's top folder where that is sure without asking: JHarness gave git the working tree, so it is that one in every run, whatever the settings
    * say, and the workspace has no prefix in it. Null where git has to be asked, as it is where nobody checked that there is a repository.
    */
-  get top(): string | null { return this.#checked?.folders ? this.env["GIT_WORK_TREE"] ?? null : null; }
+  get top(): string | null { return this.#checked ? this.env["GIT_WORK_TREE"] ?? null : null; }
   /**
    * What an operation gets that writes in git's folder alone, such as a fetch or a commit: the workspace is read-only then, but for that folder. So a link that
    * comes after the check still leads to nothing of the user's outside it. A folder outside the workspace wasn't writable before either. After a check
@@ -340,7 +347,7 @@ export class GitRuns {
 
   /** Whether there is a repository. One that a check has seen isn't looked for again; where there is none, the operation gives git's own message. */
   async inRepository(): Promise<boolean> {
-    if (this.#checked?.folders) return true;
+    if (this.#checked) return true;
     const r = await this.asked("rev-parse", "--git-dir");
     if (noRepository(r)) return false;
     answered(r);

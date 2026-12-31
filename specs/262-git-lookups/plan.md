@@ -103,11 +103,30 @@ git reads these before anything else, or could be led elsewhere by them. Right b
 | `HEAD`, `objects/`, `refs/` | Yes: they are there, and `HEAD` is a file that git accepts | Without one of them git doesn't take the folder for a repository, and goes on to the workspace itself, which may have a `HEAD` and a `config` of its own, and to the folders above |
 | What `HEAD` says | No | It chooses the branch, not the repository, and a switch changes it |
 | `config`, `config.worktree` | Yes: which file, size and times | Filter programs, and whether `config.worktree` counts |
-| `index`, `sharedindex.*` | For a commit: their entries | They are what is committed. git trusts the name of a split index's shared part and doesn't compare what it holds |
+| `index`, `sharedindex.*` | For a commit: their entries | They are what is committed. git trusts the name of a split index's shared part and doesn't compare what it holds, so JHarness does. The shared part's times don't count: git sets them whenever it reads such an index |
 | `gitdir` in `worktrees/*/` | At the check only | git doesn't go by it to find a repository; the check does, to see whether a worktree is this one's |
 | `objects/info/alternates` | At the check, that it is no link | More places to read objects from. An object is named by what it holds, so another one can't take its place |
 | `packed-refs`, `shallow`, `refs/`, `logs/` | At the check, that they are no links | What they say are branches, which any git may move at any time; they lead no write elsewhere |
 | `info/attributes`, `.gitattributes` | No | They choose among filters, which are all off |
+| `info/exclude`, `.gitignore` | No | They say which new files an add leaves out. The list was made and compared before, and git gets it by name |
+| `hooks/` | No | `core.hooksPath` leads to nothing in every call, so none is looked for |
+| No repository at all | The write ends with git's answer | One that is there a moment later was never checked: its branches may be a link to another repository's |
+
+## The user's settings
+
+Which of them make git write while it only reads, or write the index in another way (`GIT_OPTIONAL_LOCKS=0` is set in all of JHarness's calls):
+
+| Setting | What it changes of what is compared |
+| --- | --- |
+| `core.splitIndex` | Every read sets the time of `sharedindex.*`, JHarness's own too. What it holds is compared, not its time |
+| `splitIndex.maxPercentChange`, `splitIndex.sharedIndexExpire` | A write makes a new shared part and may delete old ones. JHarness reads the entries again, as for any index that was written again |
+| `core.untrackedCache`, `index.version`, `index.skipHash`, `feature.manyFiles` | Only a write of the index follows them |
+| `core.fsmonitor` | Off in every call |
+| `core.preloadIndex`, `index.threads`, `core.checkStat`, `core.trustctime` | Nothing: they say how git reads, and what counts as changed |
+
+Each is on in a test with a switch, two adds, a commit, an unstage, a restore and a new branch, with somebody's `git status` before each.
+
+What the shared part costs: with 100,000 files it has 10 MB, and to read it and make its sum (SHA-512/256) takes about 25 ms. A round does that twice, as git's own reading sets its time in between: some 100 ms for a commit, and only for users who split their index. Above 64 MB, over half a million files, only which file it is and its size are compared, as the thread waits meanwhile.
 
 ## Tried
 

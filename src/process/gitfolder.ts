@@ -1,7 +1,7 @@
 // The places in a repository's own folder that git writes, checked before it does. git follows a link there: .git/FETCH_HEAD -> ../notes.txt makes a fetch
 // overwrite the user's notes, and refs/remotes/origin -> ../heads makes it move the user's branches. Any process that may write in the workspace can put one
 // there, and nobody is asked about it.
-import { accessSync, constants, lstatSync, readdirSync, readlinkSync, type Stats } from "node:fs";
+import { accessSync, closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readlinkSync, type Stats } from "node:fs";
 import * as F from "../events/files.ts";
 import * as P from "../events/paths.ts";
 import { readText } from "../events/readtext.ts";
@@ -111,6 +111,34 @@ export function placeOf(...paths: readonly string[]): string {
     return s === undefined ? "none" : `${s.dev} ${s.ino} ${s.mode & 0o170000n}${s.isDirectory() ? "" : ` ${s.size} ${s.mtimeNs} ${s.ctimeNs}`}`;
   };
   return paths.map(p => `${at(p)} ${RealPath.orAbsolute(p)}`).join("\n");
+}
+/** The most of a split index's shared parts, in bytes, that is read: over half a million files. It holds the thread for some 25 ms for each 10 MB. */
+const MAX_SHARED = 64 << 20;
+/**
+ * What the shared parts of a split index hold. git trusts a part's name to go with that, and doesn't compare. Their times say nothing, as git sets them whenever
+ * it reads such an index.
+ */
+export class SharedIndex {
+  /** Each part's sum, and its times and size when it was read: with the same ones it isn't read again. */
+  readonly #sums = new Map<string, { readonly place: string; readonly sum: string }>();
+  sums(dir: string): string {
+    let left = MAX_SHARED;
+    return readdirSync(dir).filter(n => n.startsWith("sharedindex.")).sort().map(n => {
+      const p = P.resolve(dir, n), place = placeOf(p), known = this.#sums.get(p);
+      if (known?.place === place) return `${n} ${known.sum}`;
+      const s = look(p), sum = s?.isFile() && (left -= s.size) >= 0 ? this.#sum(p) : `${s?.ino} ${s?.size}`;
+      this.#sums.set(p, { place, sum });
+      return `${n} ${sum}`;
+    }).join("\n");
+  }
+  #sum(p: string): string {
+    let fd: number;
+    // What stood there a moment ago may be gone by now, or a pipe.
+    try { fd = openSync(p, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
+    catch { return "none"; }
+    try { return fstatSync(fd).isFile() ? new Bun.CryptoHasher("sha512-256").update(readFileSync(fd)).digest("hex") : "no file"; }
+    finally { closeSync(fd); }
+  }
 }
 /**
  * Whether git still takes `dir` for a repository, and `common` for what it shares, by the files that it asks: HEAD, commondir, and that objects/ and refs/ are

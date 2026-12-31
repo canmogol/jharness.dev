@@ -513,7 +513,7 @@ jobs:
   # Spec 262: something else changed right before each git of a call starts, at every moment; the tests of a pull request take a few of them. The sandboxes of
   # the two systems differ in what they let git write.
   git-rounds:
-    if: inputs.only != 'containers'
+    if: inputs.only != 'containers' && inputs.only != 'strength'
     name: every moment of a git call (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45

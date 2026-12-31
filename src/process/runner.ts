@@ -693,6 +693,13 @@ export class ProcessRunner {
       launch.receipt?.[Symbol.dispose]();
       throw interrupted(exe.name);
     }
+    // Here nobody has heard of a process yet; it is asked again right before the start.
+    try { beforeStart?.(); }
+    catch (e) {
+      launch[Symbol.dispose]();
+      launch.receipt?.[Symbol.dispose]();
+      throw e;
+    }
     this.#publish("process.started", {
       executable: exe.name, path: exe.path, cwd: this.cwdShown(cwd), sandbox: sandbox.mechanism, network: grants.network, loopback: grants.loopback,
       ...more, args: more["args"] ?? [...args], ...forLookup(lookup),

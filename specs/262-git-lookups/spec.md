@@ -57,7 +57,8 @@ Within a round the same is asked once, and nothing is asked whose answer JHarnes
 | AC-11 | For each lookup that goes, a test changes just what it asked about, between the question and the second round and between that round and the write: no hidden file gets in, no program of the repository starts, git writes nowhere else, and what is staged or committed is what the question said, or the call refuses |
 | AC-12 | What was looked at last is what git starts with: another `.git`, one that shares another repository or that git wouldn't take for one, other settings files, a repository that came into this one, and for a commit other entries in the index, stop the write right before it starts. It costs no process. An index that was only written again, as another git's status does, stops nothing |
 | AC-13 | A write that is stopped between its steps says what the earlier ones did, and a branch that an update moved goes back whatever the settings say |
-| AC-14 | A question is about one repository: when `.git` leads to another by the answer, the call refuses |
+| AC-14 | A question, also one of a fetch, pull or push, is about one repository: when `.git` leads to another by the answer, the call refuses. Where the check finds none, git starts no write |
+| AC-15 | None of the user's settings for git's index makes an ordinary call fail |
 
 ## What remains
 
