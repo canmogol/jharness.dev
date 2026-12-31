@@ -1,0 +1,90 @@
+# Plan 262 — Fewer and quieter git lookups
+
+Spec: `spec.md` · Status: In progress · Created: 2026-12-31
+
+## Constitution check
+
+| Article | Answer | Pass |
+| --- | --- | --- |
+| I, II, III | Nothing new runs, nothing is reached another way | Yes |
+| IV | Fewer processes, all through the runner, with fixed arguments | Yes |
+| V, VI | No network; nothing new crosses to the engine | Yes |
+| VII | The question is the same. After the answer all is asked anew, and compared with the list that is acted on | Yes |
+| VIII | Every process keeps its events; they gain one field | Yes |
+| IX | No package | Yes |
+| X | Files, settings and folders that change between the rounds and within the second have tests | Yes |
+| XI | This spec | Yes |
+
+## Measured first (T001, 2026-12-31)
+
+Linux server, git 2.53, a repository of three files, one file each call; processes and their time together.
+
+| Call | Processes | In git |
+| --- | --- | --- |
+| add | 37 | 456 to 533 ms |
+| commit | 27 | 356 ms |
+| restore | 18 | 227 ms |
+| restore --staged | 21 | 293 ms |
+| switch | 21 | 327 ms |
+| switch -c | 14 | 214 ms |
+| show, diff, status, log, branch | 6, 5, 3, 2, 2 | 88, 76, 46, 29, 35 ms |
+
+## The lookups of a write
+
+"Between" is what could change the answer: a background process of the agent, a build, the user, another git. They can at any moment, so what counts is how close to git's start the last answer is, and what happens when it is old.
+
+| Lookup | Guards | add, now | add, after | commit, now | commit, after | Why that is safe |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 `rev-parse --git-dir` | Whether there is a repository | 7 | 0 | 7 | 0 | 2 asks it too: exit 128 and the same words without one. Any other failure still refuses |
+| 2 `rev-parse --git-dir --git-common-dir`, then the walk of that folder in JHarness | git writes only in the repository's own folder: no links, no other repository | 4 | 2 | 4 | 2 | Once a round, as far from the write as the last one today. The folder git may write in is then the one that was checked, instead of what a new lookup says, which nobody checked; that it is still at its place is looked at without git, right before the write |
+| 3 `config --local --get core.worktree` | A `.git` that leads out of the workspace has to name it back | 3 | 0 | 3 | 0 | It is read only in that case, and then it is still asked. If `.git` becomes such a one after JHarness decided not to ask, the check has no answer and refuses |
+| 4 `config --list`, names | Filter programs are off in the listings, and in the write | 4 | 3 | 1 | 1 | One before the listings in each round, one right before the write |
+| 5 `ls-files -s` | Repositories inside this one, whose filters a dry run or a status would start | 3 | 2 | 1 | 0 | Once a round. A commit gets them from 11, which is the same command |
+| 6 `add --dry-run` | What git itself refuses or ignores | 3 | 2 | | | Once a round |
+| 7 `diff-files` | The changed tracked files | 3 | 2 | | | Once a round |
+| 8 `ls-files -o` | The new files | 3 | 2 | | | Once a round |
+| 9 `rev-parse --show-prefix`, or with `--show-toplevel` | The workspace's place in the repository, for names and hidden files | 3 | 0 | 4 | 0 | In a repository's root JHarness gives git the working tree (`GIT_WORK_TREE`), which wins over every setting: the answer is always the workspace and an empty prefix. Below the root it is asked as today |
+| 10 `ls-files -k` | Hidden entries that a new file would push out of the index | 3 | 2 | | | Once a round |
+| 11 `ls-files -s`, as a digest | What the user agreed to is what the index holds | | | 2 | 2 | Once a round, closer to the commit than today: one lookup in between instead of nine |
+| 12 `diff --cached` | How many files, how many hidden | | | 2 | 2 | Once a round |
+| 13 `rev-parse HEAD^{commit}` | Whether a commit out of time was made | | | 1 | 1 | Stays |
+| 14 `diff-tree HEAD` | Hidden files in the commit | | | 1 | 1 | Stays |
+| The write | | 1 | 1 | 1 | 1 | |
+| **All** | | **37** | **16** | **27** | **10** | |
+
+The order after the answer:
+
+- **add:** 2, 4, 5, 6, 7, 8, 10, the comparison, 4, `update-index`. From the listing of hidden entries (10) to the write there is one process; today there are three.
+- **commit:** 2, 13, 12, 11, the comparison, 4, `commit`, 14.
+
+**Not joined,** as it isn't clear that nothing is lost:
+
+- 7, 8 and 10 in one `ls-files`: its output doesn't say for sure which question a name answers.
+- 2 with 13: `--verify` takes one question, and its exit code is the answer.
+- 4 before the listings and 4 before the write: a process may write a filter into the settings in between.
+- The rounds before and after the question.
+- 9 in status, diff and show: with a broken `.git` git takes `git diff A B` for a comparison of two files, whatever they are. This lookup refuses that.
+
+## Design
+
+| Piece | Where |
+| --- | --- |
+| The field: an option of a run, on both events | `src/process/runner.ts` |
+| What is a lookup: every run of `GitRuns`, but those marked as the work | `src/process/gitruns.ts`, `Git` in `gitwords.ts` |
+| One round: what the folder's check found, kept for this `GitRuns` | `src/process/gitruns.ts` |
+| The comparison with the list that is acted on | `src/process/gitoperations.ts` |
+| Index entries for the digest and the repositories inside, from one listing | `src/process/gitruns.ts` |
+| One line, terminal | `src/cli/eventprinter.ts` |
+| One line, browser | `assets/web/app.js` |
+
+## What could go wrong
+
+| Case | Answer |
+| --- | --- |
+| A file becomes hidden, or a hidden one gets a visible name, while the question is open | The second round asks the file policy for each name anew |
+| A file comes after the second round's listing | It isn't in the list, and git gets names only |
+| `.git` or its folder is replaced after the check | The write may go only where the check was; that place is looked at once more without git |
+| A filter is written into the settings after the listings | Asked again right before the write |
+| git fails only in the second round, or its time runs out there | Its own words are the answer, nothing was changed |
+| The call's own short `timeoutMs` ends the comparison | It is said to be out of time, not that something changed |
+| A call goes on after its turn | Its lookups are counted when it ends |
