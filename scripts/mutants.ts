@@ -373,6 +373,8 @@ export interface Options {
   readonly say?: (line: string) => void;
 }
 export const WITHIN_MS = 60_000;
+/** With less time than this left nothing is begun: a run ended before Bun has started looks like one that can't start here, which stops the job. */
+const LEAST_MS = 2000;
 
 /**
  * Why faults that no test can notice change nothing (scripts/mutant-reasons.json). A place is named by its line's text and what is around it, as lines move,
@@ -455,7 +457,7 @@ export async function mutants(root: string, files: readonly string[], o: Options
             // Four run side by side, and one that keeps all processors busy by itself takes up to four times as long then.
             const room = (): number => Math.min(5000 + 4 * r.run.ms, end - Date.now()), cut = (x: Run): boolean => x.timedOut && Date.now() >= end;
             const limit = room();
-            if (limit <= 0) { faults.delete(p); return; }
+            if (limit < LEAST_MS) { faults.delete(p); return; }
             const run = await copy.run(r.test, limit, { change: planted(p.fault), bail: r.run.ok });
             tried++;
             ms += run.ms;
@@ -465,7 +467,7 @@ export async function mutants(root: string, files: readonly string[], o: Options
             r.found++;
             if (controlled(r.found, r.run.ms, asked.get(r.test)?.of ?? 0)) {
               const left = room();
-              if (left <= 0) { faults.delete(p); return; }
+              if (left < LEAST_MS) { faults.delete(p); return; }
               const control = await copy.run(r.test, left, { change: planted(`(${p.code})`), bail: r.run.ok }), failed = !same(control, r.run);
               ms += control.ms;
               if (cut(control)) { faults.delete(p); return; }

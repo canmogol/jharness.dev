@@ -243,7 +243,7 @@ test("environ", () => { for (const p of readdirSync("/proc").filter(p => /^[0-9]
   test("one that is still at work when all has to end counts as not tried, and so does what comes after", async () => {
     const root = repo({ "src/a.ts": "export const up = (n: number): number => { let i = 0; while (!(i >= n)) i++; return i; };\n",
       "test/a.test.ts": `${head}import { up } from "../src/a.ts";\ntest("up", () => { expect(up(0)).toBe(0); });\n` });
-    const [r] = await plant(root, ["src/a.ts"], { end: Date.now() + 3000, jobs: 1 });
+    const [r] = await plant(root, ["src/a.ts"], { end: Date.now() + 4000, jobs: 1 });
     expect(r!.faults.filter(f => f.result === "timed out" || f.fault === "(!!(i >= n))")).toEqual([]);
     expect(r!.places).toBeGreaterThan(r!.faults.length);
     // Left alone it would have had 5 seconds and more.
