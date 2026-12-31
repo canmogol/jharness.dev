@@ -50,25 +50,26 @@ The TUI scrolls with the model's reply; the browser view doesn't. It scrolled on
 
 ## Who scrolled (mended 2026-12-31)
 
-The page took its own moves for the reader's, or the reader's for its own, in several moments. They had one root: scroll events arrive later than the scroll, and say neither who scrolled nor from where. Instead of a rule for each moment there are now four states and the rules below. Being taken back while one reads is the worst that can happen; not being followed is mild, as the button shows. So where it is unknown who scrolled, the page doesn't follow.
+The page took its own moves for the reader's, or the reader's for its own, in several moments. They had one root: scroll events arrive later than the scroll, and say neither who scrolled nor from where. Instead of a rule for each moment there are now five states and the rules below. Being taken back while one reads is the worst that can happen; not being followed is mild, as the button shows. So where it is unknown who scrolled, the page doesn't follow.
 
 | State | Meaning |
 | --- | --- |
 | `following` | The page stays at its end |
 | `lastY` | The page's last known place. It is noted at once at each scroll of the page's own, and where the browser put a page that got shorter |
-| `up` | The reader's last sign was upwards |
+| `up` | What is known of the reader's way up. **no**; **asked:** a sign upwards came, but the page hasn't been seen higher since; **went:** it was seen higher, with a sign or without. A sign downwards and following again make it *no* |
 | `pulled` | The page was pulled beyond its end, as Safari allows, and isn't at rest there yet |
+| `tall` | The window's last known height |
 
 | Who, and what | Then |
 | --- | --- |
 | **The page itself:** its height changes while it follows | It goes to its end, before the frame is painted. The observer tells of one element once a frame, so AC-05 needs nothing more |
 | **The reader for sure:** a wheel, a key, or a finger that moved more than 8 px, upwards | Following stops at once and for good, whether the page moves or not: a scroll of the page's own may have undone the reader's before the page heard of it |
 | The same downwards, with the end in sight; End; Jump to latest | Follows |
-| The same where something else takes it: something around the target that still scrolls that way, the menu, Settings, a field with its own use for the key; two fingers that change the size | Nothing |
+| The same where something else takes it: something around the target that still scrolls that way, such as a long message; the menu, the plugins and Settings, which keep it also with nothing to scroll; a field with its own use for the key; two fingers that change the size | Nothing |
 | **Unknown:** the page is a pixel or more higher than its last place | Following stops, except right at the end, where the browser puts a page that got shorter, and while it is `pulled` |
-| Unknown: it is lower | Follows from 40 px before the end on; after a sign upwards at the end only |
+| Unknown: it is lower, by the reader or as lines came above | With `up` *no* it follows from 40 px before the end on, with *went* at the end only, with *asked* never: some browsers tell of a wheel first and scroll a frame or more later |
 | Less than a pixel from its last place, such as the late event of a scroll of its own | Nothing. Steps under a pixel add up |
-| A window that got taller has the end in sight | Follows |
+| A window that got taller has the end in sight | Follows, but not with `up` *asked*. A window that only got wider makes the page shorter and changes nothing |
 
 | ID | Criterion |
 | --- | --- |

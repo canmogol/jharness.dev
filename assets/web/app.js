@@ -576,14 +576,16 @@ function jharnessPluginTone(tone) {
 }
 
 // Spec 133: whether the view follows the newest content after a scroll. `moved` is how far the page went down since its last known
-// place, which the page notes at each scroll of its own; `gap` is how far its end lies below the window's; `up` says that the
-// reader's last sign was upwards, and `pulled` that the page was pulled beyond its end and is on its way back.
+// place, which the page notes at each scroll of its own; `gap` is how far its end lies below the window's; `up` is what is known of
+// the reader's way up: "no", "asked" for a sign that no move has followed yet, or "went" once the page was seen higher; and `pulled`
+// says that the page was pulled beyond its end and is on its way back.
 // - Less than a pixel is no move: the late event of a scroll of the page's own, or a step that counts with the next ones.
-// - Down to the end follows again: from 40 px on, as a line may have come meanwhile, and after a sign upwards at the end only.
+// - Down to the end follows again: after a sign downwards from 40 px on, as a line may have come meanwhile; after a way up at the
+//   end only; and never between a sign upwards and its move, as lines that come above take the page down too.
 // - Up stops. Only right at the end it changes nothing: that is where the browser puts a page that got shorter.
 function jharnessFollowing(following, moved, gap, up, pulled) {
   if (Math.abs(moved) < 1) return following;
-  if (moved > 0) return following || gap <= (up ? 2 : 40);
+  if (moved > 0) return following || (up !== "asked" && gap <= (up === "went" ? 2 : 40));
   return following && (gap < 1 || pulled);
 }
 
@@ -773,8 +775,9 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
   const jump = document.getElementById("jump");
   let following = true;
   let lastY = window.scrollY; // the page's last known place
-  let up = false; // whether the reader's last sign was upwards
+  let up = "no"; // the reader's way up: "no", "asked" by a sign, or "went" once the page was seen higher
   let pulled = false; // whether the page was pulled beyond its end, as Safari allows, and hasn't come to rest there
+  let tall = window.innerHeight; // the window's last known height
   const gap = () => pageEl.scrollHeight - window.innerHeight - window.scrollY;
   function showJump(on) { if (jump.classList.contains("hidden") === on) jump.classList.toggle("hidden", !on); }
   // Takes the page to its end while it follows. Its scroll event comes later, maybe after more has grown and after the reader did something, so the place is noted
@@ -788,33 +791,35 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
   function arrived() {
     if (!following) showJump(true);
   }
-  function follow() { following = true; up = pulled = false; showJump(false); pin(); }
+  function follow() { following = true; up = "no"; pulled = false; showJump(false); pin(); }
   window.addEventListener("scroll", () => {
     const moved = window.scrollY - lastY, left = gap();
     if (left <= -1) pulled = true; else if (left < 1) pulled = false;
     following = jharnessFollowing(following, moved, left, up, pulled);
     if (Math.abs(moved) >= 1) lastY = window.scrollY;
-    if (following) { up = false; showJump(false); }
+    // Higher than right at the end: nobody but the reader does that, with a sign or without.
+    if (moved <= -1 && left >= 1 && !pulled) up = "went";
+    if (following) { up = "no"; showJump(false); }
   }, { passive: true });
-  // Whether a scroll from the target can move the page: not where something around it still scrolls that way by itself, or keeps the scroll to itself, as the
-  // menu and Settings do.
+  // Whether a scroll from the target can move the page: not where something around it keeps the scroll to itself, as the menu and Settings do, or still scrolls
+  // that way by itself. A text area scrolls, though Firefox computes its overflow as visible.
   function movesPage(target, upwards) {
     if (document.getElementById("settings").open) return false;
     for (let e = target instanceof Element ? target : null; e && e !== document.body && e !== pageEl; e = e.parentElement) {
-      if (e.scrollHeight <= e.clientHeight + 1) continue;
       const s = getComputedStyle(e);
-      if (s.overflowY !== "auto" && s.overflowY !== "scroll") continue;
-      if (s.overscrollBehaviorY !== "auto" || (upwards ? e.scrollTop > 0 : e.scrollTop + e.clientHeight < e.scrollHeight - 1)) return false;
+      if (s.overflowY !== "auto" && s.overflowY !== "scroll" && e.tagName !== "TEXTAREA") continue;
+      if (s.overscrollBehaviorY !== "auto") return false;
+      if (e.scrollHeight > e.clientHeight + 1 && (upwards ? e.scrollTop > 0 : e.scrollTop + e.clientHeight < e.scrollHeight - 1)) return false;
     }
     return true;
   }
   // The reader's sign: a wheel, a finger or a key. Upwards it stops following at once and for good, whether the page moves or not: a scroll of the page's own may
   // have undone the reader's before the page hears of it. Downwards at the end it follows again. A page too short to scroll keeps following.
   function sign(target, upwards) {
-    if (upwards ? up && !following : !up && following) return;
+    if (upwards ? up !== "no" && !following : up === "no" && following) return;
     if (pageEl.scrollHeight <= window.innerHeight || !movesPage(target, upwards)) return;
     if (!upwards && gap() <= 2) { follow(); return; }
-    up = upwards;
+    up = upwards ? "asked" : "no";
     if (upwards) following = pulled = false;
   }
   // With Ctrl, and for two fingers on a trackpad, a wheel changes the size of the page.
@@ -842,8 +847,12 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
   // pin only scrolls, which changes no observed size, so it runs in the callback: before the frame is painted, and once a frame, as an observer of one element is
   // told once.
   if (window.ResizeObserver) new ResizeObserver(pin).observe(document.querySelector(".content"));
-  // A window that got taller, as when a phone's keyboard closes, may bring the end back in sight.
-  window.addEventListener("resize", () => { if (gap() < 1) follow(); else pin(); });
+  // A window that got taller, as when a phone's keyboard closes, may bring the end back in sight. One that got wider makes the page shorter, which says nothing.
+  window.addEventListener("resize", () => {
+    const taller = window.innerHeight > tall;
+    tall = window.innerHeight;
+    if (taller && up !== "asked" && gap() < 1) follow(); else pin();
+  });
 
   // Spec 115: the menu on the left opens and closes; a wide window remembers it, a narrow one opens it over the page.
   const menuBtn = document.getElementById("menuBtn");
@@ -1139,11 +1148,12 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
     const n = stops.length;
     (i < 0 ? stops[e.shiftKey ? n - 1 : 0] : stops[(i + (e.shiftKey ? n - 1 : 1)) % n]).focus();
   });
-  // A wheel over the panel leaves the page behind it where it is, also at the panel's own end: in Firefox `overscroll-behavior` alone doesn't do that.
-  settings.addEventListener("wheel", e => {
-    const box = settings.querySelector(".settings-box");
-    if (!e.ctrlKey && (e.deltaY < 0 ? box.scrollTop <= 0 : box.scrollTop + box.clientHeight >= box.scrollHeight - 1)) e.preventDefault();
-  }, { passive: false });
+  // A wheel over Settings, the menu or the plugins leaves the page where it is, also at their own ends: in Firefox `overscroll-behavior` alone doesn't do that.
+  for (const [panel, box] of [[settings, settings.querySelector(".settings-box")], ...["menu", "plugins"].map(id => [document.getElementById(id), document.getElementById(id)])]) {
+    panel.addEventListener("wheel", e => {
+      if (!e.ctrlKey && (e.deltaY < 0 ? box.scrollTop <= 0 : box.scrollTop + box.clientHeight >= box.scrollHeight - 1)) e.preventDefault();
+    }, { passive: false });
+  }
   const onReset = []; // spec 174: what else Reset to defaults puts back (the dictation key's field, on the control link)
   function resetPrefs(what) {
     const r = jharnessResetKeys(what);

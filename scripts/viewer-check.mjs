@@ -1916,13 +1916,13 @@ async function followFacts(tag) {
 }
 
 // Samples page until reply TAG has `until` lines (or is done): each sample is followFacts plus the time.
-async function sample(page, tag, until, timeout) {
+async function sample(page, tag, until, timeout, enough = Infinity) {
   const out = [];
   const end = Date.now() + timeout * 1000;
   while (Date.now() < end) {
     const f = await page.evaluate(followFacts, tag);
     out.push(f);
-    if (f.done || f.lines >= until) break;
+    if (f.done || f.lines >= until || out.filter(f => f.lines > 0 && f.tall).length >= enough) break;
     await page.waitForTimeout(80);
   }
   return out;
@@ -2108,6 +2108,25 @@ async function followOrder() {
     for (let i = 0; i < 6; i++) { grow(); await painted(); }
     if (gap() < 100) out.push("a " + what + " whose move the page undid: the page went on to the end, gap " + gap());
   }
+  // Lines that come above what one reads take the page down, in browsers that keep the text in its place: no way back, neither between a wheel and its scroll nor
+  // after a way up without a sign.
+  const above = async () => { const d = document.createElement("div"); d.className = "grown"; d.textContent = "A line above."; log.prepend(d); await painted(); await painted(); };
+  await settle();
+  at(log, "wheel", { deltaY: -200 });
+  await above();
+  // The scroll is still to come; whoever is followed now is taken back when it does.
+  for (let i = 0; i < 6; i++) { grow(); await painted(); }
+  if (gap() < 100) out.push("a line above between a wheel and its scroll: the page is followed again, gap " + gap());
+  await settle();
+  await step(-20);
+  await above();
+  for (let i = 0; i < 6; i++) { grow(); await painted(); }
+  if (gap() < 100) out.push("a line above after 20 px up by the scroll bar: the page went back to the end, gap " + gap());
+  const box0 = document.getElementById("message"), text = box0.value;
+  box0.value = "A line of a long message.\n".repeat(60);
+  box0.scrollTop = 200;
+  if (box0.getClientRects().length) await stays("a wheel in a long message", () => at(box0, "wheel", { deltaY: -40 }));
+  box0.value = text;
   await stays("PageUp in the message box", () => at(document.getElementById("message"), "keydown", { key: "PageUp" }));
   await settle();
   at(think, "keydown", { key: "PageUp" });
@@ -2172,12 +2191,14 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
     await control.focus("#jumpBtn");
     await control.keyboard.press("Enter");
     await watch.keyboard.press("End");
-    const [rc, rw] = await Promise.all([sample(control, B, 1e9, timeout), sample(watch, B, 1e9, timeout)]);
+    const [rc, rw] = await Promise.all([sample(control, B, 1e9, timeout, 15), sample(watch, B, 1e9, timeout, 15)]);
     fails.push(...judgePinned(rc, "control, after Jump to latest"), ...judgePinned(rw, "watch, after End"));
     for (const [p, w] of [[control, "control"], [watch, "watch"]]) {
       const f = await p.evaluate(followFacts, B);
       if (f.jump) fails.push(w + ": the jump button still shows once following again");
     }
+    // B is long, so that there are enough samples however slow the machine is.
+    await control.evaluate(() => { if (!document.getElementById("stopBtn").disabled) document.getElementById("stopBtn").click(); });
     // The turn's end still draws the reply once more, and lines that come above what one reads move the page too.
     await named("the end of the turn", control.waitForFunction(() => document.getElementById("busy").textContent === "idle", null, { timeout: timeout * 1000 }));
     await control.waitForTimeout(1000);
@@ -2195,14 +2216,59 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
         if (moved) fails.push("a wheel in Settings scrolls the page behind it by " + moved + " px");
         await p.click("#settingsClose");
       }
-      // A small way up, then a taller window, as when a phone's keyboard closes: the end is in sight again, and followed.
-      await p.setViewportSize({ width: size.width, height: 600 });
+      // Each new size is there once the page says so and has drawn it.
+      const resize = async (width, height) => {
+        await p.setViewportSize({ width, height });
+        await named("a window of " + width + "x" + height, p.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height], { timeout: timeout * 1000 }));
+        await p.evaluate(async () => { for (let i = 0; i < 2; i++) await new Promise(r => requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); })); });
+      };
+      const lines = (n, first) => p.evaluate(async ([n, first]) => {
+        const painted = () => new Promise(r => requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }));
+        if (first) { scrollBy({ top: first, behavior: "instant" }); await painted(); }
+        for (let i = 0; i < n; i++) { const d = document.createElement("div"); d.className = "grown"; d.textContent = "A line more."; document.getElementById("log").appendChild(d); await painted(); }
+        await painted();
+        const gap = Math.round(document.scrollingElement.scrollHeight - innerHeight - scrollY);
+        document.querySelectorAll(".grown").forEach(e => e.remove());
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+        await painted();
+        return gap;
+      }, [n, first]);
+      // A wheel over the menu and the plugins with nothing to scroll there: the page stays, and is followed.
+      if (w === "control") for (const id of ["menu", "plugins"]) {
+        const box = await p.evaluate(id => { const e = document.getElementById(id), b = e.getBoundingClientRect(); return b.width && e.scrollHeight <= e.clientHeight ? [b.left + b.width / 2, b.bottom - 60] : null; }, id);
+        if (!box) { fails.push("the " + id + " can't be tried: hidden, or it scrolls"); continue; }
+        await lines(0);
+        const y = await p.evaluate(() => scrollY);
+        await p.mouse.move(...box);
+        await p.mouse.wheel(0, -300);
+        await p.waitForTimeout(700);
+        const by = await p.evaluate(y => scrollY - y, y);
+        if (by) fails.push("a wheel over the " + id + " scrolls the page by " + by + " px");
+        const left = await lines(3);
+        if (left > 2) fails.push("a wheel over the " + id + " ends following, gap " + left);
+      }
+      // The window gets taller between a wheel and its scroll: the reader's way up holds.
+      await resize(size.width, 600);
+      await lines(0);
+      await p.evaluate(() => { document.body.dispatchEvent(Object.assign(new Event("wheel", { bubbles: true }), { deltaY: -200 })); });
+      await resize(size.width, 640);
+      const held = await lines(6);
+      if (held < 100) fails.push(w + ": a window that gets taller between a wheel and its scroll follows again, gap " + held);
+      // A wider window makes the page shorter and puts the reader at its end: that is no way back.
+      await resize(420, 640);
+      await lines(0);
+      await p.evaluate(() => scrollBy({ top: -30, behavior: "instant" }));
       await p.waitForTimeout(200);
+      await resize(size.width, 640);
+      const wider = await lines(6);
+      if (wider < 100) fails.push(w + ": a wider window takes the reader back, gap " + wider);
+      // A small way up, then a taller window, as when a phone's keyboard closes: the end is in sight again, and followed.
+      await resize(size.width, 600);
       await p.evaluate(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
         document.body.dispatchEvent(Object.assign(new Event("wheel", { bubbles: true }), { deltaY: -60 })); scrollBy({ top: -60, behavior: "instant" }); });
-      await p.waitForTimeout(200);
-      await p.setViewportSize({ width: size.width, height: 900 });
-      await p.waitForTimeout(200);
+      // The page hears of the way up before the window changes.
+      await p.evaluate(async () => { for (let i = 0; i < 3; i++) await new Promise(r => requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); })); });
+      await resize(size.width, 900);
       const left = await p.evaluate(async () => {
         for (let i = 0; i < 8; i++) { const d = document.createElement("div"); d.className = "grown"; d.textContent = "A line more."; document.getElementById("log").appendChild(d); await new Promise(r => setTimeout(r, 40)); }
         for (let i = 0; i < 2; i++) await new Promise(r => requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }));
@@ -2213,8 +2279,7 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
       });
       if (left > 2) fails.push(w + ": after a small way up and a taller window the end isn't followed, gap " + left);
       for (const height of [500, size.height]) {
-        await p.setViewportSize({ width: size.width, height });
-        await p.waitForTimeout(200);
+        await resize(size.width, height);
         const f = await p.evaluate(followFacts, B);
         if (f.gap > 2) fails.push(w + ": in a window of " + height + " px the end isn't in sight, gap " + f.gap);
       }
@@ -3090,7 +3155,7 @@ async function main() {
     // Spec 133: the page follows a streamed reply, on a live session's watch and control links. A session for each browser: with the log of those before it a page
     // gets so long that WebKit stands still for seconds.
     for (const [i, name] of (want("follow") ? cardBrowsers : []).entries()) {
-      const replies = [["A", 240], ["B", 240], ["C", 300]].map(([part, lines]) => ({ reply: streamedReply((i + 1) + part, lines), deltaMs: FOLLOW_PACE_MS }));
+      const replies = [["A", 240], ["B", 900], ["C", 300]].map(([part, lines]) => ({ reply: streamedReply((i + 1) + part, lines), deltaMs: FOLLOW_PACE_MS }));
       const live = startLive(args.bin, tmp, args.timeout, "follow-" + (i + 1), replies, null, null);
       let r;
       try {

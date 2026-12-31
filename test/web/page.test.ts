@@ -266,22 +266,22 @@ describe("ViewerEventsTest", () => {
 });
 
 describe("ViewerFollowTest", () => {
-  const all = (want: boolean, ...cases: [before: boolean, moved: number, gap: number, up?: boolean, pulled?: boolean][]): void =>
-    { for (const [before, moved, gap, up = false, pulled = false] of cases) expect(page["jharnessFollowing"]!(before, moved, gap, up, pulled), [before, moved, gap, up, pulled].join(" ")).toBe(want); };
+  const all = (want: boolean, ...cases: [before: boolean, moved: number, gap: number, up?: "no" | "asked" | "went", pulled?: boolean][]): void =>
+    { for (const [before, moved, gap, up = "no", pulled = false] of cases) expect(page["jharnessFollowing"]!(before, moved, gap, up, pulled), [before, moved, gap, up, pulled].join(" ")).toBe(want); };
   test("growthAndOwnScrollsKeepFollowing", () => {
     // The late event of its own scroll, a way down, and a page that got shorter.
     all(true, [true, 0, 600], [true, -0.9, 55], [true, 600, 0], [true, 600, 300], [true, -400, 0], [true, -2, 0.4]);
-    all(false, [false, 0, 0], [false, 0.9, 0, true], [false, -400, 0]);
+    all(false, [false, 0, 0], [false, 0.9, 0, "went"], [false, -400, 0]);
   });
   test("movingUpStops", () => all(false, [true, -100, 100], [true, -20, 20], [true, -2, 2], [true, -1, 1], [false, -100, 600], [false, 100, 500]));
   test("theBottomResumes", () => {
-    all(true, [false, 600, 0], [false, 590, 30], [false, 600, 2, true]);
-    // After a sign upwards only the end itself counts.
-    all(false, [false, 20, 30, true], [false, 590, 41]);
+    all(true, [false, 600, 0], [false, 590, 30], [false, 600, 2, "went"]);
+    // After a way up only the end itself counts, and before the move that a sign asks for nothing does.
+    all(false, [false, 20, 30, "went"], [false, 590, 41], [false, 22, 0, "asked"]);
   });
-  test("aPageThatBouncesBackIsStillFollowed", () => { all(true, [true, -30, 33, false, true]); all(false, [true, -30, 33], [false, -30, 33, false, true]); });
+  test("aPageThatBouncesBackIsStillFollowed", () => { all(true, [true, -30, 33, "no", true]); all(false, [true, -30, 33], [false, -30, 33, "no", true]); });
   test("oneMechanismPinsTheView", () => {
-    has(app, 'new ResizeObserver(pin).observe(document.querySelector(".content"));', 'window.addEventListener("resize", () => { if (gap() < 1) follow(); else pin(); });',
+    has(app, 'new ResizeObserver(pin).observe(document.querySelector(".content"));', 'if (taller && up !== "asked" && gap() < 1) follow(); else pin();',
       'window.scrollTo({ top: pageEl.scrollHeight, behavior: "auto" });', "if (!following) return;",
       'if (!node.classList.contains("hidden")) arrived();', "JHarnessMarkdown.render(body, body.raw);\n    });\n    arrived();");
     expect(count(app, "scrollTo(")).toBe(1);
@@ -298,7 +298,7 @@ describe("ViewerFollowTest", () => {
   test("theJumpButton", () => {
     has(html, '<div id="jump" class="jump hidden">', '<button id="jumpBtn" type="button"', "Jump to latest");
     has(app, 'document.getElementById("jumpBtn").addEventListener("click", follow);',
-      "function follow() { following = true; up = pulled = false; showJump(false); pin(); }", "if (!following) showJump(true);",
+      "function follow() { following = true; up = \"no\"; pulled = false; showJump(false); pin(); }", "if (!following) showJump(true);",
       'document.documentElement.style.setProperty("--footer", footer.offsetHeight + "px")');
     has(css, ".jump.hidden { display: none; }", ".jump { position: sticky; bottom: var(--footer, 0px);");
     const rules = after(css, "/* Spec 133");
