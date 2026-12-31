@@ -689,8 +689,8 @@ export class GitOperations {
     };
     if (op !== "push") {
       const text = `git ${op} ${remote}${given === null ? "" : " " + given} → ${url}`, prune = Request.bool(req, "prune") ? ["--prune"] : [];
-      return { ...planned, text, terms: `${text} ${g.where}`, args: ["fetch", "--no-recurse-submodules", "--no-prune-tags", ...prune, alias, ...given === null ? []
-        : [given]] };
+      const args = ["fetch", "--no-recurse-submodules", "--no-prune-tags", ...prune, alias, ...given === null ? [] : [given]];
+      return { ...planned, text, terms: `${text} ${g.where}`, args };
     }
     const ref = await this.#pushed(g, given),
       text = `git push ${remote} ${ref.startsWith(TAGS) ? "tag " + ref.slice(TAGS.length) : ref.slice(HEADS.length)} → ${url}`;

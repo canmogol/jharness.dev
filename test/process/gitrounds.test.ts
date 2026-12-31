@@ -283,7 +283,8 @@ describe("what a lookup that is gone guarded", () => {
   test("where the check finds no repository git writes nothing, whatever is there a moment later", async () => {
     await each(Object.keys(OPS).flatMap(op => [[op, ""], [op, "/HEAD"]] as const), async ([op, part]) => {
       for (const n of ALL ? [0, 1, 2, 3] : [0, 2]) {
-        const s = await scene(), { ws } = s, now = (): unknown[] => [entries(ws), head(ws), readFileSync(ws + "/.git/HEAD", "utf8"), readFileSync(ws + "/a.txt", "utf8")], before = now();
+        const s = await scene(), { ws } = s;
+        const now = (): unknown[] => [entries(ws), head(ws), readFileSync(ws + "/.git/HEAD", "utf8"), readFileSync(ws + "/a.txt", "utf8")], before = now();
         for (const at of [ws, ws + "/theirs"]) sh(at, "pack-refs", "--all");
         rmSync(ws + "/.git/refs/heads", { recursive: true });
         link(ws + "/.git/refs/heads", ws + "/theirs/.git/refs/heads");
@@ -295,7 +296,8 @@ describe("what a lookup that is gone guarded", () => {
         const q = await s.g.question(OPS[op]!.req, s.hidden).catch((e: Error) => { expect(e.message).toContain("not a git repository"); return null; });
         asking = false;
         s.events.length = 0;
-        const said = await s.g.run(OPS[op]!.req, s.hidden, null, n === 0 ? null : q).then(x => `exit ${x.exitCode} ${x.output}`, (e: Error) => e.message), what = `${op}${part} ${n}: ${said}`;
+        const said = await s.g.run(OPS[op]!.req, s.hidden, null, n === 0 ? null : q).then(x => `exit ${x.exitCode} ${x.output}`, (e: Error) => e.message);
+        const what = `${op}${part} ${n}: ${said}`;
         if (existsSync(s.at + "/away")) {
           expect(said, what).toContain("not a git repository");
           back();
@@ -377,7 +379,7 @@ describe("what a lookup that is gone guarded", () => {
     tryGit(once.ws, ["update-index", "--split-index"]);
     const time = (): number => statSync(`${at}/${readdirSync(at).find(n => n.startsWith("sharedindex."))!}`).mtimeMs, was0 = time();
     expect([await answered(once, OPS["commit"]!.req), time() > was0], "git did set it").toEqual(["exit 0", true]);
-    expect(events.filter(e => e.type === "process.started" && (e.body["args"] as string[]).includes("--full-name")).length, "the index is read once a round").toBe(2);
+    expect(argvs(events).filter(a => a.includes("--full-name")).length, "the index is read once a round").toBe(2);
     const shared = readdirSync(ws + "/.git").filter(n => n.startsWith("sharedindex.")).map(n => `${ws}/.git/${n}`);
     expect(shared.length).toBe(1);
     const { exit, said } = await changing(s, OPS["commit"]!.req, c => {
@@ -423,8 +425,8 @@ describe("what a lookup that is gone guarded", () => {
 
   // With some of them git writes files of its own while it only reads.
   test("the user's settings for git's index and files stop no ordinary call", async () => {
-    const some = [["core.splitIndex", "true"], ["splitIndex.maxPercentChange", "0"], ["core.untrackedCache", "true"], ["core.fsmonitor", "true"], ["index.version", "4"],
-      ["feature.manyFiles", "true"], ["core.checkStat", "minimal"], ["core.preloadIndex", "true"]] as const;
+    const some = [["core.splitIndex", "true"], ["splitIndex.maxPercentChange", "0"], ["core.untrackedCache", "true"], ["core.fsmonitor", "true"],
+      ["index.version", "4"], ["feature.manyFiles", "true"], ["core.checkStat", "minimal"], ["core.preloadIndex", "true"]] as const;
     const more = [["index.skipHash", "true"], ["index.threads", "4"], ["core.trustctime", "false"], ["core.sharedRepository", "group"]] as const;
     await each(ALL ? [...some, ...more] : some, async ([key, value]) => {
       const s = await scene(), { ws } = s;
@@ -444,7 +446,9 @@ describe("what a lookup that is gone guarded", () => {
 
   test("settings that change once the commit is made raise no doubt about its files", async () => {
     const s = await scene();
-    const { exit, said } = await changing(s, OPS["commit"]!.req, c => { if (c.startsWith("diff-tree ")) appendFileSync(s.ws + "/.git/config", "# a comment\n"); });
+    const { exit, said } = await changing(s, OPS["commit"]!.req, c => {
+      if (c.startsWith("diff-tree ")) appendFileSync(s.ws + "/.git/config", "# a comment\n");
+    });
     expect([exit, said.includes("couldn't")], said).toEqual([0, false]);
   });
 

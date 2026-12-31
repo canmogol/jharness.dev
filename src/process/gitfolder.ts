@@ -115,8 +115,8 @@ export function placeOf(...paths: readonly string[]): string {
 /** The most of a split index's shared parts, in bytes, that is read: over half a million files. It holds the thread for some 25 ms for each 10 MB. */
 const MAX_SHARED = 64 << 20;
 /**
- * What the shared parts of a split index hold. git trusts a part's name to go with that, and doesn't compare. Their times say nothing, as git sets them whenever
- * it reads such an index.
+ * What the shared parts of a split index hold. git trusts a part's name to go with that, and doesn't compare. Their times say nothing, as git sets them
+ * whenever it reads such an index.
  */
 export class SharedIndex {
   /** Each part's sum, and its times and size when it was read: with the same ones it isn't read again. */
