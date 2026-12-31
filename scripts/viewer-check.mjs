@@ -1550,8 +1550,39 @@ function headerFacts() {
     if (!r.width || r.left < 0 || r.right > innerWidth + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1) out.push(size + id + " isn't in sight: " + [r.left, r.top, r.right, r.bottom].map(Math.round).join());
   }
   const path = document.getElementById("wherePath");
-  if (innerWidth < 600 && !path.textContent.startsWith("…/") || path.getClientRects().length > 2) out.push(size + "the path is " + path.textContent);
+  if (innerWidth < 600 && !path.textContent.startsWith("…/") || new Set([...path.getClientRects()].map(r => Math.round(r.bottom))).size > 2) out.push(size + "the path is " + path.textContent);
+  // What a screen reader gets: the whole path, once.
+  const cut = path.textContent.startsWith("…"), spoken = document.getElementById("whereSpoken").textContent, whole = document.getElementById("where").title;
+  if (cut !== (path.ariaHidden === "true") || (cut ? !/^\/.*customer-portal-frontend$/.test(spoken) || !whole.startsWith(spoken + " (") : spoken !== "")) {
+    out.push(size + "a screen reader gets " + JSON.stringify([path.textContent, path.ariaHidden, spoken]));
+  }
   return out;
+}
+// Spec 261: a path with names that are written from right to left fits as any other does.
+async function checkRightToLeft(pw, name, bin, tmp, timeout) {
+  const live = startLive(bin, tmp, timeout, "rtl-" + name, [{ reply: "Nothing to do." }], null, null, { folder: "עבודה/shop" }), browser = await pw[name].launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 700 } });
+    await page.goto((await live.urls).watch);
+    await page.waitForFunction(() => document.getElementById("status")?.textContent === "live" && document.getElementById("where").title, null, { timeout: timeout * 1000 });
+    // As wide as it takes for the whole path on two lines, and no wider.
+    for (let width = 860; width >= 330; width -= 10) {
+      await page.setViewportSize({ width, height: 700 });
+      await page.waitForTimeout(60);
+      const f = await page.evaluate(() => {
+        const path = document.getElementById("wherePath"), form = path.textContent, whole = document.getElementById("whereSpoken").textContent || form;
+        path.textContent = whole;
+        const lines = new Set([...path.getClientRects()].map(r => Math.round(r.bottom))).size, boxes = path.getClientRects().length;
+        path.textContent = form;
+        return { form, lines, boxes };
+      });
+      if (f.lines <= 2 !== f.form.startsWith("/")) return [width + " px wide a path of " + f.lines + " lines in " + f.boxes + " boxes shows as " + f.form];
+    }
+    return [];
+  } finally {
+    live.stop();
+    await browser.close();
+  }
 }
 async function checkNote(pw, name, urls, out, timeout) {
   const fails = [], shots = [];
@@ -2906,6 +2937,7 @@ async function main() {
           let r;
           try {
             r = await checkNote(pw, name, urls, args.out, args.timeout);
+            r.fails.push(...await checkRightToLeft(pw, name, args.bin, tmp, args.timeout));
           } catch (e) {
             r = { fails: [String(e.message).split("\n")[0]], shots: [] };
           }
