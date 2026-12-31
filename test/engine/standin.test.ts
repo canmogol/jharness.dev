@@ -138,6 +138,8 @@ describe("how a run ends", () => {
     expect(idleMB).toBeGreaterThan(100);
     // It holds twice as much from the start.
     expect(await make(s, { heap: 50 * MB }).run("", NO)).toMatchObject({ status: "ok", value: "1" });
+    // All that a process holds is the group's to limit, which this one has none of. macOS has no groups, so there JHarness itself ends the run.
+    expect(await make(s, { heap: 50 * MB, memory: 90 * MB }).run("", NO)).toMatchObject(MAC ? { status: "limit", limit: "engine.MaxIsolateMemory" } : { status: "ok", value: "1" });
   }, 20_000);
 });
 
