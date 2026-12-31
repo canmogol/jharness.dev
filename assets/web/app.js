@@ -578,8 +578,10 @@ function jharnessPluginTone(tone) {
 // Spec 133: whether the view keeps following the newest content after a scroll. gap is how far the page's bottom lies below
 // the window's; y and lastY are the scroll position now and at the previous scroll. At the bottom it follows; a move up (the
 // reader) stops it; a move down that ends near the bottom (the reader coming back) resumes it. Content that grows never moves
-// the page up, and the page's own scrolls only go down, so they never stop it.
-function jharnessFollowing(following, y, lastY, gap) {
+// the page up, and the page's own scrolls only go down, so they never stop it. Nor does a page that comes back from beyond its end
+// (bounced), where Safari lets a trackpad or a finger pull it, when it has grown meanwhile.
+function jharnessFollowing(following, y, lastY, gap, bounced) {
+  if (following && bounced) return true;
   if (gap <= 2) return true;
   if (y < lastY - 0.5) return false;
   if (y > lastY && gap <= 40) return true;
@@ -803,50 +805,102 @@ function jharnessFollowing(following, y, lastY, gap) {
   }
   // New content out of view: the jump button offers it (while following, the ResizeObserver shows it).
   function arrived() {
-    if (!following) showJump(true);
+    if (askedAt !== null) missed = true; else if (!following) showJump(true);
   }
   // After the reader's wheel or key up, nothing resumes following as long as the page stays or goes up: neither the late event of a pin, nor the first steps of a
   // smooth scroll, which are still within the few pixels that count as the bottom. Only a page that got shorter moves up by itself.
+  // Nor does it when the window got taller.
   let heldAt = null;
   let heldHeight = 0;
+  let heldWindow = 0;
+  // A sign that comes while the page follows counts for good once the page moves. Where it doesn't, as something else took the wheel or a tap slipped, the page
+  // follows again after half a second and some frames.
+  let askedAt = null;
+  let frames = 0;
+  let missed = false; // whether something new came meanwhile
+  let beyond = false; // whether the page was pulled beyond its end at the last scroll
   // A page too short to scroll has nothing to scroll back from, so it keeps following.
   function unfollow() {
     if (pageEl.scrollHeight <= window.innerHeight) return;
+    const asks = following || askedAt !== null;
     following = false;
+    // Chromium scrolls first and tells of the wheel afterwards.
+    if (window.scrollY < lastY - 0.5) moved();
+    else if (asks) {
+      if (askedAt === null) requestAnimationFrame(unmoved);
+      askedAt = performance.now();
+      frames = 0;
+    }
     heldAt = lastY = window.scrollY;
     heldHeight = pageEl.scrollHeight;
+    heldWindow = window.innerHeight;
   }
-  function follow() { following = true; heldAt = null; showJump(false); toEnd(); }
+  function unmoved() {
+    if (askedAt === null) return;
+    if (++frames > 5 && performance.now() - askedAt > 500) follow(); else requestAnimationFrame(unmoved);
+  }
+  function moved() {
+    askedAt = null;
+    if (missed && !following) showJump(true);
+    missed = false;
+  }
+  function follow() { following = true; heldAt = askedAt = null; missed = false; showJump(false); toEnd(); }
   window.addEventListener("scroll", () => {
-    if (heldAt !== null && window.scrollY < heldAt + 1 && pageEl.scrollHeight >= heldHeight) {
+    const bounced = beyond;
+    beyond = gap() < -0.5;
+    if (heldAt !== null && window.scrollY < heldAt + 1 && pageEl.scrollHeight >= heldHeight && window.innerHeight <= heldWindow) {
       lastY = window.scrollY;
+      if (askedAt !== null && lastY < heldAt - 0.5) moved();
       // From its highest place: a slow way down, in steps under a pixel, is one too.
       heldAt = Math.min(heldAt, lastY);
       heldHeight = pageEl.scrollHeight;
       return;
     }
     heldAt = null;
-    following = jharnessFollowing(following, window.scrollY, lastY, gap());
+    following = jharnessFollowing(following, window.scrollY, lastY, gap(), bounced);
     lastY = window.scrollY;
+    if (askedAt !== null) moved();
     if (following) showJump(false);
   }, { passive: true });
   // The reader's intent counts before the scroll it causes, so a pin can't undo a wheel or a key's first step.
-  window.addEventListener("wheel", e => { if (e.deltaY < 0) unfollow(); }, { passive: true });
+  // Whether something around the target scrolls that way by itself, or keeps the scroll to itself, as Settings does. At its own end the page takes over in some
+  // browsers and moments, and not in others: then the sign counts, and `unmoved` takes it back.
+  function takesScroll(target, up) {
+    if (document.getElementById("settings").open) return true;
+    for (let e = target instanceof Element ? target : null; e && e !== document.body && e !== pageEl; e = e.parentElement) {
+      if (e.scrollHeight <= e.clientHeight + 1) continue;
+      const s = getComputedStyle(e);
+      if (s.overflowY !== "auto" && s.overflowY !== "scroll") continue;
+      if (up ? e.scrollTop > 0 : e.scrollTop + e.clientHeight < e.scrollHeight - 1) return true;
+      if (s.overscrollBehaviorY !== "auto") return true;
+    }
+    return false;
+  }
+  // The reader's sign, up or down. Down counts at the end only: anywhere else the scroll itself tells.
+  function sign(target, up) {
+    if (up ? following || heldAt !== null : !following && gap() <= 2) {
+      if (!takesScroll(target, up)) { if (up) unfollow(); else follow(); }
+    }
+  }
+  // With Ctrl, and for two fingers on a trackpad, a wheel changes the size of the page.
+  window.addEventListener("wheel", e => { if (e.deltaY && !e.ctrlKey) sign(e.target, e.deltaY < 0); }, { passive: true });
   let touchY = null;
   window.addEventListener("touchstart", e => { touchY = e.touches.length ? e.touches[0].clientY : null; }, { passive: true });
   // From where the finger turned last: one that goes up again takes the page down, to its end maybe.
   window.addEventListener("touchmove", e => {
     if (touchY === null || !e.touches.length) return;
     const y = e.touches[0].clientY;
-    if (y > touchY + 4) { unfollow(); touchY = y; } else if (y < touchY) touchY = y;
+    if (y > touchY + 4) { sign(e.target, true); touchY = y; } else if (y < touchY) { if (y < touchY - 4) sign(e.target, false); touchY = y; }
   }, { passive: true });
   window.addEventListener("keydown", e => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     if (document.getElementById("settings").open) return; // spec 146: keys in the Settings panel don't scroll the page
     const t = e.target;
-    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-    if (e.key === "PageUp" || e.key === "ArrowUp" || e.key === "Home" || (e.key === " " && e.shiftKey)) unfollow();
+    // Fields and lists take these keys themselves; a check box or a button leaves them to the page.
+    if (t && (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName) || (t.tagName === "INPUT" && !/^(checkbox|button|submit|reset|file)$/.test(t.type)))) return;
+    if (e.key === "PageUp" || e.key === "ArrowUp" || e.key === "Home" || (e.key === " " && e.shiftKey)) sign(t, true);
     else if (e.key === "End") follow(); // the end of the page, wherever it has got to by then
+    else if (e.key === "PageDown" || e.key === "ArrowDown" || e.key === " ") sign(t, false);
   });
   document.getElementById("jumpBtn").addEventListener("click", follow);
   // pin only scrolls, which changes no observed size, so it runs in the callback: before the frame is painted.

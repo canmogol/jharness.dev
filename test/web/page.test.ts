@@ -273,6 +273,10 @@ describe("ViewerFollowTest", () => {
   test("movingUpStops", () => all(false, [true, 1500, 1600, 100], [true, 1580, 1600, 20], [false, 1200, 1300, 600], [false, 1300, 1200, 500],
     [false, 1300, 1300, 500]));
   test("theBottomResumes", () => all(true, [false, 2000, 1400, 0], [false, 1990, 1400, 30], [false, 2000, 2000, 2]));
+  test("aPageThatBouncesBackIsStillFollowed", () => {
+    const bounced = (...a: unknown[]): boolean => page["jharnessFollowing"]!(...a, true);
+    expect([bounced(true, 1000, 1030, 33), bounced(false, 1000, 1030, 33), follows(true, 1000, 1030, 33)]).toEqual([true, false, false]);
+  });
   test("oneMechanismPinsTheView", () => {
     has(app, 'new ResizeObserver(pin).observe(document.querySelector(".content"));', 'window.addEventListener("resize", toEnd);',
       'window.scrollTo({ top: pageEl.scrollHeight, behavior: "auto" });',
@@ -282,16 +286,16 @@ describe("ViewerFollowTest", () => {
     expect(count(app, "scrollTo(")).toBe(1);
     hasNot(app, "atBottom");
   });
-  test("theReadersIntentCounts", () => has(app, 'window.addEventListener("wheel", e => { if (e.deltaY < 0) unfollow(); }, { passive: true });',
+  test("theReadersIntentCounts", () => has(app, 'window.addEventListener("wheel", e => { if (e.deltaY && !e.ctrlKey) sign(e.target, e.deltaY < 0); }, { passive: true });',
     'window.addEventListener("touchmove"',
-    'e.key === "PageUp" || e.key === "ArrowUp" || e.key === "Home"', 'else if (e.key === "End") follow();', "/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)",
+    'e.key === "PageUp" || e.key === "ArrowUp" || e.key === "Home"', 'else if (e.key === "End") follow();', "/^(TEXTAREA|SELECT)$/.test(t.tagName)",
       "if (e.defaultPrevented",
-    "function unfollow() {\n    if (pageEl.scrollHeight <= window.innerHeight) return;\n    following = false;\n    heldAt = lastY = window.scrollY;",
-    "if (heldAt !== null && window.scrollY < heldAt + 1 && pageEl.scrollHeight >= heldHeight) {"));
+    "function unfollow() {\n    if (pageEl.scrollHeight <= window.innerHeight) return;\n", "heldAt = lastY = window.scrollY;",
+    "if (heldAt !== null && window.scrollY < heldAt + 1 && pageEl.scrollHeight >= heldHeight && window.innerHeight <= heldWindow) {"));
   test("theJumpButton", () => {
     has(html, '<div id="jump" class="jump hidden">', '<button id="jumpBtn" type="button"', "Jump to latest");
     has(app, 'document.getElementById("jumpBtn").addEventListener("click", follow);',
-      "function follow() { following = true; heldAt = null; showJump(false); toEnd(); }", "if (!following) showJump(true);",
+      "function follow() { following = true; heldAt = askedAt = null; missed = false; showJump(false); toEnd(); }", "else if (!following) showJump(true);",
       'document.documentElement.style.setProperty("--footer", footer.offsetHeight + "px")');
     has(css, ".jump.hidden { display: none; }", ".jump { position: sticky; bottom: var(--footer, 0px);");
     const rules = after(css, "/* Spec 133");

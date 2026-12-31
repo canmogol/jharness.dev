@@ -64,6 +64,10 @@ Three moments in which the page took its own moves for the reader's, or the read
 | AC-11 | After Jump to latest and End the newest line is in view at each frame, also when each brings one |
 | AC-12 | A page that gets shorter, a message box that grows, and a window of another size don't end following |
 | AC-13 | `viewer-check.mjs --only follow` makes these moments happen in each run, in all three browsers |
+| AC-14 | A sign upwards counts only for the page: not from inside something that scrolls that way itself, nor from Settings, nor two fingers that change the size. Where it moves nothing, the page is followed again after half a second. A wheel, finger or key down at the end follows again at once |
+| AC-15 | A check box or a button in focus leaves PageUp, the arrows and Home to the page; fields and lists take them themselves |
+
+Safari lets a trackpad pull the page beyond its end and moves it back by itself. If the reply grew meanwhile, that way back looked like a reader's; it doesn't end following now. This is known from the code alone, as no test can pull a page so.
 
 A scroll bar gives no sign before it moves, so a drag of a few pixels in the very frame that brings a line is undone once; the next move of the mouse holds.
 

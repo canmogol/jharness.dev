@@ -2052,6 +2052,46 @@ async function followOrder() {
     for (let i = 0; i < 6; i++) { grow(); await painted(); }
     if (gap() > 2) out.push(way + ": back at the end, the page isn't followed: gap " + gap());
   }
+  // A sign that isn't meant for the page, or that moves nothing: followed at once where that is known, else after a moment. And a sign down at the end.
+  const at = (e, type, more) => e.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), more)), wait = ms => new Promise(r => setTimeout(r, ms));
+  const stays = async (what, act, ms = 0) => {
+    await settle();
+    await act();
+    for (let i = 0; i < 3; i++) { grow(); await painted(); }
+    if (ms) await wait(ms);
+    // A second line in one frame is caught up in the next.
+    await painted();
+    await painted();
+    if (gap() > 2) out.push(what + ": the page isn't followed any more, gap " + gap());
+    if (!document.getElementById("jump").classList.contains("hidden")) out.push(what + ": the jump button shows");
+  };
+  const inner = document.createElement("div"), settings = document.getElementById("settings"), think = document.getElementById("thinking");
+  inner.className = "grown";
+  inner.style.cssText = "height: 60px; overflow-y: auto";
+  inner.appendChild(document.createElement("div")).style.height = "300px";
+  log.appendChild(inner);
+  inner.scrollTop = 100;
+  await stays("a wheel in something that scrolls", () => at(inner, "wheel", { deltaY: -40 }));
+  inner.scrollTop = 0;
+  await stays("a wheel in something at its own top", () => at(inner, "wheel", { deltaY: -40 }), 1200);
+  await stays("a wheel in Settings", async () => { settings.showModal(); await frame(); at(settings.querySelector("h2"), "wheel", { deltaY: -40 }); settings.close(); });
+  await stays("two fingers that change the size", () => at(log, "wheel", { deltaY: -40, ctrlKey: true }));
+  await stays("a tap that slips", () => { at(log, "touchstart", { touches: [{ clientY: 300 }] }); at(log, "touchmove", { touches: [{ clientY: 306 }] }); at(log, "touchend", { touches: [] }); }, 1200);
+  await stays("a wheel up that moves nothing, then down", () => { at(log, "wheel", { deltaY: -1 }); at(log, "wheel", { deltaY: 40 }); });
+  await stays("a finger up and down at the end", () => { at(log, "touchstart", { touches: [{ clientY: 300 }] }); at(log, "touchmove", { touches: [{ clientY: 306 }] }); at(log, "touchmove", { touches: [{ clientY: 290 }] }); });
+  // The other order: the page has scrolled when the wheel is told of, and nothing comes after.
+  await settle();
+  scrollBy({ top: -200, behavior: "instant" });
+  at(log, "wheel", { deltaY: -200 });
+  grow();
+  await wait(1200);
+  if (gap() < 150) out.push("a wheel told of after its scroll: the page went back to the end, gap " + gap());
+  await stays("PageUp in the message box", () => at(document.getElementById("message"), "keydown", { key: "PageUp" }));
+  await settle();
+  at(think, "keydown", { key: "PageUp" });
+  for (const y of [2, 40, 300]) { await step(-y); grow(); }
+  for (let i = 0; i < 4; i++) { grow(); await painted(); }
+  if (gap() < 300) out.push("PageUp on a check box: the page went back to the end, gap " + gap());
   // The message box grows and shrinks.
   const box = document.getElementById("message"), was = box.style.height;
   await settle();
@@ -2121,6 +2161,22 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
     for (const [p, w] of [[control, "control"], [watch, "watch"]]) {
       fails.push(...(await p.evaluate(followOrder)).map(x => w + ", " + x));
       const size = p.viewportSize();
+      // A small way up, then a taller window, as when a phone's keyboard closes: the end is in sight again, and followed.
+      await p.setViewportSize({ width: size.width, height: 600 });
+      await p.waitForTimeout(200);
+      await p.evaluate(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+        document.body.dispatchEvent(Object.assign(new Event("wheel", { bubbles: true }), { deltaY: -60 })); scrollBy({ top: -60, behavior: "instant" }); });
+      await p.waitForTimeout(200);
+      await p.setViewportSize({ width: size.width, height: 900 });
+      await p.waitForTimeout(200);
+      const left = await p.evaluate(async () => {
+        for (let i = 0; i < 8; i++) { const d = document.createElement("div"); d.className = "grown"; d.textContent = "A line more."; document.getElementById("log").appendChild(d); await new Promise(r => setTimeout(r, 40)); }
+        const gap = Math.round(document.scrollingElement.scrollHeight - innerHeight - scrollY);
+        document.querySelectorAll(".grown").forEach(e => e.remove());
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+        return gap;
+      });
+      if (left > 2) fails.push(w + ": after a small way up and a taller window the end isn't followed, gap " + left);
       for (const height of [500, size.height]) {
         await p.setViewportSize({ width: size.width, height });
         await p.waitForTimeout(200);
@@ -2999,7 +3055,7 @@ async function main() {
     // Spec 133: the page follows a streamed reply, on a live session's watch and control links. A session for each browser: with the log of those before it a page
     // gets so long that WebKit stands still for seconds.
     for (const [i, name] of (want("follow") ? cardBrowsers : []).entries()) {
-      const replies = [["A", 120], ["B", 120], ["C", 300]].map(([part, lines]) => ({ reply: streamedReply((i + 1) + part, lines), deltaMs: FOLLOW_PACE_MS }));
+      const replies = [["A", 240], ["B", 240], ["C", 300]].map(([part, lines]) => ({ reply: streamedReply((i + 1) + part, lines), deltaMs: FOLLOW_PACE_MS }));
       const live = startLive(args.bin, tmp, args.timeout, "follow-" + (i + 1), replies, null, null);
       let r;
       try {
