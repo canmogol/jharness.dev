@@ -1,4 +1,5 @@
 // How git operations run git: always the hardening prefix, the call's environment and time, and the repository's filter drivers off.
+import { readdirSync } from "node:fs";
 import { Bell, SYSTEM } from "../events/clock.ts";
 import * as F from "../events/files.ts";
 import * as P from "../events/paths.ts";
@@ -157,7 +158,11 @@ export class GitRuns {
     const f = this.#checked?.folders;
     return f ? placeOf(P.resolve(f.common, "config"), P.resolve(f.dir, "config.worktree")) : null;
   }
-  #indexNow(): string | null { return this.#checked?.folders ? placeOf(P.resolve(this.#checked.folders.dir, "index")) : null; }
+  /** A split index keeps most entries in another file, whose name git trusts to go with what it holds. */
+  #indexNow(): string | null {
+    const f = this.#checked?.folders;
+    return f ? placeOf(...["index", ...readdirSync(f.dir).filter(n => n.startsWith("sharedindex.")).sort()].map(n => P.resolve(f.dir, n))) : null;
+  }
   /** Which repository was checked; empty without one, or without a check. */
   get where(): string { const f = this.#checked?.folders; return f ? `${f.dir}\n${f.common}` : ""; }
   /**

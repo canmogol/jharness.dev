@@ -103,8 +103,7 @@ git reads these before anything else, or could be led elsewhere by them. Right b
 | `HEAD`, `objects/`, `refs/` | Yes: they are there, and `HEAD` is a file that git accepts | Without one of them git doesn't take the folder for a repository, and goes on to the workspace itself, which may have a `HEAD` and a `config` of its own, and to the folders above |
 | What `HEAD` says | No | It chooses the branch, not the repository, and a switch changes it |
 | `config`, `config.worktree` | Yes: which file, size and times | Filter programs, and whether `config.worktree` counts |
-| `index` | For a commit: its entries | They are what is committed |
-| `sharedindex.*` | No | The index names it by its checksum, and the entries were read through it. Nobody but git writes one |
+| `index`, `sharedindex.*` | For a commit: their entries | They are what is committed. git trusts the name of a split index's shared part and doesn't compare what it holds |
 | `gitdir` in `worktrees/*/` | At the check only | git doesn't go by it to find a repository; the check does, to see whether a worktree is this one's |
 | `objects/info/alternates` | At the check, that it is no link | More places to read objects from. An object is named by what it holds, so another one can't take its place |
 | `packed-refs`, `shallow`, `refs/`, `logs/` | At the check, that they are no links | What they say are branches, which any git may move at any time; they lead no write elsewhere |
@@ -112,8 +111,8 @@ git reads these before anything else, or could be led elsewhere by them. Right b
 
 ## Tried
 
-- **The code before and after on random repositories,** each a copy of the same one: a workspace at the root or below it, linked worktrees, a `.git` file, nested repositories with filters, links, hidden files staged by the user, merges with conflicts, branches without a commit, filters, `core.worktree`, bare and broken repositories; one to three calls each, with and without a question. 2,560 repositories, 5,000 calls: the same index, files, branches, settings, exit codes and words. Five differed at first, by the comparison's own doing: four staged their own store, where names hold a commit's time, and one had two commits of the same second, which git lists in either order. Repeated without that, they agree.
-- **14 faults planted by hand** in git's part, each noticed: ten by `gitrounds.test.ts`, one of them by the comparison too, and four by the comparison. Two went unnoticed at first, as another look caught the same change; the test with a `.git` file whose text changes tells them apart. The comparison missed two until its cases did more. Six more in the display and the field, each noticed by its tests.
+- **The code before and after on random repositories,** each a copy of the same one: a workspace at the root or below it, linked worktrees, a `.git` file, nested repositories with filters, links, hidden files staged by the user, merges with conflicts, branches without a commit, filters, `core.worktree`, bare and broken repositories; one to three calls each, with and without a question. 2,560 repositories, 5,000 calls: the same index, files, branches, settings, exit codes and words. Five differed at first, by the comparison's own doing: four staged their own store, where names hold a commit's time, and one had two commits of the same second, which git lists in either order. Repeated without that, they agree. After the review 2,080 more, without a difference.
+- **14 faults planted by hand** in git's part, each noticed: ten by `gitrounds.test.ts`, one of them by the comparison too, and four by the comparison. Two went unnoticed at first, as another look caught the same change; the test with a `.git` file whose text changes tells them apart. The comparison missed two until its cases did more. Six more in the display and the field, and 17 in what the review changed, each noticed.
 
 ## Design
 

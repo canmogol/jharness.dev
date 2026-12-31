@@ -5,7 +5,7 @@
 // Every moment of a call is the start of one of its gits. With ROUNDS=all each change is made at each of them, as every night; else before the round, right
 // before the write and the lookup before it, and where git may start a filter.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { appendFileSync, copyFileSync, cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
+import { appendFileSync, copyFileSync, cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import type { Event } from "../../src/events/bus.ts";
 import type { Fields } from "../../src/events/json.ts";
 import type { GitOperations, Question } from "../../src/process/gitoperations.ts";
@@ -278,7 +278,7 @@ describe("what a lookup that is gone guarded", () => {
   });
 
   test("a repository that comes after the check found none isn't written in", async () => {
-    for (const op of Object.keys(OPS)) for (let n = 1; ALL || n <= 3; n++) {
+    await each(Object.keys(OPS), async op => { for (let n = 1; ALL || n <= 3; n++) {
       const s = await scene(), { ws } = s, now = (): unknown[] => [entries(ws), head(ws), readFileSync(ws + "/.git/HEAD", "utf8"), readFileSync(ws + "/a.txt", "utf8")];
       const before = now();
       renameSync(ws + "/.git", s.at + "/away");
@@ -289,7 +289,7 @@ describe("what a lookup that is gone guarded", () => {
       if (!came) break;
       // Before the first lookup has begun it is there in time.
       if (n > 1) expect([said === "exit 0", ...now()], `${op} ${n}: ${said}`).toEqual([false, ...before]);
-    }
+    } });
   });
 
   // Outside the workspace only what names it back is its repository, and core.worktree is where a submodule's does.
@@ -346,6 +346,26 @@ describe("what a lookup that is gone guarded", () => {
     }
   });
 
+  test("a commit doesn't take another shared part of a split index", async () => {
+    const s = await scene(), { ws } = s, was = head(ws), other = sh(ws, "rev-parse", "HEAD:b.txt"), staged = sh(ws, "rev-parse", ":staged.txt");
+    // An entry as young as the shared part would stay in the index too.
+    utimesSync(ws + "/staged.txt", 1e9, 1e9);
+    tryGit(ws, ["update-index", "-q", "--refresh"]);
+    for (let i = 0; i < 2; i++) sh(ws, "update-index", "--split-index");
+    expect(readFileSync(ws + "/.git/index").includes(Buffer.from(staged, "hex"))).toBeFalse();
+    const shared = readdirSync(ws + "/.git").filter(n => n.startsWith("sharedindex.")).map(n => `${ws}/.git/${n}`);
+    expect(shared.length).toBe(1);
+    const { exit, said } = await changing(s, OPS["commit"]!.req, c => {
+      if (!c.startsWith("commit ")) return;
+      const b = readFileSync(shared[0]!), at = b.indexOf(Buffer.from(staged, "hex"));
+      expect(at).toBeGreaterThan(0);
+      Buffer.from(other, "hex").copy(b, at);
+      writeFileSync(shared[0]!, b);
+      expect(sh(ws, "rev-parse", ":staged.txt"), "git takes it").toBe(other);
+    });
+    expect([exit, head(ws), said]).toEqual([null, was, "the repository's index changed while JHarness looked at it, so git didn't start; run it again"]);
+  });
+
   // git update-ref starts no filter, and what it did has to be taken back whatever the settings say by then.
   test("a branch that an update moved goes back though the settings changed", async () => {
     for (let n = 1, over = false; !over; n++) {
@@ -371,8 +391,8 @@ describe("what a lookup that is gone guarded", () => {
 
   test("a call that is stopped between its steps says what it did", async () => {
     const many = 2001;
-    for (const [op, work, done, small] of [["add", "update-index", "staged", true], ["add", "update-index", "staged", false],
-      ["restore", "restore", "restored", false], ["restore --staged", "reset", "unstaged", false]] as const) {
+    await each([["add", "update-index", "staged", true], ["add", "update-index", "staged", false], ["restore", "restore", "restored", false],
+      ["restore --staged", "reset", "unstaged", false]] as const, async ([op, work, done, small]) => {
       const s = await scene(), { ws } = s;
       // A file that is gone is a step by itself.
       if (small) rmSync(ws + "/b.txt");
@@ -391,7 +411,7 @@ describe("what a lookup that is gone guarded", () => {
         + `The first ${small ? "file was" : "2000 files were"} ${done}.\n`);
       expect(Math.abs(changed() - before), op).toBe(small ? 1 : 2000);
       rmSync(s.at, { recursive: true });
-    }
+    });
   });
 
   test("where the workspace is in the repository is known only where JHarness said it", async () => {
