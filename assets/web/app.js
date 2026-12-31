@@ -167,7 +167,7 @@ function jharnessAgentCard(a) {
     running: ["running", "●", "running"], waiting: ["waiting", "?", "waiting"], done: ["done", "✓", "done"],
     stopped: ["stopped", "■", "stopped"], interrupted: ["stopped", "■", "interrupted"],
     error: ["failed", "✕", "failed"], max_steps: ["failed", "✕", "out of steps"],
-    no_action: ["failed", "✕", "code didn't run"],
+    no_action: ["failed", "✕", "no result"],
   };
   const p = pills[a.status] || ["stopped", "■", String(a.status || "").replace(/_/g, " ")];
   const live = jharnessAgentLive(a);

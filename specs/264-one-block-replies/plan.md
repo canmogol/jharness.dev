@@ -1,6 +1,6 @@
 # Plan 264 — A reply ends when a second code block begins
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-31
+Spec: `spec.md` · Status: Done · Created: 2026-12-31
 
 ## Constitution check
 
@@ -49,5 +49,12 @@ Spec: `spec.md` · Status: In progress · Created: 2026-12-31
 - 416 saved replies of two models, 372 of them different: 2 go on after their first block. A sequence is met in 1 of them; the other has two empty lines before `Result of your code:`, which is why that sequence starts at its own line.
 - 0 of the 372 have a sequence where the reply doesn't end, and 0 have another block before the first `js` block.
 - A text alone would count too little for Sonnet 5.6: 32 to 51 % of its output in earlier runs was thinking.
+
+## Measured after
+
+- The reader takes a reply of 5 MB in 0.1 to 0.6 s when it comes as one part, and in 0.6 to 1.5 s in parts of 4 characters.
+- 20,000 random replies end where a plain reading of the whole text says, and the code that runs is the same before and after the cut. The code finder still agrees with 0.0.6 on 36,000 replies.
+- 23 faults planted by hand are each noticed; one only after a test was added (the prompt's estimate when a server says nothing of it).
+- Not measured: that the API stops as documented, and how often. Only a run with a real model shows it.
 
 Sources, read on 2026-12-31: Anthropic, Messages API reference (`stop_sequences`), Stop reasons, Streaming messages, Thinking pricing, Thinking configuration, Prompt caching; OpenAI, Create chat completion (`stop`, `finish_reason`, `include_usage`); Ollama, OpenAI compatibility; llama.cpp, server README; vLLM, Sampling parameters; OpenRouter, Streaming.

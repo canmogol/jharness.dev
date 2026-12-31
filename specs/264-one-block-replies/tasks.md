@@ -9,5 +9,5 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-31
 - [x] T005 The loop: notes, a sequence met too early, no text at the limit (AC-05, AC-06, AC-07)
 - [x] T006 Costs with a `+` (AC-04)
 - [x] T007 Empty blocks as one line, terminal and browser (AC-08)
-- [ ] T008 Contracts, user guide, threat model, testing docs, roadmap
-- [ ] T009 Planted faults, whole suite, checks of the `lint` job
+- [x] T008 Contracts, user guide, threat model, testing docs, roadmap
+- [x] T009 Planted faults, whole suite, checks of the `lint` job

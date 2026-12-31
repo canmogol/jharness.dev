@@ -87,11 +87,11 @@ export class Styler {
   #blockChars = 0;
   #numbers = 0;
   readonly #kept: Block[] = [];
+  #keptChars = 0;
   /** Spec 264: what waits, as it is shown: empty code blocks in a row, how many, and a block that is empty so far. */
   #run: string[] = [];
   #empty = 0;
   #open: string[] = [];
-  #keptChars = 0;
   /** The open block's language when it is highlighted, the scanner's state, and how far it is. */
   #lang: string | null = null;
   #mode = Highlighter.NORMAL;

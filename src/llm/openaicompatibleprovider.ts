@@ -46,7 +46,8 @@ export class OpenAiCompatibleProvider extends HttpProvider {
       split.feed(asText(at(choice, "delta", "content")));
       if (why !== undefined && why !== null) stop = asText(why);
       usage = at(j, "usage") ?? usage;
-      return goesOn;
+      // After the last words only the usage follows.
+      return goesOn || stop !== null;
     });
     const usageEstimated = !goesOn && stop === null;
     split.finish();

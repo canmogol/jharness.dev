@@ -75,7 +75,7 @@ describe("ViewerAgentCardsTest", () => {
   test("everyStatusHasAPill", () => {
     for (const [status, cls, label] of [["running", "running", "running"], ["waiting", "waiting", "waiting"], ["done", "done", "done"],
       ["stopped", "stopped", "stopped"], ["interrupted", "stopped", "interrupted"],
-      ["error", "failed", "failed"], ["max_steps", "failed", "out of steps"], ["no_action", "failed", "code didn't run"], ["odd_one", "stopped", "odd one"]]) {
+      ["error", "failed", "failed"], ["max_steps", "failed", "out of steps"], ["no_action", "failed", "no result"], ["odd_one", "stopped", "odd one"]]) {
       const { pill } = card({ name: "sub-1", status, steps: 0 });
       expect(pill).toMatchObject({ cls, label });
       expect(pill.icon).not.toBe("");

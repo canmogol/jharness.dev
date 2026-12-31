@@ -1,6 +1,6 @@
 # Spec 264 — A reply ends when a second code block begins
 
-Status: In progress · Phase: Bun · Created: 2026-12-31
+Status: Done · Phase: Bun · Created: 2026-12-31
 
 ## Summary
 
@@ -19,7 +19,7 @@ In a long real session about a quarter of the output went into replies that ran 
 
 ## Roadmap items
 
-- A model's reply ends when a second code block begins, as only the first one runs (user, 2026-12-31)
+- A model's reply ends where a second code block or a made-up result begins, as only the first block runs; a reply that is all thinking up to its limit says so; empty code blocks in a row show as one line (user, 2026-12-31)
 
 ## The two ways, and the one taken
 
@@ -49,7 +49,7 @@ In a long real session about a quarter of the output went into replies that ran 
 
 | ID | Criterion |
 | --- | --- |
-| AC-01 | After the first `js` block a reply ends before the opening fence of a second one, of an empty block of any label, or before a line that begins with `Result of your code:`. Nothing from there on is in the conversation, an event, the screen or the browser, however the text is cut into chunks |
+| AC-01 | After the first `js` block a reply ends before the opening fence of a second one, of an empty block of any label, or before a line that begins with `Result of your code:`. Nothing from there on is in the conversation, an event, the screen or the browser, however the text is cut into chunks; no half line and no blank row is left of it |
 | AC-02 | Text and other blocks after the first block stay. A fence inside the first block, and a reply with one block, change nothing: the text is the same, character for character |
 | AC-03 | An Anthropic request of an agent's conversation carries the four stop sequences; a compaction's and every other request don't. A reply that ends by one has the provider's own usage and its first block whole |
 | AC-04 | Where no sequence was met the stream is closed at once, the request isn't sent again, and `model.completed` has the counts that came, the estimate and `usageEstimated`; `/usage`, `jharness usage`, the status line and `--max-cost` count it, the first two with a `+`; `-p`'s result has `usage.estimatedRequests` when there are any, none of which is in `unfinishedRequests` too, and `eval.py` shows them for each task |

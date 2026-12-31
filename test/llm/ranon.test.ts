@@ -7,6 +7,7 @@ import { ReplayProvider } from "../../src/llm/replay.ts";
 import { broken, CHAT, MESSAGES } from "../support/shapes.ts";
 import { proxied } from "../support/proxied.ts";
 import { anthropic, openAi, SHAPES, WHOLE } from "../support/ranon.ts";
+import { chunk } from "../support/streams.ts";
 import { hanging, sse, StubModel } from "../support/stubmodel.ts";
 import { ANTHROPIC, Kit, OPENAI, REQ } from "./help.ts";
 
@@ -44,7 +45,7 @@ describe("a reply that goes on after its first block", () => {
   test("one that a stop sequence ended has the provider's own usage, and its first block whole", async () => {
     stub.enqueue(sse(anthropic("", {})));
     await kit.provider(ANTHROPIC, stub.baseUrl, {}).stream(TALK, nothing);
-    const { stop_sequences: sequences } = parse(stub.requests[0]!.body) as unknown as { stop_sequences: string[] };
+    const { stop_sequences: sequences } = parse(stub.requests[0]!.body) as { stop_sequences: string[] };
     expect(sequences).toHaveLength(4);
     for (const s of SHAPES) {
       const met = sequences.map(q => ({ q, at: s.reply.indexOf(q) })).filter(m => m.at >= 0).sort((a, b) => a.at + a.q.length - b.at - b.q.length)[0];
@@ -64,6 +65,11 @@ describe("a reply that goes on after its first block", () => {
     const done = kit.first("model.completed");
     expect(done).toMatchObject({ inputTokens: 1000, cacheReadTokens: 900, cacheWriteTokens: 90 });
     expect(done["outputTokens"]).toBeGreaterThan(20);
+    // A server that says nothing of the prompt either: an estimate of what was sent.
+    const k = new Kit();
+    stub.enqueue(hanging(openAi(SHAPES[4]!.reply), HOLD));
+    await k.provider(OPENAI, stub.baseUrl, {}).stream({ ...TALK, messages: [user("x".repeat(7000))] }, nothing);
+    expect(k.first("model.completed")["inputTokens"]).toBeWithin(2000, 2100);
   });
 });
 test("the streams here are such as the providers' contracts allow", () => {
@@ -72,6 +78,13 @@ test("the streams here are such as the providers' contracts allow", () => {
     expect(broken(MESSAGES, anthropic(s.reply, null), "events")).toEqual([]);
     expect(broken(CHAT, openAi(s.reply), "events")).toEqual([]);
   }
+});
+test("one whose last words come with their finish still has the provider's usage", async () => {
+  const [last, usage] = [chunk("\n\n```js\n2", "stop"), `data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"m-1","choices":[],"usage":{"prompt_tokens":12,"completion_tokens":34,"total_tokens":46}}\n\n`];
+  stub.enqueue(sse(chunk("```js\n1\n```") + last + usage + DONE));
+  expect((await kit.provider(OPENAI, stub.baseUrl, {}).stream(TALK, nothing)).text).toBe("```js\n1\n```");
+  expect(kit.first("model.completed")).toMatchObject({ endedAt: "block", stopReason: "stop", inputTokens: 12, outputTokens: 34 });
+  expect(kit.first("model.completed")).not.toHaveProperty("usageEstimated");
 });
 describe("what stays as it is", () => {
   test("a reply with one block, character for character", async () => {
