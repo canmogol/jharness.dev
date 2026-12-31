@@ -84,6 +84,21 @@ describe("/agents", () => {
       error: ["No subagent sub-99 in this session. Subagents: " + AGENTS.map(a => a.name).join(", ") + "."] });
     painted(await run(["/agents"]), { dim: ["No subagents in this session."] });
   });
+  test("a group alone, and what it says when it is empty", async () => {
+    const names = (sc: string): string => agentRows(sc).map(r => withoutColors(r).split(" ")[0]).join(" "), all = String(AGENTS.length);
+    for (const [group, want] of [["active", "sub-1 sub-2"], ["done", "sub-3 sub-4 sub-10"], ["failed", "sub-5 sub-6 sub-7 sub-8 sub-9"]] as const) {
+      const sc = await run([`/agents ${group}`], { agents: AGENTS });
+      expect(names(sc)).toBe(want);
+      expect(said(sc, `${want.split(" ").length} of `)).toEqual([`${want.split(" ").length} of ${all} subagents; /agents lists all.`]);
+    }
+    const one = await run(["/agents active", "/agents failed"], { agents: [AGENTS[2]!] });
+    expect(said(one, "No ")).toEqual(["No active subagents; /agents lists all 1.", "No failed subagents; /agents lists all 1."]);
+    painted(await run(["/agents active"]), { dim: ["No subagents in this session."] });
+    // A custom agent of that name goes first: its events, not the group.
+    const named = await run(["/agents done"], { agents: [{ ...AGENTS[2]!, customAgent: "done" }, AGENTS[3]!] });
+    expect(said(named, "Last ")).toEqual(["Last 0 of 0 events of sub-3 (jharness log --agent sub-3 shows all):"]);
+    expect(agentRows(named)).toEqual([]);
+  });
   test("a status that isn't known counts as failed, and what comes from outside has no color", async () => {
     const sc = await run(["/agents"], { agents: [{ ...AGENTS[0]!, status: "lost" }, AGENTS.at(-1)!] }), rows = agentRows(sc);
     painted(sc, { error: ["lost"] });

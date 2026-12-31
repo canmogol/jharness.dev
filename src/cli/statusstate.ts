@@ -43,6 +43,8 @@ export class StatusState {
   clock: () => number = Date.now;
   /** Each agent with a question that waits, oldest first, and the question (spec 068). */
   readonly waiting = new Map<string, string>();
+  /** How many subagents the idle main agent waits for, and how many of those wait for an answer themselves (spec 263); the screen sets it. */
+  waitedFor: () => { readonly all: number; readonly held: number } = () => ({ all: 0, held: 0 });
   /** The background subagents, and whether each is held on a question. */
   readonly #agents = new Map<string, boolean>();
   #mainHeld = 0;
@@ -160,7 +162,7 @@ export class StatusState {
       context: { tokens: this.contextTokens, window: this.contextWindow, percent: this.contextWindow > 0 ? this.#percent : 0, estimated: this.contextEstimated,
       compactAt: this.compactAt,
         priceTier: this.priceTier > 0 ? this.priceTier : null },
-      mode: this.mode, plan: this.plan, agent: this.agent, agents: { ...this.#counts(), names: [...this.#agents.keys()] },
+      mode: this.mode, plan: this.plan, agent: this.agent, agents: { ...this.#counts(), names: [...this.#agents.keys()], waitedFor: this.waitedFor().all },
       cache: { readTokens: this.#cacheRead, writeTokens: this.#cacheWrite, inputTokens: this.#inputTokens, readTotal: this.#cacheReadTotal },
       costUsd: this.priced ? millionths(this.cost) : null, turn: this.turn, busy: this.busy, waiting: this.busy && this.#waitingSince !== 0,
       busySeconds: this.busy ?
@@ -196,8 +198,11 @@ export class StatusState {
       case "context": return this.contextWindow <= 0 ? null : `${this.contextEstimated ? "~" : ""}${this.#percent}% of ${kilo(this.contextWindow)}`;
       case "agent": return this.agentLabel !== null && this.agent !== "main" ? this.agentLabel : this.agent;
       case "mode": return this.plan ? "plan" : this.mode;
-      case "agents": { const { running, held } = this.#counts();
-        return [...running > 0 ? [running + " running"] : [], ...held > 0 ? [held + " held"] : []].join(", "); }
+      case "agents": case "otherAgents": {
+        const { running, held } = this.#counts(), { all, held: asks } = this.waitedFor(), others = Math.max(0, running - (all - asks));
+        // The browser's header says in another place what main waits for.
+        return [...all > 0 && item === "agents" ? [waitingFor(all)] : [], ...others > 0 ? [others + " running"] : [], ...held > 0 ? [held + " held"] : []].join(", ");
+      }
       case "cache": return this.#cacheRead > 0 ? `cache ${kilo(this.#cacheRead)} read` : null;
       case "cost": return this.priced ? marked(this.cost, this) : null;
       case "turn": return [...this.turn > 0 ? ["turn " + this.turn] : [], ...this.busy ? [this.#doing()] : []].join(" · ");
@@ -213,6 +218,7 @@ export class StatusState {
   }
   #seconds(since: number): number { return since <= 0 ? 0 : Math.max(0, Math.trunc((this.clock() - since) / 1000)); }
 }
+export const waitingFor = (n: number): string => `waiting for ${n} subagent${n === 1 ? "" : "s"}`;
 export function cutBranch(name: string): string {
   if (name.length <= BRANCH_MAX) return name;
   const end = BRANCH_MAX - 1;

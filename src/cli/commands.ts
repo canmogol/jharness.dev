@@ -28,7 +28,7 @@ import { BUILT_IN_DENY, defaultFrom, line as ruleLine, linesCount, type Action, 
 import * as RulesEditor from "../net/ruleseditor.ts";
 import { url } from "../process/buildoperations.ts";
 import * as Style from "./commandstyle.ts";
-import { EXTENSIONS_IN_ORDER, MODES, openLabel, SHELL_LIKE, subagentFor, TODO_ACTIONS, unescaped } from "./completion.ts";
+import { AGENT_GROUPS, EXTENSIONS_IN_ORDER, groupOf, MODES, openLabel, SHELL_LIKE, subagentFor, TODO_ACTIONS, unescaped } from "./completion.ts";
 import { trouble } from "./eventprinter.ts";
 import { ALIASES } from "./helptext.ts";
 import { eachEvent } from "./logevents.ts";
@@ -680,6 +680,15 @@ export class Commands {
   async #agents(s: Session, all: readonly SubagentInfo[], name: string): Promise<void> {
     const { tui } = this;
     if (name === "") { this.#agentRows(all); return; }
+    // A subagent whose custom agent has such a name was found by it already.
+    const group = AGENT_GROUPS.find(g => g === name);
+    if (group !== undefined) {
+      const some = all.filter(a => groupOf(a) === group);
+      if (some.length > 0 || all.length === 0) this.#agentRows(some);
+      if (all.length > 0) this.#line(["dim", some.length === 0 ? `No ${group} subagents; ` : `${some.length} of ${count(all.length, "subagent")}; `], ["code", "/agents"],
+        ["dim", some.length === 0 ? ` lists all ${all.length}.` : " lists all."]);
+      return;
+    }
     if (!all.some(a => a.name === name)) {
       this.#error(`No subagent ${name} in this session.${all.length === 0 ? "" : ` Subagents: ${all.map(a => a.name).join(", ")}.`}`); return; }
     const last: Fields[] = [];

@@ -48,6 +48,9 @@
       </div>
     </details>
     <details id="pAgents" class="ctl hidden" data-section="agents"><summary>Agents <span id="nAgents" class="status"></span></summary>
+      <!-- Spec 263: from the 4th subagent on; app.js adds the buttons (All, Active, Done, Failed, each with its count). -->
+      <div id="agentFilter" class="filter hidden" role="group" aria-label="Which subagents show"></div>
+      <input id="agentSearch" class="hidden" type="search" placeholder="Name, task or model" aria-label="Find a subagent">
       <div id="agents"></div>
       <div id="startRow" class="row"><select id="startAgent"></select><input id="startTask" placeholder="Task for this custom agent"><button id="startBtn" type="button">Start</button></div>
     </details>
@@ -78,6 +81,8 @@
       <pre id="diffOut" class="diff hidden"></pre>
       <pre id="cmdOut" class="hidden"></pre>
       <div id="questions"></div>
+      <!-- Spec 263: what the main agent waits for. No live region: it changes each second. -->
+      <div id="waits" class="waits hidden"><span class="waits-sign" aria-hidden="true">⧗</span><span id="waitsText"></span><span id="waitsNext"></span><button id="waitsShow" type="button" title="Show only this subagent's events">Show</button></div>
       <div class="row small"><label id="toLabel" class="hidden">To <select id="to"></select></label><span id="ctlMsg" class="status"></span></div>
       <div id="dictation" class="dictation hidden" role="status" aria-live="polite"><span id="dictState" class="dict-state"></span><span id="dictFinal" class="dict-final"></span><span id="dictDraft" class="dict-draft"></span></div>
       <div class="composer">
@@ -189,7 +194,7 @@
         <h3 id="setResetTitle">Reset</h3>
         <div class="setting">
           <button id="resetPrefs" type="button" aria-describedby="resetPrefsNote">Reset to defaults</button>
-          <p class="set-note" id="resetPrefsNote">Theme, font, size, line spacing, text width and the dictation key go back to their defaults, and the menu&rsquo;s sections close.</p>
+          <p class="set-note" id="resetPrefsNote">Theme, font, size, line spacing, text width and the dictation key go back to their defaults, all subagents show, and the menu&rsquo;s sections close.</p>
         </div>
         <div class="setting">
           <button id="resetWidths" type="button" aria-describedby="resetWidthsNote">Reset widths</button>

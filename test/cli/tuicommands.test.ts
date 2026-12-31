@@ -192,13 +192,18 @@ describe("TuiTest", () => {
   const sub = (name: string, customAgent: string, status: string): SubagentInfo =>
     ({ name, task: "t", customAgent, model: "m", modelId: "m", background: true, status, steps: 1, durationMs: 5, open: true, mode: "ask", current: "",
     replyLine: "" });
-  test("tabOffersOneNamePerSubagent", () => {
+  test("tabOffersOneNamePerSubagent", async () => {
     const reviewer = sub("sub-1", "code-reviewer", "running");
     expect(subagentChoices([reviewer]), "not sub-1 too").toEqual(["code-reviewer"]);
     expect(subagentChoices([reviewer, sub("sub-2", "jack", "done"), sub("sub-3", "jack", "running"), sub("sub-4", "default", "running"),
       sub("sub-5", "all", "running")]),
       "two jacks, a plain subagent, a name that means something else").toEqual(["code-reviewer", "sub-2", "sub-3", "sub-4", "sub-5"]);
     expect(subagentChoices([])).toEqual([]);
+    // Spec 263: the groups that have any, after the names; one that is a name too is offered once.
+    const offers = (...all: SubagentInfo[]): Promise<string[]> => argChoices("/agents", [], { session: { subagents: { list: () => all } } as unknown as Session });
+    expect(await offers(sub("sub-1", "jack", "running"), sub("sub-2", "default", "waiting"), sub("sub-3", "default", "max_steps"))).toEqual(["jack", "sub-2", "sub-3", "active", "failed"]);
+    expect(await offers(sub("sub-1", "done", "done"))).toEqual(["done"]);
+    expect(await offers()).toEqual([]);
     expect(subagentFor([reviewer], "code-reviewer", () => {}), "the offered name still finds it").toBe("sub-1");
   });
   test("answerAndTodosOfferTheSameNames", () => {

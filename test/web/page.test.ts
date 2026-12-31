@@ -3,9 +3,13 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { MainWaits, waitsRow, type MainNow } from "../../src/cli/mainwaits.ts";
 import { nameOf } from "../../src/cli/talking.ts";
+import { GROUPED } from "../../src/cli/width.ts";
+import type { Fields } from "../../src/events/json.ts";
 import { letGoLine } from "../../src/agent/oldresults.ts";
 import { LEVELS, levelOf, shows } from "../../src/events/eventlevel.ts";
+import { event } from "../cli/ui.ts";
 
 const asset = (name: string): string => readFileSync(join(import.meta.dir, "../../assets/web", name), "utf8");
 const app = asset("app.js"), css = asset("app.css"), html = asset("index.html"), worklet = asset("dictation-worklet.js");
@@ -26,6 +30,88 @@ const count = (text: string, part: string): number => text.split(part).length - 
 /** Text never becomes markup or an attribute, and colors come from the theme. */
 const onlyText = (): void => hasNot(app, "innerHTML", "insertAdjacentHTML", "outerHTML", "setAttribute", ".style.cssText");
 const COLOR = /#[0-9a-fA-F]{3,8}\b|rgb\(/;
+
+/** Spec 263: what main waits for, in the words of the terminal's row, and the filter of the menu's cards. */
+describe("the row and the filter of subagents", () => {
+  test("the page says what the terminal says", () => {
+    let now = 5_000_000;
+    const s = new MainWaits(), on = (n: number, type: string, b: Fields = {}): unknown => s.onEvent(event(`sub-${n}`, type, b));
+    s.clock = () => now;
+    const start = (n: number, b: Fields = {}): unknown => on(n, "subagent.started", { task: `task ${n}`, customAgent: "default", background: true, ...b });
+    const same = (main: MainNow, says: string): void => {
+      const w = s.waits(main)!, row = waitsRow(w, { now, columns: 1000, unicode: true, grouping: GROUPED });
+      // What the page gets is 5 seconds old.
+      const r = page["jharnessWaitsRow"]!({ how: w.how, agents: w.agents.map(a => ({ ...a, ms: now - a.since - 5000 })) }, 5000);
+      expect("⧗ " + r.text + (r.next === "" ? "" : " · " + r.next)).toBe(row.replace(/ {3}\/(?:follow|answer|agents).*$/, ""));
+      expect(r.text).toStartWith(says);
+      expect(r.show).toBe(w.agents.length === 1 ? w.agents[0]!.name : "");
+    };
+    start(1, { customAgent: "jack" });
+    now += 3_725_000;
+    same("itself", "main waits for jack · 1h 02m · task 1");
+    on(1, "loop.code", { step: 3 });
+    same("itself", "main waits for jack · 1h 02m · step 3 · task 1");
+    same("written", "jack is still working · 1h 02m");
+    start(2);
+    now += 65_000;
+    same("itself", "main waits for 2 subagents: jack (1h 03m) · sub-2 (1m 05s)");
+    on(2, "subagent.waiting", { summary: "q" });
+    for (const [main, says] of [["itself", "main waits for 2 subagents: sub-2 (1m 05s, waits for you) · jack"], ["written", "2 subagents are still working: sub-2 ("]] as const) same(main, says);
+    on(1, "subagent.completed");
+    same("itself", "main waits for sub-2 · 1m 05s · it waits for you");
+    same("written", "sub-2 waits for you · 1m 05s");
+    on(2, "subagent.completed");
+    start(3, { by: "user" });
+    now += 9000;
+    same("itself", "sub-3 is still working · 9s");
+    start(4, { by: "user" });
+    same("itself", "2 subagents are still working: sub-3 (9s) · sub-4 (0s)");
+    for (const none of [null, undefined, { how: "waits", agents: [] }]) expect(page["jharnessWaitsRow"]!(none, 0)).toBeNull();
+  });
+  test("the header says that main waits only when it goes on by itself", () => {
+    const state = page["jharnessMainState"]!, w = (how: string, n: number): object => ({ how, agents: Array(n).fill({}) });
+    expect([state(true, 0, w("waits", 1)), state(true, 2, null), state(false, 0, null), state(false, 0, undefined), state(false, 0, w("waits", 1)), state(false, 0, w("waits", 3)),
+      state(false, 0, w("written", 1)), state(false, 0, w("user", 1))]).toEqual(["working", "working, 2 queued", "idle", "idle", "waiting for 1 subagent",
+      "waiting for 3 subagents", "idle", "idle"]);
+  });
+  const some = (...all: string[]): object[] => all.map((status, i) => ({ name: `sub-${i + 1}`, status, task: `task ${i + 1}`, model: "opus", modelId: "claude-opus" }));
+  const filter = (agents: object[], chosen: unknown, search = ""): any => page["jharnessAgentFilter"]!(agents, chosen, search);
+  const names = (f: any): string => f.agents.map((a: any) => a.name).join(" "), buttons = (f: any): string => f.buttons.filter((b: any) => b.shown).map((b: any) => (b.on ? "*" : "") + b.text).join(" · ");
+  test("the buttons count, and choose", () => {
+    const all = some("running", "done", "error", "max_steps", "stopped", "interrupted", "no_action", "done");
+    expect(buttons(filter(all, null))).toBe("*All 8 · Active 1 · Done 2 · Failed 5");
+    expect([filter(all, "active"), filter(all, "done"), filter(all, "failed"), filter(all, "all"), filter(all, "nonsense"), filter(all, "constructor")].map(names))
+      .toEqual(["sub-1", "sub-2 sub-8", "sub-3 sub-4 sub-5 sub-6 sub-7", ...Array(3).fill("sub-1 sub-2 sub-3 sub-4 sub-5 sub-6 sub-7 sub-8")]);
+    expect(buttons(filter(some("done", "done", "done", "done"), "all"))).toBe("*All 4 · Done 4");
+    const few = filter(some("done", "error", "done"), "failed");
+    expect([few.row, names(few)], "with 3 there are no buttons, and so no choice").toEqual([false, "sub-1 sub-2 sub-3"]);
+  });
+  test("a chosen group that is empty says so", () => {
+    const f = filter(some("done", "done", "error", "done"), "active");
+    expect([buttons(f), names(f), f.none]).toEqual(["All 4 · *Active 0 · Done 3 · Failed 1", "", "No active subagents"]);
+    expect(filter([], "active").none).toBe("");
+  });
+  test("one that waits for an answer always shows", () => {
+    const f = filter(some("done", "waiting", "running", "done"), "failed");
+    expect([names(f), f.none]).toEqual(["sub-2", "No failed subagents"]);
+    const all = some(...Array(9).fill("done"), "waiting");
+    expect(names(filter(all, "done", "task 3"))).toBe("sub-3 sub-10");
+  });
+  test("the search looks in name, task and model from 10 on", () => {
+    const all = some(...Array(10).fill("done")) as Record<string, string>[];
+    Object.assign(all[3]!, { customAgent: "Tester", model: "local", modelId: "qwen3" });
+    expect(["  TESTER ", "QWEN", "local", "task 7", "sub-2"].map(s => names(filter(all, "all", s)))).toEqual(["sub-4", "sub-4", "sub-4", "sub-7", "sub-2"]);
+    expect(filter(all, "all", "nowhere").none).toBe("No subagent found");
+    expect([filter(all.slice(1), "all", "nowhere").find, filter(all.slice(1), "all", "nowhere").agents.length], "with 9 there is no field").toEqual([false, 9]);
+  });
+  test("the choice is kept, and Reset clears it", () => {
+    has(app, 'agentChoice = stored("jharness.agents")', 'store("jharness.agents", id)', 'onReset.push(() => { agentChoice = null; agentSearch.value = ""; drawAgents(); });');
+    has(html, 'id="agentFilter" class="filter hidden" role="group"', 'id="agentSearch" class="hidden" type="search"', 'id="waits" class="waits hidden"');
+    expect(html.indexOf('id="questions"'), "under the questions").toBeLessThan(html.indexOf('id="waits"'));
+    expect(html.indexOf('id="waits"'), "above the message box").toBeLessThan(html.indexOf('id="message"'));
+    expect(between(css, "/* Spec 263: what", "/* Spec 145: dictation.") + between(css, "/* Spec 263: the filter", "/* Spec 133:")).not.toMatch(COLOR);
+  });
+});
 
 describe("ViewerAgentCardsTest", () => {
   const card = (a: object): any => page["jharnessAgentCard"]!(a), meta = (a: object): string => card(a).meta.join("|");
@@ -84,7 +170,7 @@ describe("ViewerAgentCardsTest", () => {
   });
   test("cardsAreSafeAndThemed", () => {
     onlyText();
-    has(app, "jharnessAgentOrder(st.agents).map(agentCard)", "setInterval(tick, 1000)", 'expanded.has(c.name) ? "less" : "more"');
+    has(app, "jharnessAgentOrder(f.agents).map(agentCard)", "setInterval(tick, 1000)", 'expanded.has(c.name) ? "less" : "more"');
     has(css, ".card-task.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;");
     const cards = after(css, "/* Spec 131");
     expect(cards).not.toMatch(COLOR);
@@ -485,7 +571,7 @@ describe("ViewerSettingsTest", () => {
   });
   test("resetKeysArePure", () => {
     const keys = page["jharnessResetKeys"]!, { remove, values } = keys("prefs"), { font, size, spacing, width } = page["jharnessTextStyle"]!();
-    expect(remove).toEqual(["theme", "font", "size", "spacing", "width", "dictationKey", "sections"].map(k => "jharness." + k));
+    expect(remove).toEqual(["theme", "font", "size", "spacing", "width", "dictationKey", "sections", "agents"].map(k => "jharness." + k));
     expect(keys("widths").remove).toEqual(["jharness.menuWidth", "jharness.pluginsWidth"]);
     for (const none of [keys("everything"), keys()]) expect(none.remove).toEqual([]);
     expect(values).toMatchObject({ theme: "", font: "system", size: "medium", spacing: "normal" });

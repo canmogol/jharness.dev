@@ -28,6 +28,7 @@ import { HELP } from "./helptext.ts";
 import { History } from "./history.ts";
 import { ctrl } from "./keys.ts";
 import { LineReader } from "./linereader.ts";
+import type { MainNow } from "./mainwaits.ts";
 import { TerminalPrompter } from "./prompter.ts";
 import { Screen } from "./screen.ts";
 import type { Dictation, Extras, Viewer } from "./seams.ts";
@@ -295,11 +296,7 @@ export class Tui {
       if (this.talking === null) this.#wakeForQuestion();
     };
     prompter.onEnded = (op, outcome) => s.publish("question.wait_ended", { api: op.api, outcome });
-    prompter.onAsking = asking => {
-      screen.waiting?.asking(asking);
-      screen.plugins?.asking(asking);
-      screen.redraw();
-    };
+    prompter.onAsking = asking => screen.asking(asking);
     try {
       await screen.start(s);
       s.branch.watch(BRANCH_CHECK_MS);
@@ -372,6 +369,7 @@ export class Tui {
     if (statusLine === null) return;
     statusLine.state.agent = name;
     statusLine.state.agentLabel = label;
+    this.screen.redraw();
     void statusLine.refreshNow();
   }
   /** From /follow all, or nothing, to one subagent: the others' lines that aren't over print first. */
@@ -437,6 +435,7 @@ export class Tui {
       else if (this.talking === null && s.subagents?.deliveryPending && await this.#autoTurn(s)) continue;
       void this.screen.statusLine?.refreshNow();
       if (this.#answerNow && await this.#takeQuestion(s, null)) continue;
+      this.screen.tellWaits();
       const r = await this.#readPrompt(), delivering = this.#delivering;
       this.#delivering = false;
       if ("end" in r) return;
@@ -540,6 +539,7 @@ export class Tui {
   /** Runs work beside the prompt, as the main agent's turn. */
   #start(body: () => Promise<void>): void {
     this.busy = this.prompter.hold = true;
+    this.screen.redraw();
     this.#out.above(true);
     this.#worker = this.#own(() => Speaker.as("main-turn", async () => {
       try { await body(); }
@@ -582,6 +582,8 @@ export class Tui {
     // One that was queued after the last turn's end applies now.
     if (m !== null && s !== null && !this.#stopping) void this.#applyModel(s, m).then(said => this.say(said));
     void this.screen.statusLine?.refreshNow();
+    // A status line script takes a while; the row that says what main waits for doesn't wait for it.
+    this.screen.redraw();
     this.prompter.hold = false;
     // Every speaker's: a line left behind would land on the input line later.
     this.#out.endLines();
@@ -603,6 +605,11 @@ export class Tui {
       this.error(`▸ the main agent went on by itself ${count(max, "time")} in a row (agent.autoTurns); the next replies wait for your message`);
     this.#autoCapped = true;
     return false;
+  }
+  /** Spec 263: whether the main agent goes on by itself once a subagent of its own is done. */
+  get mainNow(): MainNow {
+    const max = this.session?.settings.agent.autoTurns ?? 0;
+    return this.busy ? "works" : this.talking !== null ? "switch" : this.#autoRun < max ? "itself" : "written";
   }
   #maybeAutoTurn(s: Session): void { if (!this.busy && !this.#stopping && this.#wantsAutoTurn(s)) this.#start(() => this.#work(s, null)); }
   /** The main agent takes a turn with the finished subagents' replies; false when none ran. */
