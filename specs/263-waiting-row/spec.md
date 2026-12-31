@@ -56,7 +56,7 @@ With subagents in the background the main agent's turn ends, and the status line
 
 **The status line.** `waiting for 2 subagents` stands for those that main waits for while it is idle; others stay `1 running`, and questions `1 held`. `statusline.js` gets a new `agents.waitedFor`; `running`, `held` and `names` keep their meaning.
 
-**The browser**, with the control link: the row above the message box, cut by the page to its width, and `Show` in place of `/follow`. The header says `waiting for 1 subagent` where it said `idle`, and doesn't say it twice. A message written there reaches main also while the terminal talks to another agent, so the page says `write to main to go on` then.
+**The browser**, with the control link: the row above the message box, cut by the page to its width, and `Show` in place of `/follow`. The header says `waiting for 1 subagent` where it said `idle`, and doesn't say it twice. A message written there reaches main also while the terminal talks to another agent, so the page says `write to main to go on` then. When the event stream or a poll of the state fails, the row and the header's words go and the cards' clocks stand still, until a poll succeeds.
 
 **The filter in the browser's menu.** Above the cards: `All 12 · Active 2 · Done 8 · Failed 2`.
 
@@ -69,6 +69,7 @@ With subagents in the background the main agent's turn ends, and the status line
 - The row shows from 4 subagents on, and a button when it has any; the chosen one stays with 0, and the list says `No active subagents`.
 - One that waits for an answer shows whatever is chosen or searched for.
 - The browser remembers the choice, and `Reset to defaults` clears it.
+- A click or a search never sets a running card's clock back.
 - From 10 subagents on a search field looks in name, task and model. It isn't remembered.
 
 **In the terminal:** `/agents active`, `done` and `failed`, with the same groups and Tab. A subagent whose custom agent has such a name goes first.
@@ -84,7 +85,7 @@ With subagents in the background the main agent's turn ends, and the status line
 | AC-05 | Esc, the limit of `autoTurns`, `autoTurns: 0`, `/switch` and `/a-NAME` each change the row at once; a message to main brings it back |
 | AC-06 | The status line counts as described; `running`, `held` and `names` of `statusline.js` are what they were, and `waitedFor` is new |
 | AC-07 | A dumb terminal prints one line for each time that main begins to wait; `-p` prints what it printed before |
-| AC-08 | The browser's row and header say the same as the terminal's, and count on between two polls |
+| AC-08 | The browser's row and header say the same as the terminal's, count on between two polls, and say nothing once the session can't be reached |
 | AC-09 | The menu's filter works as described, also when the counts change under it, and Reset clears it |
 | AC-10 | `/agents active\|done\|failed` list their groups, say when one is empty, and give way to a subagent of that name; Tab and `/help` know them |
 

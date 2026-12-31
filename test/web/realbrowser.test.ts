@@ -9,7 +9,7 @@ const has = Bun.which("node") !== null && Bun.which("npm") !== null && Bun.which
   'const { createRequire } = require("node:module"), { execSync } = require("node:child_process"); const root = execSync("npm root -g").toString().trim(); require("node:fs").accessSync(createRequire(root + "/x.js")("playwright").chromium.executablePath());'],
 { env, stderr: "ignore" }).exitCode === 0;
 test.skipIf(!has)("a browser shows a session, steers one, keeps its layout, and breaks no rule of the page's policy", async () => {
-  const p = Bun.spawn(["node", "scripts/viewer-check.mjs", "bin/here/jharness", "--browsers", "chromium", "--only", "viewer,target,stop", "--out", temp()],
+  const p = Bun.spawn(["node", "scripts/viewer-check.mjs", "bin/here/jharness", "--browsers", "chromium", "--only", "viewer,target,waits,ended,stop", "--out", temp()],
     { cwd: ROOT, env, stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   cleanUp();

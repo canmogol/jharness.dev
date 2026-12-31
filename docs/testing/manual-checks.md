@@ -70,7 +70,9 @@ Then (spec 263, `waits`) it starts a live session whose main agent ran eight sub
 | Check | Fails on |
 | --- | --- |
 | What main waits for | A row other than `⧗ main waits for 2 subagents: sub-9 (…, waits for you) · sub-10 (…)` between the question and the message box; its seconds not going on; a header without `waiting for 2 subagents`, or that says it twice; at 390 px more than one line, or a row wider than the window; in the last browser, after Stop on `sub-10`, a row without `it waits for you`, or **Show** not setting the Agent filter |
-| The filter of the cards | Buttons other than `All 10`, `Active 2`, `Done 7`, `Failed 1`; Failed not showing `sub-8` and the asking `sub-9`; the choice lost after a reload; a search for `PART 3` in Done not showing `sub-3`; no `No subagent found`; Reset to defaults not showing all again; a console error or CSP violation. It saves the page in Dracula, Solarized Light and at a phone's width (`waits-BROWSER-….png`) (Playwright browsers only) |
+| The filter of the cards | Buttons other than `All 10`, `Active 2`, `Done 7`, `Failed 1`; a click that sets the running card's clock back; Failed not showing `sub-8` and the asking `sub-9`; the choice lost after a reload; a search for `PART 3` in Done not showing `sub-3`; no `No subagent found`; Reset to defaults not showing all again; a console error or CSP violation. It saves the page in Dracula, Solarized Light and at a phone's width (`waits-BROWSER-….png`) (Playwright browsers only) |
+
+Then (spec 263, `ended`) it starts a session for each browser whose main agent waits for a subagent. While the page's state polls fail, and after the session has ended with the page open, it fails on a row or a word in the header that still says what main does, on a card's clock that goes on, and on a good poll that doesn't bring them back.
 
 Then (spec 196, `target`) it starts a live session whose main agent starts the custom agent `adversarial-reviewer` (from the home's `.jharness/agents/`) as `sub-1` and a default subagent as `sub-2`, and checks the control link's message box:
 

@@ -170,7 +170,7 @@ describe("ViewerAgentCardsTest", () => {
   });
   test("cardsAreSafeAndThemed", () => {
     onlyText();
-    has(app, "jharnessAgentOrder(f.agents).map(agentCard)", "setInterval(tick, 1000)", 'expanded.has(c.name) ? "less" : "more"');
+    has(app, "jharnessAgentOrder(f.agents).map(agentCard)", "setInterval(tick, 1000)", "clocks.took(st.agents);", 'expanded.has(c.name) ? "less" : "more"');
     has(css, ".card-task.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;");
     const cards = after(css, "/* Spec 131");
     expect(cards).not.toMatch(COLOR);
@@ -508,6 +508,38 @@ describe("ViewerPluginsTest", () => {
     expect(did()).toEqual(["poll", "poll"]);
     expect(timers.map(t => t.ms)).toEqual([1000, 1000]);
     has(app, 'addEventListener("beforeunload", polls.leaving)', 'addEventListener("pagehide", polls.gone)', "if (e.persisted) polls.restored();");
+  });
+});
+
+/** Spec 263: what the page still says once the session is gone. */
+describe("a poll that fails, and the clocks", () => {
+  test("a poll that fails is told, one that the page ended isn't", async () => {
+    const did: unknown[] = [], signal = { aborted: false }, state = (answer: Promise<unknown>): Promise<void> =>
+      page["jharnessState"]!(answer, signal, (s: unknown) => did.push(s), () => did.push("lost"));
+    const says = async (answer: Promise<unknown>, ...want: unknown[]): Promise<void> => { await state(answer); expect(did.splice(0)).toEqual(want); };
+    await says(Promise.resolve({ ok: true, json: async () => ({ busy: false }) }), { busy: false });
+    await says(Promise.reject(new Error("refused")), "lost");
+    await says(Promise.resolve({ ok: false, json: async () => ({}) }), "lost");
+    await says(Promise.resolve({ ok: true, json: () => Promise.reject(new Error("cut off")) }), "lost");
+    signal.aborted = true;
+    await says(Promise.reject(new Error("aborted")));
+    await says(Promise.resolve({ ok: true, json: () => Promise.reject(new Error("aborted")) }));
+  });
+  test("the clocks go on from the host's last word, and stand still once it is lost", () => {
+    let now = 1000;
+    const c = page["jharnessClocks"]!(() => now), at = (...names: string[]): number[] => names.map(n => c.ms(n, n !== "sub-2"));
+    c.took([{ name: "sub-1", durationMs: 58_000 }, { name: "sub-2", durationMs: 5000 }]);
+    now += 1500;
+    expect(at("sub-1", "sub-2", "sub-9"), "one that ended has its time").toEqual([59_500, 5000, 0]);
+    c.lost();
+    now += 60_000;
+    c.lost();
+    expect(at("sub-1", "sub-2")).toEqual([59_500, 5000]);
+    c.took([{ name: "sub-1", durationMs: 120_000 }]);
+    now += 1000;
+    expect(at("sub-1", "sub-2")).toEqual([121_000, 0]);
+    // The event stream says it before the next poll does.
+    has(app, "if (streamLost) streamLost(); };", "streamLost = () => { lost(); refresh(); };");
   });
 });
 

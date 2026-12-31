@@ -236,7 +236,7 @@ describe("the row on the screen", () => {
       expect(w.status).not.toContain("subagent");
       expect(w.u.vt.text, "no row is left above").not.toContain("⧗");
     });
-  });
+  }, 30_000);
   test("while main's own turn waits for one", async () => {
     const w = new Waiting();
     await w.run(async () => {
@@ -255,7 +255,7 @@ describe("the row on the screen", () => {
       w.model.reply("main", "Done.");
       await until("the reply", w.u.shows("Done."));
     });
-  });
+  }, 30_000);
   test("Esc, a message, /switch and back change it", async () => {
     const w = new Waiting();
     await w.run(async () => {
@@ -285,6 +285,37 @@ describe("the row on the screen", () => {
       await until("the reply", w.u.shows("Now both."));
     });
   });
+  test("the words change at once, not with the next second", async () => {
+    const w = new Waiting();
+    await w.run(async () => {
+      // No second ever ends here: only the change itself can draw the row anew.
+      w.u.tui.screen.subagents.clock = () => 1_000_000;
+      await w.spawns("one", "two");
+      await w.asks("sub-2");
+      w.model.reply("sub-1", "One.");
+      await w.asks("main");
+      w.model.reply("main", "One is done.");
+      await w.idle();
+      expect(w.rows).toEqual(["⧗ main waits for sub-2 · 0s · two   /follow sub-2"]);
+      w.type("/follow sub-2\r");
+      await until("the watch", () => w.u.tui.following === "sub-2");
+      expect(w.rows, "it needn't say how to follow").toEqual(["⧗ main waits for sub-2 · 0s · two"]);
+      w.type("\x1b");
+      await until("its end", () => w.u.tui.following === null);
+      expect(w.rows).toEqual(["⧗ main waits for sub-2 · 0s · two   /follow sub-2"]);
+      await w.idle();
+      w.type("/switch sub-1\r");
+      await until("the switch", () => w.u.tui.talking === "sub-1" && w.u.tui.reader.reading);
+      expect(w.rows, "main goes on after /switch main").toEqual(["⧗ sub-2 is still working · 0s · /switch main to go on"]);
+      w.type("/switch main\r");
+      await until("the way back", () => w.u.tui.talking === null && w.u.tui.reader.reading);
+      expect(w.rows).toEqual(["⧗ main waits for sub-2 · 0s · two   /follow sub-2"]);
+      const asks = Promise.withResolvers<readonly string[]>();
+      w.u.session.bus.subscribe(e => { if (e.type === "subagent.waiting") queueMicrotask(() => asks.resolve(w.rows)); });
+      w.model.reply("sub-2", js("api.writeFile('a.txt', 'one')"));
+      expect((await asks.promise).at(-1), "one that asks").toBe("⧗ main waits for sub-2 · 0s · it waits for you   /answer sub-2");
+    });
+  }, 30_000);
   test("with autoTurns 0 main never goes on by itself", async () => {
     const w = new Waiting();
     await w.run(async () => {

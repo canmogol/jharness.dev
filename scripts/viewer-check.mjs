@@ -69,6 +69,9 @@
 // background, one of which asks something. On the control link: the row above the message box, its seconds, the header, both in
 // a 390 px window too; the menu's filter, its counts, the search, that a reload keeps the choice and Reset to defaults clears it.
 // The last browser stops one of the two: the row names the other, and its Show button filters the timeline.
+// Spec 263 (ended): a session per browser whose main agent waits for a subagent. While the state polls fail, and once the session
+// has ended with the page open, the row and the header's words are gone and the card's clock stands still; a good poll brings
+// them back.
 // Spec 226 (stop): on a live session's control link, a message sent while a reply streams is queued; Stop ends that reply, and
 // the queued message's reply comes next.
 // "safari" drives the real Safari through safaridriver (macOS, "Allow Remote Automation" on); WebDriver has no
@@ -139,6 +142,12 @@ const WAITS_REPLIES = [
   "```js\nwhile (!JSON.parse(api.stat('never.txt')).exists) { for (let i = 0, n = 0; i < 1e8; i++) n ^= i; }\n```",
   "Started them.",
 ];
+const ENDED_REPLIES = [
+  "```js\napi.spawnAgent({task: 'Watch the build', background: true});\n"
+    + "while (!(JSON.parse(api.agents())[0].steps > 0)) { for (let i = 0, n = 0; i < 1e7; i++) n ^= i; }\n'started'\n```",
+  WAITS_REPLIES.at(-2),
+  "Started it.",
+];
 // Spec 133: long replies streamed a line at a time, three per browser (A and B check following, C the jump button's looks).
 const FOLLOW_PACE_MS = 25;
 function streamedReply(tag, lines) {
@@ -164,7 +173,7 @@ const TERMINAL_EVENTS = ["session.started", "turn.started", "model.completed", "
 
 function usage(msg) {
   if (msg) console.error("viewer-check: " + msg);
-  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS] [--only viewer,todos,text,settings,menu,agents,waits,target,plugins,plugins-empty,follow,stop,dictation,events] [--safaridriver-url http://127.0.0.1:PORT]");
+  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS] [--only viewer,todos,text,settings,menu,agents,waits,target,plugins,plugins-empty,follow,ended,stop,dictation,events] [--safaridriver-url http://127.0.0.1:PORT]");
   console.error("  --safaridriver-url URL  use the safaridriver already listening at URL for safari, instead of starting one");
   process.exit(2);
 }
@@ -1431,6 +1440,11 @@ async function checkWaits(pw, name, url, out, timeout, last) {
     want("the title", f.title, "10, 2 running, 1 waiting");
     want("the search field", f.search, true);
     want("all cards", f.cards, "sub-10 sub-9 sub-8 sub-7 sub-6 sub-5 sub-4 sub-3 sub-2 sub-1");
+    // A click draws the cards anew, long after their last change; no clock goes back.
+    const seconds = () => page.evaluate(() => parseInt(document.querySelector("#agents .agent-card[data-agent=sub-10] .card-time").textContent, 10));
+    const before = await seconds();
+    await pick("Active");
+    if (!(await seconds() >= before)) fails.push("a click set sub-10's clock back from " + before + "s to " + await seconds() + "s");
     await pick("Failed");
     f = await facts();
     want("Failed shows, with the one that asks", f.cards, "sub-9 sub-8");
@@ -1488,6 +1502,49 @@ async function checkWaits(pw, name, url, out, timeout, last) {
     await page.screenshot({ path: phone, caret: "initial" });
     shots.push(phone);
     return { version: browser.version(), fails: judged, shots };
+  } finally {
+    await browser.close();
+  }
+}
+
+// Spec 263: what the page says when nobody tells it any more what main does.
+async function checkEnded(pw, name, live, timeout) {
+  const fails = [];
+  const browser = await pw[name].launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    page.on("pageerror", e => fails.push("page error: " + e.message));
+    await page.goto((await live.urls).control);
+    const facts = () => page.evaluate(() => ({
+      row: document.getElementById("waits").classList.contains("hidden") ? "" : document.getElementById("waitsText").textContent,
+      busy: document.getElementById("busy").textContent, status: document.getElementById("status").textContent,
+      time: (document.querySelector("#agents .card-time") || {}).textContent,
+    }));
+    const until = async (what, ok) => {
+      const end = Date.now() + timeout * 1000;
+      let f = await facts();
+      while (!ok(f) && Date.now() < end) { await page.waitForTimeout(100); f = await facts(); }
+      if (!ok(f)) fails.push(what + ": " + JSON.stringify(f));
+      return f;
+    };
+    const says = f => /^main waits for sub-1 · /.test(f.row) && f.busy === "waiting for 1 subagent", silent = f => f.row === "" && f.busy === "";
+    const still = async when => {
+      const { time } = await facts();
+      await page.waitForTimeout(2300);
+      const f = await facts();
+      if (!silent(f)) fails.push(when + " the page speaks again: " + JSON.stringify(f));
+      if (!/^\d+s$/.test(time) || f.time !== time) fails.push(when + " the card's clock goes on from " + time + " to " + f.time);
+    };
+    await until("no row at first", says);
+    await page.route("**/control/state", r => r.abort());
+    await until("with failing polls the page still says what main does", silent);
+    await still("with failing polls");
+    await page.unroute("**/control/state");
+    await until("a good poll doesn't bring the row back", says);
+    live.stop();
+    const f = await until("after the end the page still says what main does", f => silent(f) && /^disconnected/.test(f.status));
+    if (silent(f)) await still("after the end");
+    return { version: browser.version(), fails };
   } finally {
     await browser.close();
   }
@@ -2655,6 +2712,21 @@ async function main() {
       } finally {
         live.stop();
       }
+    }
+    // Spec 263: the session ends while the page is open; a session per browser, as each ends its own.
+    for (const name of want("ended") ? cardBrowsers : []) {
+      const live = startLive(args.bin, tmp, args.timeout, "ended-" + name, ENDED_REPLIES.map(reply => ({ reply })), "go", "Started it.");
+      let r;
+      try {
+        r = await checkEnded(pw, name, live, args.timeout);
+      } catch (e) {
+        r = { fails: [String(e.message).split("\n")[0]] };
+      } finally {
+        live.stop();
+      }
+      const ok = r.fails.length === 0;
+      failed = failed || !ok;
+      console.log("ended " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + (ok ? "" : "\n  " + r.fails.join("\n  ")));
     }
     // Spec 226: Stop with a message queued; a session per browser, as each uses up its replies.
     for (const name of want("stop") ? cardBrowsers : []) {

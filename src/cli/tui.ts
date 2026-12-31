@@ -117,7 +117,13 @@ export class Tui {
   /** Shift+Tab switches the mode now, and prints its own line. */
   quietMode = false;
   /** The subagent that /follow shows, ALL for every agent, or null. */
-  following: string | null = null;
+  get following(): string | null { return this.#following; }
+  set following(who: string | null) {
+    this.#following = who;
+    // The row that says what main waits for names /follow only while it isn't on.
+    this.screen.redraw();
+  }
+  #following: string | null = null;
   /** The subagent that the prompt talks to, and the name it goes by if it has one (specs 032 and 152). */
   talking: string | null = null;
   talkingName: string | null = null;

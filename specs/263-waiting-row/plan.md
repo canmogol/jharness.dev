@@ -20,7 +20,7 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-31
 | Piece | Where |
 | --- | --- |
 | Which subagents work, since when, at which step; what main waits for; the row's text | New, `src/cli/mainwaits.ts` |
-| Whether main goes on by itself | `src/cli/tui.ts`: `goesOn`, from `busy`, `talking` and the count of automatic turns |
+| Whether main goes on by itself | `src/cli/tui.ts`: `mainNow`, from `busy`, `talking` and the count of automatic turns |
 | Drawing it: second by second, order, small windows, questions | `src/cli/screen.ts` |
 | The status line's words, `waitedFor` | `src/cli/statusstate.ts` |
 | The page's state: `waits` with the subagents' names, times, steps, tasks | `src/cli/browsercontrol.ts` |
@@ -47,5 +47,6 @@ The page writes its own row, as it is cut by the page's width and counts on betw
 ## Measured and tried
 
 - 31 faults planted by hand. 27 were noticed at once; three more after a test was added (the row gone before what follows prints, and as soon as main works; the status line during a foreground subagent). The last was a redraw that changed nothing and went.
+- After the review 9 more in the parts it named, each noticed by a unit test, and 3 in the page, each noticed by `viewer-check.mjs` in Chromium. A test whose clock stands still found that `/follow` changed the row only with the next second; it changes at once now.
 - By hand in tmux at 80x24, 120x40, 50x16 and 80x9, with one and three subagents, one in the foreground, one that asks, one of the user's, in `/follow`, and without Unicode. The seconds agree with the wall clock over 12 seconds.
 - `scripts/viewer-check.mjs`, all checks, in Chromium 159, Firefox 159 and WebKit 27.2 on Linux.
