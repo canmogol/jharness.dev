@@ -42,6 +42,7 @@ KEY = "sk-ant-test-0123456789abcdefXYZ"
 # limit stops after the request that crosses it. FAKE_UNPRICED: a profile without a price. FAKE_SOLVE: writes ok.txt.
 # FAKE_SLEEP: seconds to sleep first. FAKE_ECHO_KEY: puts the key's value in the session log. FAKE_LOG: appends the
 # arguments and the home's files there. FAKE_OUT_OF_TIME: ends as at --max-time, with that many requests broken off.
+# FAKE_NOT_OPENED: the same before its session was open. FAKE_NO_ANSWER: ends with an error, without an answered request.
 # FAKE_LEAVES: Python that runs in the workspace, for what an agent may leave there; {"model": code} with a model's name in it.
 FAKE = r'''#!/usr/bin/env python3
 import json, os, sys, time
@@ -88,9 +89,11 @@ if cap is not None or os.environ.get("FAKE_COST"):
     usage["costUsd"] = round(cost, 6)
 if int(os.environ.get("FAKE_OUT_OF_TIME", "0")):
     usage["unfinishedRequests"] = int(os.environ["FAKE_OUT_OF_TIME"])
-if os.environ.get("FAKE_NOT_OPENED"):
+if os.environ.get("FAKE_NO_ANSWER"):
+    stop = "error"
+if os.environ.get("FAKE_NOT_OPENED") or os.environ.get("FAKE_NO_ANSWER"):
     usage = {"requests": 0, "inputTokens": 0, "outputTokens": 0, "unpricedRequests": 0}
-print(json.dumps({"type": "result", "session": "s-1", "stopReason": stop, "reply": "done", "steps": 1,
+print(json.dumps({"type": "result", "session": None if os.environ.get("FAKE_NOT_OPENED") else "s-1", "stopReason": stop, "reply": "done", "steps": 1,
                   "exitCode": 0 if stop == "done" else 1, "usage": usage, "filesChanged": [], "subagents": []}))
 sys.exit(0 if stop == "done" else 1)
 '''
@@ -402,7 +405,8 @@ class Ledger(Fixture):
     def test_a_task_out_of_time_counts_at_its_cost(self):
         """Spec 223: jharness ends by itself at --max-time and says what it spent; only what it broke off isn't known."""
         self.task("a", timeout=20)
-        for unfinished, more, counted in (("0", {}, 0.1), ("2", {}, 0.35), ("0", {"FAKE_NOT_OPENED": "1"}, 0.0)):
+        # Two requests can be under way at once here, so the reserve of $0.25 is for two; the task's limit is $2.75.
+        for unfinished, more, counted in (("0", {}, 0.1), ("2", {}, 0.35), ("5", {}, 0.85), ("99", {}, 3.0), ("0", {"FAKE_NOT_OPENED": "1"}, 0.0)):
             ledger, out, log = (os.path.join(self.tmp, n + str(counted)) for n in ("spend", "r", "log"))
             code, text = self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--max-cost", "3", "--reserve", "0.25", "--out", out,
                                        "--spend", ledger, env=dict(more, FAKE_OUT_OF_TIME=unfinished, FAKE_COST="0.1", FAKE_SOLVE="1", FAKE_LOG=log))
@@ -415,6 +419,15 @@ class Ledger(Fixture):
             self.assertEqual((False, "stopped at its time limit of 20 s"), (t["passed"], t["reason"]))
             self.assertFalse(t["costUnknown"])
             self.assertEqual("fail", live.outcome(live.sanitize_doc(self.results(out)), "a"))
+
+    def test_a_task_without_an_answered_request_isnt_free(self):
+        """Its requests may have reached the model all the same: only a session that never opened sent none."""
+        self.task("a")
+        for more in ({"FAKE_NO_ANSWER": "1"}, {"FAKE_NO_ANSWER": "1", "FAKE_OUT_OF_TIME": "0"}):
+            ledger = os.path.join(self.tmp, "spend%d" % len(more))
+            self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--max-cost", "3", "--reserve", "0.25", "--spend", ledger, env=more)
+            end = evalpy.ledger_read(ledger)[1]
+            self.assertEqual((False, 3.0), (end["known"], end["countedUsd"]))
 
     def test_jharness_ends_by_itself_before_it_is_killed(self):
         self.task("a")
@@ -571,7 +584,7 @@ class Phases(Fixture):
         self.assertEqual(0, p.returncode, p.stdout + p.stderr)
         names = {n for n in packs["m"] if "/ws/" in n and "/.git" not in n}
         self.assertEqual({"m/a/ws/README.md", "m/a/ws/ok.txt", "m/a/ws/zero"}, names)
-        for says in ("## Live eval: m", '`"a/ws/pipe"` (a named pipe)', '`"a/ws/sock"` (a socket)', '`"a/ws/big"` (larger than 64 MB)'):
+        for says in ("## Live eval: m", '`"a/ws/pipe"` (a named pipe)', '`"a/ws/sock"` (a socket)', '`"a/ws/big"` (larger than 16 MB)'):
             self.assertIn(says, summary)
         self.assertIn("::warning title=live eval (m)::3 thing(s)", p.stdout)
         self.assertNotIn("Live eval: n", summary)
@@ -614,11 +627,60 @@ class Phases(Fixture):
         self.assertIn("1 thing(s)", p.stdout)
         self.assertFalse([l for l in (p.stdout + summary).splitlines() if l.startswith(("::error::", "`#", "#  "))])
 
+    def test_a_run_has_limits_that_its_agent_cant_outlast(self):
+        """Files with holes and second names of one file cost an agent nothing, and empty files hardly anything."""
+        for name, small in (("MAX_BYTES", 40_000), ("MAX_ENTRIES", 300)):
+            self.addCleanup(setattr, live, name, getattr(live, name))
+        work = os.path.join(self.tmp, "work")
+        for task in ("a", "b"):
+            os.makedirs(os.path.join(work, "m", task, "ws", "d"))
+            os.makedirs(os.path.join(work, "m", task, "sessions"))
+            for name, size in (("session.json", 100), ("sessions/s.jsonl", 5000), ("ws/ok", 10)):
+                with open(os.path.join(work, "m", task, name), "w") as f:
+                    f.write("x" * size)
+        with open(os.path.join(work, "m", "run.json"), "w") as f:
+            f.write("{}")
+        ws, to = os.path.join(work, "m", "a", "ws"), os.path.join(self.tmp, "p.tar.gz")
+        own = {"m/run.json", "m/a/session.json", "m/b/session.json", "m/a/sessions/s.jsonl", "m/b/sessions/s.jsonl"}
+        def packed():
+            found, left = live.pack(work, "m", set(), to)
+            self.assertEqual([], found)
+            with tarfile.open(to) as tar:
+                return {t.name: t.size for t in tar.getmembers()}, left
+        live.MAX_BYTES = 40_000
+        with open(os.path.join(ws, "d", "h0"), "wb") as f:
+            f.truncate(9000)
+        for i in range(1, 100):
+            os.link(os.path.join(ws, "d", "h0"), os.path.join(ws, "d", "h%d" % i))
+        names, left = packed()
+        self.assertLessEqual(own, set(names))
+        self.assertLessEqual(sum(names.values()), 40_000)
+        self.assertEqual(3, sum(1 for n in names if "/d/h" in n))
+        self.assertEqual(97, len(left))
+        self.assertIn("that are searched of one run", left[0][1])
+        shutil.rmtree(os.path.join(ws, "d"))
+        os.mkdir(os.path.join(ws, "d"))
+        live.MAX_BYTES, live.MAX_ENTRIES = 1 << 20, 300
+        for i in range(1000):
+            open(os.path.join(ws, "d", str(i)), "w").close()
+        names, left = packed()
+        self.assertLessEqual(own, set(names))
+        self.assertLessEqual(len(names), 300)
+        self.assertIn(("a/ws/d", "more in it than the 300 files and folders that are searched of one run"), left)
+
+    def test_the_search_needs_little_memory(self):
+        import tracemalloc
+        data = b"a " * (4 << 20)
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        self.assertFalse(live.holds(data, live.needles(KEY)))
+        self.assertLess(tracemalloc.get_traced_memory()[1], 4 * len(data))
+
     def test_a_very_deep_folder_costs_nothing(self):
         deep = "for i in range(1010):\n    os.mkdir('d')\n    os.chdir('d')\nopen('f', 'w').close()\n"
-        p, _, packs, _ = self.left(deep, check=False)
-        self.assertEqual(0, p.returncode, p.stdout + p.stderr)
-        self.assertIn("m/a/ws" + "/d" * 1010 + "/f", packs["m"])
+        p, summary, _, passed = self.left(deep)
+        self.assertEqual((0, {"m": 1, "n": 1}), (p.returncode, passed), p.stdout + p.stderr)
+        self.assertIn("a folder in more than 100 others", summary)
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "live", "work")))
 
     def test_a_pack_that_cant_be_written_costs_its_own_model(self):
@@ -1082,6 +1144,8 @@ class LiveEval(unittest.TestCase):
         code, out = self.record("compare", hist, res, "--models", "m")
         self.assertEqual(0, code, out)
         damages = {"torn": '{"mode": "live"', "empty": "", "list": "[]", "no-tasks": json.dumps(dict(doc("m", "2026-12-02T00:00:00Z", {}), tasks=None)),
+                   "no-model": json.dumps(doc(None, "2026-12-02T00:00:00Z", {"a": "pass"})), "no-date": json.dumps(doc("m", None, {"a": "pass"})),
+                   "none-ran": json.dumps(doc("m", "2026-12-02T00:00:00Z", {})),
                    "steps": json.dumps(doc("m", "2026-12-02T00:00:00Z", {"a": "pass"})).replace('"passed": true', '"passed": 1')}
         for name, text in damages.items():
             path = os.path.join(hist, "2026-12", name + ".json")

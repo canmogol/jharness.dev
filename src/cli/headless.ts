@@ -12,6 +12,7 @@ import { exact } from "../events/bus.ts";
 import { isObject, write, type Fields } from "../events/json.ts";
 import * as P from "../events/paths.ts";
 import type { OnDelta } from "../llm/modelprovider.ts";
+import { TUNNEL_FAILED } from "../net/httpclient.ts";
 import { asBool, asText, at, items } from "../net/jsonfields.ts";
 import { updateLines } from "../process/tooldefinitions.ts";
 import { Lines, type Output } from "./output.ts";
@@ -23,6 +24,13 @@ export const OUTPUTS = ["text", "json", "stream-json"] as const;
 export type Format = typeof OUTPUTS[number];
 /** max_cost: --max-cost ended the run (spec 214); max_time: --max-time did (spec 223). */
 type Outcome = Omit<TurnResult, "stopReason"> & { readonly stopReason: TurnResult["stopReason"] | "max_cost" | "max_time" };
+
+/**
+ * Why a request that failed surely cost nothing: the server answered with an error, or no connection to it was ever made. Of our own proxy's 502 the words tell
+ * which it was. Any other reason, such as a server that says nothing or hangs up, leaves it open whether the model worked on it.
+ */
+const COST_NOTHING = new RegExp("^(?:HTTP \\d+|offline|connection: (?:ConnectException|SSLHandshakeException|HttpConnectTimeoutException)" +
+  "|unreachable: (?:Connection refused|No route to host|Network is unreachable|Connect timed out|cannot resolve .*))$");
 
 /** The result object of --output json and stream-json (spec 047, D-082), gathered from the session's events. */
 export class HeadlessResult {
@@ -45,11 +53,7 @@ export class HeadlessResult {
         this.#open.delete(agent);
         this.#usage.add(b);
         break;
-      // What the server refused, or never got, isn't billed; an answer that had begun is.
-      case "model.retry": case "model.error":
-        if (this.#open.has(agent) && (this.#open.get(agent) || b["message"] === "interrupted")) this.#brokenOff++;
-        this.#open.delete(agent);
-        break;
+      case "model.retry": case "model.error": this.#failed(agent, asText(b["message"]), asText(b["reason"])); break;
       case "file.changed": this.#files.add(asText(b["path"])); break;
       case "api.call": case "sandbox.run_completed": {
         const g = b["git"];
@@ -65,6 +69,13 @@ export class HeadlessResult {
       case "subagent.started": this.#subagents.add(agent); break;
     }
   };
+  /** Without a reason it wasn't sent, as for want of a key. */
+  #failed(agent: string, message: string, reason: string): void {
+    const begun = this.#open.get(agent);
+    if (begun === undefined) return;
+    this.#open.delete(agent);
+    if (begun || message === "interrupted" || reason !== "" && !COST_NOTHING.test(reason) && !message.includes(TUNNEL_FAILED)) this.#brokenOff++;
+  }
   /** The usage, and how many requests gave no whole answer. One still under way is broken off by the end that follows. */
   #used(): Fields {
     const unfinished = this.#brokenOff + this.#open.size;

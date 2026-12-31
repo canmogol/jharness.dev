@@ -37,6 +37,7 @@ One stopped with a normal budget fails. Exits 1 unless every task passed, 2 for 
 under --max-cost, or bad arguments.
 """
 import argparse
+import contextlib
 import datetime
 import glob
 import json
@@ -51,6 +52,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TASKS = os.path.join(ROOT, "evals", "tasks")
 CHECK_TIMEOUT = 120
+REMOVE_TIMEOUT = 120
 TAGS = {"baseline", "multi-file", "build", "large-repo", "multi-step", "compaction", "subagents", "mcp", "question"}
 HOME_FILES = ("settings.json", "network.rules", "secrets")
 # jharness's defaults, for the worst request a profile can send.
@@ -99,9 +101,13 @@ def task_ids(tasks=None):
 
 def remove(path):
     """Removes a folder of the agent's, whatever it made of it: what nobody may enter, and folders in folders by the
-    thousand, which shutil.rmtree can't do."""
+    thousand, which shutil.rmtree can't do. A million files take 45 seconds; past REMOVE_TIMEOUT the rest stays."""
+    end = time.monotonic() + REMOVE_TIMEOUT
     for cmd in (["chmod", "-R", "u+rwX"], ["rm", "-rf"]):
-        subprocess.run([*cmd, path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            subprocess.run([*cmd, path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=max(1, end - time.monotonic()), check=False)
+    if os.path.lexists(path):
+        print("eval: %s couldn't be removed whole" % path, file=sys.stderr, flush=True)
 
 
 def git(ws, *args):
@@ -439,8 +445,10 @@ def sessions_phase(tasks, args, work):
             ledger_write(spend, dict(base, event="start", limitUsd=limit, reserveUsd=reserve if limit is not None else None, at=now()))
             r = run_session(t, args, work, homes, limit)
             usage = r["result"].get("usage") if isinstance(r["result"].get("usage"), dict) else {}
-            # Without a request nothing was spent: the time was up before the session was open.
-            known = r["exitCode"] is not None and ("costUsd" in usage or usage.get("requests") == 0)
+            # Nothing was spent when the time was up before the session was open. Any other result without a cost says
+            # nothing: `requests` counts those that were answered.
+            unopened = r["result"].get("stopReason") == "max_time" and r["result"].get("session") is None
+            known = r["exitCode"] is not None and ("costUsd" in usage or unopened)
             cost = max(0.0, number(usage.get("costUsd")))
             # The requests in flight when a task is killed still finish and are billed: it counts at its limit and the
             # reserve kept back for them. Those that jharness broke off itself may be billed too, on top of its cost.
@@ -448,7 +456,9 @@ def sessions_phase(tasks, args, work):
             if limit is not None and not known:
                 counted = round(limit + reserve, 6)
             elif limit is not None and number(usage.get("unfinishedRequests")) > 0:
-                counted = round(cost + reserve, 6)
+                # The reserve is for as many requests as can be under way at once; a run may have broken off more in turn.
+                times = math.ceil(number(usage["unfinishedRequests"]) / in_flight(task_settings(t, args)))
+                counted = round(max(cost, min(cost + times * reserve, limit + reserve)), 6)
             ledger_write(spend, dict(base, event="end", costUsd=cost, known=known, countedUsd=counted, at=now()))
             # What the task took of the run's cap, so that a run it starved can say which task that was.
             r.update(countedUsd=counted, costUnknown=not known)

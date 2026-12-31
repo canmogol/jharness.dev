@@ -21,7 +21,7 @@ export class TimeLimit {
    * @param began when the program started, by `clock`
    * @param stop ends the run
    */
-  constructor(private readonly given: string, private readonly ms: number, clock: HostClock, began: number, stop: () => void) {
+  constructor(private readonly given: string, private readonly ms: number, private readonly clock: HostClock, private readonly began: number, stop: () => void) {
     this.#cancel = clock.after(Math.max(0, ms - margin(ms) - (clock.now() - began)), () => {
       this.#elapsed = clock.now() - began;
       this.#listener?.();
@@ -31,6 +31,8 @@ export class TimeLimit {
   /** Runs `f` when the time is up, before anything is stopped; at once when it is already. */
   onUp(f: () => void): void { if (this.#elapsed === null) this.#listener = f; else f(); }
   cancel(): void { this.#cancel(); }
+  /** The milliseconds until the limit itself. */
+  get left(): number { return this.ms - (this.clock.now() - this.began); }
   /** Once the time is up: why the run ended, and the event's fields. */
   get error(): string { return `stopped after ${((this.#elapsed ?? 0) / 1000).toFixed(1)} s, to end within --max-time ${this.given}`; }
   get fields(): { readonly limitMs: number; readonly elapsedMs: number } { return { limitMs: Math.ceil(this.ms), elapsedMs: Math.floor(this.#elapsed ?? 0) }; }

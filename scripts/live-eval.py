@@ -50,6 +50,7 @@ import datetime
 import glob
 import importlib.util
 import io
+import itertools
 import json
 import math
 import os
@@ -101,6 +102,10 @@ def load_results(history):
     out, damaged = [], []
     for path in sorted(glob.glob(os.path.join(history, "**", "*.json"), recursive=True)):
         doc, why = read_clean(path)
+        # Without these it would be compared with nothing, and nobody would hear of it.
+        for part in ("model", "date", "tasks"):
+            if doc is not None and not doc[part]:
+                doc, why = None, "it has no " + part
         if doc is None:
             damaged.append((os.path.relpath(path, history), why))
         else:
@@ -170,8 +175,12 @@ def reserve(args):
     return 0
 
 
-# Far above what a run leaves: the largest file of all kept runs has 0.7 MB (a session's log).
-MAX_FILE = 64 * 1024 * 1024
+# Far above what a run leaves (its largest file has 0.7 MB, a session's log; all of it 3.3 MB in 3,300 entries), and little
+# enough that every model is searched and packed in time, whatever the agent of one left.
+MAX_FILE = 16 * 1024 * 1024
+MAX_BYTES = 100 * 1024 * 1024
+MAX_ENTRIES = 50_000
+MAX_DEPTH = 100
 KINDS = ((stat.S_ISFIFO, "a named pipe"), (stat.S_ISSOCK, "a socket"), (stat.S_ISCHR, "a device"), (stat.S_ISBLK, "a device"))
 
 
@@ -183,9 +192,9 @@ def open_up(path, st):
         os.chmod(path, stat.S_IMODE(st.st_mode) | want, follow_symlinks=os.chmod not in os.supports_follow_symlinks)
 
 
-def read_entry(path, st):
+def read_entry(path, st, most):
     """What there is to search and pack at path: a file's bytes, a link's target, b"" for a folder. Raises ValueError
-    with the reason for what has none, and OSError."""
+    with the reason for what has none or holds more than `most` bytes, and OSError."""
     if stat.S_ISLNK(st.st_mode):
         return os.fsencode(os.readlink(path))
     for of_kind, kind in KINDS:
@@ -196,32 +205,56 @@ def read_entry(path, st):
         return b""
     # Neither a link nor a pipe that came in its place: opening one of these fails, or doesn't wait.
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
-        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+        now = os.fstat(f.fileno())
+        if not stat.S_ISREG(now.st_mode):
             raise ValueError("no plain file")
-        data = f.read(MAX_FILE + 1) if os.fstat(f.fileno()).st_size <= MAX_FILE else None
-    if data is None or len(data) > MAX_FILE:
-        raise ValueError("larger than %d MB" % (MAX_FILE >> 20))
+        data = f.read(min(MAX_FILE, most) + 1) if now.st_size <= min(MAX_FILE, most) else None
+    if data is None or len(data) > min(MAX_FILE, most):
+        raise ValueError("larger than %d MB" % (MAX_FILE >> 20) if now.st_size > MAX_FILE else
+                         "past the %d MB that are searched of one run" % (MAX_BYTES >> 20))
     return data
 
 
-def entries(root):
-    """Everything at and under root, no link followed, as (path relative to root, its stat, what read_entry gives, None),
-    or (path, None, None, why) for what can't be read."""
-    todo = [""]
-    while todo:
-        rel = todo.pop()
+def list_folder(path, most):
+    """At most `most` names in a folder, sorted, and whether there are more."""
+    with os.scandir(path) as d:
+        names = [e.name for e in itertools.islice(d, most + 1)]
+    return sorted(names[:most]), len(names) > most
+
+
+def entries(root, last=lambda rel: False):
+    """What is at and under root, no link followed, as (path relative to root, its stat, what read_entry gives, None),
+    or (path, None, None, why) for what can't be read or is past a limit. A folder of which `last` holds comes after all
+    else, so that it can't use up the limits of the others."""
+    todo, later, room, count = [""], [], MAX_BYTES, 1
+    while todo or later:
+        rel = todo.pop() if todo else later.pop(0)
         path = os.path.join(root, rel) if rel else root
+        names, more = [], False
         try:
             st = os.lstat(path)
-            data = read_entry(path, st)
+            data = read_entry(path, st, max(room, 0))
             if stat.S_ISDIR(st.st_mode):
-                todo += [os.path.join(rel, n) for n in sorted(os.listdir(path), reverse=True)]
+                if rel.count("/") >= MAX_DEPTH:
+                    raise ValueError("a folder in more than %d others" % MAX_DEPTH)
+                names, more = list_folder(path, MAX_ENTRIES - count)
         except ValueError as e:
             yield rel, None, None, str(e)
+            continue
         except OSError as e:
             yield rel, None, None, "can't be read: %s" % e.strerror
-        else:
-            yield rel, st, data, None
+            continue
+        room -= len(data)
+        count += len(names)
+        for n in reversed(names):
+            child = os.path.join(rel, n)
+            if last(child):
+                later.insert(0, child)
+            else:
+                todo.append(child)
+        yield rel, st, data, None
+        if more:
+            yield rel, None, None, "more in it than the %d files and folders that are searched of one run" % MAX_ENTRIES
 
 
 def needles(value):
@@ -242,9 +275,6 @@ def needles(value):
     return out
 
 
-WHITE = re.compile(rb"\s+|\\[nrt]")
-
-
 def forms_of(name):
     """needles() of the environment variable name's value; none for a short or missing one, which can't be told from
     ordinary text."""
@@ -257,7 +287,10 @@ def holds(data, forms):
     are ignored)."""
     if not forms:
         return False
-    flat = WHITE.sub(b"", data)
+    # Not with a regular expression, which takes many times the memory of the data.
+    flat = data.translate(None, b" \t\n\r\v\f")
+    for escaped in (b"\\n", b"\\r", b"\\t"):
+        flat = flat.replace(escaped, b"")
     return any(n in data or n in flat for n in forms)
 
 
@@ -290,7 +323,8 @@ def pack(work, model, forms, to):
     (the paths that hold one of forms, those left out as (path, why)); both relative to the model's folder."""
     found, left = [], []
     with tarfile.open(to, "w:gz") as tar:
-        for rel, st, data, why in entries(os.path.join(work, model)):
+        # What jharness itself wrote comes before the agents' workspaces, TASK/ws.
+        for rel, st, data, why in entries(os.path.join(work, model), last=lambda p: p.count("/") == 1 and p.endswith("/ws")):
             if holds(os.fsencode(rel), forms) or data and holds(data, forms):
                 found.append(rel)
             if why:
@@ -333,11 +367,10 @@ def pack_all(args, models):
                 print("::error title=live eval, no verdict (%s)::its sessions can't be packed (%s)" % (model, type(e).__name__), flush=True)
                 code = 2
                 continue
-            for p in found:
+            for p in found[:10]:
                 print("::error title=live eval::%s of %s holds the value of %s; the sessions are removed, the spend is kept" % (
                     shown(p, forms), model, KEY), flush=True)
-                code = 3
-            if code == 3:
+            if found:
                 return 3
             if left:
                 say_left_out(model, left, forms, args.summary)

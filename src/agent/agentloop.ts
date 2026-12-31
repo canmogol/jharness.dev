@@ -706,6 +706,8 @@ export class AgentLoop {
         } else if (ran) checksFailed = false;
       }
       const more = continued < MAX_CONTINUES ? await this.stopHook?.onStop(this.agent, this.turnCounter.current, last, this.#steps, continued) ?? null : null;
+      // Nobody has approved the work then.
+      if (this.#interrupted && this.outOfTime) return end("interrupted");
       if (more === null || this.#interrupted) return unstarted === null ? end("done") : end("no_action", unstarted);
       continued++;
       this.#conversation.push(user("A stop hook asks you to go on before you finish:\n" + more));

@@ -182,6 +182,8 @@ class Main {
     try {
       const code = await this.#outcome(workspace, prompt, format, ending);
       if (ending) await Promise.all([this.p.out.flushed(), this.p.err.flushed()]);
+      // What was just stopped may take a while to go on a busy machine, and there is time until the limit.
+      if (ending?.byTime) await within(SYSTEM, this.#limit!.left, lastEnded());
       return ending?.code || code;
     } finally {
       this.#limit?.cancel();

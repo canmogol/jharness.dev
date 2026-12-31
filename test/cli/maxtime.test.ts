@@ -8,9 +8,11 @@ import type { Session } from "../../src/agent/session.ts";
 import { CLOSE, Ending, FINISH } from "../../src/cli/ending.ts";
 import { HeadlessResult } from "../../src/cli/headless.ts";
 import { help } from "../../src/cli/options.ts";
+import { Kept } from "../../src/cli/output.ts";
 import { margin, millisOf, TimeLimit } from "../../src/cli/timelimit.ts";
 import { EventBus, type Event } from "../../src/events/bus.ts";
 import type { Fields } from "../../src/events/json.ts";
+import * as Kin from "../../src/events/kin.ts";
 import { descendants, stillRuns } from "../../src/process/runner.ts";
 import { TrustStore } from "../../src/security/truststore.ts";
 import { js } from "../agent/opened.ts";
@@ -190,6 +192,16 @@ describe("a run is stopped", () => {
     stopped(r, "the wait");
     expect(r.c.result).toMatchObject({ reply: "They work.", subagents: ["sub-1", "sub-2"], usage: { requests: 2, unfinishedRequests: 2 } });
   });
+  test("in a stop hook, whose word is still missing; after Esc the turn is done as before", async () => {
+    const hook = (c: Cli): string => file(join(c.home, ".jharness/hooks/x.js"), "function stop(turn) { while (true) {} }"),
+      runs = (e: Event): boolean => e.type === "sandbox.run_started" && e.agent === "hook-x";
+    const r = await cut({ said: { main: ["Done."] }, when: runs, before: hook });
+    stopped(r, "a stop hook");
+    expect(r.c.result).toMatchObject({ reply: "Done.", usage: { requests: 1 } });
+    const esc = await cut({ said: { main: ["Done."] }, when: () => false, before: hook,
+      afterOpen: s => s.bus.subscribe(e => { if (runs(e)) queueMicrotask(() => s.loop.interrupt()); }) });
+    expect([esc.code, esc.c.result["stopReason"]]).toEqual([0, "done"]);
+  });
   test("between its look and the next request", async () => {
     for (const type of ["turn.started", "loop.result"]) {
       const r = await cut({ said: { main: [js("1"), "Done."] }, when: is(type), atOnce: true });
@@ -275,7 +287,7 @@ describe("unfinished requests", () => {
     return (r.result({ reply: "", stopReason: "done", steps: 0, error: null }, "", 0)["usage"] as Fields)["unfinishedRequests"];
   };
   const SENT = ["main", "model.request"] as [string, string], BEGUN: [string, string, Fields] = ["main", "model.response", { status: 200 }],
-    fails = (type: string, message = "x"): [string, string, Fields] => ["main", type, { message }];
+    fails = (type: string, message = "x", reason?: string): [string, string, Fields] => ["main", type, { message, reason }];
   test("are those that gave no whole answer and may be billed", () => {
     const table: [what: string, events: [string, string, Fields?][], n: number | undefined][] = [
       ["none", [], undefined],
@@ -283,16 +295,59 @@ describe("unfinished requests", () => {
       ["still under way", [SENT], 1],
       ["stopped before an answer", [SENT, fails("model.error", "interrupted")], 1],
       ["stopped in the answer", [SENT, BEGUN, fails("model.error", "interrupted")], 1],
-      ["the stream broke", [SENT, BEGUN, fails("model.error")], 1],
-      ["the stream broke and it was sent again", [SENT, BEGUN, fails("model.retry"), SENT, BEGUN, ["main", "model.completed"]], 1],
-      ["never reached the server", [SENT, fails("model.error")], undefined],
-      ["refused, then answered", [SENT, ["main", "model.response", { status: 503 }], fails("model.retry"), SENT, BEGUN, ["main", "model.completed"]], undefined],
-      ["stopped in the wait between tries", [SENT, fails("model.retry"), fails("model.error", "interrupted")], undefined],
+      ["the stream broke", [SENT, BEGUN, fails("model.error", "x", "stream: IOException")], 1],
+      ["the stream broke and it was sent again", [SENT, BEGUN, fails("model.retry", "x", "stream error"), SENT, BEGUN, ["main", "model.completed"]], 1],
+      ["no connection was made", [SENT, fails("model.error", "cannot reach p at u: ConnectException Connection refused", "connection: ConnectException")], undefined],
+      ["never sent, as for want of a key", [SENT, fails("model.error")], undefined],
+      ["no answer in time", [SENT, fails("model.error", "x", "connection: HttpTimeoutException")], 1],
+      ["the connection broke before an answer, twice", [SENT, fails("model.retry", "x", "connection: IOException"), SENT, fails("model.error", "x", "connection: IOException")], 2],
+      ["the proxy got no tunnel", [SENT, fails("model.error", "cannot reach p at u: IOException Tunnel failed, got: 502", "connection: IOException")], undefined],
+      ["the proxy found nobody there", [SENT, ["main", "model.response", { status: 502 }], fails("model.error", "x", "unreachable: Connection refused")], undefined],
+      ["the server hung up on the proxy", [SENT, ["main", "model.response", { status: 502 }], fails("model.error", "x", "unreachable: the server closed the connection without an answer")], 1],
+      ["the server's own 502", [SENT, ["main", "model.response", { status: 502 }], fails("model.error", "x", "HTTP 502")], undefined],
+      ["refused, then answered", [SENT, ["main", "model.response", { status: 503 }], fails("model.retry", "x", "HTTP 503"), SENT, BEGUN, ["main", "model.completed"]], undefined],
+      ["stopped in the wait between tries", [SENT, ["main", "model.response", { status: 503 }], fails("model.retry", "x", "HTTP 503"), fails("model.error", "interrupted")], undefined],
       ["declined, which is a whole answer", [SENT, BEGUN, ["main", "model.completed"], fails("model.error")], undefined],
       ["two agents", [SENT, ["sub-1", "model.request"], ["main", "model.completed"]], 1],
     ];
     for (const [what, events, n] of table) expect(count(...events), what).toBe(n as never);
   });
+});
+
+test("a server that took a request and never answered may bill it, one that nobody reached doesn't", async () => {
+  using hangs = Bun.listen({ port: 0, hostname: "127.0.0.1", socket: { data() {} } });
+  using closes = Bun.listen({ port: 0, hostname: "127.0.0.1", socket: { data(s) { s.end(); } } });
+  const free = Bun.listen({ port: 0, hostname: "127.0.0.1", socket: { data() {} } }), nobody = free.port;
+  free.stop(true);
+  // One after the other: a program has one session, and one proxy for it.
+  for (const [port, n] of [[hangs.port, 1], [closes.port, 1], [nobody, undefined]] as const) {
+    const c = new Cli();
+    c.settings({ model: "l", models: { l: { provider: "openai-compatible", baseUrl: `http://127.0.0.1:${port}/v1`, model: "q", contextWindow: 32768, retries: 0, responseTimeout: "5s" } } });
+    expect(await c.run("--output", "json", "-p", "x")).toBe(1);
+    expect(c.result, c.err).toMatchObject({ stopReason: "error", usage: { requests: 0 } });
+    expect(c.result.usage["unfinishedRequests"], c.err).toBe(n as never);
+  }
+}, 20_000);
+
+test("once the time is up, the last processes are waited for, but not past the limit", async () => {
+  for (const [limit, goes] of [["300", true], ["0.8", false]] as const) {
+    using model = new Model({ main: [SPIN] });
+    const c = new Cli(), clock = new SimClock(), out = new Kept(), process = Promise.withResolvers<void>();
+    c.settings(model.settings());
+    let over = false;
+    const run = c.bare(["--home", c.home, "--cwd", c.ws, "--max-time", limit, "--output", "json", "-p", "PROMPT"], { clock, out, afterOpen: s => {
+      Kin.started(-1, process.promise, () => false);
+      s.bus.subscribe(e => { if (e.type === "sandbox.run_started") queueMicrotask(() => clock.advance(Number(limit) * 1000 - margin(Number(limit) * 1000))); });
+    } }).then(code => { over = true; return code; });
+    await until("the result", () => out.text.includes('"max_time"'));
+    if (goes) {
+      await Bun.sleep(300);
+      expect(over, "it waits").toBeFalse();
+      process.resolve();
+    }
+    expect(await run, limit).toBe(1);
+    process.resolve();
+  }
 });
 
 test("the result is the last line of stream-json, though the close says more", async () => {
@@ -326,7 +381,8 @@ describe("the built program", () => {
       expect(took).toBeGreaterThan(8900);
       expect(took).toBeLessThan(12_000);
       expect(JSON.parse(await out)).toMatchObject({ stopReason: "max_time", usage: { requests: 1, unfinishedRequests: 1 } });
-      await until("the end of its processes", () => !children.some(stillRuns), 1000);
+      // A busy machine may take longer over them than the limit leaves.
+      await until("the end of its processes", () => !children.some(stillRuns));
     } finally { p.kill("SIGKILL"); }
   }, 30_000);
   test("ends when nobody reads its output", async () => {

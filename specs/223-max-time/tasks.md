@@ -14,3 +14,4 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2026-12-31
 - [x] T010 `checks` and `compare` (AC-11, AC-13)
 - [x] T011 Guides, evals' docs, threat model, roadmap (AC-14)
 - [x] T012 Planted faults, code checks, the whole suite
+- [x] T013 From the review: requests without an answer, limits for a run's leftovers, the last processes, a cut Stop hook, the reserve for many requests, earlier files that say too little (AC-03, AC-05, AC-06, AC-10, AC-11, AC-13)
