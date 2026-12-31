@@ -48,6 +48,25 @@ The TUI scrolls with the model's reply; the browser view doesn't. It scrolled on
 | AC-08 | A replay line may give `deltaMs` (0 to 1000): the wait before each streamed line after the first, so a check can watch a reply arrive; a cancel ends the wait. Without it, replay is unchanged. |
 | AC-09 | `ViewerFollowTest` and `ReplayProviderTest` cover AC-01 to AC-08 statically; `viewer-check.mjs` checks a live streamed reply in Chromium, Firefox and WebKit: following while it streams, a wheel and PageUp stopping it, the jump button and End resuming it. The user guide, manual checks, D-168, Q179 and the roadmap say so. |
 
+## Mended after it was done (2026-12-31)
+
+Three moments in which the page took its own moves for the reader's, or the reader's for its own. All come from scroll events that arrive later than the scroll.
+
+| Moment | What happened | Since then |
+| --- | --- | --- |
+| A key, wheel or finger up while a reply grows, where the browser scrolls smoothly (WebKit) | The first step up is small. Measured from the place before the page's last own scroll it looked like a step down near the bottom, or it was within the 2 px that count as the bottom: the page followed again | The page knows its place at once after each scroll of its own and each sign of the reader's. After a sign upwards nothing resumes following as long as the page stays or goes up |
+| Jump to latest or End while each frame brings a line | The click's scroll used up the frame's one scroll. The next came at the start of a frame, before its line was laid out, and used up that one: the page stayed a line behind | Only the observer's own scroll counts for AC-05 |
+| The page gets shorter while it follows, such as just after loading | The browser moves the page up to its new end. The event came when more had grown, and counted as a reader's way up: the page didn't follow from the first line on | The observer sees the shorter page first and notes the place |
+
+| ID | Criterion |
+| --- | --- |
+| AC-10 | A way up by key, wheel, finger or scroll bar holds whatever its first step is, and a way back to the bottom by any of them is followed again, also when a finger turns without leaving the screen |
+| AC-11 | After Jump to latest and End the newest line is in view at each frame, also when each brings one |
+| AC-12 | A page that gets shorter, a message box that grows, and a window of another size don't end following |
+| AC-13 | `viewer-check.mjs --only follow` makes these moments happen in each run, in all three browsers |
+
+A scroll bar gives no sign before it moves, so a drag of a few pixels in the very frame that brings a line is undone once; the next move of the mouse holds.
+
 ## Out of scope
 
 - Smooth scrolling while following (instant keeps up with fast streams and doesn't fight the reader).

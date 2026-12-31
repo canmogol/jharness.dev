@@ -1920,9 +1920,13 @@ async function send(page, text) {
 }
 
 async function waitReply(page, tag, lines, timeout) {
-  await page.waitForFunction(([t, n]) => [...document.querySelectorAll(".reply .md")].some(m => m.textContent.includes("Streamed reply " + t)
+  await named("line " + lines + " of reply " + tag, page.waitForFunction(([t, n]) => [...document.querySelectorAll(".reply .md")].some(m => m.textContent.includes("Streamed reply " + t)
     && ((m.textContent.match(/Line \d+ of streamed/g) || []).length >= n || m.textContent.includes("End of streamed reply " + t))),
-  [tag, lines], { timeout: timeout * 1000 });
+  [tag, lines], { timeout: timeout * 1000 }));
+}
+// What a wait was for, when it ends without it.
+async function named(what, wait) {
+  try { return await wait; } catch (e) { throw new Error("never came: " + what + " (" + String(e.message).split("\n")[0] + ")"); }
 }
 
 // The reader stops following with `leave`, then must stay put while the reply grows, with the jump button in view.
@@ -1938,6 +1942,92 @@ async function stopsFollowing(page, tag, leave, what) {
   if (Math.abs(b.y - a.y) > 1) fails.push(what + ": the page moved from " + a.y + " to " + b.y + " after the reader scrolled up");
   if (!(b.lines > a.lines)) fails.push(what + ": the reply didn't grow meanwhile (" + a.lines + " → " + b.lines + " lines)");
   return { fails, jump: b.jumpInView };
+}
+
+// Runs in the page, on a copy of what happened in WebKit: content that grows in each frame, and a reader who acts between two frames. By chance a run meets
+// these moments now and then only; here each time, in every browser.
+async function followOrder() {
+  const log = document.getElementById("log"), el = document.scrollingElement, out = [], frame = () => new Promise(requestAnimationFrame), gap = () => Math.round(el.scrollHeight - innerHeight - scrollY);
+  const grow = () => { const d = document.createElement("div"); d.className = "grown"; d.textContent = "A line more."; log.appendChild(d); };
+  // After the paint of the frame that is being made.
+  const painted = () => new Promise(r => requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }));
+  const key = k => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+  const settle = async () => { key("End"); for (let i = 0; i < 4; i++) await painted(); };
+  for (let i = 0; i < 80; i++) grow();
+  await settle();
+  if (el.scrollHeight < innerHeight + 700 || gap() > 2) out.push("the page doesn't follow at first: gap " + gap());
+  // A smooth scroll's first steps: right after a scroll of the page's own, whose event is still to come, and within a line of the bottom.
+  for (const first of [1, 2, 12, 21, 38]) {
+    await settle();
+    grow();
+    await new Promise(r => { const o = new ResizeObserver(() => { o.disconnect(); setTimeout(r, 0); }); o.observe(document.querySelector(".content")); });
+    key("PageUp");
+    for (const step of [first, 30, 60, 120, 200]) { scrollBy({ top: -step, behavior: "instant" }); await frame(); grow(); }
+    for (let i = 0; i < 5; i++) { await frame(); grow(); }
+    await painted();
+    if (gap() < 300) out.push("after a first step of " + first + " px up the page went back: gap " + gap());
+  }
+  // Back to the end by key and by button, in a frame that brings a line itself; and one in each of the next.
+  for (const how of ["End", "jump"]) {
+    key("PageUp");
+    scrollBy({ top: -500, behavior: "instant" });
+    for (let i = 0; i < 3; i++) await painted();
+    await frame();
+    if (how === "End") key("End"); else document.getElementById("jumpBtn").click();
+    grow();
+    let behind = 0;
+    for (let i = 0; i < 30; i++) {
+      await new Promise(r => requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = () => { if (gap() > 2) behind++; r(); }; grow(); c.port2.postMessage(0); }));
+    }
+    if (behind > 3) out.push("after " + how + " the page was behind in " + behind + " of 30 frames");
+  }
+  // A page that gets shorter while it follows is moved up by the browser, not by a reader; the event of that comes when more has grown.
+  await settle();
+  const extra = document.createElement("div");
+  extra.className = "grown";
+  extra.style.height = "30px";
+  log.appendChild(extra);
+  for (let i = 0; i < 3; i++) await painted();
+  extra.remove();
+  await new Promise(r => { const o = new ResizeObserver(() => { o.disconnect(); setTimeout(r, 0); }); o.observe(document.querySelector(".content")); });
+  for (let i = 0; i < 6; i++) { grow(); await painted(); }
+  if (gap() > 2) out.push("a page that got shorter isn't followed any more: gap " + gap());
+  // Up and down again: whoever comes back to the end is followed again, and whoever only went up isn't, by key, wheel, finger and scroll bar.
+  const send = (type, more) => document.body.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), more)), step = async y => { scrollBy({ top: y, behavior: "instant" }); await frame(); };
+  let finger = 0;
+  const drag = async by => { finger -= by; send("touchmove", { touches: [{ clientY: finger }] }); await step(by); };
+  const ways = {
+    "PageUp, then down": { up: async () => { key("PageUp"); for (const y of [3, 40, 300]) await step(-y); }, down: async () => { for (const y of [40, 200, 400]) await step(y); } },
+    "ArrowUp, then down": { up: async () => { key("ArrowUp"); for (const y of [1, 9, 30]) await step(-y); }, down: async () => { for (const y of [10, 60]) await step(y); } },
+    "Home, then down": { up: async () => { key("Home"); await step(-2); scrollTo({ top: 0, behavior: "instant" }); await frame(); }, down: async () => { scrollTo({ top: el.scrollHeight, behavior: "instant" }); await frame(); } },
+    "Shift+Space, then down": { up: async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: " ", shiftKey: true, bubbles: true })); for (const y of [2, 300]) await step(-y); }, down: async () => { for (const y of [100, 400]) await step(y); } },
+    "wheel, then down by steps under a pixel at first": { up: async () => { send("wheel", { deltaY: -3 }); for (const y of [2, 3, 20]) await step(-y); }, down: async () => { send("wheel", { deltaY: 1 }); for (let i = 0; i < 6; i++) await step(0.6); await step(60); } },
+    "a finger with momentum, then down": { up: async () => { finger = 300; send("touchstart", { touches: [{ clientY: finger }] }); for (const y of [2, 3, 6, 20]) await drag(-y); send("touchend", { touches: [] }); for (const y of [60, 30, 9, 2]) await step(-y); },
+      down: async () => { finger = 500; send("touchstart", { touches: [{ clientY: finger }] }); for (const y of [40, 60, 100]) await drag(y); send("touchend", { touches: [] }); } },
+    "a finger that turns": { up: async () => { finger = 300; send("touchstart", { touches: [{ clientY: finger }] }); for (const y of [6, 30, 60]) await drag(-y); }, down: async () => { for (const y of [20, 50, 60]) await drag(y); send("touchmove", { touches: [{ clientY: finger }] }); } },
+    "the scroll bar by 5 px": { up: async () => { await step(-5); }, down: async () => { await step(90); } },
+  };
+  for (const [way, { up, down }] of Object.entries(ways)) {
+    await settle();
+    await up();
+    for (let i = 0; i < 6; i++) { grow(); await painted(); }
+    if (gap() < 60) out.push(way + ": the page went back to the end: gap " + gap());
+    // The way back is measured from near the end, as nothing grows meanwhile.
+    scrollTo({ top: scrollY, behavior: "instant" });
+    const near = el.scrollHeight - innerHeight - 90;
+    if (scrollY < near) { scrollTo({ top: near, behavior: "instant" }); await painted(); }
+    await down();
+    await painted();
+    for (let i = 0; i < 6; i++) { grow(); await painted(); }
+    if (gap() > 2) out.push(way + ": back at the end, the page isn't followed: gap " + gap());
+  }
+  // The message box grows and shrinks.
+  const box = document.getElementById("message"), was = box.style.height;
+  await settle();
+  for (const h of ["200px", "80px", was]) { box.style.height = h; grow(); await painted(); await painted(); if (gap() > 2) out.push("a message box of " + (h || "its own height") + ": gap " + gap()); }
+  document.querySelectorAll(".grown").forEach(e => e.remove());
+  await settle();
+  return out;
 }
 
 async function checkFollow(pw, name, urls, n, out, timeout) {
@@ -1994,13 +2084,26 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
       const f = await p.evaluate(followFacts, B);
       if (f.jump) fails.push(w + ": the jump button still shows once following again");
     }
+    // The turn's end still draws the reply once more, and lines that come above what one reads move the page too.
+    await named("the end of the turn", control.waitForFunction(() => document.getElementById("busy").textContent === "idle", null, { timeout: timeout * 1000 }));
+    await control.waitForTimeout(1000);
+    for (const [p, w] of [[control, "control"], [watch, "watch"]]) {
+      fails.push(...(await p.evaluate(followOrder)).map(x => w + ", " + x));
+      const size = p.viewportSize();
+      for (const height of [500, size.height]) {
+        await p.setViewportSize({ width: size.width, height });
+        await p.waitForTimeout(200);
+        const f = await p.evaluate(followFacts, B);
+        if (f.gap > 2) fails.push(w + ": in a window of " + height + " px the end isn't in sight, gap " + f.gap);
+      }
+    }
     // C: the jump button's looks, in a dark and a light theme, judged first (WebKit's screenshot trips the CSP).
     await control.waitForTimeout(500);
     await send(control, "Stream " + C);
     await waitReply(control, C, 10, timeout);
     await control.mouse.move(600, 300);
     await control.mouse.wheel(0, -500);
-    await control.waitForFunction(() => !document.getElementById("jump").classList.contains("hidden"), null, { timeout: timeout * 1000 });
+    await named("the jump button", control.waitForFunction(() => !document.getElementById("jump").classList.contains("hidden"), null, { timeout: timeout * 1000 }));
     for (const p of [control, watch]) for (const v of await p.evaluate(() => window.__cspViolations || [])) fails.push("CSP violation: " + v);
     const judged = [...fails];
     const shots = [];
@@ -2011,7 +2114,9 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
       shots.push(shot);
     }
     await pickSetting(control, "#theme", "");
-    await waitReply(control, C, 1e9, timeout);
+    // C is long, so that there is something new after the wheel however slow the browser is; the next browser wants a session at rest.
+    await control.evaluate(() => { if (!document.getElementById("stopBtn").disabled) document.getElementById("stopBtn").click(); });
+    await named("the end of reply " + C, control.waitForFunction(() => document.getElementById("busy").textContent === "idle", null, { timeout: timeout * 1000 }));
     return { version: browser.version(), fails: judged, shots };
   } finally {
     await browser.close();
@@ -2860,36 +2965,23 @@ async function main() {
           + (ok ? "" : "\n  " + r.fails.join("\n  ")));
       }
     }
-    // Spec 133: the page follows a streamed reply, on a live session's watch and control links.
-    if (cardBrowsers.length && want("follow")) {
-      const replies = [];
-      cardBrowsers.forEach((b, i) => {
-        for (const [part, lines] of [["A", 120], ["B", 120], ["C", 60]]) replies.push({ reply: streamedReply((i + 1) + part, lines), deltaMs: FOLLOW_PACE_MS });
-      });
-      const live = startLive(args.bin, tmp, args.timeout, "follow", replies, null, null);
+    // Spec 133: the page follows a streamed reply, on a live session's watch and control links. A session for each browser: with the log of those before it a page
+    // gets so long that WebKit stands still for seconds.
+    for (const [i, name] of (want("follow") ? cardBrowsers : []).entries()) {
+      const replies = [["A", 120], ["B", 120], ["C", 300]].map(([part, lines]) => ({ reply: streamedReply((i + 1) + part, lines), deltaMs: FOLLOW_PACE_MS }));
+      const live = startLive(args.bin, tmp, args.timeout, "follow-" + (i + 1), replies, null, null);
+      let r;
       try {
-        let urls = null;
-        try {
-          urls = await live.urls;
-        } catch (e) {
-          console.log("follow fail  " + String(e.message));
-          failed = true;
-        }
-        for (const [i, name] of (urls ? cardBrowsers : []).entries()) {
-          let r;
-          try {
-            r = await checkFollow(pw, name, urls, i + 1, args.out, args.timeout);
-          } catch (e) {
-            r = { fails: [String(e.message).split("\n")[0]], shots: [] };
-          }
-          const ok = r.fails.length === 0;
-          failed = failed || !ok;
-          console.log("follow " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
-            + (ok ? "" : "\n  " + r.fails.join("\n  ")));
-        }
+        r = await checkFollow(pw, name, await live.urls, i + 1, args.out, args.timeout);
+      } catch (e) {
+        r = { fails: [String(e.message).split("\n")[0]], shots: [] };
       } finally {
         live.stop();
       }
+      const ok = r.fails.length === 0;
+      failed = failed || !ok;
+      console.log("follow " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
+        + (ok ? "" : "\n  " + r.fails.join("\n  ")));
     }
     // Spec 261: the line that says which link it is, on both links of one session.
     if (cardBrowsers.length && want("note")) {

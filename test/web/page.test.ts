@@ -274,10 +274,10 @@ describe("ViewerFollowTest", () => {
     [false, 1300, 1300, 500]));
   test("theBottomResumes", () => all(true, [false, 2000, 1400, 0], [false, 1990, 1400, 30], [false, 2000, 2000, 2]));
   test("oneMechanismPinsTheView", () => {
-    has(app, 'new ResizeObserver(pin).observe(document.querySelector(".content"));', 'window.addEventListener("resize", pin);',
+    has(app, 'new ResizeObserver(pin).observe(document.querySelector(".content"));', 'window.addEventListener("resize", toEnd);',
       'window.scrollTo({ top: pageEl.scrollHeight, behavior: "auto" });',
-      "if (frame !== null && frame === scrolledAt) {", "if (!retry) { retry = true; requestAnimationFrame(() => { retry = false; pin(); }); }",
-        "if (!following || gap() <= 0) return;",
+      "if (frame !== null && frame === scrolledAt) {", "if (!retry) { retry = true; requestAnimationFrame(() => { retry = false; toEnd(); }); }",
+        "if (!following || atEnd()) return;",
       'if (!node.classList.contains("hidden")) arrived();', "JHarnessMarkdown.render(body, body.raw);\n    });\n    arrived();");
     expect(count(app, "scrollTo(")).toBe(1);
     hasNot(app, "atBottom");
@@ -286,12 +286,12 @@ describe("ViewerFollowTest", () => {
     'window.addEventListener("touchmove"',
     'e.key === "PageUp" || e.key === "ArrowUp" || e.key === "Home"', 'else if (e.key === "End") follow();', "/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)",
       "if (e.defaultPrevented",
-    "function unfollow() {\n    if (pageEl.scrollHeight <= window.innerHeight) return;\n    following = false;\n    heldAt = window.scrollY;",
-    "if (heldAt !== null && Math.abs(window.scrollY - heldAt) < 1) { lastY = window.scrollY; return; }"));
+    "function unfollow() {\n    if (pageEl.scrollHeight <= window.innerHeight) return;\n    following = false;\n    heldAt = lastY = window.scrollY;",
+    "if (heldAt !== null && window.scrollY < heldAt + 1 && pageEl.scrollHeight >= heldHeight) {"));
   test("theJumpButton", () => {
     has(html, '<div id="jump" class="jump hidden">', '<button id="jumpBtn" type="button"', "Jump to latest");
     has(app, 'document.getElementById("jumpBtn").addEventListener("click", follow);',
-      "function follow() { following = true; heldAt = null; showJump(false); pin(); }", "if (!following) showJump(true);",
+      "function follow() { following = true; heldAt = null; showJump(false); toEnd(); }", "if (!following) showJump(true);",
       'document.documentElement.style.setProperty("--footer", footer.offsetHeight + "px")');
     has(css, ".jump.hidden { display: none; }", ".jump { position: sticky; bottom: var(--footer, 0px);");
     const rules = after(css, "/* Spec 133");

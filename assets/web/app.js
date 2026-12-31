@@ -772,36 +772,59 @@ function jharnessFollowing(following, y, lastY, gap) {
   const jump = document.getElementById("jump");
   let following = true;
   let lastY = window.scrollY;
-  let scrolledAt = null; // the frame (its timeline time) that scrolled last
+  let scrolledAt = null; // the frame (its timeline time) that pin scrolled last
   let retry = false;
   const gap = () => pageEl.scrollHeight - window.innerHeight - window.scrollY;
   function showJump(on) { if (jump.classList.contains("hidden") === on) jump.classList.toggle("hidden", !on); }
+  // The event of each of these moves comes later, maybe after more has grown. What the reader does is measured from here: from the page's own scroll, and from
+  // where the browser put a page that got shorter.
+  function atEnd() {
+    if (gap() > 0) return false;
+    lastY = window.scrollY;
+    return true;
+  }
+  function toEnd() {
+    if (!following || atEnd()) return;
+    window.scrollTo({ top: pageEl.scrollHeight, behavior: "auto" });
+    lastY = window.scrollY;
+  }
+  // For the ResizeObserver, once a frame. Only its own scroll uses up the frame: one of a click, a key or the frame's start comes before the frame's content is
+  // laid out, and would leave the page a line behind for as long as each frame brings one.
   function pin() {
-    if (!following || gap() <= 0) return;
+    if (!following || atEnd()) return;
     const frame = document.timeline ? document.timeline.currentTime : null;
     if (frame !== null && frame === scrolledAt) {
       // This frame has scrolled once already: the next one catches up.
-      if (!retry) { retry = true; requestAnimationFrame(() => { retry = false; pin(); }); }
+      if (!retry) { retry = true; requestAnimationFrame(() => { retry = false; toEnd(); }); }
       return;
     }
     scrolledAt = frame;
-    window.scrollTo({ top: pageEl.scrollHeight, behavior: "auto" });
+    toEnd();
   }
   // New content out of view: the jump button offers it (while following, the ResizeObserver shows it).
   function arrived() {
     if (!following) showJump(true);
   }
-  // After the reader's wheel or key, scroll events still at that spot (a pin's, sent late) don't resume following.
+  // After the reader's wheel or key up, nothing resumes following as long as the page stays or goes up: neither the late event of a pin, nor the first steps of a
+  // smooth scroll, which are still within the few pixels that count as the bottom. Only a page that got shorter moves up by itself.
   let heldAt = null;
+  let heldHeight = 0;
   // A page too short to scroll has nothing to scroll back from, so it keeps following.
   function unfollow() {
     if (pageEl.scrollHeight <= window.innerHeight) return;
     following = false;
-    heldAt = window.scrollY;
+    heldAt = lastY = window.scrollY;
+    heldHeight = pageEl.scrollHeight;
   }
-  function follow() { following = true; heldAt = null; showJump(false); pin(); }
+  function follow() { following = true; heldAt = null; showJump(false); toEnd(); }
   window.addEventListener("scroll", () => {
-    if (heldAt !== null && Math.abs(window.scrollY - heldAt) < 1) { lastY = window.scrollY; return; }
+    if (heldAt !== null && window.scrollY < heldAt + 1 && pageEl.scrollHeight >= heldHeight) {
+      lastY = window.scrollY;
+      // From its highest place: a slow way down, in steps under a pixel, is one too.
+      heldAt = Math.min(heldAt, lastY);
+      heldHeight = pageEl.scrollHeight;
+      return;
+    }
     heldAt = null;
     following = jharnessFollowing(following, window.scrollY, lastY, gap());
     lastY = window.scrollY;
@@ -811,7 +834,12 @@ function jharnessFollowing(following, y, lastY, gap) {
   window.addEventListener("wheel", e => { if (e.deltaY < 0) unfollow(); }, { passive: true });
   let touchY = null;
   window.addEventListener("touchstart", e => { touchY = e.touches.length ? e.touches[0].clientY : null; }, { passive: true });
-  window.addEventListener("touchmove", e => { if (touchY !== null && e.touches.length && e.touches[0].clientY > touchY + 4) unfollow(); }, { passive: true });
+  // From where the finger turned last: one that goes up again takes the page down, to its end maybe.
+  window.addEventListener("touchmove", e => {
+    if (touchY === null || !e.touches.length) return;
+    const y = e.touches[0].clientY;
+    if (y > touchY + 4) { unfollow(); touchY = y; } else if (y < touchY) touchY = y;
+  }, { passive: true });
   window.addEventListener("keydown", e => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     if (document.getElementById("settings").open) return; // spec 146: keys in the Settings panel don't scroll the page
@@ -823,7 +851,7 @@ function jharnessFollowing(following, y, lastY, gap) {
   document.getElementById("jumpBtn").addEventListener("click", follow);
   // pin only scrolls, which changes no observed size, so it runs in the callback: before the frame is painted.
   if (window.ResizeObserver) new ResizeObserver(pin).observe(document.querySelector(".content"));
-  window.addEventListener("resize", pin);
+  window.addEventListener("resize", toEnd);
 
   // Spec 115: the menu on the left opens and closes; a wide window remembers it, a narrow one opens it over the page.
   const menuBtn = document.getElementById("menuBtn");
