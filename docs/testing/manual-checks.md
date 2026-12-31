@@ -76,7 +76,8 @@ Then (spec 261, `note`) it opens both links of a live session in one browser. It
 
 - a line, label, tooltip or hidden sentence other than the link's own; a button that isn't 24 px, isn't named `Close this line` or doesn't stand at the line's end at 390, 860 or 1100 px;
 - a line that stays after Enter or a click, comes back after a reload, or closes on the other link too; an open second page that doesn't follow;
-- a focus that is lost, or a message box, menu or header that moved;
+- a focus that isn't right behind the line, a Tab that goes into the conversation or scrolls it, or a message box, menu or header that moved;
+- with a long path and the largest text, a header over half of a window of 320x600, 390x700, 600x400 or 860x600, or the label, the state (`live`), the folder's name, the branch or `not trusted` not in sight, or a screen reader that gets the cut path; a path with a Hebrew name cut at a width where the whole fits in two lines; `ended` looks for the same while the session lives and after its end (`disconnected`);
 - a label that isn't whole inside the header at 390 px and the largest text;
 - **Reset to defaults** not bringing both lines back; an odd stored value taken for closed; a button that doesn't work without `localStorage`; a console error or CSP violation.
 

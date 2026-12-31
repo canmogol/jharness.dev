@@ -199,7 +199,7 @@ describe("ViewerBranchTest", () => {
   });
   test("controlsInTheNameAreReplaced",
     () => { expect(where({ workspace: "/w", branch: "x\x1b]0;p\x07\x1b[2J\x9b\u202eabc", trusted: true })).toBe("/w (x?]0;p??[2J??abc) · trusted"); });
-  test("thePageSetsItWithTextContent", () => { has(app, "where.textContent = jharnessWhere(placed);", 'case "git.branch":', "st.branch !== undefined");
+  test("thePageSetsItWithTextContent", () => { has(app, "where.title = jharnessWhere(placed);", "put(whereRest, narrow.matches ? where.title.slice(path.length) : \"\");", 'case "git.branch":', "st.branch !== undefined");
     onlyText(); });
 });
 
@@ -432,7 +432,7 @@ describe("ViewerMenuSectionsTest", () => {
     has(html, "the line that says which link this is comes back, and the menu&rsquo;s sections close.");
   });
   test("busyIsInTheHeader", () => {
-    has(header, '<span id="where"></span><span id="statusLine"></span><span id="busy"></span></div>');
+    has(header, '<span id="whereRest"></span></span></span><span id="statusLine"></span><span id="busy"></span></div>');
     expect(count(html, 'id="busy"')).toBe(1);
     has(css, '#busy:not(:empty)::before { content: " · "; }');
   });
@@ -571,6 +571,12 @@ describe("the line of the link", () => {
       { key: "jharness.line.watch", label: "Read-only", text: "Read-only: this page shows the session and can't change it." }]);
     const { remove } = page["jharnessResetKeys"]!("prefs");
     for (const c of [true, false]) expect(remove, "Reset brings both back").toContain(line(c).key);
+  });
+  test("a path that is too long loses its beginning, never the folder's name", () => {
+    const forms = page["jharnessPathForms"]!;
+    expect(forms("/home/dev/shop/portal")).toEqual(["/home/dev/shop/portal", "…/dev/shop/portal", "…/shop/portal", "…/portal"]);
+    expect([forms("/"), forms("/shop"), forms("")]).toEqual([["/"], ["/shop"], [""]]);
+    expect(forms("/a/" + "😀".repeat(30)).slice(1), "of a very long name the end, and no half character").toEqual(["…/" + "😀".repeat(30), "…" + "😀".repeat(24), "…" + "😀".repeat(12)]);
   });
   test("it is a button, and the label stays", () => {
     has(html, '<button id="noteClose" type="button" class="note-close" aria-label="Close this line" title="Close this line">', '<span id="linkKind" class="link-kind">');
