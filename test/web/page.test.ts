@@ -3,6 +3,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createContext, runInContext } from "node:vm";
+import { lookupsLine, programFailed } from "../../src/cli/gitlookups.ts";
 import { MainWaits, waitsRow, type MainNow } from "../../src/cli/mainwaits.ts";
 import { nameOf } from "../../src/cli/talking.ts";
 import { GROUPED } from "../../src/cli/width.ts";
@@ -239,6 +241,51 @@ describe("ViewerEventsTest", () => {
       'eventsSel.value = jharnessEventsChoice(stored("jharness.events"), stored("jharness.details"));',
       'store("jharness.events", eventsSel.value); filterAll();', 'add(ev, raw, "all");');
     hasNot(app, "jharnessDetail", 'classList.contains("detail")');
+  });
+  // Spec 262, AC-03.
+  test("aCallsLookupsAreOneLineThatOpens", () => {
+    for (const [l, says] of [[{ checks: 1, ms: 4, failed: 1 }, "git add: 1 check, 4 ms, 1 failed"], [{ checks: 15, ms: 190, failed: 0 }, "git add: 15 checks, 190 ms"]] as const)
+      expect([page["jharnessLookupsLine"]!({ what: "git add", ...l }), lookupsLine({ what: "git add", ...l })]).toEqual([says, says]);
+    for (const b of [{ exitCode: 0 }, { exitCode: 1, output: " \n" }, { exitCode: 1, output: "x" }, { exitCode: 128, output: "" }, { exitCode: -1, timedOut: true }, { exitCode: -1, cancelled: true }])
+      expect(page["jharnessProgramFailed"]!(b), JSON.stringify(b)).toBe(programFailed(b));
+
+    const js = createContext({ console: { log() {}, error() {}, warn() {} } }), run = (code: string): unknown => runInContext(code, js);
+    run(readFileSync(join(import.meta.dir, "../cli/golden/viewer-dom.js"), "utf8"));
+    js["html"] = html.replace("__TOKEN__", "test").replace("__CONTROL__", "");
+    run("jharnessTestLoad(html)");
+    for (const n of ["highlight.js", "markdown.js", "app.js"]) run(asset(n));
+    const tell = (agent: string, type: string, b: Fields): void => {
+      const { body, ...envelope } = event(agent, type, b);
+      js["line"] = JSON.stringify({ ...envelope, ...body });
+      run("jharnessTestFeed(line)");
+    };
+    const git = (agent: string, args: string[], b: Fields = {}): void => {
+      const about = b["lookup"] === undefined ? {} : { lookup: b["lookup"] };
+      tell(agent, "process.started", { executable: "git", args: ["-c", "core.x=y", "--no-pager", ...args], ...about });
+      tell(agent, "process.completed", { executable: "git", exitCode: 0, durationMs: 10, timedOut: false, output: "", ...b });
+    };
+    const groups = (): { agent: string; level: string; open: boolean; line: string; each: string[] }[] => JSON.parse(run(`(() => {
+      const found = [], walk = e => { if (e.classList && e.classList.contains("lookups")) found.push(e); (e.children || []).forEach(walk); };
+      walk(document.getElementById("log"));
+      return JSON.stringify(found.map(d => ({ agent: d.dataset.agent, level: d.dataset.level, open: d.open, line: d.children[0].textContent,
+        each: d.children.slice(1).map(c => c.className + ": " + c.textContent) })));
+    })()`) as string);
+    git("main", ["rev-parse", "--git-dir"], { lookup: "git add" });
+    git("main", ["config", "--list"], { lookup: "git add", exitCode: 128, output: "fatal: x" });
+    git("sub-1", ["ls-files"], { lookup: "git log" });
+    git("main", ["ls-files", "-o"], { lookup: "git add" });
+    git("main", ["update-index", "a.txt"]);
+    tell("main", "api.call", { api: "git", status: "ok", summary: "git add a.txt" });
+    git("main", ["rev-parse", "--git-dir"], { lookup: "git add" });
+    expect(groups()).toEqual([
+      { agent: "main", level: "details", open: false, line: "git add: 3 checks, 30 ms, 1 failed",
+        each: ["step: git rev-parse --git-dir exited 0 in 10 ms", "step bad: git config --list exited 128 in 10 ms", "step: git ls-files -o exited 0 in 10 ms"] },
+      { agent: "sub-1", level: "details", open: false, line: "[sub-1]git log: 1 check, 10 ms", each: ["step: git ls-files exited 0 in 10 ms"] },
+      { agent: "main", level: "details", open: false, line: "git add: 1 check, 10 ms", each: ["step: git rev-parse --git-dir exited 0 in 10 ms"] },
+    ]);
+    // The git that does the work has its own line, and the lookups have no others.
+    const text = String(run('document.getElementById("log").textContent'));
+    expect([count(text, "▸ git exited 0"), count(text, "process.completed"), count(text, "api.call")]).toEqual([1, 1, 1]);
   });
   test("old results that went", () => {
     for (const [results, says] of [[14, "let go of 14 old results: about 82,000 → 31,000 tokens"], [1, "let go of 1 old result: about 82,000 → 31,000 tokens"]] as const) {

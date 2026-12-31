@@ -8,8 +8,8 @@ import * as Spelling from "../security/spelling.ts";
 import type { Workspace } from "../security/workspace.ts";
 import { brief, killed, onBranch, type GitClosing } from "./gitclosing.ts";
 import { HIDDEN, type HidesPath } from "./gitwords.ts";
-import { HARDENING_MAGIC, KEEP_IGNORED } from "./gitrequest.ts";
-import { answered, orElse, saidNo, unchecked, type GitRuns } from "./gitruns.ts";
+import { HARDENING, HARDENING_MAGIC, KEEP_IGNORED } from "./gitrequest.ts";
+import { answered, orElse, saidNo, unchecked, WORK, type GitRuns } from "./gitruns.ts";
 import { MAX, NestedRepositories } from "./nestedrepositories.ts";
 import { GitSaid, inTime, OperationException } from "./operationexception.ts";
 import { MAX_AT_RISK, OtherSpellings, type Lost } from "./otherspellings.ts";
@@ -307,7 +307,7 @@ export class GitSwitch {
     if (answered(await g.asked("worktree", "list", "--porcelain")).full.split("\n").includes("branch " + local))
       throw new OperationException(branch + " is checked out in another worktree; \"update\" won't move it there. Ask the user");
     closing.standsAs(async now => standing(ff, await now.branch(branch)));
-    const u = await g.asked("update-ref", "-m", "jharness: switch --update to " + upstream, local, to, from);
+    const u = await g.run([...HARDENING, "update-ref", "-m", "jharness: switch --update to " + upstream, local, to, from], g.checkTime, WORK);
     // It may have moved the branch all the same.
     if (u.timedOut || killed(u))
       throw new OperationException(`git ${u.timedOut ? "ran out of time" : "was stopped"} while moving ${branch}, so there was no switch. `
@@ -336,7 +336,7 @@ export class GitSwitch {
   async #goesBack(ff: FastForward, closing: GitClosing): Promise<string> {
     const { branch, from, to } = ff, head = await closing.head();
     if (head !== null && !onBranch(head, branch)) {
-      try { await this.#g.asked("update-ref", "-m", "jharness: switch --update failed", "refs/heads/" + branch, from, to); }
+      try { await this.#g.run([...HARDENING, "update-ref", "-m", "jharness: switch --update failed", "refs/heads/" + branch, from, to], this.#g.checkTime, WORK); }
       catch (e) {
         if (e instanceof Interrupted) throw e;
         if (e instanceof StillRunning) return `Whether ${branch} went back to ${brief(from)} isn't known.`;

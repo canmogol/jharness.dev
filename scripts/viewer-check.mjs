@@ -478,6 +478,7 @@ async function withPlaywright(pw, name, url, shot, timeout) {
     await page.selectOption("#events", "details");
     const on = await page.evaluate(() => [...document.querySelectorAll(".step[data-level=details]")].filter(e => e.classList.contains("hidden")).length);
     if (on) fails.push("details on left " + on + " routine lines hidden");
+    fails.push(...await lookupsOpen(page));
     // Spec 130: the menu's edge, dragged before this reload and checked after it. One reload for both: the server takes
     // 8 viewers, and the streams of a finished session's closed pages are only noticed when it writes again.
     const resize = await dragMenu(page);
@@ -525,6 +526,24 @@ function withoutLevels(s, tmp) {
   walk(path.join(home, ".jharness", "sessions"));
   if (!lines) throw new Error("the recorded log had no level fields to take out");
   return { home, ws: s.ws };
+}
+
+// Spec 262: JHarness's own lookups around a git call are one closed line, which opens to them by a click and by Enter.
+async function lookupsOpen(page) {
+  const facts = () => page.evaluate(() => {
+    const d = document.querySelector("#log details.lookups"), each = d ? [...d.querySelectorAll("div.step")] : [];
+    return { line: d ? d.querySelector("summary").innerText.trim() : "none", open: !!d && d.open, each: each.length, shown: each.filter(e => e.checkVisibility()).length,
+      inside: each.every(e => e.getBoundingClientRect().right <= window.innerWidth), names: each.every(e => /^\u25b8? ?git [a-z-]+/.test(e.textContent)) };
+  });
+  const fails = [], line = page.locator("#log details.lookups summary").first(), closed = await facts();
+  if (!/^git status: \d+ checks, \d+ ms$/.test(closed.line) || closed.open || closed.shown || closed.each < 2) return ["the lookups' line: " + JSON.stringify(closed)];
+  await line.click();
+  const open = await facts();
+  if (!open.open || open.shown !== open.each || !open.inside || !open.names) fails.push("the lookups opened: " + JSON.stringify(open));
+  await line.press("Enter");
+  const again = await facts();
+  if (again.open || again.shown) fails.push("Enter didn't close the lookups: " + JSON.stringify(again));
+  return fails;
 }
 
 // Runs in the page: for one Events choice, the lines that show and hide, by their level; event lines apart.

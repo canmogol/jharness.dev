@@ -43,6 +43,9 @@ export function answered<T extends ProcessResult | Separate>(r: T): T {
 /** Whether git answered a --quiet question with no: exit code 1 without a word. */
 export const saidNo = (r: ProcessResult): boolean => !r.timedOut && r.exitCode === 1 && P.isBlank(r.output);
 
+/** For a run that does the call's work: it shows by itself, and not among the lookups. */
+export const WORK: { readonly lookup: undefined } = { lookup: undefined };
+
 /** What `ask` gives, or `none` when git can't answer or start. A cancelled call ends all the same, as no more git may run then. */
 export async function orElse<T>(ask: () => Promise<T>, none: T): Promise<T> {
   try { return await ask(); }
@@ -57,7 +60,7 @@ function* within(work: Generator<void, void>, deadline: number): Generator<void,
   }
 }
 
-/** One call's runs of git. */
+/** One call's runs of git: lookups of JHarness's own, but for those that do the call's work or print what it returns. */
 export class GitRuns {
   /** With GIT_WORK_TREE when the workspace is the repository's root, so that its core.worktree can't lead elsewhere (AC-03). */
   readonly env: Env;
@@ -66,25 +69,29 @@ export class GitRuns {
   readonly #runner: ProcessRunner;
   readonly #git: Executable;
   readonly #cwd: string;
+  readonly #lookup: string;
   /**
    * The time each of JHarness's own checks may take. Not the call's timeoutMs: the agent chooses that one, and a check it could cut short would
    * say nothing.
    */
   readonly checkTime: number;
 
-  constructor(runner: ProcessRunner, git: Executable, workspace: Workspace, checkTime: number) {
+  /** @param op the call's operation, for its lookups' events */
+  constructor(runner: ProcessRunner, git: Executable, workspace: Workspace, op: string, checkTime: number) {
     this.#runner = runner;
     this.#git = git;
     this.#cwd = workspace.root;
+    this.#lookup = "git " + op;
     this.checkTime = checkTime;
     this.env = F.isThere(P.resolve(workspace.root, ".git")) ? { ...ENV, GIT_WORK_TREE: workspace.root } : ENV;
   }
 
+  /** Runs git as a lookup, unless `o` is WORK. */
   run(argv: readonly string[], timeoutMs: number, o: RunOptions = {}): Promise<ProcessResult> {
     return this.#runner.run(this.#git, argv, this.#cwd, timeoutMs, { ...this.#own, ...o });
   }
   /** What every run gets. One that is stopped removes its locks first, or later git commands fail (spec 232). */
-  get #own(): RunOptions { return { env: this.env, grants: LOCAL, askFirst: true }; }
+  get #own(): RunOptions { return { env: this.env, grants: LOCAL, askFirst: true, lookup: this.#lookup }; }
   /** Runs a read-only git query; the result is checked by the caller. */
   query(timeoutMs: number, ...args: readonly string[]): Promise<ProcessResult> { return this.run([...HARDENING, ...args], timeoutMs); }
   /** Where the repository keeps its things, as real paths; null where there is no repository. */
@@ -130,7 +137,7 @@ export class GitRuns {
    */
   async local(args: readonly string[], timeoutMs: number, given: Grants = LOCAL, lookup = timeoutMs, closing?: GitClosing): Promise<ProcessResult> {
     const filters = await this.filtersOff(lookup);
-    return this.run([...HARDENING, ...filters, ...args], timeoutMs, { grants: given, ...closing && { onStart: () => closing.begins() } });
+    return this.run([...HARDENING, ...filters, ...args], timeoutMs, { ...WORK, grants: given, ...closing && { onStart: () => closing.begins() } });
   }
   /**
    * The time a step gets that changes files in the working tree: a switch, a merge or a restore. Cut short it leaves them half changed, so a call that asks for
@@ -149,10 +156,10 @@ export class GitRuns {
     const deadline = performance.now() + timeoutMs;
     return {
       deadline,
-      run: async (literal, args) => {
+      run: async (literal, args, work = false) => {
         const left = deadline - performance.now();
         if (left <= 0) throw new OperationException(`git ${op} ran out of time (${timeoutMs} ms)`);
-        return this.#runner.runSeparate(this.#git, [...literal ? HARDENING : HARDENING_MAGIC, ...filters, ...args], this.#cwd, left, this.#own);
+        return this.#runner.runSeparate(this.#git, [...literal ? HARDENING : HARDENING_MAGIC, ...filters, ...args], this.#cwd, left, { ...this.#own, ...work && WORK });
       },
     };
   }

@@ -50,9 +50,11 @@ Within a round the same is asked once, and nothing is asked whose answer JHarnes
 | AC-04 | An add of one file in a repository's root starts at most 16 processes, a commit 10, whoever answers the question |
 | AC-05 | After the answer everything is asked anew: a file added, removed, renamed, hidden, or replaced by a link or folder while the question is open is noticed, and so is a setting that starts a program |
 | AC-06 | What is staged, unstaged, restored or committed is the list that was compared with the question: a file that comes between the comparison and git's start isn't among them |
-| AC-07 | git writes only in the folder that was checked: one that takes its place after the check isn't written in |
+| AC-07 | git writes only in the folder that was checked, also when `.git` is replaced by a link or a file after the check, on Linux and macOS |
 | AC-08 | The existing tests of git's attacks, words, output, hidden files, stops and time limits pass with their assertions unchanged, but for those that name a lookup that is gone |
 | AC-09 | User guide and threat model say it |
+| AC-10 | On thousands of random repositories the code before this spec and after it leave the same index and files, with the same exit code and words, but for a failure in the round after the answer, which has git's own words. The comparison is shown to fail |
+| AC-11 | For each lookup that goes, a test changes just what it asked about, between the question and the second round and between that round and the write: no hidden file gets in, no program of the repository starts, git writes nowhere else, and what is staged or committed is what the question said, or the call refuses |
 
 ## What remains
 

@@ -11,6 +11,25 @@ function jharnessShows(choice, level) {
   return (l < 0 ? 3 : l) <= (c < 0 ? 1 : c);
 }
 
+// Spec 262: what JHarness asked git around a call, as the terminal's line says it.
+function jharnessLookupsLine(l) {
+  return l.what + ": " + l.checks + " check" + (l.checks === 1 ? "" : "s") + ", " + l.ms + " ms" + (l.failed ? ", " + l.failed + " failed" : "");
+}
+
+// Whether a program's end is a failure. Exit 1 with no output is an answer (nothing found: git's config queries, rg; spec 126), and what the user
+// stopped didn't fail.
+function jharnessProgramFailed(ev) {
+  return ev.timedOut === true || (!ev.cancelled && ev.exitCode !== 0 && !(ev.exitCode === 1 && !String(ev.output || "").trim()));
+}
+
+// Spec 262: a lookup's command, without the settings that JHarness gives every git.
+function jharnessLookupCommand(executable, args) {
+  const all = Array.isArray(args) ? args.map(String) : [];
+  let i = 0;
+  while (i < all.length && all[i].startsWith("-")) i += all[i] === "-c" ? 2 : 1;
+  return [executable].concat(all.slice(i)).join(" ");
+}
+
 // Spec 176: this browser's Events choice: the stored one, else "details" for a browser that had spec 126's details on,
 // else "steps", the terminal's default.
 function jharnessEventsChoice(stored, oldDetails) {
@@ -655,6 +674,30 @@ function jharnessFollowing(following, y, lastY, gap) {
     return add(ev, who(ev, el("div", "step" + (cls ? " " + cls : ""), "▸ " + text)), level);
   }
 
+  // Spec 262: the lookups of each agent's call that isn't over, as one line that opens to them.
+  const lookups = new Map();
+  function lookup(ev) {
+    const key = ev.agent + " " + ev.lookup;
+    let l = lookups.get(key);
+    if (!l) {
+      l = { agent: ev.agent, what: ev.lookup, checks: 0, ms: 0, failed: 0, command: "", node: el("details", "lookups"), text: el("span") };
+      const summary = el("summary", "step");
+      summary.appendChild(l.text);
+      l.node.appendChild(who(ev, summary));
+      lookups.set(key, l);
+    }
+    if (ev.type === "process.started") { l.command = jharnessLookupCommand(ev.executable, ev.args); return; }
+    const bad = jharnessProgramFailed(ev);
+    l.checks++;
+    l.ms += ev.durationMs;
+    if (bad) l.failed++;
+    l.text.textContent = jharnessLookupsLine(l);
+    l.node.appendChild(el("div", "step" + (bad ? " bad" : ""), cut(l.command || ev.executable, 300) + " exited " + ev.exitCode + " in " + ev.durationMs + " ms"
+      + (ev.timedOut ? " (timed out)" : "")));
+    if (l.checks === 1) add(ev, l.node, "details");
+  }
+  function lookupsEnd(agent) { for (const [key, l] of lookups) if (l.agent === agent) lookups.delete(key); }
+
   // Spec 139: one row per item, its text wrapping under itself rather than under the mark.
   function todoRow(r, tag, text) {
     const row = el(tag, "todo " + r.cls);
@@ -1179,6 +1222,8 @@ function jharnessFollowing(following, y, lastY, gap) {
       return;
     }
     noteAgent(ev);
+    if (ev.lookup && (ev.type === "process.started" || ev.type === "process.completed")) { lookup(ev); return; }
+    if (ev.type === "api.call") lookupsEnd(ev.agent);
     if (ev.type !== "model.delta" && ev.type !== "model.thinking_delta") {
       const raw = el("div", "raw", (ev.ts || "").slice(11, 19) + "  t" + ev.turn + "  " + (ev.agent || "") + "  " + ev.type);
       add(ev, raw, "all");
@@ -1288,9 +1333,8 @@ function jharnessFollowing(following, y, lastY, gap) {
         if (ev.diff) add(ev, diff(ev.diff));
         break;
       case "process.completed":
-        // Exit 1 with no output is an answer (nothing found: git's config queries, rg), not a failure (spec 126).
         step(ev, ev.executable + " exited " + ev.exitCode + " in " + ev.durationMs + " ms" + (ev.timedOut ? " (timed out)" : ""),
-          !ev.timedOut && (ev.exitCode === 0 || (ev.exitCode === 1 && !String(ev.output || "").trim())) ? "" : "bad");
+          jharnessProgramFailed(ev) ? "bad" : "");
         break;
       case "subagent.started": {
         // Spec 140: the watch link names the model it runs, from the event's resolved profile and model id.

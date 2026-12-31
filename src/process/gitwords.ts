@@ -13,8 +13,11 @@ import { FULL_OUTPUT_CHARS, type Separate } from "./runner.ts";
 export type HidesPath = (path: string) => boolean;
 /** Runs git with these arguments after the executable. */
 export interface Git {
-  /** @param literal keeps --literal-pathspecs */
-  run(literal: boolean, args: readonly string[]): Promise<Separate>;
+  /**
+   * @param literal keeps --literal-pathspecs
+   * @param work whether the call returns what this prints: no lookup of JHarness's own
+   */
+  run(literal: boolean, args: readonly string[], work?: boolean): Promise<Separate>;
   /** When the time these runs share ends, as performance.now(). */
   readonly deadline: number;
 }

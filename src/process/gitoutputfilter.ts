@@ -112,7 +112,7 @@ export class GitOutputFilter {
   async status(args: readonly string[]): Promise<ProcessResult> {
     const no = await this.#repository();
     if (no) return no;
-    const r = await this.#git.run(true, [args[0]!, "-z", ...args.slice(1)]), cut = r.stdoutCut || r.timedOut;
+    const r = await this.#git.run(true, [args[0]!, "-z", ...args.slice(1)], true), cut = r.stdoutCut || r.timedOut;
     if (r.exitCode !== 0 && !r.timedOut) throw await this.#failed("git status", r);
     // A status cut short (its size or its time) loses only its last, partial entry.
     return this.#result(r, await inSlices(this.#entries(tokens(r.stdout, cut, "git status"))), cut);
@@ -194,7 +194,7 @@ export class GitOutputFilter {
     // Before anything is printed: the selection with its exclusions must name nothing hidden (git may store a name in other bytes than
     // the exclusion's).
     if (hide.size > 0) await this.#verify(false, listing(run), "git diff");
-    const out = await this.#printed("git diff", this.#git.run(hide.size === 0, run));
+    const out = await this.#printed("git diff", this.#git.run(hide.size === 0, run, true));
     // The working tree or the index may have changed while git ran: listed once more, it must name nothing hidden either.
     if (!bothSides(rev)) await this.#verify(hide.size === 0, listing(run), "git diff");
     return out;
@@ -241,10 +241,10 @@ export class GitOutputFilter {
       "--diff-merges=separate",
       target.includes("..") ? target : target + "^{commit}"];
     const hide = await this.#hiddenOf(await this.#git.run(true, list), "git show");
-    if (hide.size === 0) return this.#printed("git show", this.#git.run(true, a));
+    if (hide.size === 0) return this.#printed("git show", this.#git.run(true, a, true));
     // Fixed commits: the selection with the exclusions, listed before anything is printed, must name nothing hidden.
     await this.#verify(false, excluding(list, hide, true), "git show");
-    return this.#printed("git show", this.#git.run(false, excluding(a, hide, true)));
+    return this.#printed("git show", this.#git.run(false, excluding(a, hide, true), true));
   }
   async #commitOrTag(rev: string): Promise<string> {
     const target = await this.#hash(rev), type = target === null ? "" : await this.#type(target);
@@ -268,11 +268,11 @@ export class GitOutputFilter {
     if (norm === ".." || norm.startsWith("../")) throw new OperationException(`"rev" names ${path}, which is outside the repository`);
     if (this.hides(norm)) throw new OperationException(`"rev" names ${norm}, which the file policy hides (the deny list, JHarness's own folder or a credential file)`);
     const h = await this.#hash(rev), type = h === null ? "" : await this.#type(h);
-    if (type === "blob") return this.#printed("git show", this.#git.run(true, withRev(args, rev, h!)));
+    if (type === "blob") return this.#printed("git show", this.#git.run(true, withRev(args, rev, h!), true));
     if (type !== "tree")
       throw new OperationException(type === "" ? `"rev" ${rev} names no file or folder git has`
         : `"rev" ${rev} is a ${type}; show a commit, a file or a folder`);
-    const r = await this.#git.run(true, ["ls-tree", "-z", h!]);
+    const r = await this.#git.run(true, ["ls-tree", "-z", h!], true);
     if (r.exitCode !== 0 || r.timedOut) throw await this.#failed("git show", r);
     return this.#result(r, await inSlices(this.#folder(rev, norm, tokens(r.stdout, r.stdoutCut, "git show"))), r.stdoutCut);
   }
