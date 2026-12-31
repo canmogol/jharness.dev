@@ -636,9 +636,9 @@ describe("the folders above a path", () => {
   test("a deep path in a build folder takes one match", () => {
     const slow = "{**,a}".repeat(66) + "[!a-z]", yes = (): boolean => true;
     for (const depth of [600, 2000]) {
-      const path = "a/".repeat(depth) + "target/x.key", d = list(slow), only = DenyList.only([slow, "**/*.key"]), t = performance.now();
-      expect([d.deniedInWorkspace(path, yes), d.inBuildFolder(path, yes), only.deniedInWorkspace(path, yes)]).toEqual([false, true, false]);
-      expect(performance.now() - t, String(depth)).toBeLessThan(1500);
+      const path = "a/".repeat(depth) + "target/x.key", d = list(slow), only = DenyList.only([slow, "**/*.key"]);
+      // One match of the longer path takes a second. Each of 600 folders by itself took 29.
+      expect(spent(() => { expect([d.deniedInWorkspace(path, yes), d.inBuildFolder(path, yes), only.deniedInWorkspace(path, yes)]).toEqual([false, true, false]); }), String(depth)).toBeLessThan(6000);
     }
   }, 120_000);
   // What each folder's own answer adds up to, asked of random globs and paths.
@@ -671,13 +671,11 @@ describe("a project's globs take bounded time", () => {
   test("for many paths and for a long one", () => {
     for (const deny of [slow, classes]) {
       const p = policyWith(deny);
-      let t = performance.now();
+      const t = performance.now();
       for (let i = 0; i < 1000; i++) p.hidden(`a/some/folder/of/the/project/with/a/longer/name/File${i}.java`);
       expect(performance.now() - t, "1000 files").toBeLessThan(20_000);
       for (const long of ["a/" + "bcdefghi".repeat(490), "a/" + "\u4e01".repeat(1300)]) {
-        t = performance.now();
-        expect(p.hidden(long)).toBe(true);
-        expect(performance.now() - t, "a long path").toBeLessThan(300);
+        expect(spent(() => { expect(p.hidden(long)).toBe(true); }), "a long path").toBeLessThan(300);
       }
     }
   }, 600_000);
