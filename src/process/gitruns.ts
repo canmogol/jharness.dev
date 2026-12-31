@@ -42,6 +42,7 @@ export function answered<T extends ProcessResult | Separate>(r: T): T {
 }
 const MOVED = "git's own folder isn't the one that was checked any more, so git didn't start; the user looks at .git";
 const changed = (what: string): string => `the repository's ${what} changed while JHarness looked at it, so git didn't start; run it again`;
+const CAME = "another repository came into this one while JHarness looked at it, so git didn't start; run it again";
 const noRepository = (r: ProcessResult): boolean => !r.timedOut && r.exitCode === 128 && r.output.includes("not a git repository");
 /** Whether git answered a --quiet question with no: exit code 1 without a word. */
 export const saidNo = (r: ProcessResult): boolean => !r.timedOut && r.exitCode === 1 && P.isBlank(r.output);
@@ -119,8 +120,8 @@ export class GitRuns {
     return { dir: dir!, common: common! };
   }
   /**
-   * Refuses the call when git's own folder would lead its writes elsewhere (gitfolder.ts). The message names no file that `hidden` hides. The local writes after
-   * it start only while that folder is in its place.
+   * Refuses the call when git's own folder would lead its writes elsewhere (gitfolder.ts). The message names no file that `hidden` hides. The local writes
+   * after it start only while that folder is in its place.
    */
   async checkFolder(hidden: HidesPath | null): Promise<void> {
     const git = P.resolve(this.#cwd, ".git"), before = placeOf(git), f = await this.folders();
@@ -144,7 +145,7 @@ export class GitRuns {
   }
   #sameFilters(): void {
     if (this.#settings !== null && this.#settings !== this.#settingsNow()) throw new OperationException(changed("settings"));
-    if (this.#absent.some(F.isThere)) throw new OperationException("another repository came into this one while JHarness looked at it, so git didn't start; run it again");
+    if (this.#absent.some(F.isThere)) throw new OperationException(CAME);
   }
   #settingsNow(): string | null {
     const f = this.#checked?.folders;
@@ -191,9 +192,12 @@ export class GitRuns {
    * @param closing hears when the write begins
    * @param sameIndex whether it takes the index that `index` read, or doesn't start
    */
-  async local(args: readonly string[], timeoutMs: number, given: Grants = LOCAL, lookup = timeoutMs, closing?: GitClosing, sameIndex = false): Promise<ProcessResult> {
+  async local(
+    args: readonly string[], timeoutMs: number, given: Grants = LOCAL, lookup = timeoutMs, closing?: GitClosing, sameIndex = false,
+  ): Promise<ProcessResult> {
     const filters = await this.filtersOff(lookup);
-    return this.run([...HARDENING, ...filters, ...args], timeoutMs, { ...WORK, grants: given, beforeStart: () => this.#stillThere(sameIndex), ...closing && { onStart: () => closing.begins() } });
+    return this.run([...HARDENING, ...filters, ...args], timeoutMs,
+      { ...WORK, grants: given, beforeStart: () => this.#stillThere(sameIndex), ...closing && { onStart: () => closing.begins() } });
   }
   /**
    * The time a step gets that changes files in the working tree: a switch, a merge or a restore. Cut short it leaves them half changed, so a call that asks for
@@ -214,14 +218,15 @@ export class GitRuns {
    * @param guarded for runs that may start a filter: none starts once the settings changed, or a repository came, after the last look at them
    */
   apart(op: string, timeoutMs: number, filters: readonly string[], guarded = false): Git {
-    const deadline = performance.now() + timeoutMs;
+    const deadline = performance.now() + timeoutMs, same = guarded ? { beforeStart: () => this.#sameFilters() } : {};
     return {
       deadline,
       top: this.top,
       run: async (literal, args, work = false) => {
         const left = deadline - performance.now();
         if (left <= 0) throw new OperationException(`git ${op} ran out of time (${timeoutMs} ms)`);
-        return this.#runner.runSeparate(this.#git, [...literal ? HARDENING : HARDENING_MAGIC, ...filters, ...args], this.#cwd, left, { ...this.#own, ...work && WORK, ...guarded && { beforeStart: () => this.#sameFilters() } });
+        return this.#runner.runSeparate(this.#git, [...literal ? HARDENING : HARDENING_MAGIC, ...filters, ...args], this.#cwd, left,
+          { ...this.#own, ...work && WORK, ...same });
       },
     };
   }

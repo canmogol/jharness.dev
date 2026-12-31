@@ -23,7 +23,7 @@ export class GitLookups {
     if (what === "" || type !== "process.started" && type !== "process.completed") return false;
     if (type === "process.started") return true;
     let mine = this.#open.get(agent);
-    if (!mine) this.#open.set(agent, mine = new Map());
+    if (!mine) this.#open.set(agent, mine = new Map<string, Lookups>());
     const { checks, ms, failed } = mine.get(what) ?? { checks: 0, ms: 0, failed: 0 };
     mine.set(what, { what, checks: checks + 1, ms: ms + asCount(b["durationMs"]), failed: failed + (programFailed(b) ? 1 : 0) });
     return true;

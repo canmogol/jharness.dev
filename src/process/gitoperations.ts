@@ -220,7 +220,9 @@ export class GitOperations {
   }
 
   /** @param most the most time that a lookup may take */
-  #runs(op: string, most = Infinity): GitRuns { return new GitRuns(this.#runner, this.#git, this.#workspace, op, Math.min(this.#o.timeoutMs, this.#max, most)); }
+  #runs(op: string, most = Infinity): GitRuns {
+    return new GitRuns(this.#runner, this.#git, this.#workspace, op, Math.min(this.#o.timeoutMs, this.#max, most));
+  }
   /** How what a call left is read. */
   #reading(g: GitRuns): Repository {
     return {
@@ -565,7 +567,8 @@ export class GitOperations {
    * that says shows in no listing.
    */
   async #urlOf(remote: string, push: boolean, t: number, op: string): Promise<string> {
-    const g = this.#runs(op), r = inTime(await g.query(t, "remote", "get-url", ...push ? ["--push", "--all"] : [], remote), `looking up the remote "${remote}"`);
+    const g = this.#runs(op);
+    const r = inTime(await g.query(t, "remote", "get-url", ...push ? ["--push", "--all"] : [], remote), `looking up the remote "${remote}"`);
     if (r.exitCode !== 0) throw new GitSaid(`no remote named "${remote}" (`, r.exitCode, r.output, r.truncated, ")");
     if (ofRemote(await g.settings(t), remote,
       "url").length === 0) no(`remote "${remote}" has no URL in git's configuration; the user sets it with git remote add ${remote} URL`);
@@ -834,7 +837,8 @@ export class GitOperations {
     this.args(req);
     this.#refuseOffline(op);
     const list = op === "prList";
-    return { op, ...await this.#repository(Request.remote(req), this.timeout(req), op), max: list ? Request.listMax(req) : 0, number: list ? 0 : Request.number(req) };
+    const at = await this.#repository(Request.remote(req), this.timeout(req), op);
+    return { op, ...at, max: list ? Request.listMax(req) : 0, number: list ? 0 : Request.number(req) };
   }
   /** Spec 114: checks a pr request and finds its repository and head branch, by default the current one. */
   pullRequest(req: Fields, hidden: HidesPath | null = null): Promise<PullRequest> { return this.#telling(req, hidden, () => this.#pullRequest(req)); }
@@ -879,7 +883,10 @@ export class GitOperations {
     const op = Request.op(req);
     if (!Request.network(req) || r.exitCode === 0 || r.timedOut || !AUTH_FAILED.test(r.full)) return null;
     let t: Target;
-    try { t = this.gitTarget(op === "clone" ? Uri.text(Request.cloneUrl(req)) : await this.remoteUrl(Request.remote(req), op === "push", this.timeout(req), op)); }
+    try {
+      const url = op === "clone" ? Uri.text(Request.cloneUrl(req)) : await this.remoteUrl(Request.remote(req), op === "push", this.timeout(req), op);
+      t = this.gitTarget(url);
+    }
     catch { return null; }
     const permissions = op === "push" ? "Contents: read and write" : "Contents: read", to = `git ${op} to ${keyText(t)}`;
     // Spec 173: a host with another product's adapter says what that product's token needs.

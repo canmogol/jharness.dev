@@ -99,7 +99,8 @@ function leadsTo(link: string, hidden: (path: string) => boolean): string {
 }
 const inside = ({ dir, common }: GitFolders, workspace: string): boolean => P.startsWith(dir, workspace) && P.startsWith(common, workspace);
 /** Whether the check goes by the repository's core.worktree: .git leads out of the workspace to a folder that is no linked worktree's. */
-export const asksWorktree = (f: GitFolders, workspace: string): boolean => f.common === f.dir && !inside(f, workspace) && look(P.resolve(workspace, ".git")) !== null;
+export const asksWorktree = (f: GitFolders, workspace: string): boolean =>
+  f.common === f.dir && !inside(f, workspace) && look(P.resolve(workspace, ".git")) !== null;
 /**
  * What tells that these are still the files and folders they were, such as git's own folder and the .git that leads to it. Compared right before git starts: a
  * link, another folder, or another text in a .git file would lead git, or what it may write, elsewhere.

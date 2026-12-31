@@ -50,7 +50,15 @@ beforeAll(() => {
 });
 afterAll(cleanUp);
 
-interface Scene { readonly at: string; readonly events: Event[]; readonly runner: ProcessRunner; readonly ws: string; readonly g: GitOperations; readonly hidden: (p: string) => boolean; when: (args: readonly string[]) => void }
+interface Scene {
+  readonly at: string;
+  readonly ws: string;
+  readonly events: Event[];
+  readonly runner: ProcessRunner;
+  readonly g: GitOperations;
+  readonly hidden: (p: string) => boolean;
+  when: (args: readonly string[]) => void;
+}
 /**
  * A copy of the scene, and git operations that call `when` right before each git starts, as the last thing of all.
  *
@@ -96,8 +104,8 @@ const OPS: Readonly<Record<string, { readonly req: Fields; readonly work: string
   switch: { req: { op: "switch", branch: "other" }, work: "switch" }, "switch -c": { req: { op: "switch", branch: "mine", create: true }, work: "switch" },
 };
 /** The state of a repository that no call here may change. */
-const others = (ws: string): string => [ws + "/../theirs", ws + "/theirs"].map(at =>
-  [sh(at, "for-each-ref"), readFileSync(at + "/.git/HEAD", "utf8"), sh(at, "ls-files", "-s"), sh(at, "log", "--all", "--oneline"), sh(at, "config", "--list", "--local")].join("\n")).join("\n--\n");
+const others = (ws: string): string => [ws + "/../theirs", ws + "/theirs"].flatMap(at =>
+  [readFileSync(at + "/.git/HEAD", "utf8"), ...["for-each-ref", "ls-files -s", "log --all --oneline", "config --list --local"].map(c => sh(at, ...c.split(" ")))]).join("\n");
 const git = (ws: string): string => existsSync(ws + "/kept") ? ws + "/kept" : ws + "/.git";
 const entries = (ws: string): string[] => sh(ws, `--git-dir=${git(ws)}`, `--work-tree=${ws}`, "ls-files", "-s").split("\n");
 const head = (ws: string): string => sh(ws, `--git-dir=${git(ws)}`, "log", "-1", "--name-only", "--format=%s");
@@ -157,7 +165,8 @@ describe("whatever changes, at whatever moment", () => {
   // There git is asked where the workspace is, as JHarness gives it no working tree.
   test("in a workspace below the repository's own folder", async () => {
     const wrong: string[] = [];
-    await Promise.all(["add", "commit"].flatMap(op => ["a new file and a hidden one", "a filter program in the settings", "a .git file that leads inside it", "another index"].map(async change => {
+    const changes = ["a new file and a hidden one", "a filter program in the settings", "a .git file that leads inside it", "another index"];
+    await Promise.all(["add", "commit"].flatMap(op => changes.map(async change => {
       for (let n = 0; ; n++) {
         const r = await tried(op, change, n, "/d");
         if (r.over) return expect(r.said, "one that changes nothing is done").toBe("ok");
@@ -221,7 +230,8 @@ describe("what a lookup that is gone guarded", () => {
 
   test("a repository that comes after the check found none isn't written in", async () => {
     for (const op of Object.keys(OPS)) for (let n = 1; ; n++) {
-      const s = await scene(), { ws } = s, before = entries(ws), was = [head(ws), readFileSync(ws + "/.git/HEAD", "utf8"), readFileSync(ws + "/a.txt", "utf8")];
+      const s = await scene(), { ws } = s, now = (): unknown[] => [entries(ws), head(ws), readFileSync(ws + "/.git/HEAD", "utf8"), readFileSync(ws + "/a.txt", "utf8")];
+      const before = now();
       renameSync(ws + "/.git", s.at + "/away");
       let i = 0, came = false;
       s.when = () => { if (++i === n) { came = true; renameSync(s.at + "/away", ws + "/.git"); } };
@@ -229,7 +239,7 @@ describe("what a lookup that is gone guarded", () => {
       try { said = `exit ${(await s.g.run(OPS[op]!.req, s.hidden)).exitCode}`; } catch { said = "refused"; }
       if (!came) break;
       // Before the first lookup has begun it is there in time.
-      if (n > 1) expect([said === "exit 0", entries(ws), head(ws), readFileSync(ws + "/.git/HEAD", "utf8"), readFileSync(ws + "/a.txt", "utf8")], `${op} ${n}: ${said}`).toEqual([false, before, ...was]);
+      if (n > 1) expect([said === "exit 0", ...now()], `${op} ${n}: ${said}`).toEqual([false, ...before]);
     }
   });
 
@@ -251,7 +261,8 @@ describe("what a lookup that is gone guarded", () => {
         else sh(theirs, "config", "--file", main + "/.git/modules/sub/config", "core.worktree", theirs);
       };
       let i = 0, armed = false;
-      const g = await gitIn(ws, { sandbox: await boxOf(at), events, runner: r => { r.beforeStart = () => { if (armed && ++i === n) now(); }; } }), q = await g.question(req);
+      const runner = (r: ProcessRunner): void => { r.beforeStart = () => { if (armed && ++i === n) now(); }; };
+      const g = await gitIn(ws, { sandbox: await boxOf(at), events, runner }), q = await g.question(req);
       expect(argvs(events).filter(a => a.includes("core.worktree")).length).toBe(1);
       armed = true;
       if (n === 0) now();

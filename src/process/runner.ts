@@ -580,7 +580,7 @@ export interface RunOptions {
    * killed at once, with all it started. For git's own runs only.
    */
   readonly askFirst?: boolean;
-  /** What JHarness asks this for, such as "git add": its events say so, and the views show a call's lookups as one line. Not for a run that does the call's work. */
+  /** What JHarness asks this for, such as "git add": its events say so, and the views show a call's lookups as one line. Not for the call's own work. */
   readonly lookup?: string;
   /** For what was checked and any process in the workspace could swap: called right before the start, with no wait in between; what it throws stops the run. */
   readonly beforeStart?: () => void;
@@ -822,7 +822,8 @@ export class ProcessRunner {
       reader.stop();
       const r = capture.result(-1, false, ms()), output = await forEvent(r, shown);
       this.#publish("process.completed", {
-        executable: exe.name, exitCode: -1, durationMs: r.durationMs, timedOut: false, cancelled: true, output, outputTruncated: r.fullTruncated, ...forLookup(o.lookup),
+        executable: exe.name, exitCode: -1, durationMs: r.durationMs, timedOut: false, cancelled: true, output, outputTruncated: r.fullTruncated,
+        ...forLookup(o.lookup),
       });
     });
     await finished(reader);
@@ -830,7 +831,8 @@ export class ProcessRunner {
     if (why !== null) capture.add(lastLine(why));
     const r = capture.result(timedOut ? -1 : why !== null ? 137 : filter?.exitCode(c.exitCode) ?? c.exitCode, timedOut, ms()), output = await forEvent(r, shown);
     this.#publish("process.completed", {
-      executable: exe.name, exitCode: r.exitCode, durationMs: r.durationMs, timedOut, output, outputTruncated: r.fullTruncated, ...why !== null && { reason: why }, ...forLookup(o.lookup),
+      executable: exe.name, exitCode: r.exitCode, durationMs: r.durationMs, timedOut, output, outputTruncated: r.fullTruncated, ...why !== null && { reason: why },
+      ...forLookup(o.lookup),
     });
     if (goesOn) throw new StillRunning(exe.name, goesOn);
     if (why !== null) return { ...r, endedFor: why };
@@ -867,7 +869,9 @@ export class ProcessRunner {
     const { timedOut, goesOn } = await this.#wait(begun, timeoutMs, () => {
       out.stop();
       err.stop();
-      this.#publish("process.completed", { executable: exe.name, exitCode: -1, durationMs: ms(), timedOut: false, cancelled: true, output: "", outputTruncated: false, ...forLookup(o.lookup) });
+      this.#publish("process.completed", {
+        executable: exe.name, exitCode: -1, durationMs: ms(), timedOut: false, cancelled: true, output: "", outputTruncated: false, ...forLookup(o.lookup),
+      });
     });
     const [whole] = await Promise.all([finished(out), finished(err)]);
     const why = c.endedFor;

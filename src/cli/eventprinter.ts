@@ -121,7 +121,8 @@ export class EventPrinter {
     screen.follow(e);
     if (screen.plugins?.onEvent(e)) screen.statusLine?.request();
     if (this.#lookups.took(e)) return;
-    const checks = type === "api.call" ? this.#lookups.ended(agent).map(l => tui.styler.dim(escape(`▸ ${agent === "main" ? "" : this.tag(agent) + " "}${l}`))) : [];
+    const own = agent === "main" ? "▸ " : `▸ ${this.tag(agent)} `;
+    const checks = type === "api.call" ? this.#lookups.ended(agent).map(l => tui.styler.dim(escape(own + l))) : [];
     // Spec 128: a plugin's own steps stay out of the conversation; /plugins shows them.
     if (agent.startsWith("plugin-")) { this.#aside(checks); this.#plugin(e); return; }
     if (type === "extensions.reloaded") { for (const l of this.reloadedLines(b)) tui.line(l); return; }
