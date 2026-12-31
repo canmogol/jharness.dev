@@ -243,6 +243,8 @@ class Worker {
   #have: Uint8Array[] = [];
   #size = 0;
   #state: "starting" | "doomed" | "ready" = "starting";
+  /** Whether we have killed it. */
+  #killed = false;
   pid = 0;
   /** With bubblewrap's two processes, for measuring. */
   pids: number[] = [];
@@ -294,7 +296,7 @@ class Worker {
       }
       this.proc ??= start(argv);
     } finally { if (filter >= 0) closeSync(filter); }
-    Kin.started(this.proc.pid, this.proc.exited, () => this.proc.signalCode);
+    Kin.started(this.proc.pid, this.proc.exited, () => !direct && Kin.foreign(this.proc.signalCode, this.#killed));
     this.#in = this.proc.stdin;
     this.#out = this.proc.stdout.getReader();
     this.ready = this.#start(o, scoped ? env : null, prog[0]!);
@@ -305,7 +307,9 @@ class Worker {
   async #start(o: Options, env: Record<string, string> | null, path: string): Promise<void> {
     const late = setTimeout(() => this.#force(), o.startMs ?? 15_000);
     try {
-      const f = await this.read(), [, state, version] = /^(locked|not locked)(?: (.*))?$/s.exec(f?.text ?? "") ?? [], own = o.version ?? VERSION;
+      // When a signal ends bubblewrap in the middle of its start, what it leaves holds the output open for ever. What came before the end is still read.
+      const f = await Promise.race([this.read(), this.proc.exited.then(() => Bun.sleep(200)).then(() => null)]);
+      const [, state, version] = /^(locked|not locked)(?: (.*))?$/s.exec(f?.text ?? "") ?? [], own = o.version ?? VERSION;
       if (f?.kind !== Kind.Ready || (!o.bare && state !== "locked")) throw new Error("the engine's process did not start");
       if (version !== own) this.mismatch = otherVersion(version ?? "", own, path);
       // bubblewrap stays as the parent, and its child is process 1 of the sandbox; the worker is that one's only child.
@@ -399,6 +403,7 @@ class Worker {
     if (this.ended) return; // its number may be another process's by now
     if (this.#state === "ready") {
       if (this.pid !== this.proc.pid) signal(this.pid);
+      this.#killed = true;
       this.proc.kill("SIGKILL");
     } else if (this.#state === "starting") {
       this.#state = "doomed";
@@ -409,6 +414,7 @@ class Worker {
   #force(): void {
     if (this.ended) return;
     if (!MAC) for (const p of below(this.proc.pid)) signal(p);
+    this.#killed = true;
     this.proc.kill("SIGKILL");
   }
 }
