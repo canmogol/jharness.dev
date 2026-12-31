@@ -127,7 +127,9 @@ describe("the row in a window", () => {
     expect([70, 60, 45].map(c => s.row("itself", c))).toEqual(["⧗ main waits for 3 subagents: sub-5 (1m 36s) · +2 more   /agents",
       "⧗ main waits for 3 subagents   /agents", "⧗ main waits for 3 subagents   /agents"]);
   });
-  test("is never wider than the window, one line, whatever a task holds", () => {
+});
+describe("MainWaitsTest", () => {
+  test("aHostileTaskOrNameStaysOneEscapedLineInTheWindow", () => {
     const s = new Some(), tasks = ["日本語".repeat(40), "👩‍👩‍👧‍👦 family ".repeat(20), "a\x1b[31m\r\nb\u202ec ".repeat(20), ""], hows = ["itself", "written", "switch"] as const;
     for (const [i, task] of tasks.entries()) {
       for (const more of [false, true]) {
@@ -178,6 +180,12 @@ class Waiting {
       finally { this.#over = true; this.u.term.input.type("\x15/exit\r"); }
     } });
     expect(this.model.faults).toEqual([]);
+  }
+  /** The rows under the input at the moment that this text is written. */
+  rowsAt(text: string): () => readonly string[] | null {
+    let then: readonly string[] | null = null;
+    this.u.term.onWrite = s => { if (then === null && s.includes(text)) then = this.rows; };
+    return () => then;
   }
   type(text: string): void { this.u.term.input.type(text); }
   async asks(...agents: string[]): Promise<void> { await until(() => `calls of ${agents.join(", ")}; now ${this.model.waiting.join(", ")}`,
@@ -233,7 +241,8 @@ describe("the row on the screen", () => {
       w.model.reply("main", js("api.spawnAgent({task: 'read it all'})"));
       await w.asks("sub-1");
       await w.shows("⧗ main waits for sub-1 · ");
-      expect(w.status, "the status line stays").toMatch(/working \d+s/);
+      // Drawn anew since the subagent began.
+      await until("the status line", () => /working [1-9]\d*s/.test(w.status));
       expect(w.status).not.toContain("subagent");
       w.model.reply("sub-1", "Read.");
       await w.asks("main");
@@ -260,9 +269,9 @@ describe("the row on the screen", () => {
       w.type("/switch main\r");
       await w.shows("write to main to go on");
       await w.idle();
-      w.type("well?\r");
+      w.u.tui.sendBeside(w.u.session, "well?", () => {});
+      expect(w.rows, "gone as soon as main works").toEqual([]);
       await w.asks("main");
-      await w.gone();
       w.model.reply("main", "Not yet.");
       await w.shows("⧗ main waits for sub-2 · ");
       w.model.reply("sub-2", "Two.");
@@ -288,7 +297,10 @@ describe("the row on the screen", () => {
       await w.shows("⧗ jack is still working · ");
       expect(w.rows[0]).toEndWith(" · its reply shows here");
       expect(w.status).toContain("1 running");
+      const then = w.rowsAt("done after 0 steps");
       w.model.reply("sub-1", "Nothing there.");
+      await until("its end", () => then() !== null);
+      expect(then(), "the row is gone before its end prints").toEqual([]);
       await w.gone();
       await until("its reply", w.u.shows("Nothing there."));
     }, "{}", { before: ({ home }) => { file(join(home, ".jharness/agents/jack/agent.json"), '{"description": "looks"}'); } });

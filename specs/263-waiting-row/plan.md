@@ -1,6 +1,6 @@
 # Plan 263 — A row says that the main agent waits for its subagents
 
-Spec: `spec.md` · Status: In progress · Created: 2026-12-31
+Spec: `spec.md` · Status: Done · Created: 2026-12-31
 
 ## Constitution check
 
@@ -43,3 +43,9 @@ The page writes its own row, as it is cut by the page's width and counts on betw
 | The chosen group of the filter gets empty | Its button stays with 0; nothing jumps back to all |
 | A question is hidden by the filter | One that waits for an answer always shows |
 | A stored choice is no choice | It counts as all |
+
+## Measured and tried
+
+- 31 faults planted by hand. 27 were noticed at once; three more after a test was added (the row gone before what follows prints, and as soon as main works; the status line during a foreground subagent). The last was a redraw that changed nothing and went.
+- By hand in tmux at 80x24, 120x40, 50x16 and 80x9, with one and three subagents, one in the foreground, one that asks, one of the user's, in `/follow`, and without Unicode. The seconds agree with the wall clock over 12 seconds.
+- `scripts/viewer-check.mjs`, all checks, in Chromium 159, Firefox 159 and WebKit 27.2 on Linux.

@@ -351,3 +351,4 @@ JHarness goes on in TypeScript on Bun (D-310). Rows above that are still open an
 - [x] Colors in `/agents` and `/usage`, and tasks in `/agents` as long as the window allows (user, 2026-12-30; spec 259)
 - [x] `/diffs show|short|hide`: a changed file shows its diff, one line or nothing, at every `/events` level (user, 2026-12-30; spec 260)
 - [x] A model's reply ends where a second code block or a made-up result begins, as only the first block runs; a reply that is all thinking up to its limit says so; empty code blocks in a row show as one line (user, 2026-12-31; spec 264)
+- [x] A live row says that the main agent waits for its subagents, or that it won't go on by itself, in the terminal and the browser; a filter for subagents in both (user, 2026-12-31; spec 263)

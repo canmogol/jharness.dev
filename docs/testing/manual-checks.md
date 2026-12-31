@@ -65,6 +65,13 @@ Then (spec 131) it starts a live session in tmux, on a tmux server of its own, w
 | Todos panel (spec 174) | Lists other than `main · no todo items` (open) and `sub-2 · no todo items` (closed); two items added to main with the **Add the item** button not giving `main · 0/2`; **Mark item 1 done** not giving `1/2`; icon buttons other than Remove item 1, Mark item 2 done, Remove item 2, a title unlike the name, a button not 1.4–2.2 times the text's height, or Remove in the same color as Mark; closing main and opening sub-2 not stored as `-todo:main` and `todo:sub-2`, or lost after a reload; the Agent filter on `sub-2` showing more than its list, or `all` not showing both; Remove item 2 and 1 not giving `main · no todo items` (after the screenshots `todo-panel-BROWSER-THEME-OS.png` in Dracula and Solarized Light) |
 | Main filter (spec 141) | With the agent filter on `main`: no `[sub-1] started: …` line with `(Agent: sub-1 shows its steps)`, no `[sub-2] is waiting for you: …` line, or any other subagent line (its reply, steps, end); with `sub-1`, fewer than two of its lines |
 
+Then (spec 263, `waits`) it starts a live session whose main agent ran eight subagents, the last one out of steps, and waits for `sub-9`, which asks something, and `sub-10`, and checks the control link:
+
+| Check | Fails on |
+| --- | --- |
+| What main waits for | A row other than `⧗ main waits for 2 subagents: sub-9 (…, waits for you) · sub-10 (…)` between the question and the message box; its seconds not going on; a header without `waiting for 2 subagents`, or that says it twice; at 390 px more than one line, or a row wider than the window; in the last browser, after Stop on `sub-10`, a row without `it waits for you`, or **Show** not setting the Agent filter |
+| The filter of the cards | Buttons other than `All 10`, `Active 2`, `Done 7`, `Failed 1`; Failed not showing `sub-8` and the asking `sub-9`; the choice lost after a reload; a search for `PART 3` in Done not showing `sub-3`; no `No subagent found`; Reset to defaults not showing all again; a console error or CSP violation. It saves the page in Dracula, Solarized Light and at a phone's width (`waits-BROWSER-….png`) (Playwright browsers only) |
+
 Then (spec 196, `target`) it starts a live session whose main agent starts the custom agent `adversarial-reviewer` (from the home's `.jharness/agents/`) as `sub-1` and a default subagent as `sub-2`, and checks the control link's message box:
 
 | Check | Fails on |

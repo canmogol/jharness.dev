@@ -1,5 +1,5 @@
-// The rows at the bottom of the screen (specs 042, 068, 110, 111, 128): the plugins' rows, dictation, the waiting line, the waiting questions, and the status
-// line; the start of the screen; and what a new window size does.
+// The rows at the bottom of the screen (specs 042, 068, 110, 111, 128, 263): the plugins' rows, dictation, the waiting line, the waiting questions, what the main
+// agent waits for, and the status line; the start of the screen; and what a new window size does.
 import type { Session } from "../agent/session.ts";
 import type { ExtensionChange } from "../agent/extensionchange.ts";
 import { main, type Event } from "../events/bus.ts";

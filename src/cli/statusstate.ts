@@ -218,7 +218,7 @@ export class StatusState {
   }
   #seconds(since: number): number { return since <= 0 ? 0 : Math.max(0, Math.trunc((this.clock() - since) / 1000)); }
 }
-export const waitingFor = (n: number): string => `waiting for ${n} subagent${n === 1 ? "" : "s"}`;
+const waitingFor = (n: number): string => `waiting for ${n} subagent${n === 1 ? "" : "s"}`;
 export function cutBranch(name: string): string {
   if (name.length <= BRANCH_MAX) return name;
   const end = BRANCH_MAX - 1;

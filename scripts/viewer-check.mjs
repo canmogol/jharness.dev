@@ -65,6 +65,10 @@
 // subagent as sub-2: on the control link the message box's To select and the View's Agent select both name them
 // "adversarial-reviewer (sub-1)" and "sub-2", the options' values stay main, sub-1 and sub-2, and the placeholder names
 // the picked one, "Message adversarial-reviewer (sub-1) (⌘+Enter sends)", or "the main agent"; screenshots of the box.
+// Spec 263 (waits): a live session whose main agent ran eight subagents, one of them out of steps, and waits for two in the
+// background, one of which asks something. On the control link: the row above the message box, its seconds, the header, both in
+// a 390 px window too; the menu's filter, its counts, the search, that a reload keeps the choice and Reset to defaults clears it.
+// The last browser stops one of the two: the row names the other, and its Show button filters the timeline.
 // Spec 226 (stop): on a live session's control link, a message sent while a reply streams is queued; Stop ends that reply, and
 // the queued message's reply comes next.
 // "safari" drives the real Safari through safaridriver (macOS, "Allow Remote Automation" on); WebDriver has no
@@ -121,6 +125,20 @@ const AGENT_REPLIES = [
   "```js\napi.writeFile('c.txt', 'saved')\n```",
   "Started them.",
 ];
+// Spec 263: eight subagents one after another, the last one out of steps; then sub-9 asks, and sub-10 works until it is stopped.
+const WAITS_REPLIES = [
+  "```js\nconst until = ok => { while (!ok(JSON.parse(api.agents()).at(-1))) { for (let i = 0, n = 0; i < 1e7; i++) n ^= i; } };\n"
+    + "for (let i = 1; i <= 7; i++) api.spawnAgent({task: 'Check part ' + i + ' of the notes'});\n"
+    + "api.spawnAgent({task: 'Check them all', maxSteps: 1});\n"
+    + "api.spawnAgent({task: 'Save c.txt', background: true});\nuntil(a => a.status === 'waiting');\n"
+    + "api.spawnAgent({task: 'Watch the build', background: true});\nuntil(a => a.steps > 0);\n'started'\n```",
+  ...[1, 2, 3, 4, 5, 6, 7].map(i => "Part " + i + " is fine."),
+  "```js\n1\n```",
+  "```js\n2\n```",
+  "```js\napi.writeFile('c.txt', 'saved')\n```",
+  "```js\nwhile (!JSON.parse(api.stat('never.txt')).exists) { for (let i = 0, n = 0; i < 1e8; i++) n ^= i; }\n```",
+  "Started them.",
+];
 // Spec 133: long replies streamed a line at a time, three per browser (A and B check following, C the jump button's looks).
 const FOLLOW_PACE_MS = 25;
 function streamedReply(tag, lines) {
@@ -146,7 +164,7 @@ const TERMINAL_EVENTS = ["session.started", "turn.started", "model.completed", "
 
 function usage(msg) {
   if (msg) console.error("viewer-check: " + msg);
-  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS] [--only viewer,todos,text,settings,menu,agents,target,plugins,plugins-empty,follow,stop,dictation,events] [--safaridriver-url http://127.0.0.1:PORT]");
+  console.error("usage: node scripts/viewer-check.mjs JHARNESS [--browsers chromium,firefox,webkit,safari] [--out DIR] [--timeout SECONDS] [--only viewer,todos,text,settings,menu,agents,waits,target,plugins,plugins-empty,follow,stop,dictation,events] [--safaridriver-url http://127.0.0.1:PORT]");
   console.error("  --safaridriver-url URL  use the safaridriver already listening at URL for safari, instead of starting one");
   process.exit(2);
 }
@@ -1366,6 +1384,115 @@ async function checkCards(pw, name, url, out, timeout, ws) {
   }
 }
 
+// Spec 263: runs in the page: the row, the header, the filter and the cards that show.
+function waitsFacts() {
+  const shows = e => e.getClientRects().length > 0, at = id => document.getElementById(id), box = id => at(id).getBoundingClientRect();
+  const line = parseFloat(getComputedStyle(at("waitsText")).fontSize);
+  return {
+    row: shows(at("waits")) ? at("waitsText").textContent : null, next: at("waitsNext").textContent, show: shows(at("waitsShow")), sign: at("waits").querySelector(".waits-sign").textContent,
+    lines: box("waitsText").height / line, right: box("waits").right, width: innerWidth, over: document.documentElement.scrollWidth > innerWidth,
+    order: box("questions").bottom <= box("waits").top + 1 && box("waits").bottom <= box("message").top + 1,
+    busy: at("busy").textContent, status: at("statusLine").textContent, title: at("nAgents").textContent,
+    buttons: [...at("agentFilter").children].filter(shows).map(b => (b.ariaPressed === "true" ? "*" : "") + b.textContent).join(" · "),
+    search: shows(at("agentSearch")), cards: [...document.querySelectorAll("#agents .agent-card")].map(c => c.dataset.agent).join(" "),
+    none: [...document.querySelectorAll("#agents > .dim")].map(e => e.textContent).join(), stored: localStorage.getItem("jharness.agents"), agent: at("agent").value,
+  };
+}
+async function checkWaits(pw, name, url, out, timeout, last) {
+  const fails = [], shots = [];
+  const browser = await pw[name].launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.addInitScript(CSP_WATCH);
+    page.on("console", m => { if (consoleError(m)) fails.push("console error: " + m.text()); });
+    page.on("pageerror", e => fails.push("page error: " + e.message));
+    const live = async () => {
+      await page.waitForFunction(() => document.getElementById("status")?.textContent === "live" && document.querySelectorAll("#agents .agent-card").length > 0, null, { timeout: timeout * 1000 });
+    };
+    const facts = () => page.evaluate(waitsFacts), want = (what, got, wanted) => { if (got !== wanted) fails.push(what + ": " + JSON.stringify(got) + ", want " + JSON.stringify(wanted)); };
+    const pick = text => page.locator("#agentFilter button", { hasText: text }).click();
+    await page.goto(url);
+    await live();
+    let f = await facts();
+    const ROW = /^main waits for 2 subagents: sub-9 \((?:\d+m )?\d+s, waits for you\) · sub-10 \((?:\d+m )?\d+s\)$/;
+    if (!ROW.test(f.row || "")) fails.push("the row says " + JSON.stringify(f.row));
+    want("the row's sign", f.sign, "⧗");
+    want("the row's next step and Show", f.next + f.show, "false");
+    if (!f.order) fails.push("the row isn't between the questions and the message box");
+    want("the header", f.busy, "waiting for 2 subagents");
+    if (/waiting for|running/.test(f.status)) fails.push("the header says it twice: " + f.status);
+    await page.waitForTimeout(2200);
+    const later = await facts();
+    if (later.row === f.row) fails.push("the row's seconds don't go on: " + f.row);
+    // The filter.
+    await openSection(page, "pAgents");
+    f = await facts();
+    want("the buttons", f.buttons, "*All 10 · Active 2 · Done 7 · Failed 1");
+    want("the title", f.title, "10, 2 running, 1 waiting");
+    want("the search field", f.search, true);
+    want("all cards", f.cards, "sub-10 sub-9 sub-8 sub-7 sub-6 sub-5 sub-4 sub-3 sub-2 sub-1");
+    await pick("Failed");
+    f = await facts();
+    want("Failed shows, with the one that asks", f.cards, "sub-9 sub-8");
+    want("the pressed button", f.buttons, "All 10 · Active 2 · Done 7 · *Failed 1");
+    await page.reload();
+    await live();
+    f = await facts();
+    want("after a reload", f.cards + " " + f.stored, "sub-9 sub-8 failed");
+    await pick("Done");
+    await page.fill("#agentSearch", "PART 3");
+    f = await facts();
+    want("the search in Done", f.cards, "sub-9 sub-3");
+    await page.fill("#agentSearch", "nowhere");
+    f = await facts();
+    want("a search without a result", f.none + "|" + f.cards, "No subagent found|sub-9");
+    await page.click("#settingsBtn");
+    await page.click("#resetPrefs");
+    await page.click("#settingsClose");
+    f = await facts();
+    want("after Reset", [f.stored, f.cards.split(" ").length, f.buttons.split(" · ")[0]].join(), ",10,*All 10");
+    // A phone's width: one line, inside the window.
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.waitForTimeout(300);
+    f = await facts();
+    if (!(f.lines < 2) || f.right > f.width + 1 || f.over) fails.push("390 px wide: the row doesn't fit on a line " + JSON.stringify(f));
+    fails.push(...(await page.evaluate(fitFacts)).map(x => "390 px wide: " + x));
+    for (const v of await page.evaluate(() => window.__cspViolations || [])) fails.push("CSP violation: " + v);
+    await page.setViewportSize({ width: 1100, height: 900 });
+    if (last) {
+      await openSection(page, "pAgents");
+      await page.locator("#agents .agent-card[data-agent=sub-10] button", { hasText: "Stop" }).click();
+      try {
+        await page.waitForFunction(() => /^main waits for sub-9 · .* · it waits for you$/.test(document.getElementById("waitsText").textContent), null, { timeout: 8000 });
+      } catch {
+        fails.push("with one stopped the row says " + JSON.stringify((await facts()).row));
+      }
+      await page.click("#waitsShow");
+      want("Show", (await facts()).agent, "sub-9");
+      want("the header with one", (await facts()).busy, "waiting for 1 subagent");
+      await openSection(page, "pView");
+      await page.selectOption("#agent", "");
+    }
+    const judged = [...fails];
+    for (const theme of ["dracula", "solarized-light"]) {
+      await pickSetting(page, "#theme", theme);
+      await openSection(page, "pAgents");
+      const shot = path.join(out, "waits-" + name + "-" + theme + "-" + os.platform() + ".png");
+      await page.screenshot({ path: shot, caret: "initial" });
+      shots.push(shot);
+    }
+    await page.setViewportSize({ width: 390, height: 700 });
+    // The plugins pane would lie over the page there.
+    if (await page.evaluate(() => !document.getElementById("plugins").classList.contains("hidden"))) await page.click("#pluginsBtn");
+    const phone = path.join(out, "waits-" + name + "-phone-" + os.platform() + ".png");
+    await page.screenshot({ path: phone, caret: "initial" });
+    shots.push(phone);
+    return { version: browser.version(), fails: judged, shots };
+  } finally {
+    await browser.close();
+  }
+}
+
 // Spec 196: the message box's To select and placeholder name a custom agent as the Agent select does; values stay names.
 async function checkTarget(pw, name, url, out, timeout) {
   const fails = [];
@@ -2386,6 +2513,33 @@ async function main() {
           const ok = r.fails.length === 0;
           failed = failed || !ok;
           console.log("agents " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
+            + (ok ? "" : "\n  " + r.fails.join("\n  ")));
+        }
+      } finally {
+        live.stop();
+      }
+    }
+    // Spec 263: what main waits for, and the filter of the subagents.
+    if (cardBrowsers.length && want("waits")) {
+      const live = startLive(args.bin, tmp, args.timeout, "waits", WAITS_REPLIES.map(reply => ({ reply })), "go", "Started them.");
+      try {
+        let url = null;
+        try {
+          url = (await live.urls).control;
+        } catch (e) {
+          console.log("waits fail  " + String(e.message));
+          failed = true;
+        }
+        for (const [i, name] of (url ? cardBrowsers : []).entries()) {
+          let r;
+          try {
+            r = await checkWaits(pw, name, url, args.out, args.timeout, i === cardBrowsers.length - 1);
+          } catch (e) {
+            r = { fails: [String(e.message).split("\n")[0]], shots: [] };
+          }
+          const ok = r.fails.length === 0;
+          failed = failed || !ok;
+          console.log("waits " + name + " " + (ok ? "pass" : "fail") + "  " + (r.version || "") + "  screenshots=" + r.shots.join(",")
             + (ok ? "" : "\n  " + r.fails.join("\n  ")));
         }
       } finally {

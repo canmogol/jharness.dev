@@ -582,8 +582,6 @@ export class Tui {
     // One that was queued after the last turn's end applies now.
     if (m !== null && s !== null && !this.#stopping) void this.#applyModel(s, m).then(said => this.say(said));
     void this.screen.statusLine?.refreshNow();
-    // A status line script takes a while; the row that says what main waits for doesn't wait for it.
-    this.screen.redraw();
     this.prompter.hold = false;
     // Every speaker's: a line left behind would land on the input line later.
     this.#out.endLines();

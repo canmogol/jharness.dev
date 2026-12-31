@@ -1,6 +1,6 @@
 # Spec 263 — A row says that the main agent waits for its subagents
 
-Status: In progress · Phase: Bun · Created: 2026-12-31
+Status: Done · Phase: Bun · Created: 2026-12-31
 
 ## Summary
 
@@ -46,8 +46,9 @@ With subagents in the background the main agent's turn ends, and the status line
 | Switch | `⧗ sub-5 is still working · 1m 36s · /switch main to go on` | The same with several |
 | The user's | `⧗ jack is still working · 40s · its reply shows here` | `⧗ 2 subagents are still working: jack (40s) · sub-7 (5s) · their replies show here` |
 
+- **One that waits for the user's answer** goes first and says so: `sub-6 (12s, waits for you)`; alone `⧗ main waits for sub-6 · 12s · it waits for you   /answer sub-6`, or `⧗ sub-6 waits for you · 12s · write to main to go on`. Where no name has room: `⧗ main waits for 3 subagents, 1 waits for you`.
 - **Too long for the window:** the task is cut, then left out, then the step, then the command. A list ends in `+2 more`. What to do stays longest.
-- **Where:** with the other live rows, under the row of waiting questions and above the status line. In a window with fewer than 10 rows, and while the terminal asks a question, it gives way.
+- **Where:** under the input with the other live rows, as a row above it would move the prompt each time it comes and goes; under the row of waiting questions and above the status line. In a window with fewer than 10 rows, and while the terminal asks a question, it gives way.
 - **When:** from the event on, and drawn anew at most once a second. It goes when the last one is done, before anything else prints. It takes no key.
 - While `/follow` shows the one that is named, the row leaves the command out.
 - Without Unicode: `*`, ` - ` and `.` for `⧗`, ` · ` and `…`, as in the waiting line.
@@ -65,7 +66,7 @@ With subagents in the background the main agent's turn ends, and the status line
 | Done | Done |
 | Failed | All others: failed, stopped, out of steps, without a result |
 
-- The row shows from 4 subagents on, and a button when it has any; the chosen one stays with 0.
+- The row shows from 4 subagents on, and a button when it has any; the chosen one stays with 0, and the list says `No active subagents`.
 - One that waits for an answer shows whatever is chosen or searched for.
 - The browser remembers the choice, and `Reset to defaults` clears it.
 - From 10 subagents on a search field looks in name, task and model. It isn't remembered.
@@ -79,7 +80,7 @@ With subagents in the background the main agent's turn ends, and the status line
 | AC-01 | Each row of the first table shows what it says, with the texts of the second, for one and for several |
 | AC-02 | The row is never wider than the window, wide characters counted, and shortens in the order above; what a task or a name holds is escaped and stays on one line |
 | AC-03 | It comes with the event, changes at most once a second, and is gone when the last one is done; what is typed and where the cursor is stay as they are |
-| AC-04 | The row of waiting questions goes above it; with fewer than 10 rows, and while a question is asked, it isn't there |
+| AC-04 | The row of waiting questions goes above it; one that waits for the user is named first, also where names have no room; with fewer than 10 rows, and while a question is asked, it isn't there |
 | AC-05 | Esc, the limit of `autoTurns`, `autoTurns: 0`, `/switch` and `/a-NAME` each change the row at once; a message to main brings it back |
 | AC-06 | The status line counts as described; `running`, `held` and `names` of `statusline.js` are what they were, and `waitedFor` is new |
 | AC-07 | A dumb terminal prints one line for each time that main begins to wait; `-p` prints what it printed before |
