@@ -2,10 +2,14 @@
 
 <!-- last-commit: 62bc134b07dca0165ac8af2f6b451073c9728219 -->
 
+## 2026-12-31 · The browser view and the example rules
+
+- Fix: in the browser view the menu, the plugins pane and the message box no longer move by a fraction of a pixel with each line that comes in. It showed in Chrome and Safari. 0.0.7 has the fault too.
+- `examples/network.rules` and the user guide show how to connect to every public host without questions (`default allow`), and what that gives up.
+
 ## 2026-12-31 · MCP servers started with npx
 
 - Fix: an MCP server whose command is a script that needs a program beside it, such as `npx` with `node`, starts now wherever that program is installed. Until now it failed with `env: node: No such file or directory`, unless `node` was in a system folder; with Homebrew or nvm it isn't. 0.0.7 has the fault too. A `PATH` that you set in the server's `env` still counts instead.
-- `examples/network.rules` and the user guide show how to connect to every public host without questions (`default allow`), and what that gives up.
 
 ## 2026-12-31 · Ctrl-C right after the start
 
