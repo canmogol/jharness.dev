@@ -271,6 +271,7 @@
       "test/process/childsandbox.test.ts: the port's own > a deny-listed link whose name or target isn't UTF-8 hides its target, or refuses the run",
       "test/process/childsandbox.test.ts: the port's own > a deny-listed name that isn't UTF-8 is hidden with its folder, or refuses the run",
       "test/process/hidingwalk.test.ts: a name that isn't valid text",
+      "test/process/hidingwalk.test.ts: where a denied link leads > goes through a link whose name isn't valid text, and no other file is taken for that one",
       "test/process/linkedfiles.test.ts: a search for links only > pauses in a folder whose name isn't text",
       "test/process/search.test.ts: SearchTest > a file whose name isn't valid text is listed, and named among those that weren't searched"
     ]

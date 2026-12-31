@@ -14,6 +14,7 @@ import { MAX_FILE_BYTES, WalkSearch } from "../../src/process/walksearch.ts";
 import { FILES, RG_ALSO_FINDS, TABLE } from "../support/denytable.ts";
 import { gitIn, repository, sh } from "../support/git.ts";
 import { cleanUp, dir, file, link } from "../support/help.ts";
+import { mkfifo } from "../support/files.ts";
 import { fair, longestWait } from "../support/holds.ts";
 import { box, failure, LINUX, policyOf, runner, sandbox, type Box } from "../support/sandbox.ts";
 
@@ -262,6 +263,22 @@ describe("SearchTest", () => {
       expect([matches.map(m => m.path), unsearched], gone).toEqual([FOUND.filter(f => !lost.includes(f)), lost]);
       expect(open(), gone).toBe(before);
     }
+  });
+
+  // Who waits to write into a pipe goes on once anybody opens it.
+  test("a pipe that took a file's place isn't opened", async () => {
+    const at = dir(ws.root, "swap"), f = at + "/f.txt", s = new WalkSearch(ws, 5000, NONE);
+    let opens = 0;
+    const search = async (each: () => void): Promise<{ found: number; unsearched: string[] | undefined; opened: number }> => {
+      opens = 0;
+      watchOpens(() => { opens++; each(); });
+      const r = await s.grep("TODO", at).finally(() => { watchOpens(null); });
+      return { found: r.matches.length, unsearched: r.unsearched, opened: opens };
+    };
+    file(f, "TODO\n");
+    // Its folder for the list, the folder once more to read in it, and the file.
+    expect(await search(() => {})).toEqual({ found: 1, unsearched: undefined, opened: 3 });
+    expect(await search(() => { if (opens === 2) { rmSync(f); mkfifo(f); } })).toEqual({ found: 0, unsearched: ["swap/f.txt"], opened: 2 });
   });
 
   // Between the list and the reading another process puts something else there.

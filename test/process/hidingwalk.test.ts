@@ -154,6 +154,22 @@ describe("where a denied link leads", () => {
     link("x.key", "target/way");
     expect(walk()).toEqual({ hide: ["secret.txt"], back: [], list: ["secret.txt"] });
   });
+  test.if(LINUX)("goes through a link whose name isn't valid text, and no other file is taken for that one", () => {
+    plant("ok.txt");
+    symlinkSync("ok.txt", odd(ws, "m?"));
+    symlinkSync(odd(".", "m?"), at("x.key"));
+    // Bun shows that link's name as this one's.
+    plant("m\ufffd");
+    expect(walk()).toEqual({ hide: ["ok.txt"], back: [], list: ["ok.txt"] });
+  });
+  test("is read back by a tool's globs, but for the links in it, also those that can't be followed", () => {
+    plant("docs/real.md", "shut/x.md");
+    link("docs/a.md", "nowhere");
+    link("docs/b.md", "../shut/x.md");
+    link("docs/c.md", "real.md");
+    link("l.key", "docs");
+    closed(0, [at("shut")], () => { expect(walk({ reads: ["docs/*.md"] })).toEqual({ hide: ["docs", "shut"], back: ["docs/real.md"], list: ["docs"] }); });
+  });
   test("counts for a pipe as for a file", () => {
     mkfifo(at("pipe"));
     link("x.key", "pipe");

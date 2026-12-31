@@ -450,7 +450,8 @@ export async function mutants(root: string, files: readonly string[], o: Options
             if (r === undefined) break;
             if (unsteady.has(r.test)) { without.add(r.test); continue; }
             // The first test that fails says enough, unless some fail without a fault.
-            const limit = 5000 + Math.min(4 * r.run.ms, 60_000 + 2 * r.run.ms);
+            // Four run side by side, and one that keeps all processors busy by itself takes up to four times as long then.
+            const limit = 5000 + 4 * r.run.ms;
             const run = await copy.run(r.test, limit, { change: planted(p.fault), bail: r.run.ok });
             tried++;
             ms += run.ms;

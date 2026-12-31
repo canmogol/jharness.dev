@@ -383,7 +383,7 @@
     "in": "sorted",
     "within": "both.push(y >= b.length || x < a.length && «Buffer.compare(a[x]!.key, b[y]!.key) <= 0» ? a[x++]! : b[y++]!);",
     "fault": "((Buffer.compare(a[x]!.key, b[y]!.key)) < (0))",
-    "reason": "It differs only for two paths that are the same, and the walk comes by each once"
+    "reason": "It differs only for two paths that are the same text, as two names that aren't valid text can be, and nobody can tell which of them comes first"
   },
   {
     "file": "src/process/walksearch.ts",
@@ -400,18 +400,11 @@
     "reason": "A break that lies right there is found there again"
   },
   {
-    "file": "src/process/walksearch.ts",
-    "in": "textOf",
-    "within": "if («!a.isFile») throw new Error(\"not a file\");",
-    "fault": "((!a.isFile), false)",
-    "reason": "Opening it by what was looked at refuses all but a plain file as well, and the caller tells no error from another"
-  },
-  {
     "file": "src/process/workspacehides.ts",
     "in": "chain",
     "within": "for (let at = link; «steps.length < 40»; steps.push(at)) {",
     "fault": "((steps.length) <= (40))",
-    "reason": "The system follows 40 links at most and is asked first, so there are never more than 39 behind the first one"
+    "reason": "The system follows 40 links at most and is asked first, so there are never more than 39 behind the first one. Only links changed in that moment could be more"
   },
   {
     "file": "src/process/workspacehides.ts",
@@ -433,13 +426,6 @@
     "within": "if («name === \"\" || name === \".\"» || name === \"..\") break;",
     "fault": "((name === \"\") && (name === \".\"))",
     "reason": "A link that says so leads to a folder, by its real path, which is no link: the same end two lines further on"
-  },
-  {
-    "file": "src/process/workspacehides.ts",
-    "in": "chain",
-    "within": "if («!F.isLink(at)») break;",
-    "fault": "((!F.isLink(at)), false)",
-    "reason": "What is no link is the file itself, which is on the list already; reading it as a link fails, and that ends the loop too"
   },
   {
     "file": "src/process/workspacehides.ts",
@@ -478,38 +464,17 @@
   },
   {
     "file": "src/process/workspacehides.ts",
-    "in": "Walk.#file",
-    "within": "if («this.#whole !== null && !link») return;",
-    "fault": "((this.#whole !== null && !link), false)",
-    "reason": "A short cut: a file in such a folder leads to itself, which the folder hides already. Only a folder swapped for a link in that moment makes a difference, and then more is hidden"
-  },
-  {
-    "file": "src/process/workspacehides.ts",
-    "in": "Walk.#file",
-    "within": "if («link») target(Buffer.from(f), rel); // refuses one that no rule can name",
-    "fault": "((link), true)",
-    "reason": "What is no link leads to itself, and the listing gave its name as valid text"
-  },
-  {
-    "file": "src/process/workspacehides.ts",
-    "in": "Walk.#givenBack",
-    "within": "return «real === x && linkFreeBelow(x, this.#ws)» && (!underAny(real, this.#homeHidden) || underAny(real, this.#homeBack));",
-    "fault": "((real === x) || (linkFreeBelow(x, this.#ws)))",
-    "reason": "The workspace's own path is a real one, so a path in it is real exactly when no link lies on it below the workspace"
-  },
-  {
-    "file": "src/process/workspacehides.ts",
     "in": "Walk.#leads",
     "within": "if («!(e instanceof OperationException)») throw e;",
     "fault": "((!(e instanceof OperationException)), false)",
-    "reason": "Only a mistake in the program would come here: what can't be resolved counts by its absolute form, so nothing in the try throws another error"
+    "reason": "On Linux nothing in the try throws another error: what can't be resolved counts by its absolute form"
   },
   {
     "file": "src/process/workspacehides.ts",
     "in": "Walk.#file",
     "within": "if («!(e instanceof OperationException)») throw e;",
     "fault": "((!(e instanceof OperationException)), false)",
-    "reason": "Only a mistake in the program would come here: what can't be resolved counts by its absolute form, so nothing in the try throws another error"
+    "reason": "On Linux nothing in the try throws another error: what can't be resolved counts by its absolute form"
   },
   {
     "file": "src/security/denylist.ts",
@@ -681,13 +646,6 @@
   },
   {
     "file": "src/security/denylist.ts",
-    "in": "DenyList.#untouched",
-    "within": "const globs = «names.length === 0 || last === \"\"» ? null : new Globs([last], { ignoreCase: true, oneWay: false, reading: \"denied\" });",
-    "fault": "((names.length === 0) && (last === \"\"))",
-    "reason": "A short cut: no name is asked about then, or a glob without a name, which matches none"
-  },
-  {
-    "file": "src/security/denylist.ts",
     "in": "DenyList.#asks",
     "within": "if («kind !== \"entry\"») {",
     "fault": "((kind !== \"entry\"), true)",
@@ -698,34 +656,6 @@
     "in": "DenyList.#eachLine",
     "within": "if («opens.length > 0» && this.#lines.length - opens.length > 1) this.#exceptions = new Globs(opens.map(l => l.glob), EXCEPTION);",
     "fault": "((opens.length) >= (0))",
-    "reason": "It only says sooner what the lines say one by one, and that they open nothing"
-  },
-  {
-    "file": "src/security/denylist.ts",
-    "in": "DenyList.#eachLine",
-    "within": "if («opens.length > 0 && this.#lines.length - opens.length > 1») this.#exceptions = new Globs(opens.map(l => l.glob), EXCEPTION);",
-    "fault": "((opens.length > 0 && this.#lines.length - opens.length > 1), true)",
-    "reason": "It only says sooner what the lines say one by one, and that they open nothing"
-  },
-  {
-    "file": "src/security/denylist.ts",
-    "in": "DenyList.#eachLine",
-    "within": "if («opens.length > 0 && this.#lines.length - opens.length > 1») this.#exceptions = new Globs(opens.map(l => l.glob), EXCEPTION);",
-    "fault": "((opens.length > 0) || (this.#lines.length - opens.length > 1))",
-    "reason": "It only says sooner what the lines say one by one, and that they open nothing"
-  },
-  {
-    "file": "src/security/denylist.ts",
-    "in": "DenyList.#eachLine",
-    "within": "if (opens.length > 0 && «this.#lines.length - opens.length» > 1) this.#exceptions = new Globs(opens.map(l => l.glob), EXCEPTION);",
-    "fault": "((this.#lines.length) + (opens.length))",
-    "reason": "It only says sooner what the lines say one by one, and that they open nothing"
-  },
-  {
-    "file": "src/security/denylist.ts",
-    "in": "DenyList.#eachLine",
-    "within": "if (opens.length > 0 && «this.#lines.length - opens.length > 1») this.#exceptions = new Globs(opens.map(l => l.glob), EXCEPTION);",
-    "fault": "((this.#lines.length - opens.length) >= (1))",
     "reason": "It only says sooner what the lines say one by one, and that they open nothing"
   },
   {
