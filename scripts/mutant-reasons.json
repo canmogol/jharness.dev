@@ -373,13 +373,6 @@
   },
   {
     "file": "src/process/gitoperations.ts",
-    "in": "GitOperations.#commit",
-    "within": "const r = none ? refusedWith(1, \"\", { timedOut: «false», durationMs: 0 }) : await g.local(args, t, await g.gitOnly(), t, closing, true);",
-    "fault": "true",
-    "reason": "It only makes JHarness look whether the commit was made, which it never was without git, and the result says itself that no time ran out"
-  },
-  {
-    "file": "src/process/gitoperations.ts",
     "in": "GitOperations.remoteUrl",
     "within": "if («at >= 0» && (slash < 0 || at < slash))",
     "fault": "((at) > (0))",

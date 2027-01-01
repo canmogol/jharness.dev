@@ -491,7 +491,7 @@ export class GitOperations {
         if (before === 0 || !(e instanceof OperationException)) throw e;
         // The groups before this one are done. In JHarness's own words, as when the settings changed since, nothing has to be left out.
         if (e.constructor === OperationException) return suffixed(all, `${e.message}.\n${firstWere(before, done)}`, 1);
-        if (e instanceof GitSaid) throw e.followedBy(`. ${firstWere(before, done).trimEnd()}`);
+        if (e instanceof GitSaid) throw e.followedBy(`. ${firstWere(before, done)}${all.full}`.trimEnd());
         if (!(e instanceof OutOfTime)) throw e;
         r = refusedWith(-1, "", { timedOut: true, durationMs: 0 });
       }
@@ -526,7 +526,9 @@ export class GitOperations {
     if (!made && r.exitCode !== 1) return r;
     if (!made) {
       const f = this.#filter(g, "commit", hidden ?? NOTHING_HIDDEN, t, await g.filtersOff(t)), staged = await f.count(STAGED);
-      if (staged === null || staged.all > 0) return r;
+      // Where git wasn't started it gives no reason. It was for want of anything staged, which isn't so any more.
+      if (staged === null || staged.all > 0)
+        return none ? suffixed(r, `What is staged ${staged === null ? "couldn't be listed" : "changed while JHarness looked at it"}, so nothing was committed; run it again.\n`) : r;
       // git then prints a status for people to read; the agent gets the one that is read entry by entry.
       const said = "Nothing is staged, so nothing was committed.\n", s = await f.status(STATUS);
       return { ...s, exitCode: r.exitCode, output: said + s.output, full: said + s.full, timedOut: false, durationMs: r.durationMs };

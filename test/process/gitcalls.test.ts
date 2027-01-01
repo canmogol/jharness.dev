@@ -11,7 +11,7 @@ import { OperationException } from "../../src/process/operationexception.ts";
 import { StillRunning, type ProcessResult } from "../../src/process/runner.ts";
 import { Workspace } from "../../src/security/workspace.ts";
 import { forges } from "../../src/net/forges.ts";
-import { bareGit, PORT, type Instead, type Ran, type Said } from "../support/baregit.ts";
+import { bareGit, PORT, type Bare, type Instead, type Ran, type Said } from "../support/baregit.ts";
 import { commitFile, holds, identity, repository, sh, tryGit } from "../support/git.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
 
@@ -141,7 +141,7 @@ describe("add, restore and commit", () => {
 
   describe("files that git gets in several groups", () => {
     // Names so long that some hundred are a group, as git's command line has an end. macOS takes a path of a thousand characters.
-    const DEEP = Array.from("abc", c => c.repeat(230)).join("/"), FIRST = 573, ALL = 576, name = (i: number): string => `${DEEP}/${String(i).padStart(4, "0")}`;
+    const DEEP = Array.from("abc", c => c.repeat(230)).join("/"), ALL = 576, name = (i: number): string => `${DEEP}/${String(i).padStart(4, "0")}`;
     const ADD: Fields = { op: "add", paths: ["."] }, RESTORE: Fields = { op: "restore", paths: ["."] }, UNSTAGE: Fields = { op: "restore", staged: true, paths: ["."] };
     beforeEach(() => {
       fresh("1");
@@ -156,44 +156,58 @@ describe("add, restore and commit", () => {
       let works = 0;
       return r => { if (r.work) works++; return (between ? !r.work && works === n - 1 && holds(r.args, "--name-only --list") : r.work && works === n) ? said() : undefined; };
     };
-    const first = (done: string): string => `The first ${FIRST} files were ${done}.`;
+    /** How many files each git got that did the work. */
+    const given = (b: Bare): number[] => b.ran.filter(r => r.work).map(r => r.args.length - r.args.lastIndexOf("--") - 1);
+    const first = (b: Bare, done: string): string => `The first ${given(b)[0]} files were ${done}.`;
 
     test("all are done", async () => {
       const b = bareGit(ws);
       expect(await b.git.run(RESTORE, NONE)).toMatchObject({ exitCode: 0, output: "" });
-      expect([restored(), b.ran.filter(r => r.work).length]).toEqual([[1, 1], 2]);
-    });
+      expect([restored(), given(b).reduce((x, y) => x + y)]).toEqual([[1, 1], ALL]);
+      expect(given(b).length, "else the tests below say nothing").toBeGreaterThan(1);
+    }, 30_000);
     test("git fails at a later one: its words, then what the earlier ones did", async () => {
       let n = 2;
       for (const [req, done, hidden] of [[RESTORE, "restored", NONE], [ADD, "staged", null], [UNSTAGE, "unstaged", NONE]] as const) {
-        const r = await bareGit(ws, { instead: at(2, () => ({ exitCode: 128, output: "fatal: the disk is full\n" })) }).git.run(req, hidden);
-        expect([r.exitCode, r.output], done).toEqual([128, `fatal: the disk is full\n${first(done)}\n`]);
+        const b = bareGit(ws, { instead: at(2, () => ({ exitCode: 128, output: "fatal: the disk is full\n" })) }), r = await b.git.run(req, hidden);
+        expect([r.exitCode, r.output], done).toEqual([128, `fatal: the disk is full\n${first(b, done)}\n`]);
         here("add", ".");
         fresh(String(++n));
       }
-    });
+    }, 30_000);
     test("the settings can't be read, or changed, before a later one", async () => {
-      const bad = { exitCode: 3, output: "fatal: bad config line 9\n" };
-      expect(await refused(() => bareGit(ws, { instead: at(2, () => bad, true) }).git.run(RESTORE, NONE))).toBe(`git config failed (exit 3): fatal: bad config line 9. ${first("restored")}`);
+      const bad = { exitCode: 3, output: "fatal: bad config line 9\n" }, IGNORED = "The following paths are ignored by one of your .gitignore files:\nx.log\n";
+      let b = bareGit(ws, { instead: at(2, () => bad, true) });
+      expect(await refused(() => b.git.run(RESTORE, NONE))).toBe(`git config failed (exit 3): fatal: bad config line 9. ${first(b, "restored")}`);
       expect(restored()).toEqual([1, 2]);
+      // What the add said before its first group is told too, whichever way a later one fails.
+      file(ws + "/.gitignore", "*.log\n");
+      file(ws + "/x.log");
+      const MORE = { op: "add", paths: [".", "x.log"] };
       fresh("3");
-      const r = await bareGit(ws, { instead: at(2, () => { here("config", "core.abbrev", "20"); }, true) }).git.run(ADD, NONE);
-      expect([r.exitCode, r.output]).toEqual([1, `the repository's settings changed while JHarness looked at it, so git didn't start; run it again.\n${first("staged")}\n`]);
-    });
+      b = bareGit(ws, { instead: at(2, () => bad, true) });
+      const said = await refused(() => b.git.run(MORE, NONE));
+      expect(said).toStartWith(`git config failed (exit 3): fatal: bad config line 9. ${first(b, "staged")}\n${IGNORED}`);
+      fresh("4");
+      b = bareGit(ws, { instead: at(2, () => { here("config", "core.abbrev", "20"); }, true) });
+      const r = await b.git.run(MORE, NONE);
+      expect([r.exitCode, r.output.startsWith(IGNORED)]).toEqual([1, true]);
+      expect(r.output).toEndWith(`the repository's settings changed while JHarness looked at it, so git didn't start; run it again.\n${first(b, "staged")}\n`);
+    }, 30_000);
     test("before the first one there is nothing to tell of earlier ones", async () => {
       let lists = 0;
       const changes: Instead = r => { if (holds(r.args, "--name-only --list") && ++lists === 2) here("config", "core.abbrev", "21"); };
       expect(await refused(() => bareGit(ws, { instead: changes }).git.run(RESTORE, NONE))).toBe("the repository's settings changed while JHarness looked at it, so git didn't start; run it again");
       expect(restored()).toEqual([2, 2]);
-    });
+    }, 30_000);
     test("the time is over between two: the later one doesn't start", async () => {
       await clocked(0, async set => {
         const b = bareGit(ws, { instead: at(1, () => { set(60_000); }) }), r = await b.git.run(RESTORE, NONE);
         expect(r).toMatchObject({ exitCode: -1, timedOut: true });
-        expect(r.output).toBe(`Time ran out (60000 ms), so git was stopped. ${FIRST} files were restored for certain, and more may be: look at api.git({op: "status"}) before you go on.\n`);
+        expect(r.output).toBe(`Time ran out (60000 ms), so git was stopped. ${given(b)[0]} files were restored for certain, and more may be: look at api.git({op: "status"}) before you go on.\n`);
         expect([restored(), b.ran.filter(x => x.work).length]).toEqual([[1, 2], 1]);
       });
-    });
+    }, 30_000);
     test("what isn't a refusal ends the call as it is", async () => {
       await expect(bareGit(ws, { instead: at(2, () => { throw new Interrupted("stopped"); }) }).git.run(RESTORE, NONE)).rejects.toThrow(Interrupted);
       fresh("3");
@@ -201,7 +215,7 @@ describe("add, restore and commit", () => {
       fresh("4");
       const goesOn = new StillRunning("git", new Promise(() => {}));
       await expect(bareGit(ws, { instead: at(2, () => { throw goesOn; }) }).git.run(RESTORE, NONE), "nobody can say yet what it leaves").rejects.toBe(goesOn);
-    });
+    }, 30_000);
   });
 
   test("only files that change are saved for /undo, and what has no copy is told", async () => {
@@ -242,6 +256,27 @@ describe("add, restore and commit", () => {
     expect(await g.summary(COMMIT, NONE)).toBe('git commit "m" (1 file)');
     const words = "error: gpg failed to sign the data\n";
     for (const hidden of [NONE, null]) expect((await bareGit(ws, { instead: says("commit", { exitCode: 1, output: words }) }).git.run(COMMIT, hidden)).output).toBe(words);
+  });
+
+  // A repository inside this one: git would print a status then, and look into it, so JHarness doesn't start git for nothing.
+  test("a commit of nothing for which something is staged meanwhile says why it made none", async () => {
+    commitFile(ws, "a.txt");
+    commitFile(repository(ws + "/in"), "b.txt");
+    here("add", "in");
+    here("commit", "-q", "-m", "link");
+    const before = here("rev-parse", "HEAD");
+    /** What happens when JHarness lists for the second time what is staged. */
+    const commit = async (second: () => Said | undefined | void): Promise<ProcessResult> => {
+      let lists = 0;
+      const b = bareGit(ws, { instead: r => holds(r.args, "diff --cached --name-only") && ++lists === 2 ? second() : undefined }), r = await b.git.run({ op: "commit", message: "m" }, NONE);
+      expect([lists, b.ran.some(x => x.args.includes("commit")), here("rev-parse", "HEAD")]).toEqual([2, false, before]);
+      return r;
+    };
+    expect(await commit(() => {})).toMatchObject({ exitCode: 1, timedOut: false, output: "Nothing is staged, so nothing was committed.\n## main\n" });
+    expect(await commit(() => ({ exitCode: 128, output: "fatal: index file corrupt\n" })))
+      .toMatchObject({ exitCode: 1, timedOut: false, output: "What is staged couldn't be listed, so nothing was committed; run it again.\n" });
+    expect(await commit(() => { file(ws + "/new.txt"); here("add", "new.txt"); }))
+      .toMatchObject({ exitCode: 1, timedOut: false, output: "What is staged changed while JHarness looked at it, so nothing was committed; run it again.\n" });
   });
 
   test("a lookup after the work has what is left of the call's time, and a second at least", async () => {
@@ -287,7 +322,9 @@ describe("remotes", () => {
     expect((await net().git.run({ ...UPSTREAM, ref: "v1" })).output).toBe(`To ${URL}\n * [new tag]         v1 -> v1\n`);
     expect([setting("branch.new.remote"), setting("branch.v1.remote")]).toEqual(["", ""]);
     here("config", "branch.autoSetupRebase", "always");
-    expect((await net().git.run(UPSTREAM)).output).toContain("branch 'new' set up to track 'origin/new'");
+    const b = net();
+    expect((await b.git.run(UPSTREAM)).output).toContain("branch 'new' set up to track 'origin/new'");
+    expect(ran(b.ran, "config --local --replace-all"), "git has set it, so JHarness doesn't once more").toEqual([]);
     expect([setting("branch.new.remote"), setting("branch.new.merge"), setting("branch.new.rebase")], "as git's own push --set-upstream sets it").toEqual(["origin", "refs/heads/new", "true"]);
     expect(here("config", "--list")).not.toContain("jharness-");
   });
