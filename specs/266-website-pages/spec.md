@@ -1,6 +1,6 @@
 # Spec 266 — Two more pages on jharness.dev
 
-Status: In progress · Phase: Bun · Created: 2027-01-01
+Status: Done · Phase: Bun · Created: 2027-01-01
 
 ## Summary
 
@@ -46,7 +46,7 @@ jharness.dev is one page today. Two more come beside it, in its design: **JHarne
 - The folders of the machine that recorded are shown as `/home/you/…`. The page says that too.
 - The script refuses to write a recording that holds another home folder, a user's or a machine's name, an e-mail address, a key or a token.
 
-**Limits.** The website's other files keep their budget of 150 KB without fonts for what a visit of one page loads: each page is measured with its own files. A new page has at most 150 KB without the recording; the recording at most 1 MB.
+**Limits.** The website's other files keep their budget of 150 KB without fonts for what a visit of one page loads: each page is measured with its own files. A new page has at most 150 KB without the recording and 480 KB with the fonts, as its first scenario stands in it; the recording at most 1 MB (it has 0.9, and 0.1 compressed).
 
 ## Acceptance criteria
 

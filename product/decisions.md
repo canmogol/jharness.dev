@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-30
+Last updated: 2027-01-01
 
 ---
 
@@ -294,6 +294,7 @@ Last updated: 2026-12-30
 | D-316 | Claude's message threads aren't used for now | Accepted |
 | D-317 | The deny list ignores case on every system; what gives something back keeps it on Linux (amends the case rule of spec 216, D-250) | Accepted |
 | D-318 | The built-in list of protected files is a file of the user's, with exceptions, and one more for each project; a repository only adds (amends D-041) | Accepted |
+| D-319 | jharness.dev has two more pages, "JHarness message flow" and "How JHarness is built", in the same design; their diagrams have color | Accepted; amends D-236 |
 
 ---
 
@@ -5242,6 +5243,8 @@ Questions raised during design, the answers given, and why each mattered.
 | Q297 | What does `/reviewer off` silence, for how long, and who can type it? | The model's scores only: the rule checks still ask. For this session; the settings file isn't touched. Only the user, in the terminal | The user, 2026-12-30, spec 257 | D-031, D-110 |
 | Q298 | May the user change the built-in deny list, which keeps the agent from `.env.example`? | Yes: it moves to `~/.jharness/protected-files`, with a second file for each project and `!` for exceptions; `.git`, body logs, `~/.jharness` and the home's credential files stay fixed, and a repository only adds | The user, 2026-12-30, spec 258 | D-318 |
 | Q299 | How can the user hide the diffs of changed files, which show at every `/events` level? | `/diffs show\|short\|hide` and `ui.diffs`: the diff (default), one line, or nothing, whatever `/events` says. A question about an edit always shows the full diff; `/diff` and the session log keep everything. A project's settings can't choose it | The user, 2026-12-30, spec 260 | D-147, D-212 |
+| Q300 | Do the pages "JHarness message flow" and "How JHarness is built" become part of jharness.dev? | Yes, as two pages beside the main one, with these names and in its design; "Built with Claude" goes on leading to the README; the message flow is recorded anew for the release | The user, 2027-01-01, spec 266 | D-319 |
+| Q301 | May they have colors, on a website that is black and white? | Yes, in the diagrams: colors help visitors understand them | The user, 2027-01-01, spec 266 | D-319 |
 
 ---
 
@@ -5469,3 +5472,22 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 **Price:** a user can open `.env` to the agent. It takes an edit of a file that neither the agent, nor a process, nor a repository can write.
 
 **Rejected:** exceptions in `files.deny` (a project's list would then have to be told apart, line by line, from the user's). Exceptions for a single session (they are forgotten, and the next session asks again). A list in `settings.json` (globs as JSON strings, and no place for comments).
+
+## D-319 — Two more pages on jharness.dev, with color in their diagrams
+**Status: Accepted by the user, 2027-01-01.** Spec 266. Amends D-236, by which the website is one page in black and white.
+
+**Decision:**
+
+| Part | Choice |
+| --- | --- |
+| Pages | "JHarness message flow" at `/message-flow` and "How JHarness is built" at `/how-its-built`. The main page stays as it is and links to both |
+| Look | The main page's: fonts, header, footer, light and dark. Page and text stay black and white |
+| Color | In diagrams only, where it helps to understand them. One color for each meaning (a person, the agent in charge, an agent it starts, the model, a program), the same on both pages, and never color alone |
+| "Built with Claude" | Goes on leading to the README's section; `docs/how-its-made.md` has the details, and "How JHarness is built" agrees with it |
+| The message flow | A recording of the released version with a stand-in for the model. It loads only on its page, when it is needed |
+| Left out | Prices, spending limits, accounts, and machines of ours by name |
+| Figures | Written by a script from the repository, with their date |
+
+**Why:** both pages existed for people who asked how JHarness works and how it is made, and visitors ask the same. Five who talk with each other are hard to tell apart in black and white.
+
+**Rejected:** both on the main page, which has to stay short. The pages in their old design, with fonts from another host. A recording that loads with the page: 0.9 MB for a visitor who only looks.

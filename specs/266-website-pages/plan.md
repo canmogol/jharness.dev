@@ -1,6 +1,6 @@
 # Plan 266 — Two more pages on jharness.dev
 
-Spec: `spec.md` · Status: In progress · Created: 2027-01-01
+Spec: `spec.md` · Status: Done · Created: 2027-01-01
 
 ## Constitution check
 
@@ -28,7 +28,7 @@ Spec: `spec.md` · Status: In progress · Created: 2027-01-01
 | The figures, into the page and `docs/how-its-made.md` | `scripts/website-figures.py` |
 | The check | `scripts/website-check.py`: a list of pages; `page_problems` keeps the main page's texts, the general rules run for each page |
 
-**Why the first scenario stands in the HTML.** A visitor sees the diagram at once and without JavaScript, and nobody downloads 750 KB for a look. The website check compares it with the recording.
+**Why the first scenario stands in the HTML.** A visitor sees the diagram at once and without JavaScript, and nobody downloads 0.9 MB for a look. The website check compares it with the recording.
 
 **Rows are one template.** The script clones a row that is in the page, so a row looks the same whether the script or `build.py` made it.
 

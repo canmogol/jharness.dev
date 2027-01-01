@@ -65,6 +65,7 @@ A tag that was pushed therefore stays, and its number is used up, also when no r
    11. commits `Formula/jharness.rb` to the tap.
 6. From the release after 0.0.8 on: on a machine with the version before, run `jharness update`, then `jharness --version`. Only a published release can show this.
 7. Open a PR that runs `scripts/set-version.sh X.Y+1.0-SNAPSHOT`.
+8. Optional, when the release changed what JHarness sends, asks or prints: record the page [JHarness message flow](https://jharness.dev/message-flow) anew ([manual-checks.md](testing/manual-checks.md#the-message-flow-of-the-website)), and run `scripts/website-figures.py` for the figures of [How JHarness is built](https://jharness.dev/how-its-built).
 
 ## A trial
 
