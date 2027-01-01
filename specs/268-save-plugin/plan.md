@@ -90,5 +90,5 @@ The second look:
 - Planted again: 39 of the reviewer's faults, those whose lines are still there, and 69 in what is new. What went unnoticed has a test now, but for four that change nothing that anyone can see: the fingerprint without the old texts or without the new ones (each says what the other does), without the sentence that goes with the diff, and a file written again with the text that it has.
 - In a terminal of 80 columns, tmux, the built program: the line before 60,000 blank ones is on the screen; the next row of a padded line begins with `>`; what follows 300 tabs shows.
 - In Chromium: a line with Hebrew letters reads in the order of its text, and 3,000 spaces before a call show as rows that are set in.
-- After the second look 28 more, five of them the ones that the reviewer had seen pass: one went unnoticed, a background subagent's save of a plugin of the user's own that is refused although its question would be held. It has a test.
+- After the second look 28 more, six of them ones that the reviewer had seen pass: one went unnoticed, a background subagent's save of a plugin of the user's own that is refused although its question would be held. It has a test.
 - In three browsers: a Hebrew README reads as it is written, and the next row of a command's long line is set in.
