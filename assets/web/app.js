@@ -801,17 +801,23 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
     if (moved <= -1 && left >= 1 && !pulled) up = "went";
     if (following) { up = "no"; showJump(false); }
   }, { passive: true });
+  // The elements from the target up to `last`, which counts too.
+  function around(target, last) {
+    const all = [];
+    for (let e = target instanceof Element ? target : null; e; e = e === last ? null : e.parentElement) all.push(e);
+    return all;
+  }
+  // Whether an element scrolls by itself, and whether it still does that way. A text area does, though Firefox computes its overflow as visible. At some sizes of
+  // the page an end is off by a part of a pixel.
+  const scrolls = e => e !== document.body && e !== pageEl && (/^(auto|scroll)$/.test(getComputedStyle(e).overflowY) || e.tagName === "TEXTAREA");
+  const scrollsOn = (e, upwards) => (upwards ? e.scrollTop >= 1 : e.scrollHeight - e.clientHeight - e.scrollTop > 1) && scrolls(e);
+  // A wheel that goes up or down: not with Ctrl, as two fingers on a trackpad that change the size of the page, nor sideways, with Shift or by itself.
+  const upOrDown = e => !e.ctrlKey && !e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX);
   // Whether a scroll from the target can move the page: not where something around it keeps the scroll to itself, as the menu and Settings do, or still scrolls
-  // that way by itself. A text area scrolls, though Firefox computes its overflow as visible.
+  // that way by itself.
   function movesPage(target, upwards) {
     if (document.getElementById("settings").open) return false;
-    for (let e = target instanceof Element ? target : null; e && e !== document.body && e !== pageEl; e = e.parentElement) {
-      const s = getComputedStyle(e);
-      if (s.overflowY !== "auto" && s.overflowY !== "scroll" && e.tagName !== "TEXTAREA") continue;
-      if (s.overscrollBehaviorY !== "auto") return false;
-      if (e.scrollHeight > e.clientHeight + 1 && (upwards ? e.scrollTop > 0 : e.scrollTop + e.clientHeight < e.scrollHeight - 1)) return false;
-    }
-    return true;
+    return !around(target, document.body).some(e => scrollsOn(e, upwards) || (scrolls(e) && getComputedStyle(e).overscrollBehaviorY !== "auto"));
   }
   // The reader's sign: a wheel, a finger or a key. Upwards it stops following at once and for good, whether the page moves or not: a scroll of the page's own may
   // have undone the reader's before the page hears of it. Downwards at the end it follows again. A page too short to scroll keeps following.
@@ -822,8 +828,9 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
     up = upwards ? "asked" : "no";
     if (upwards) following = pulled = false;
   }
-  // With Ctrl, and for two fingers on a trackpad, a wheel changes the size of the page.
-  window.addEventListener("wheel", e => { if (e.deltaY && !e.ctrlKey) sign(e.target, e.deltaY < 0); }, { passive: true });
+  window.addEventListener("wheel", e => { if (upOrDown(e)) sign(e.target, e.deltaY < 0); }, { passive: true });
+  // A press on the page's scroll bar, where the browser tells of it: what comes is the reader's move, if the sign before it never had one.
+  window.addEventListener("pointerdown", e => { if (up === "asked" && e.target === pageEl && e.clientX >= pageEl.clientWidth) up = "went"; }, { passive: true });
   // From where the finger turned last: one that goes up again takes the page down, to its end maybe. A tap slips by some pixels.
   const SLIP = 8;
   let touchY = null;
@@ -1149,9 +1156,10 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
     (i < 0 ? stops[e.shiftKey ? n - 1 : 0] : stops[(i + (e.shiftKey ? n - 1 : 1)) % n]).focus();
   });
   // A wheel over Settings, the menu or the plugins leaves the page where it is, also at their own ends: in Firefox `overscroll-behavior` alone doesn't do that.
-  for (const [panel, box] of [[settings, settings.querySelector(".settings-box")], ...["menu", "plugins"].map(id => [document.getElementById(id), document.getElementById(id)])]) {
+  // What scrolls that way inside them keeps it, such as a process's output.
+  for (const panel of [settings, document.getElementById("menu"), document.getElementById("plugins")]) {
     panel.addEventListener("wheel", e => {
-      if (!e.ctrlKey && (e.deltaY < 0 ? box.scrollTop <= 0 : box.scrollTop + box.clientHeight >= box.scrollHeight - 1)) e.preventDefault();
+      if (upOrDown(e) && !around(e.target, panel).some(x => scrollsOn(x, e.deltaY < 0))) e.preventDefault();
     }, { passive: false });
   }
   const onReset = []; // spec 174: what else Reset to defaults puts back (the dictation key's field, on the control link)

@@ -65,7 +65,8 @@ The page took its own moves for the reader's, or the reader's for its own, in se
 | **The page itself:** its height changes while it follows | It goes to its end, before the frame is painted. The observer tells of one element once a frame, so AC-05 needs nothing more |
 | **The reader for sure:** a wheel, a key, or a finger that moved more than 8 px, upwards | Following stops at once and for good, whether the page moves or not: a scroll of the page's own may have undone the reader's before the page heard of it |
 | The same downwards, with the end in sight; End; Jump to latest | Follows |
-| The same where something else takes it: something around the target that still scrolls that way, such as a long message; the menu, the plugins and Settings, which keep it also with nothing to scroll; a field with its own use for the key; two fingers that change the size | Nothing |
+| The same where something else takes it: something around the target that still scrolls that way, such as a long message; the menu, the plugins and Settings, which keep it also with nothing to scroll; a field with its own use for the key; a wheel that goes sideways, by itself or with Shift; two fingers that change the size | Nothing. In the three panels the page doesn't move either, and whatever scrolls inside them, such as a process's output, keeps the wheel |
+| A press on the page's scroll bar, with `up` *asked* | It counts as *went*: what comes is the reader's move, and the end is followed |
 | **Unknown:** the page is a pixel or more higher than its last place | Following stops, except right at the end, where the browser puts a page that got shorter, and while it is `pulled` |
 | Unknown: it is lower, by the reader or as lines came above | With `up` *no* it follows from 40 px before the end on, with *went* at the end only, with *asked* never: some browsers tell of a wheel first and scroll a frame or more later |
 | Less than a pixel from its last place, such as the late event of a scroll of its own | Nothing. Steps under a pixel add up |
@@ -83,6 +84,7 @@ What remains:
 
 - A scroll bar gives no sign before it moves, so a drag of a few pixels in the very frame that brings a line is undone once; the next move of the mouse holds.
 - A wheel that turns once may be lost, when a scroll of the page's own falls in the same moment. The page stops following but stays where it is: it can't tell whether the browser has yet to scroll, and would move the reader twice.
+- A sign upwards that never moved the page, and then the scroll bar down to the end: where the bar lies over the page, as on macOS, the browser tells of no press, and the page isn't followed again by that alone. A wheel or key down there, End or the button bring it back.
 - A page that got shorter while it wasn't followed isn't followed again by that alone.
 - That a page comes back from beyond its end is known from reading the code alone; no browser under test can pull a page so.
 

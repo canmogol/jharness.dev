@@ -2023,8 +2023,10 @@ async function followOrder() {
   await new Promise(r => { const o = new ResizeObserver(() => { o.disconnect(); setTimeout(r, 0); }); o.observe(document.querySelector(".content")); });
   for (let i = 0; i < 6; i++) { grow(); await painted(); }
   if (gap() > 2) out.push("a page that got shorter isn't followed any more: gap " + gap());
+  // A played sign; a wheel has all that a real one has, such as how far it goes sideways.
+  const at = (e, type, more) => e.dispatchEvent(type === "wheel" ? new WheelEvent(type, { bubbles: true, cancelable: true, ...more }) : Object.assign(new Event(type, { bubbles: true }), more));
   // Up and down again: whoever comes back to the end is followed again, and whoever only went up isn't, by key, wheel, finger and scroll bar.
-  const send = (type, more) => document.body.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), more)), step = async y => { scrollBy({ top: y, behavior: "instant" }); await frame(); };
+  const send = (type, more) => at(document.body, type, more), step = async y => { scrollBy({ top: y, behavior: "instant" }); await frame(); };
   let finger = 0;
   const drag = async by => { finger -= by; send("touchmove", { touches: [{ clientY: finger }] }); await step(by); };
   const ways = {
@@ -2053,7 +2055,7 @@ async function followOrder() {
     if (gap() > 2) out.push(way + ": back at the end, the page isn't followed: gap " + gap());
   }
   // A sign that isn't meant for the page, or that moves nothing: followed at once where that is known, else after a moment. And a sign down at the end.
-  const at = (e, type, more) => e.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), more)), wait = ms => new Promise(r => setTimeout(r, ms));
+  const wait = ms => new Promise(r => setTimeout(r, ms));
   const stays = async (what, act, ms = 0) => {
     await settle();
     await act();
@@ -2074,6 +2076,16 @@ async function followOrder() {
   await stays("a wheel in something at its own top that keeps it, as the menu does", () => at(inner, "wheel", { deltaY: -40 }));
   await stays("a wheel in Settings", async () => { settings.showModal(); await frame(); at(settings.querySelector("h2"), "wheel", { deltaY: -40 }); settings.close(); });
   await stays("two fingers that change the size", () => at(log, "wheel", { deltaY: -40, ctrlKey: true }));
+  await stays("a wheel with Shift, which goes sideways", () => at(log, "wheel", { deltaY: -40, shiftKey: true }));
+  await stays("a wheel sideways that is a little up too", () => at(log, "wheel", { deltaX: 40, deltaY: -5 }));
+  // A sign that moved nothing, then the scroll bar down to the end.
+  await stays("the scroll bar to the end after a wheel that moved nothing", async () => {
+    at(log, "wheel", { deltaY: -40 });
+    for (let i = 0; i < 6; i++) { grow(); await painted(); }
+    if (gap() < 100) out.push("a wheel that moved nothing: the page went on, gap " + gap());
+    at(document.documentElement, "pointerdown", { clientX: el.clientWidth });
+    await step(5000);
+  });
   await stays("a tap that slips", () => { at(log, "touchstart", { touches: [{ clientY: 300 }] }); at(log, "touchmove", { touches: [{ clientY: 306 }] }); at(log, "touchend", { touches: [] }); });
   await stays("a wheel up that moves nothing, then down", () => { at(log, "wheel", { deltaY: -1 }); at(log, "wheel", { deltaY: 40 }); });
   await stays("a finger up and down at the end", () => { at(log, "touchstart", { touches: [{ clientY: 300 }] }); at(log, "touchmove", { touches: [{ clientY: 330 }] }); at(log, "touchmove", { touches: [{ clientY: 290 }] }); });
@@ -2233,6 +2245,45 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
         await painted();
         return gap;
       }, [n, first]);
+      // What scrolls inside a panel keeps the wheel: a process's output, up, down and sideways; and Settings themselves in a low window.
+      if (w === "control") {
+        const at = await p.evaluate(() => {
+          const d = document.createElement("details"), pre = document.createElement("pre"), procs = document.getElementById("pProcs");
+          procs.dataset.was = procs.open ? "open" : "";
+          procs.open = d.open = true;
+          d.id = "grownProc";
+          d.className = "proc";
+          pre.textContent = Array.from({ length: 80 }, (_, i) => "Line " + (i + 1) + " of the output: " + "long ".repeat(40)).join("\n");
+          d.appendChild(pre);
+          procs.appendChild(d);
+          pre.scrollIntoView({ block: "center" });
+          const b = pre.getBoundingClientRect();
+          return [b.left + b.width / 2, b.top + b.height / 2];
+        });
+        await p.waitForTimeout(200);
+        await p.mouse.move(...at);
+        const place = () => p.evaluate(() => { const e = document.querySelector("#grownProc pre"); return [e.scrollTop, e.scrollLeft, scrollY, document.getElementById("menu").scrollTop].map(Math.round); });
+        for (const [what, dx, dy, shift] of [["down", 0, 120], ["up", 0, -60], ["sideways", 90, 0], ["sideways and a little down", 60, 10], ["sideways with Shift", 0, 50, true]]) {
+          const from = await place();
+          if (shift) await p.keyboard.down("Shift");
+          await p.mouse.wheel(dx, dy);
+          if (shift) await p.keyboard.up("Shift");
+          await p.waitForTimeout(600);
+          const to = await place(), by = to.map((v, i) => v - from[i]);
+          const right = shift ? by[0] !== 0 || by[1] !== 0 : dx ? by[1] > 0 : Math.sign(by[0]) === Math.sign(dy);
+          if (!right || by[2] || by[3]) fails.push("a wheel " + what + " in a process's output moves it by " + by.slice(0, 2).join(", ") + ", the page by " + by[2] + " and the menu by " + by[3]);
+        }
+        await p.evaluate(() => { document.getElementById("grownProc").remove(); const e = document.getElementById("pProcs"); e.open = e.dataset.was === "open"; delete e.dataset.was; });
+        await resize(size.width, 420);
+        await p.click("#settingsBtn");
+        const box = await p.locator("#settings h2").boundingBox();
+        await p.mouse.move(box.x + 10, box.y + 5);
+        const top = async dy => { await p.mouse.wheel(0, dy); await p.waitForTimeout(500); return p.evaluate(() => document.querySelector(".settings-box").scrollTop); };
+        const down = await top(150), up = await top(-60);
+        if (!(down > 50 && up < down)) fails.push("Settings in a low window don't scroll by wheel: " + down + ", " + up);
+        await p.click("#settingsClose");
+        await resize(size.width, size.height);
+      }
       // A wheel over the menu and the plugins with nothing to scroll there: the page stays, and is followed.
       if (w === "control") for (const id of ["menu", "plugins"]) {
         const box = await p.evaluate(id => { const e = document.getElementById(id), b = e.getBoundingClientRect(); return b.width && e.scrollHeight <= e.clientHeight ? [b.left + b.width / 2, b.bottom - 60] : null; }, id);
@@ -2250,7 +2301,7 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
       // The window gets taller between a wheel and its scroll: the reader's way up holds.
       await resize(size.width, 600);
       await lines(0);
-      await p.evaluate(() => { document.body.dispatchEvent(Object.assign(new Event("wheel", { bubbles: true }), { deltaY: -200 })); });
+      await p.evaluate(() => { document.body.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -200 })); });
       await resize(size.width, 640);
       const held = await lines(6);
       if (held < 100) fails.push(w + ": a window that gets taller between a wheel and its scroll follows again, gap " + held);
@@ -2265,7 +2316,7 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
       // A small way up, then a taller window, as when a phone's keyboard closes: the end is in sight again, and followed.
       await resize(size.width, 600);
       await p.evaluate(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
-        document.body.dispatchEvent(Object.assign(new Event("wheel", { bubbles: true }), { deltaY: -60 })); scrollBy({ top: -60, behavior: "instant" }); });
+        document.body.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -60 })); scrollBy({ top: -60, behavior: "instant" }); });
       // The page hears of the way up before the window changes.
       await p.evaluate(async () => { for (let i = 0; i < 3; i++) await new Promise(r => requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); })); });
       await resize(size.width, 900);

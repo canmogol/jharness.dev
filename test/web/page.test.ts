@@ -288,7 +288,7 @@ describe("ViewerFollowTest", () => {
     hasNot(app, "atBottom");
   });
   test("theReadersIntentCounts", () => {
-    has(app, 'window.addEventListener("wheel", e => { if (e.deltaY && !e.ctrlKey) sign(e.target, e.deltaY < 0); }, { passive: true });', 'window.addEventListener("touchmove"',
+    has(app, 'window.addEventListener("wheel", e => { if (upOrDown(e)) sign(e.target, e.deltaY < 0); }, { passive: true });', 'window.addEventListener("touchmove"',
       'e.key === "PageUp" || e.key === "ArrowUp" || e.key === "Home"', 'else if (e.key === "End") follow();', "/^(TEXTAREA|SELECT)$/.test(t.tagName)", "if (e.defaultPrevented",
       "if (upwards) following = pulled = false;");
     // Nothing takes a sign back.
