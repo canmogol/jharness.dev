@@ -79,7 +79,7 @@ PLANNED = 40.0
 CEILING = 50.0
 # No run is handed the last $5 below the ceiling, for what an estimate can't see.
 HANDOUT = 45.0
-# A verdict needs this share of the run's tasks (17 of 25) to have passed or failed, and an earlier run is a reference
+# A verdict needs this share of the run's tasks (18 of 26) to have passed or failed, and an earlier run is a reference
 # only if it ran as many of them.
 VERDICT_SHARE = 2 / 3
 KEY = "ANTHROPIC_API_KEY"
@@ -531,7 +531,7 @@ def sanitize_doc(doc):
     if len({t["task"] for t in tasks}) != len(tasks):
         raise Malformed("a task is listed twice")
     keep = {}
-    for k in ("passed", "total", "skipped", "capped", "steps", "inputTokens", "outputTokens", "cacheReadTokens"):
+    for k in ("passed", "total", "skipped", "capped", "steps", "inputTokens", "outputTokens", "cacheReadTokens", "endedReplies", "estimatedRequests"):
         if k in summary:
             keep[k] = _num(summary[k], "summary." + k, whole=True)
     for k in ("score", "seconds", "costUsd"):
@@ -804,6 +804,9 @@ def report(current, history):
                   "the run's budget or time was too little for them)." % (skips + caps, skips, caps)]
     if unrun:
         lines += ["", unheard_line(unrun) + "."]
+    if s.get("endedReplies") or s.get("estimatedRequests"):
+        lines += ["", "Replies ended early, since the model wrote on after its code: %d. Requests whose cost is an estimate: %d." % (
+            s.get("endedReplies", 0), s.get("estimatedRequests", 0))]
     if s.get("answeredBy"):
         lines += ["", "Some requests were answered by %s, not %s (the response named it, such as a safeguard's fallback)." % (
             ", ".join("`%s`" % m for m in s["answeredBy"]), model)]

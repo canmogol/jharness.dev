@@ -43,6 +43,7 @@ KEY = "sk-ant-test-0123456789abcdefXYZ"
 # limit stops after the request that crosses it. FAKE_UNPRICED: a profile without a price. FAKE_SOLVE: writes ok.txt.
 # FAKE_SLEEP: seconds to sleep first. FAKE_ECHO_KEY: puts the key's value in the session log. FAKE_LOG: appends the
 # arguments and the home's files there. FAKE_OUT_OF_TIME: ends as at --max-time, with that many requests broken off.
+# FAKE_ENDED: how many replies were ended early.
 # FAKE_ESTIMATED, FAKE_ABOUT: how many requests the usage says are estimated, and of how many also the prompt.
 # FAKE_NOT_OPENED: the same before its session was open. FAKE_NO_ANSWER: ends with an error, without an answered request.
 # FAKE_DENIED: "900 x" for 900 refused calls in the result, each with 3,000 x.
@@ -87,6 +88,9 @@ with open(os.path.join(sessions, "s-1.jsonl"), "w") as f:
     f.write(json.dumps({"type": "turn.completed", "reply": reply}) + "\n")
     if os.environ.get("FAKE_ANSWERED_BY"):
         f.write(json.dumps({"type": "model.completed", "model": "m", "answeredBy": os.environ["FAKE_ANSWERED_BY"]}) + "\n")
+    for _ in range(int(os.environ.get("FAKE_ENDED", "0"))):
+        f.write(json.dumps({"type": "model.completed", "model": "m", "endedAt": "block"}) + "\n")
+    f.write(json.dumps({"type": "model.completed", "model": "m"}) + "\n")
 usage = {"requests": 1, "inputTokens": 10, "outputTokens": 1}
 if cap is not None or os.environ.get("FAKE_COST"):
     usage["costUsd"] = round(cost, 6)
@@ -333,6 +337,12 @@ class EvalCap(Fixture):
             self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--max-cost", cost, "--reserve", "0.25", "--tasks", "a",
                           "--out", out, env={"FAKE_COST": "50", "FAKE_SOLVE": "1"})
             self.assertEqual(capped, self.results(out)["tasks"][0].get("capped"), cost)
+        # A task that costs more than most says what is normal for it.
+        self.task("dear", normalUsd=1.75)
+        for cost, capped in (("2.00", None), ("1.99", True)):
+            self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--max-cost", cost, "--reserve", "0.25", "--tasks", "dear",
+                          "--out", out, env={"FAKE_COST": "50", "FAKE_SOLVE": "1"})
+            self.assertEqual(capped, self.results(out)["tasks"][0].get("capped"), cost)
 
     def test_starved_tasks_are_out_of_the_score_and_counted_apart(self):
         """A skipped task, like a capped one, is neither a pass nor a fail."""
@@ -381,6 +391,25 @@ class EvalCap(Fixture):
                                     "--spend", ledger, env=dict(more, FAKE_COST="0.02", FAKE_ESTIMATED="2", FAKE_SOLVE="1"))
             self.assertEqual(2, text.count("cost=%s (2 estimated) " % cost), text)
         self.assertEqual(0.02, evalpy.ledger_read(ledger)[1]["countedUsd"])
+
+    def test_replies_ended_early_are_counted(self):
+        """Spec 264: for each task and the run, on the screen, in the results and in the live job's summary; nothing is said of none."""
+        out = os.path.join(self.tmp, "r.json")
+        for n in ("a", "b"):
+            self.task(n)
+        _, text = self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--max-cost", "9", "--reserve", "0.1", "--out", out,
+                                env={"FAKE_ENDED": "3", "FAKE_ESTIMATED": "2", "FAKE_COST": "0.02", "FAKE_SOLVE": "1"})
+        self.assertEqual(2, text.count("cost=$0.0200+ (2 estimated) ended=3 "), text)
+        self.assertIn("cost=$0.0400 ended=6 estimated=4 ", text)
+        doc = self.results(out)
+        self.assertEqual([3, 3], [t["endedReplies"] for t in doc["tasks"]])
+        self.assertEqual((6, 4), (doc["summary"]["endedReplies"], doc["summary"]["estimatedRequests"]))
+        said = "Replies ended early, since the model wrote on after its code: 6. Requests whose cost is an estimate: 4."
+        self.assertIn(said, live.report(live.sanitize_doc(doc), [])[0])
+        _, text = self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--out", out, env={"FAKE_SOLVE": "1"})
+        self.assertNotIn("ended=", text)
+        self.assertNotIn("estimated", text)
+        self.assertNotIn("Replies ended early", live.report(live.sanitize_doc(self.results(out)), [])[0])
 
     def test_replay_takes_no_model(self):
         self.task("t1")
@@ -436,6 +465,16 @@ class Ledger(Fixture):
             self.assertEqual((False, "stopped at its time limit of 20 s"), (t["passed"], t["reason"]))
             self.assertFalse(t["costUnknown"])
             self.assertEqual("fail", live.outcome(live.sanitize_doc(self.results(out)), "a"))
+
+    def test_a_task_may_have_more_time_than_the_run_gives_the_others(self):
+        """The live job gives a task 300 seconds; one that is known to take longer says so itself, and starts only if that is left."""
+        self.task("a")
+        self.task("b", timeout=900)
+        for budget, limits in (("1000", ["300", "900"]), ("980", ["300"])):
+            log = os.path.join(self.tmp, "log" + budget)
+            self.evaluate(self.bin, "--home", self.home(), "--timeout", "300", "--time-budget", budget, env={"FAKE_LOG": log})
+            args = [json.loads(l)["args"] for l in lines_of(log)]
+            self.assertEqual(limits, [a[a.index("--max-time") + 1] for a in args])
 
     def test_a_task_without_an_answered_request_isnt_free(self):
         """Its requests may have reached the model all the same: only a session that never opened sent none."""
@@ -993,7 +1032,7 @@ class TheTasks(unittest.TestCase):
 
     def test_the_set(self):
         ids = evalpy.task_ids()
-        self.assertEqual(25, len(ids))
+        self.assertEqual(26, len(ids))
         tasks = [evalpy.load(i) for i in ids]
         count = {}
         for t in tasks:
@@ -1013,7 +1052,8 @@ class TheTasks(unittest.TestCase):
             blocks = sum(1 for l in lines if "```js" in l["reply"])
             self.assertGreaterEqual(blocks, 4, t["id"])
             if "subagents" in t["tags"]:
-                self.assertGreaterEqual(t["expect"]["subagents"], 2, t["id"])
+                # The one for a long conversation has a single subagent do it all.
+                self.assertGreaterEqual(t["expect"]["subagents"], 1 if "long-conversation" in t["tags"] else 2, t["id"])
             if "compaction" in t["tags"]:
                 self.assertEqual(1, t["expect"]["events"]["context.compacted"])
                 self.assertIn("contextWindow", t["profile"])
@@ -1023,6 +1063,11 @@ class TheTasks(unittest.TestCase):
                 self.assertTrue(t.get("trusted"), t["id"])
         size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(evalpy.TASKS) for f in fs)
         self.assertLess(size, 5 * 1024 * 1024)
+
+    def test_the_dearest_task_runs_last(self):
+        """It costs as much as all the others: when a run's money or time ends, that one is missing and not many."""
+        tasks = [evalpy.load(i) for i in evalpy.task_ids()]
+        self.assertEqual([len(tasks) - 1], [i for i, t in enumerate(tasks) if "long-conversation" in t["tags"]])
 
     def solve(self, tid, edits):
         t = evalpy.load(tid)
@@ -1048,6 +1093,13 @@ class TheTasks(unittest.TestCase):
         self.assertFalse(self.solve("gradle-missing-resource", {greeter: hard})[0])
         real = lambda s: s.replace("getResourceAsStream(\"greetings.properties\")", "getResourceAsStream(\"/greetings.properties\")")
         self.assertEqual((True, ""), self.solve("gradle-missing-resource", {greeter: real}))
+
+    @unittest.skipUnless(shutil.which("npm"), "needs npm")
+    def test_ticks_alone_fail_the_long_task(self):
+        ok, why = self.solve("tracker-long-subagent", {"specs/002-second-version/tasks.md": lambda s: s.replace("- [ ]", "- [x]")})
+        self.assertFalse(ok)
+        self.assertNotIn("not ticked", why)
+        self.assertRegex(why, r"^\d+ wrong: npm test passes 48 tests, no more than the 48 there were; ")
 
     @unittest.skipUnless(shutil.which("npm"), "needs npm")
     def test_npm_test_must_really_run_the_tests(self):
