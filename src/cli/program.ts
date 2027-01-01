@@ -9,7 +9,7 @@ import { openSession, type SessionOptions } from "../agent/sessionopen.ts";
 import { find, type Resume } from "../agent/sessionstate.ts";
 import { ConfigError, fail } from "../config/check.ts";
 import { MODES } from "../config/permissionsettings.ts";
-import type { SettingsSource } from "../agent/sessionmodels.ts";
+import { sourceOf, type SettingsSource } from "../agent/sessionmodels.ts";
 import { layered as layers, type Layered, type Settings } from "../config/settings.ts";
 import type { ModelPrice } from "../config/modelprice.ts";
 import { unlisted, type Kind } from "../agent/extensionfiles.ts";
@@ -326,8 +326,8 @@ class Main {
         { permissions: { mode: o.mode } } });
       // Spec 206 (D-235): every profile's requests and responses, and the reviewer's, go to the body log in this run.
       return o.logModelBodies ? { ...layered, settings: { ...layered.settings, models: layered.settings.models.logAllBodies() } } : layered;
-    }, first = read(model);
-    return { agent, layered: first, source: { first, again: () => read() } };
+    }, source = sourceOf(read, model);
+    return { agent, layered: source.first, source };
   }
   /** Spec 214: replies are priced as the default profile when it has a price, so that --max-cost can be tested. */
   #replay(given: string, price: ModelPrice | null): NonNullable<SessionOptions["provider"]> {

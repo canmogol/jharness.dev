@@ -6,24 +6,33 @@ import { isDeepStrictEqual } from "node:util";
 import { fail } from "../config/check.ts";
 import { isObject, type Node, type Obj } from "../config/jsonread.ts";
 import type { ModelProfile, ModelProfiles } from "../config/modelprofiles.ts";
-import type { Secrets } from "../config/secrets.ts";
-import { projectFile, type Layered } from "../config/settings.ts";
+import { fileFor, type Secrets } from "../config/secrets.ts";
+import { keyNames, projectFile, userFile, type Layered } from "../config/settings.ts";
 import { parse as parseUri } from "../config/uri.ts";
 import { withoutSlashes } from "../events/paths.ts";
-import { line } from "../net/networkrules.ts";
+import { line, type Rule } from "../net/networkrules.ts";
 import { differences, plainAddress, withoutSecrets, type ModelsReloaded, type ProfileChange } from "./modelchange.ts";
-import { endpoint } from "./sessionnetwork.ts";
+import { mcpEndpoints, modelEndpoint } from "./sessionnetwork.ts";
 
 /** How a session's settings were read at its start, and the same again: with that trust and those flags, but without a profile that the command line chose. */
 export interface SettingsSource { readonly first: Layered; readonly again: () => Layered }
+/** @param chosen the profile of the command line or of a custom agent: with it a start takes a default that no profile has, and then so does a reload */
+export function sourceOf(read: (model?: string) => Layered, chosen?: string): SettingsSource {
+  const first = read(chosen), set = first.files.get("model"), stale = typeof set === "string" && !first.settings.models.all.has(set);
+  return { first, again: () => read(stale ? chosen : undefined) };
+}
 export interface Entry {
   readonly profile: ModelProfile;
   readonly secrets: Secrets;
   readonly instructions: readonly string[];
 }
 /** What was read again and may be used. */
-interface Read { readonly profiles: ModelProfiles; readonly secrets: Secrets; readonly layered: Layered }
+interface Read { readonly profiles: ModelProfiles; readonly secrets: Secrets; readonly layered: Layered; readonly rules: Rules }
+/** The line of the network rules that opens each profile's address: made when the profiles are read, as an address may be none that a line can name. */
+type Rules = ReadonlyMap<ModelProfile, readonly Rule[]>;
+const rulesFor = (profiles: ModelProfiles): Rules => new Map([...profiles.all.values()].map(p => [p, modelEndpoint(p)]));
 interface Options {
+  readonly home: string;
   readonly workspace: string;
   readonly profiles: ModelProfiles;
   readonly secrets: Secrets;
@@ -37,14 +46,11 @@ interface Options {
 
 /**
  * Where a request with this profile goes, and the name of the key that goes with it. The server as the network rules name it, whatever its spelling; the path
- * counts too, as some servers pass requests on to whoever it names.
+ * counts too, as some servers pass requests on to whoever it names, and a fragment, as it swallows the end of the path.
  */
-function target({ name, baseUrl, apiKeyEnv }: ModelProfile): string {
-  const u = parseUri(baseUrl);
-  let server: string[];
-  try { server = endpoint(baseUrl, "").map(line); }
-  catch (e) { if (e instanceof RangeError) fail(`models.${name}.baseUrl: ${e.message}`); throw e; }
-  return JSON.stringify([u?.scheme?.toLowerCase(), ...server, withoutSlashes(u?.path ?? ""), u?.query, apiKeyEnv]);
+function target(p: ModelProfile): string {
+  const u = parseUri(p.baseUrl);
+  return JSON.stringify([u?.scheme?.toLowerCase(), ...modelEndpoint(p).map(line), withoutSlashes(u?.path ?? ""), u?.query, u?.fragment, p.apiKeyEnv]);
 }
 const keyOf = (profile: ModelProfile, secrets: Secrets): string | null => profile.apiKeyEnv === null ? null : secrets.get(profile.apiKeyEnv);
 
@@ -68,7 +74,10 @@ export class SessionModels {
   #profiles: ModelProfiles;
   #secrets: Secrets;
   #default: Node | undefined;
-  /** Every secret that a reload read, used or not. */
+  #rules: Rules;
+  /** What `allowed` gave last, and for which profiles that are only in use. */
+  #allowed: { readonly beside: readonly ModelProfile[]; readonly rules: readonly Rule[] } | null = null;
+  /** Every key that a reload read, used or not. */
   readonly #heard = new Set<string>();
   /** What the main agent runs on, which stays when its profile is gone; null in a session that was given a provider. */
   main: Entry | null = null;
@@ -79,6 +88,7 @@ export class SessionModels {
     this.#profiles = o.profiles;
     this.#secrets = o.secrets;
     this.#default = o.source?.first.files.get("model");
+    this.#rules = rulesFor(o.profiles);
   }
   get profiles(): ModelProfiles { return this.#profiles; }
   /** The main agent's entry when it goes by this name and the settings don't have it any more. */
@@ -91,50 +101,61 @@ export class SessionModels {
   #entry(profile: ModelProfile, profiles: ModelProfiles, secrets: Secrets): Entry { return { profile, secrets, instructions: profiles.instructions(profile.name) }; }
   /** Spec 144: the instruction files for a profile. */
   instructions(name: string | null): readonly string[] { return this.#gone(name)?.instructions ?? this.#profiles.instructions(name); }
-  /** Whether the settings say something else by now than what this entry has. */
+  /** Whether the settings have another address, model or key by now for this entry's profile. */
   outdated(e: Entry): boolean {
     const now = this.#profiles.all.get(e.profile.name);
-    return now === undefined || this.#differs(e, this.#entry(now, this.#profiles, this.#secrets)).length > 0;
+    return now !== undefined && this.#differs(e, this.#entry(now, this.#profiles, this.#secrets)).some(d => ["provider", "address", "model id", "key name", "key"].includes(d));
   }
-  /** Those whose address is open by itself: the settings', and what is still in use though they name it no more. */
-  reachable(): ModelProfile[] {
-    const now = [...this.#profiles.all.values()], open = new Set(now.map(p => p.baseUrl));
-    return [...now, ...this.inUse().filter(p => !open.has(p.baseUrl) && open.add(p.baseUrl))];
+  /** The lines for the addresses that are open by themselves: the settings', and what is still in use though they name it no more. The same list until one changes. */
+  allowed(): readonly Rule[] {
+    const open = new Set([...this.#profiles.all.values()].map(p => p.baseUrl)), beside = this.inUse().filter(p => !open.has(p.baseUrl) && open.add(p.baseUrl)), was = this.#allowed;
+    if (was !== null && was.beside.length === beside.length && beside.every((p, i) => p === was.beside[i])) return was.rules;
+    const rules = [...[...this.#rules.values()].flat(), ...beside.flatMap(modelEndpoint)];
+    this.#allowed = { beside, rules };
+    return rules;
   }
 
   /**
    * Reads the settings and the secrets again; null when the session has no files. A mistake is a ConfigError whose message has no secret.
    *
    * A file of the project may have come with a branch since the user trusted it. So no profile of its own may lead to an address, or send a key to one, that
-   * this session didn't start with and the user's own settings don't name: that waits for a new start, where the project's settings count as ever.
+   * this session didn't start with and the user's own settings don't name: that waits for a new start, where the project's settings count as ever. What only the
+   * start knew counts as long as its key is the start's: a user who moves on with a new key under the old name doesn't want it at the old address.
    */
   read(): Read | null {
-    const { source, readSecrets, learn, profiles: first, workspace } = this.#o;
+    const { source, readSecrets, learn, profiles: first, secrets: firstSecrets, home, workspace } = this.#o;
     if (source === null) return null;
-    const hear = (profiles: ModelProfiles, secrets: Secrets): void => {
-      const values = [...secrets.values, ...[...profiles.all.values()].map(p => keyOf(p, secrets) ?? "")];
+    const hear = (names: readonly (string | null)[], secrets: Secrets): void => {
+      const values = names.flatMap(n => (n === null ? null : secrets.get(n)) ?? []);
       for (const v of values) this.#heard.add(v);
       learn(values);
     };
     try {
-      hear(this.#profiles, this.#secrets);
+      const names = [...this.#profiles.all.values()].map(p => p.apiKeyEnv);
+      hear(names, this.#secrets);
       const secrets = readSecrets();
-      hear(this.#profiles, secrets);
-      const layered = source.again(), { models: profiles } = layered.settings;
-      hear(profiles, secrets);
-      const known = new Set([...first.all.values(), ...layered.users.all.values()].map(target));
-      for (const p of profiles.all.values()) if (!known.has(target(p))) fail(`${projectFile(workspace)}: models.${p.name} has an address or a key name that is new ` +
+      // Before the settings are read: what the user's name is known then, also when a mistake in them ends it here.
+      hear([...names, ...keyNames(home)], secrets);
+      const layered = source.again(), { models: profiles, mcp } = layered.settings, rules = rulesFor(profiles);
+      hear([...profiles.all.values()].map(p => p.apiKeyEnv), secrets);
+      mcpEndpoints(mcp);
+      const same = [...first.all.values()].filter(p => keyOf(p, firstSecrets) === keyOf(p, secrets)),
+        known = new Set([...same, ...layered.users.all.values()].map(target));
+      for (const p of profiles.all.values()) if (!known.has(target(p))) fail(`${projectFile(workspace)}: models.${p.name} has an address or a key that is new ` +
         "since the start, and a project's settings bring those in only at a start. Start jharness again to use them");
-      return { profiles, secrets, layered };
+      return { profiles, secrets, layered, rules };
     } catch (e) {
       if (e instanceof Error) e.message = this.cleaned(e.message);
       throw e;
     }
   }
   /** A message about a settings file without what may be secret in it. */
-  cleaned(message: string): string { return withoutSecrets(message, [...this.#heard]); }
+  cleaned(message: string): string {
+    const { home, workspace } = this.#o;
+    return withoutSecrets(message, [...this.#heard], [userFile(home), projectFile(workspace), fileFor(home)]);
+  }
   /** Puts what was read in use. Gives what changed, and the main agent's new entry when it is to get one. */
-  take({ profiles, secrets, layered }: Read): { readonly said: ModelsReloaded; readonly next: Entry | null } {
+  take({ profiles, secrets, layered, rules }: Read): { readonly said: ModelsReloaded; readonly next: Entry | null } {
     const { main } = this, was = this.#profiles, old = this.#secrets, name = main?.profile.name;
     const changes = [...profiles.all.values()].flatMap((p): ProfileChange[] => {
       const before = was.all.get(p.name);
@@ -145,12 +166,15 @@ export class SessionModels {
     for (const n of was.all.keys()) if (!profiles.all.has(n)) changes.push({ name: n, what: "gone" });
     const first = layered.files.get("model"), others = otherSections(this.#o.source!.first.files, layered.files),
       now = name === undefined ? undefined : profiles.all.get(name), next = now === undefined ? null : this.#entry(now, profiles, secrets);
+    const environment = [...new Set([...profiles.all.values()].map(p => p.apiKeyEnv ?? ""))].filter(n => secrets.overruled(n) !== null && secrets.overruled(n) !== old.overruled(n));
     const said: ModelsReloaded = { profiles: changes, ...name !== undefined && { inUse: name },
       ...changes.some(c => c.what === "gone" && c.name === name) && { kept: true }, ...typeof first === "string" && first !== this.#default && { default: first },
-      ...others.length > 0 && { others } };
+      ...others.length > 0 && { others }, ...environment.length > 0 && { environment } };
     this.#profiles = profiles;
     this.#secrets = secrets;
     this.#default = first;
+    this.#rules = rules;
+    this.#allowed = null;
     return { said, next: main !== null && next !== null && this.#differs(main, next).length > 0 ? next : null };
   }
   #differs(a: Entry, b: Entry): string[] {

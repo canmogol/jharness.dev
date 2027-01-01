@@ -144,7 +144,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
     // Spec 258: a broken file of protected files stops the start before anything is made.
     protection = new Protection(home, workspace, settings.files, () => onSpent());
   const readSecrets = (): Secrets => loadSecrets(home, o.env ?? Environment.get), secrets = readSecrets(), lookup: Lookup = n => secrets.get(n), tokens = gitTokens(settings, secrets);
-  const knownForges = forges(settings), key = reviewerKey(settings, secrets), models = new SessionModels({ workspace, profiles: settings.models, secrets, readSecrets,
+  const knownForges = forges(settings), key = reviewerKey(settings, secrets), models = new SessionModels({ home, workspace, profiles: settings.models, secrets, readSecrets,
     learn: values => bodies.secrets(values), source: o.source ?? null });
   models.main = o.provider ? null : models.entry(o.profile ?? null);
   const first = models.main?.profile ?? null;
@@ -183,7 +183,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
 
   // ---- The network and the model
   let { reviewer } = settings;
-  const proxy = await startProxy(at, settings, prompter, bus, origin, () => models.reachable(), () => reviewer), requests = requestsOf(bus);
+  const proxy = await startProxy(at, settings, prompter, bus, origin, () => models.allowed(), () => reviewer), requests = requestsOf(bus);
   opening.keep(() => { stopProxy(proxy.address); return proxy.close(); });
   const provider = o.provider?.(bus, origin) ?? create(first!, bus, origin, lookup, { bodies, clock, offline: settings.offline });
   opening.keep(() => { provider.cancel(); provider.close(); });

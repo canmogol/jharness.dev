@@ -19,7 +19,7 @@ import { capital, sorted } from "./javatext.ts";
 import type { ModelsReloaded } from "./modelchange.ts";
 import * as Plugins from "./pluginlibrary.ts";
 import { instructionsEvent, type PromptParts, type Session } from "./session.ts";
-import { mcpSecrets, tellShortSecrets } from "./sessionnetwork.ts";
+import { mcpEndpoints, mcpSecrets, tellShortSecrets } from "./sessionnetwork.ts";
 import { readMemory } from "./systemprompt.ts";
 
 const change = (kind: string, name: string, scope: string, what: ExtensionChange["what"], detail = ""): ExtensionChange => ({ kind, name, scope, what,
@@ -153,6 +153,8 @@ async function reloadRest(s: Session, by: string, models: { readonly models?: Mo
   const changes: ExtensionChange[] = [];
   try {
     const next = userMcp(s.home), before = s.mcpSettings;
+    // Says which one has an address that no network rule can name.
+    mcpEndpoints(next);
     if (mcpChanges(s, next).length > 0) {
       // Before the new servers start, the loaded tools are checked against what they may write: one that reads there is dropped, even when a project's tool
       // file waits to be confirmed and so the tools aren't read again.

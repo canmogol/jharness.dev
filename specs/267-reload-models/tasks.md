@@ -11,3 +11,4 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2027-01-01
 - [x] T007 Terminal, browser, `jharness log`, the event's contract (AC-01, AC-09)
 - [x] T008 Help, guides, threat model, decision, roadmap (AC-11)
 - [x] T009 Planted faults, whole suite, code checks
+- [x] T010 The findings of the review, each with a test (AC-02, AC-03, AC-05, AC-06, AC-07, AC-08)

@@ -26,6 +26,8 @@ export interface Asking {
   /** Spec 206: where each lookup is logged, and for which agent. */
   readonly bodies?: BodyLog | null;
   readonly agent?: string;
+  /** Hears that the server refused the key, so that no answer says nothing about the model. */
+  readonly onRefused?: () => void;
 }
 
 /** What servers reported, or null for nothing, by provider, base URL and model, so that subagents and /model don't ask again. */
@@ -110,6 +112,7 @@ async function send(a: Asking, { url, headers, body }: { url: string; headers: H
     const { status, bytes, truncated } = await limited(deadline, a.signal, async signal => {
       const r = await http.send({ method, url, headers, body }, signal);
       ex.received(r.status, r.headers);
+      if (r.status === 401 || r.status === 403) a.onRefused?.();
       return { status: r.status, ...await r.body.take(MAX_ANSWER) };
     });
     ex.bytes(bytes);

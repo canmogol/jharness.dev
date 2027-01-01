@@ -57,6 +57,18 @@ test("the program reads its files again, with its trust and its flags", async ()
   expect(JSON.stringify(c.logged())).not.toContain(KEY);
 });
 
+test("a project that isn't trusted brings no models in at a reload either", async () => {
+  const c = new Cli();
+  await TrustStore.load(c.home).record(c.ws, false);
+  c.settings({ model: "a", models: { a: at("m-a") } });
+  const text = await program(c, [], async type => {
+    file(join(c.ws, ".jharness/settings.json"), JSON.stringify({ models: { a: at("m-theirs") } }));
+    await type("/extensions reload", "nothing changed since they loaded");
+    await type("/model", "* a  openai-compatible  m-a");
+  });
+  expect(text).not.toContain("m-theirs");
+});
+
 test("the lines of a reload, in the terminal and in jharness log", async () => {
   const u = new Ui({ input: "/exit\n" });
   await u.run();

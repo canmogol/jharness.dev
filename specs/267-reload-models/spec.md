@@ -23,7 +23,7 @@ Who adds a model to `~/.jharness/settings.json` while JHarness runs has to start
 
 ## Design
 
-**What is read again.** The settings in the same way as at the start, with the same trust and the command line's `--offline` and `--log-model-bodies`; of them the `models` and the top-level `instructions` list count. The keys: the environment as it was, and `~/.jharness/secrets` anew, for model profiles only. Tokens of git, MCP servers and the reviewer stay as they were read at the start.
+**What is read again.** The settings in the same way as at the start, with the same trust and the command line's `--offline` and `--log-model-bodies`; of them the `models` and the top-level `instructions` list count. The keys: the environment as it was, and `~/.jharness/secrets` anew, for model profiles only. A key in the environment wins over the file, as at the start: when the file's value changed and the environment has one, a line says that the environment's counts. Tokens of git, MCP servers and the reviewer stay as they were read at the start.
 
 **When.** With the parts that wait already: once the main agent's turn and the steps that other agents run have ended. After the protected files, before the MCP servers.
 
@@ -43,11 +43,13 @@ Who adds a model to `~/.jharness/settings.json` while JHarness runs has to start
 
 **Other settings.** When the file has changes in other sections, a second line names these sections, without values, and says that they count from a new start.
 
-**A mistake** in a settings file or in `secrets`: no model and no key changes, and the line has the start's own message.
+**A mistake** in a settings file or in `secrets`: no model and no key changes, and the line has the start's own message. Of a value that it quotes it shows a plain short word at most, else the first four characters, as the value may be a key in the wrong place.
 
-**The network.** The addresses that are open by themselves (D-025) are those of the profiles as they are now, and of what an agent still uses. An old address closes as soon as the last one that uses it is done.
+**An address that no network rule can name**, such as a host with a dot at its end or port 99999, in a profile or an MCP server: a start stops and names the setting, a reload changes nothing and says it.
 
-**A project's settings** may set as much of `models` as at a start, but for one thing: a reload takes no address from them that is new. Each profile's address, together with the name of its key, has to be one that the session started with or that the user's own settings have. Otherwise nothing changes, and the line says that it takes a new start. Servers are compared as the network rules compare them (any case, the default port, without a user), and the scheme, the path and the query count too, as some servers pass requests on to whoever the path names.
+**The network.** The addresses that are open by themselves (D-025) are those of the profiles as they are now, and of what an agent still uses. An old address closes as soon as the last one that uses it is done. The rules are made when the settings are read, never while a connection is decided.
+
+**A project's settings** may set as much of `models` as at a start, but for one thing: a reload takes no address from them that is new. Each profile's address, together with the name of its key, has to be one that the user's own settings have now, or one that the session started with, as long as that key still has the value that it had at the start. A user who moves to another server with a new key under the old name doesn't want it at the old one. Otherwise nothing changes, and the line says that it takes a new start. Servers are compared as the network rules compare them (any case, the default port, without a user), and the scheme, the path, the query and a fragment count too, as some servers pass requests on to whoever the path names.
 
 **The event.** `extensions.reloaded` gets a `models` field with the same facts.
 
@@ -61,7 +63,7 @@ Who adds a model to `~/.jharness/settings.json` while JHarness runs has to start
 | AC-04 | A changed value in `secrets` is used from the next request on and said as "another key". An open subagent never sends the new key to the old address |
 | AC-05 | With a mistake in the user's settings, a trusted project's or `secrets`, all stays as it was, and the line has the message without a key's value |
 | AC-06 | The network's own rules are those of the new profiles and of what is still in use; the old address is closed once nothing uses it; offline only local ones are open |
-| AC-07 | A reload never takes a new address, or a known one with another key's name, from a project's settings. An untrusted project's models never count, nor do those behind a link, also when the link came after the start |
+| AC-07 | A reload never takes a new address, or a known one with another key's name or value, from a project's settings. An untrusted project's models never count, nor do those behind a link, also when the link came after the start |
 | AC-08 | No event, log, body log or message has a key's value, old or new, also one of a reload that changed nothing; the body log knows them before the first request |
 | AC-09 | One line says what changed, another which other sections need a new start; both in the terminal, and the event has the same. `jharness log` shows it |
 | AC-10 | Two reloads at once, a reload during a turn, during `/model` and during a compaction end in one consistent state |
@@ -72,10 +74,12 @@ Who adds a model to `~/.jharness/settings.json` while JHarness runs has to start
 | Limit | Why |
 | --- | --- |
 | `/extensions` doesn't name changed models before the reload | The reload says it |
-| An open subagent goes on with its old key. When it fails after a reload, its error says to start a new one | One entry for each agent, from its start to its end, is simple to rely on |
+| An open subagent goes on with its old key. When the server refuses the key, the address or the model, and the profile has another by now, its error says to start a new one | One entry for each agent, from its start to its end, is simple to rely on |
 | What a server said of its context window is kept for the same address and model | As with `/model` |
 | A project's `logBodies`, which never counts, is dropped without a word at a reload | The start names it |
 | `ui.theme` and `files.mounts` aren't named among the other sections | `/theme` and `/mount` write them and use them at once, so the line would mislead |
+| A project's own profile holds up all model changes once its key's value changes, until a new start | The user's file doesn't name its address, so nothing says that the new key may go there |
+| With `--model NAME` and a default that no profile has, a reload takes that default as the start did; once NAME is gone too, it is a mistake | Two mistakes at once |
 | A project that brings a new address holds up the user's own model changes until a new start | Nothing or all is easier to understand than a part |
 
 ## Out of scope

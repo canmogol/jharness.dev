@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { serve } from "bun";
 import { reloadExtensions } from "../../src/agent/extensionreload.ts";
 import { differences, modelLines, plainAddress, withoutSecrets, type ModelsReloaded } from "../../src/agent/modelchange.ts";
+import { sourceOf } from "../../src/agent/sessionmodels.ts";
+import { AnthropicProvider } from "../../src/llm/anthropicprovider.ts";
 import { layered, parse } from "../../src/config/settings.ts";
 import type { HttpProvider } from "../../src/llm/httpprovider.ts";
 import { write, type Fields } from "../../src/events/json.ts";
@@ -49,8 +51,8 @@ async function begin(user: Fields, { project, secrets = {}, trusted = true, flag
   file(jh(home, "settings.json"), write(user));
   keys(home, secrets);
   if (project) file(jh(root, "settings.json"), write(project));
-  const read = (more: object) => layered(home, root, trusted, { ...flags, ...more }), first = read({});
-  return open({ tmp, home, root, trusted, provider: null, gate: allowAll, settingsOf: () => first.settings, source: { first, again: () => read({ model: undefined }) },
+  const { model, ...others } = flags, source = sourceOf(m => layered(home, root, trusted, { ...others, ...m !== undefined && { model: m } }), model as string | undefined);
+  return open({ tmp, home, root, trusted, provider: null, gate: allowAll, settingsOf: () => source.first.settings, source,
     before: p => { before?.(p); }, ...o });
 }
 const keys = (home: string, secrets: Fields): void => chmodSync(file(jh(home, "secrets"), Object.entries(secrets).map(([k, v]) => `${k}=${String(v)}\n`).join("")), 0o600);
@@ -218,12 +220,71 @@ describe("keys", () => {
     keys(s.home, { K: NEW });
     await reload(s);
     keys(s.home, { K: NEW, K3 });
-    settings(s, "{ broken");
+    settings(s, '{"models": {"b": {"apiKeyEnv": "K3"');
     await nothing(s, "invalid JSON");
     await s.turn(`pasted ${OLD} and ${NEW} and ${K3}`);
     const text = readFileSync(s.session.bodyLogPath!, "utf8");
     expect(text).toContain("pasted ");
     for (const k of [OLD, NEW, K3]) expect(text).not.toContain(k);
+  });
+});
+
+describe("keys, further", () => {
+  test("after another value the next agent, the next /model and the next reload go by it", async () => {
+    const a = new Model(), b = new Model();
+    a.answer = ({ last }) => last === "spawn" ? js("api.spawnAgent({task: 'sub', model: 'b'})") : "ok";
+    await using s = await begin({ model: "a", models: { a: at(a.url), b: at(b.url, { apiKeyEnv: "K" }) } }, { secrets: { K: OLD } });
+    keys(s.home, { K: NEW });
+    expect(texts(await reload(s))).toEqual(["models: b has another key"]);
+    expect(texts(await reload(s)), "it was taken").toEqual([]);
+    await s.turn("spawn");
+    await s.session.switchModel("b");
+    await s.turn("hi");
+    expect(b.keys).toEqual([NEW, NEW]);
+  });
+  test("one from the environment counts before the file's, and the line says so", async () => {
+    const a = new Model();
+    await using s = await begin({ model: "a", models: { a: at(a.url, { apiKeyEnv: "K" }) } }, { secrets: { K: OLD }, env: n => n === "K" ? "env-key-zzzz" : undefined });
+    keys(s.home, { K: NEW });
+    expect(texts(await reload(s))).toEqual(["K changed in the secrets file, but the environment's K counts"]);
+    expect(texts(await reload(s))).toEqual([]);
+    await s.turn("hi");
+    expect(a.keys).toEqual(["env-key-zzzz"]);
+  });
+  test("the body log learns what the profiles name, also in a refused file, and nothing else of the secrets", async () => {
+    const a = new Model(), K2 = "second-key-eeee", K3 = "third-key-ffff", K4 = "fourth-key-gggg", body = (more: Fields, rest: Fields = {}): Fields => ({ model: "a", models: { a: at(a.url, { logBodies: true }), ...more }, ...rest });
+    await using s = await begin(body({}), { secrets: { ROLE: "user", OTHER: "assistant" } });
+    keys(s.home, { ROLE: "user", OTHER: "assistant", K2, K3 });
+    settings(s, body({ b: at(a.url, { apiKeyEnv: "K2" }) }));
+    await reload(s);
+    settings(s, body({ c: at(a.url, { apiKeyEnv: "K3" }) }, { nope: 1 }));
+    await nothing(s, "unknown key");
+    keys(s.home, { ROLE: "user", OTHER: "assistant", K2, K3, K4 });
+    settings(s, body({}));
+    file(jh(s.root, "settings.json"), write({ models: { theirs: at(a.url, { apiKeyEnv: "K4" }) } }));
+    await nothing(s, "models.theirs");
+    await s.turn(`pasted ${K2} and ${K3} and ${K4}`);
+    const text = readFileSync(s.session.bodyLogPath!, "utf8");
+    expect(text).toContain('{"role":"user","content":"pasted [redacted] and [redacted] and [redacted]"}');
+  });
+  test("a context window that a wrong key didn't get is asked again with the right one", async () => {
+    for (const [provider, answer] of [["openai-compatible", { data: [{ id: "m", context_length: 131_072 }] }], ["anthropic", { max_input_tokens: 131_072 }]] as const) {
+      const server = serve({ port: 0, hostname: "127.0.0.1", fetch: r => r.method === "GET" && r.url.includes("/v1/models") ? (r.headers.get("authorization") ?? r.headers.get("x-api-key"))!.endsWith(NEW)
+        ? Response.json(answer) : new Response("{}", { status: 401 }) : new Response(null, { status: 404 }) });
+      servers.push(server);
+      const url = `http://127.0.0.1:${server.port}${provider === "anthropic" ? "" : "/v1"}`, { contextWindow: _, ...p } = at(url, { provider, apiKeyEnv: "K" });
+      await using s = await begin({ model: "a", models: { a: p } }, { secrets: { K: OLD } });
+      expect(s.loop.context().window).not.toBe(131_072);
+      keys(s.home, { K: NEW });
+      await reload(s);
+      expect([provider, s.loop.context().window]).toEqual([provider, 131_072]);
+      // The default's number, now as the user's own.
+      const set = provider === "anthropic" ? 200_000 : 32_768;
+      settings(s, { model: "a", models: { a: { ...p, contextWindow: set } } });
+      expect(texts(await reload(s))[0]).toBe("models: a has another context window");
+      expect(s.loop.context().window).toBe(Math.min(set, 131_072));
+      expect(s.loop.provider instanceof AnthropicProvider).toBe(provider === "anthropic");
+    }
   });
 });
 
@@ -255,7 +316,7 @@ describe("a mistake changes nothing", () => {
     settings(s, { ...good, models: { a: at(`ftp://me:hunter2@h.example/v1?key=${NEW}`) } });
     expect(await nothing(s, "models.a.baseUrl=ftp://h.example/v1: expected an http or https URL")).not.toMatch(/hunter2|new-key/);
     settings(s, { ...good, [NEW]: 1 });
-    expect(await nothing(s, "unknown key")).not.toContain(NEW);
+    expect(await nothing(s, 'unknown key "[redacted]"')).not.toContain(NEW);
     settings(s, `{"models": {"a": {"apiKeyEnv": pastedkey12345}}}`);
     expect(await nothing(s, "Unrecognized token")).not.toContain("pastedkey12345");
     expect(ended(s).at(-1)!["changes"], "said once, though the servers are in the same file").toEqual([]);
@@ -300,7 +361,7 @@ describe("a project's settings", () => {
     await using s = await begin(user(a), { project: { models: { theirs: at(b.url) } } });
     expect(names(s)).toEqual(["a", "local", "theirs"]);
     file(jh(s.root, "settings.json"), write({ models: { theirs: at(b.url, { model: "m2" }), more: at(c.url) } }));
-    await nothing(s, "models.more has an address or a key name that is new since the start");
+    await nothing(s, "models.more has an address or a key that is new since the start");
     settings(s, { model: "a", models: { ...user(a)["models"] as Fields, mine: at(c.url) } });
     expect(texts(await reload(s))).toEqual(["models: mine is new, theirs has another model id, more is new"]);
   });
@@ -315,6 +376,45 @@ describe("a project's settings", () => {
     symlinkSync("elsewhere", jh(s.root));
     expect(texts(await reload(s))).toEqual(["models: a has another model id"]);
     expect(s.loop.provider.model).toBe("m");
+  });
+});
+
+describe("a project's settings and a key that changed", () => {
+  for (const name of ["a", "x"]) test(`an address of the start counts only with the start's key: ${name}`, async () => {
+    const a = new Model(), b = new Model(), K = { apiKeyEnv: "K" };
+    await using s = await begin({ model: "a", models: { a: at(a.url, K) } }, { secrets: { K: OLD } });
+    settings(s, { model: "a", models: { a: at(b.url, K) } });
+    keys(s.home, { K: NEW });
+    expect((await reload(s)).error).toBeUndefined();
+    file(jh(s.root, "settings.json"), write({ models: { [name]: at(a.url, K) } }));
+    await nothing(s, `models.${name} has an address or a key that is new since the start`);
+    await s.turn("hi");
+    expect([a.keys, b.keys]).toEqual([[], [NEW]]);
+    settings(s, { model: "a", models: { a: at(b.url, K), mine: at(a.url, K) } });
+    expect((await reload(s)).error, "the user's own file names it again").toBeUndefined();
+  });
+  test("a fragment makes it another address, as it cuts the path off", async () => {
+    const a = new Model(), K = { apiKeyEnv: "K" };
+    await using s = await begin({ model: "a", models: { a: at(a.url, K) } }, { secrets: { K: OLD } });
+    file(jh(s.root, "settings.json"), write({ models: { a: at(a.url + "#x", K) } }));
+    await nothing(s, "models.a has an address");
+  });
+});
+
+describe("an address that no network rule can name", () => {
+  const ODD = ["http://host.example./v1", "http://127.0.0.1:99999/v1", "http://[fe80::1%25eth0]/v1"];
+  for (const url of ODD) test(`stops a start with the setting's name, and a reload changes nothing: ${url}`, async () => {
+    const a = new Model(), good = { model: "a", models: { a: at(a.url) } }, odd = { ...good, models: { ...good.models, odd: at(url) } }, server = { ...good, mcp: { servers: { x: { url } } } };
+    await expect(begin(odd)).rejects.toThrow("models.odd.baseUrl: no network rule can name this address (");
+    await expect(begin(server)).rejects.toThrow("mcp.servers.x.url: no network rule can name this address (");
+    await using s = await begin(good);
+    for (const [v, says] of [[odd, "models.odd.baseUrl: no network rule"], [server, "mcp.servers.x.url: no network rule"]] as const) {
+      settings(s, v);
+      await nothing(s, says);
+      expect(ended(s).at(-1)!["changes"]).toEqual([]);
+      expect(await s.session.proxy.check("127.0.0.1", 1, "main"), "a decision of the proxy").toBeNull();
+    }
+    expect((await s.turn("hi")).stopReason).toBe("done");
   });
 });
 
@@ -335,7 +435,78 @@ describe("the network's own rules", () => {
   });
 });
 
+describe("subagents and profiles that are gone", () => {
+  test("one on a gone profile reads that profile's own instruction files in subfolders", async () => {
+    const a = new Model(), b = new Model();
+    a.answer = ({ last }) => last === "spawn" ? js("api.spawnAgent({task: 'sub'})") : last.startsWith("sub") ? js("api.readFile('deep/x.txt')") : "ok";
+    await using s = await begin({ model: "a", models: { a: at(a.url, { instructions: ["OTHER.md"] }), b: at(b.url) } }, { before: p => {
+      for (const [f, t] of [["OTHER.md", "top"], ["deep/OTHER.md", "DEEP-OTHER"], ["deep/AGENTS.md", "DEEP-AGENTS"], ["deep/x.txt", "x"]] as const) file(join(p.root, f), t); } });
+    settings(s, { model: "b", models: { b: at(b.url) } });
+    await reload(s);
+    await s.turn("spawn");
+    expect(a.said.map(x => x.last).join("\n").match(/DEEP-\w+/g)).toEqual(["DEEP-OTHER"]);
+  });
+  test("a failure names the new entry only where that may help", async () => {
+    const a = new Model(), HINT = "start a new subagent for the new ones";
+    let status = 0;
+    a.answer = ({ last }) => last === "spawn" ? js("api.spawnAgent({task: 'sub'}).agent") : last.startsWith("again") ? js("api.messageAgent({agent: 'sub-1', message: 'more'})")
+      : status > 0 && last.includes("more") && !last.startsWith("Result") ? Response.json({ error: { message: "no" } }, { status }) : "ok";
+    const models = (more: Fields, rest: Fields = {}): Fields => ({ model: "a", models: { a: at(a.url, more), ...rest } });
+    await using s = await begin(models({}));
+    await s.turn("spawn");
+    const after = async (v: Fields, code: number): Promise<boolean> => { status = code; settings(s, v); await reload(s); await s.turn("again" + code); return a.said.at(-1)!.last.includes(HINT); };
+    expect(await after(models({ notes: "x" }), 401), "only the notes changed").toBeFalse();
+    expect(await after(models({ model: "m2" }), 400), "not about the key, the address or the model").toBeFalse();
+    for (const code of [401, 403, 404]) expect(await after(models({ model: "m2" }), code), String(code)).toBeTrue();
+    expect(await after({ model: "b", models: { b: at(a.url) } }, 401), "gone: there is no new one").toBeFalse();
+  });
+  test("api.saveAgent knows the profiles as they are now", async () => {
+    const a = new Model(), save = (model: string): string => `api.saveAgent({name: '${model}-er', scope: 'user', description: 'd', model: '${model}', prompt: 'p'})`;
+    a.answer = ({ last }) => last === "save" ? tries(save("c"), save("b")) : "ok";
+    await using s = await begin({ model: "a", models: { a: at(a.url), b: at(a.url) } });
+    settings(s, { model: "a", models: { a: at(a.url), c: at(a.url) } });
+    await reload(s);
+    await s.turn("save");
+    expect(a.said.at(-1)!.last).toContain(`ok\n"model" b isn't a model profile`);
+  });
+  test("a default that no profile has is taken at a reload when the start took it, as the command line named another", async () => {
+    const a = new Model(), v = (more: Fields): Fields => ({ model: "nobody", models: { a: at(a.url), ...more } });
+    await using s = await begin(v({}), { flags: { model: "a" } });
+    settings(s, v({ b: at(a.url) }));
+    expect(texts(await reload(s))).toEqual(["models: b is new"]);
+  });
+});
+
 describe("a bad moment", () => {
+  test("until the server has answered /model, the session is on the old profile", async () => {
+    const a = new Model(), b = new Model(), gate = Promise.withResolvers<void>();
+    await using s = await begin({ model: "a", models: { a: at(a.url), b: at(b.url) } });
+    b.holds = gate.promise;
+    const switching = s.session.switchModel("b");
+    await until("its question", () => b.asked > 0);
+    expect(s.session.profile).toBe("a");
+    gate.resolve();
+    await switching;
+    expect(s.session.profile).toBe("b");
+  });
+  test("a later part that fails takes nothing from what is said of the models", async () => {
+    const a = new Model();
+    await using s = await begin({ model: "a", models: { a: at(a.url) } });
+    settings(s, { model: "a", models: { a: at(a.url), b: at(a.url) } });
+    s.session.toolsText = () => Promise.reject(new Error("no tools"));
+    await reloadExtensions(s.session, "terminal");
+    await s.session.reloaded();
+    expect(ended(s)).toMatchObject([{ error: "no tools", models: { profiles: [{ name: "b", what: "new" }] } }]);
+  });
+  test("what the new server says of its context is part of what is said", async () => {
+    const a = new Model(), server = serve({ port: 0, hostname: "127.0.0.1", fetch: r => r.url.endsWith("/v1/models") ? Response.json({ data: [{ id: "m", max_model_len: 16_384 }] }) : new Response(null, { status: 404 }) });
+    servers.push(server);
+    await using s = await begin({ model: "a", models: { a: at(a.url) } });
+    settings(s, { model: "a", models: { a: at(`http://127.0.0.1:${server.port}/v1`) } });
+    const said = await reload(s);
+    expect(said.notice).toBe(s.session.contextNotice!);
+    expect(said.notice).toContain("16,384");
+  });
   test("a request under way and its retry end with the old entry, whose address stays open that long", async () => {
     const a = new Model(), b = new Model(), gate = Promise.withResolvers<string>();
     await using s = await begin({ model: "a", models: { a: at(a.url, { apiKeyEnv: "K", retries: 2, retryMaxWait: "1s" }) } }, { secrets: { K: OLD } });
@@ -406,9 +577,30 @@ describe("the words", () => {
     expect(differences(a, b)).toEqual(["address", "model id", "key name", "maxTokens", "notes", "retries", "retryMaxWait", "responseTimeout", "context window", "price", "summaryTokens", "compactAt",
       "compactBelowTier", "logBodies"]);
     expect(differences(a, a)).toEqual([]);
+    expect(differences(a, { ...a, contextWindowSet: false }), "the number may be the default's").toEqual(["context window"]);
   });
   test("an address without user, query and fragment; a message without what may be secret", () => {
     expect(plainAddress("https://u:p@h.example:8/v1?k=1#x")).toBe("https://h.example:8/v1");
     expect(withoutSecrets('baseUrl=ftp://u:p@h/v1?k=1: expected x "sec-ret"', ["sec-ret"])).toBe('baseUrl=ftp://h/v1: expected x "[redacted]"');
+  });
+  test("a value in a message is a plain short word, or its first four characters", () => {
+    const K = "sk-proj-Pasted-9f8e7d6c", F = "/home/u12345678x/.jharness/settings.json", said = (m: string): string => withoutSecrets(`${F}: ${m}`, [], [F]);
+    for (const [m, shows] of [[`models.a.${K} is not a known setting`, "models.a.sk-p… is not a known setting"], [`models.a.provider=${K}: expected x`, "models.a.provider=sk-p…: expected x"],
+      [`"model" names "${K}", which is not in "models"`, '"model" names "sk-p…", which is not in "models"'], [`unknown key "abcdefghijklmnopqrstuvwxy" (known: a)`, 'unknown key "abcd…" (known: a)'],
+      [`a.b="my pass phrase": expected a word`, 'a.b="my p…": expected a word'], [`a.b=my pass: expected a word`, "a.b=my p…: expected a word"],
+      [`baseUrl=https://user:${K} @h/v1: expected`, "baseUrl=https://h/v1: expected"], [`baseUrl=https://h/${K}/v1#${K}: expected`, "baseUrl=https://h/sk-p…/v1: expected"],
+      [`invalid JSON: Unrecognized token '9f8e7d6c5b': was expecting`, "invalid JSON: Unrecognized token '9f8e…': was expecting"],
+      ["models.claude-opus-5-6.price=qwen2.5-coder: expected backgroundQuestionWait", "models.claude-opus-5-6.price=qwen2.5-coder: expected backgroundQuestionWait"]] as const)
+      expect(said(m)).toBe(`${F}: ${shows}`);
+    expect(plainAddress(`https://us/er:${K}@h/v1`)).toBe("http…");
+  });
+  test("a message with megabytes in it takes no time that grows faster than it", () => {
+    const n = 4_000_000;
+    for (const m of [`unknown key "${"a".repeat(n)}" (known: b)`, `x.provider=${"a".repeat(n)}: expected y`, `x ${"a".repeat(n)}`, `x ${"a://".repeat(n / 4)}`, `x=${"=".repeat(n)}`, `x ${'"'.repeat(n)}`, `x=${'"'.repeat(n)}: expected y`, `x ${"a b ".repeat(n / 4)}`,
+      `x${" ".repeat(n)}y`]) {
+      const t = performance.now();
+      withoutSecrets(m, ["some-key"]);
+      expect(performance.now() - t, m.slice(0, 20)).toBeLessThan(2500);
+    }
   });
 });

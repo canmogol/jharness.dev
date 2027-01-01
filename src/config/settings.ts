@@ -151,6 +151,12 @@ export function layered(home: string, workspace: string, trusted: boolean, sessi
   };
 }
 
+/** The names of keys that the user's own file gives, also when it has a mistake elsewhere: for whoever has to know the keys before all else. */
+export function keyNames(home: string): string[] {
+  let text = "";
+  try { text = readText(userFile(home)); } catch { /* whoever needs the file says what is wrong */ }
+  return ["ANTHROPIC_API_KEY", ...[...text.matchAll(/"apiKeyEnv"\s*:\s*"([A-Za-z_][A-Za-z0-9_]{0,200})"/g)].map(m => m[1]!)];
+}
 /** Takes every profile's logBodies out of a project's layer; a profile left empty by that is dropped. */
 function withoutLogBodies(project: Obj, ignored: string[]): void {
   const models = project.get("models");

@@ -21,37 +21,48 @@ import type { Places } from "./extensionfiles.ts";
 export const generalRules = (home: string): string => join(home, ".jharness", "network.rules");
 export const projectRules = (workspace: string): string => join(workspace, ".jharness", "network.rules");
 
-/** An allow line for the server that a setting names; a RangeError when no line can name it. */
-export function endpoint(url: string, what: string): Rule[] {
+/** An allow line for the server that a setting names; a ConfigError when no line can name it. */
+export function endpoint(url: string, setting: string, what: string): Rule[] {
   const { host, port, scheme } = readUri(url);
   if (host === null) return [];
   const name = !host.startsWith("[") && host.includes(":") ? `[${host}]` : host;
-  return [rule("allow", `${name}:${port > 0 ? port : scheme?.toLowerCase() === "https" ? 443 : 80}`, what)];
+  try { return [rule("allow", `${name}:${port > 0 ? port : scheme?.toLowerCase() === "https" ? 443 : 80}`, what)]; }
+  catch (e) { throw e instanceof RangeError ? new ConfigError(`${setting}: no network rule can name this address (${e.message})`) : e; }
 }
 /** Every profile's endpoint is allowed by itself, so that model traffic works without a rule (D-025). */
-export const modelEndpoints = (models: Iterable<ModelProfile>): Rule[] => [...models].flatMap(p => endpoint(p.baseUrl, "model profile " + p.name));
+export const modelEndpoint = (p: ModelProfile): Rule[] => endpoint(p.baseUrl, `models.${p.name}.baseUrl`, "model profile " + p.name);
 /** The user's HTTP MCP servers too (D-076). */
-export const mcpEndpoints = (mcp: McpSettings): Rule[] => [...mcp.values()].flatMap(s => s.url === null ? [] : endpoint(s.url, "MCP server " + s.name));
+export const mcpEndpoints = (mcp: McpSettings): Rule[] => [...mcp.values()].flatMap(s => s.url === null ? [] : endpoint(s.url, `mcp.servers.${s.name}.url`, "MCP server " + s.name));
 /** And the reviewer (D-031). */
-export const reviewerEndpoint = (r: ReviewerSettings): Rule[] => !r.enabled || isLocalReviewer(r) ? [] : endpoint(r.url!, "action reviewer");
+export const reviewerEndpoint = (r: ReviewerSettings): Rule[] => !r.enabled || isLocalReviewer(r) ? [] : endpoint(r.url!, "reviewer.url", "action reviewer");
 
 /**
- * @param models the profiles whose servers are open by themselves, asked at each decision: a reload brings others, and one that is gone stays open only while
- *   an agent uses it (spec 267)
- * @param reviewer asked with them, as /reviewer on may start one later
+ * @param models the lines for the model profiles, asked at each decision, so they have to be there already: a reload brings others, and one that is gone stays
+ *   only while an agent uses it (spec 267). The same list as before means that nothing changed
+ * @param reviewer asked at each load of the rules, as /reviewer on may start one later
  */
 export async function startProxy({ home, workspace, trusted }: Places, settings: Settings, prompter: Prompter | null, bus: EventBus,
-  origin: () => Origin, models: () => Iterable<ModelProfile>, reviewer: () => ReviewerSettings): Promise<EgressProxy> {
+  origin: () => Origin, models: () => readonly Rule[], reviewer: () => ReviewerSettings): Promise<EgressProxy> {
   const { offline } = settings, general = generalRules(home), project = projectRules(workspace);
   // Offline, only endpoints on this machine or a private network are allowed by themselves (D-055).
-  const automatic = (): Rule[] => [...modelEndpoints(models()), ...mcpEndpoints(settings.mcp), ...reviewerEndpoint(reviewer())]
-    .filter(r => !offline || isLocal(targetText(r.target)));
+  const servers = mcpEndpoints(settings.mcp), automatic = (): (() => readonly Rule[]) => {
+    const fixed = [...servers, ...reviewerEndpoint(reviewer())];
+    let of: readonly Rule[] | null = null, all: readonly Rule[] = [];
+    return () => {
+      const now = models();
+      if (now !== of) all = [...of = now, ...fixed].filter(r => !offline || isLocal(targetText(r.target)));
+      return all;
+    };
+  };
   // In the home folder the project's rules are the general ones: counted once.
   const own = ProjectFolder.isUsers(home, workspace, "network.rules");
   const proxy = await EgressProxy.start({
     // Asked at each load, a reload included: behind a link only deny lines and a stricter default count.
-    rules: () => ({ general: load(general), project: own ? empty(project) : loadProject(project), get automatic() { return automatic(); }, offline, stricterDefault: trusted,
-      trusted: trusted && (own || ProjectFolder.link(project) === null) }),
+    rules: () => {
+      const now = automatic();
+      return { general: load(general), project: own ? empty(project) : loadProject(project), get automatic() { return now(); }, offline, stricterDefault: trusted,
+        trusted: trusted && (own || ProjectFolder.link(project) === null) };
+    },
     prompter, bus, origin, projectRules: project,
   });
   proxy.rulesCountEverywhere(() => ProjectFolder.savesToUsers(home, workspace, "network.rules"));

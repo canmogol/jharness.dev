@@ -25,7 +25,7 @@ Spec: `spec.md` · Status: Done · Created: 2027-01-01
 | The merged settings before the command line's, and the user's own profiles, beside the result | `src/config/settings.ts`: `Layered` |
 | How a session reads its settings again | `src/cli/program.ts` gives `openSession` a function with its own trust and flags |
 | The step itself, in one piece with `/model` | `src/agent/session.ts`: `reloadModels`, under the lock of `switchModel`, and the part of `switchModel` that both use |
-| Automatic rules that are asked at each decision | `src/agent/sessionnetwork.ts` |
+| Automatic rules that follow what is in use | `src/agent/sessionnetwork.ts` |
 | Who uses which provider now | `src/agent/agentloop.ts` (`calling`), `src/llm/httpprovider.ts` (`closed`) |
 | The lines, `/model`'s list, the browser's menu, help | `src/cli/eventprinter.ts`, `commands.ts`, `browsercontrol.ts`, `helptext.ts` |
 
@@ -35,11 +35,11 @@ A provider keeps the `Secrets` it was made with. Today it asks the session for t
 
 | Case | Answer |
 | --- | --- |
-| A file that came with a branch gives the project a profile with an address of its own and the name of the user's key | The pair of address and key name must be known from the start or from the user's own settings; else nothing changes. At a start it counts, as today (D-043) |
+| A file that came with a branch gives the project a profile with an address of its own and the name of the user's key | The pair of address and key name must be in the user's own settings, or known from the start with the key's value unchanged; else nothing changes. At a start it counts, as today (D-043) |
 | The same without a key: the conversation would go to the new address | The same answer, as the pair is new |
 | The project wasn't trusted, or `.jharness` became a link | `layered` decides, with the trust of the start; its link check is made at each read |
 | A new key goes to an old address, or an old key to a new one | Each provider has one entry: a profile and the secrets that were read with it |
-| The old address stays open, or closes under a request | The rules are worked out at each decision from the profiles and the providers in use: the main agent's, the one whose request is under way, those of open subagents |
+| The old address stays open, or closes under a request | At each decision the proxy picks the lines of the profiles and of the providers in use: the main agent's, the one whose request is under way, those of open subagents |
 | A reload reads `network.rules` again by the way | It doesn't: only the automatic part changes |
 | The body log writes a new key | It hears all keys, old and new, before the profiles change |
 | A message quotes a key that was pasted in the wrong place, or an address with a password | Known keys and the user part of an address are cut out before the event |
@@ -58,5 +58,17 @@ A provider keeps the `Secrets` it was made with. Today it asks the session for t
 - The MCP servers are in the same file: their part of the reload said the same mistake a second time, and with what it quoted. It is cleaned too now, and said once.
 - A host with a dot at its end can't be named by a network rule, so a profile with one is a mistake at a reload, before anything changes.
 - A custom agent whose own model is gone got the main agent's old entry. It is refused now, as `spawnAgent` with that name is.
-- 21 faults planted by hand: each check of a project's address, whose key a provider asks for, which addresses stay open, what the body log and the messages know, trust and flags of the second read, the lock with `/model`. 20 were noticed at once; for the lock a test was added that holds the server's answer to `/model`.
+- 21 faults planted by hand. 20 were noticed at once; for the lock with `/model` a test was added.
+- The review planted more, and nine passed: a reload that didn't keep the new secrets, a new subagent with the start's key, an untrusted project trusted at the second read, a subagent's outdated entry, new profiles' keys not learned, the session on the new profile before its server answered, the context notice dropped, `api.saveAgent` with the start's profiles, and the event without the models after a later failure. Each has a test now. Of the 63 faults planted after the review one passes: a second read without `--offline`, which changes nothing, as only the start's `offline` counts.
 - `test/agent/orders.test.ts` changes the profiles among prompts, Esc, `/model`, compactions and reloads; 40 orders each of its two games passed.
+
+## After the review
+
+| Found | Now |
+| --- | --- |
+| An address known from the start took a new key under the old name | It counts only while its key has the start's value |
+| An address that no rule can name threw inside the proxy's decisions | The rules are made at the start and at each reload, which say what is wrong. A decision only picks from lists that are there |
+| `contextWindow` set to the default's number counted as no change | It is one; a context window that a wrong key didn't get is asked for again |
+| Cleaning a message took quadratic time | Each step is linear, and a long value is cut first: 4 MB in well under a second |
+| Every value in `secrets` was left out of the body log, also `user` | Only the keys that profiles name |
+| A subagent on a gone profile read the top-level list's files in subfolders | It keeps the list of its own profile |

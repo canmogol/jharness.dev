@@ -342,9 +342,10 @@ export abstract class HttpProvider extends ModelProvider {
     if (found === undefined) {
       const { signal } = this.#asking = new AbortController();
       if (this.#closed) this.#asking.abort(new Cancelled("closed"));
-      found = await this.probe({ http: this.#http, profile: p, key, signal, bodies: this.#bodies, agent: this.origin().agent });
-      // What a cancelled lookup didn't say isn't what the server says.
-      if (!signal.aborted) Probe.remember(p, found);
+      let refused = false;
+      found = await this.probe({ http: this.#http, profile: p, key, signal, bodies: this.#bodies, agent: this.origin().agent, onRefused: () => { refused = true; } });
+      // What a cancelled lookup didn't say isn't what the server says, and another key may get an answer.
+      if (!signal.aborted && (found !== null || !refused)) Probe.remember(p, found);
     }
     const window = Probe.window(p, found);
     this.#publish("model.context_window", {

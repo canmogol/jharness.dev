@@ -5508,8 +5508,8 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 | The profile in use | Changes with the next request; a request under way ends with the old entry, retries included. One that is gone goes on until `/model`. A new default is said, not switched to |
 | Open subagents | Keep the entry and the key that they started with until they are closed |
 | A mistake | Nothing changes |
-| Network | The rules that JHarness adds itself (D-025) follow the profiles; an old address closes once nothing uses it |
-| A project's settings | Bring in no address that is new since the start, and no other key for a known one, unless the user's own settings name the same. Else nothing changes until a new start |
+| Network | The rules that JHarness adds itself (D-025) follow the profiles; an old address closes once nothing uses it. An address that no rule can name stops a start, and a reload changes nothing |
+| A project's settings | Bring in no address that is new since the start, and no other key for a known one, unless the user's own settings name the same. An address known only from the start counts as long as its key has the value of the start. Else nothing changes until a new start |
 
 **Why:** adding a model is common, and a new start loses the session's subagents and background processes. A file of a trusted project can change with a branch or a pull, and the user who types a reload thinks of their own file; so a reload never lets such a file choose where a key or the conversation goes.
 

@@ -108,6 +108,8 @@ export function firstLine(reply: string): string {
   }
   return "";
 }
+/** A failure that another key, address or model may mend. */
+const REFUSED = /returned HTTP 40[134]\b|^cannot reach |^set the environment variable /;
 const running = (r: Run): boolean => r.status === "running";
 const fails = (why: string): never => { throw new Error(why); };
 const strip = (v: unknown): string => P.strip(asText(v));
@@ -191,7 +193,7 @@ export class SubagentRunner implements SessionSubagents {
     };
     // Before the work for the prompt, and again when it is done, as others may have started meanwhile.
     room();
-    const profile = model as string | null ?? def?.model ?? s.profile, system = await s.prompt(profile, def);
+    const profile = model as string | null ?? def?.model ?? s.profile, listed = s.instructionFiles(profile), system = await s.prompt(profile, def);
     this.#alive();
     room();
 
@@ -220,7 +222,7 @@ export class SubagentRunner implements SessionSubagents {
       collected: byUser || !background, ended: Promise.withResolvers(),
     };
     if (mode !== undefined) s.permissions?.limit(name, mode);
-    s.folders?.register(name, () => settings.models.instructions(profile));
+    s.folders?.register(name, () => listed);
     this.#runs.set(name, run);
     this.#publish(run, "subagent.started", { task: cut(task, 2000), customAgent: run.customAgent, model: run.model, modelId, maxSteps: steps, background,
       mode: this.#modeOf(run), by: byUser ? "user" : "agent" });
@@ -303,7 +305,7 @@ export class SubagentRunner implements SessionSubagents {
   }
   #finish(run: Run, { reply: said, stopReason, steps, error: failure, cutOff }: TurnResult): string {
     // A report that was cut off looks whole to whoever waits for it.
-    const own = run.live?.own ?? null, error = failure === null || own === null || !this.s.outdated(own) ? failure ?? cutOff ?? null
+    const own = run.live?.own ?? null, error = failure === null || own === null || !REFUSED.test(failure) || !this.s.outdated(own) ? failure ?? cutOff ?? null
       : `${failure} (${run.name} has the model entry and key from before /extensions reload; start a new subagent for the new ones)`;
     const status = run.stopped ? "stopped" : stopReason, durationMs = Math.floor(SYSTEM.now() - run.startedAt), reply = capped(said, this.s.loop.resultChars);
     Object.assign(run, { status, steps: run.steps + steps, durationMs, endedAt: SYSTEM.now(), reply, replyLine: firstLine(said), error, current: "" });

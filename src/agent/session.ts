@@ -288,6 +288,7 @@ export class Session implements SessionParts {
     for (const p of this.#lent.keys()) if (p.closed) this.#lent.delete(p);
     return [this.loop.provider, this.loop.calling, ...this.#lent.keys()].flatMap(p => p instanceof HttpProvider ? [p.profile] : []);
   }
+  instructionFiles(profile: string | null): readonly string[] { return this.#made.models.instructions(profile); }
   outdated(p: ModelProvider): boolean {
     const e = p instanceof HttpProvider ? this.#lent.get(p) : undefined;
     return e !== undefined && this.#made.models.outdated(e);
@@ -307,7 +308,7 @@ export class Session implements SessionParts {
   /** @param wait whether the list of what deny-listed links lead to has to be up to date first */
   async readInstructions(profile: string | null, wait = true): Promise<InstructionFiles.Loaded> {
     if (wait) await this.#made.links.fresh(Cancel.current());
-    return InstructionFiles.read(this.files, this.#made.models.instructions(profile));
+    return InstructionFiles.read(this.files, this.instructionFiles(profile));
   }
   /** The blocks of the main agent's prompt from these parts. */
   systemPrompt = async ({ context, tools, instructions: { files }, userMd }: PromptParts): Promise<readonly string[]> =>
@@ -418,7 +419,7 @@ export class Session implements SessionParts {
   /** Spec 144: a profile with another instruction list gets a system prompt with its files; the next request then reads only the first two blocks from the cache. */
   #switchInstructions(profile: string): Promise<void> {
     return this.changingPrompt(async () => {
-      const before = this.instructions.listed, next = this.#made.models.instructions(profile);
+      const before = this.instructions.listed, next = this.instructionFiles(profile);
       if (next.length === before.length && next.every((n, i) => n === before[i])) return;
       const parts = { ...this.promptParts, instructions: await this.readInstructions(profile) };
       this.loop.system = await this.systemPrompt(parts);
