@@ -178,7 +178,7 @@ export class SubagentRunner implements SessionSubagents {
     if (model !== null) {
       if (typeof model !== "string" || P.isBlank(model)) fails('"model" must be a profile name from api.models()');
       await asked(() => settings.models.resolve(model as string));
-    }
+    } else if (def?.model != null && !this.o.provider) await asked(() => settings.models.resolve(def.model));
     if (bg !== null && typeof bg !== "boolean") fails('"background" must be true or false');
     const background = bg === true, most = parent.maxSteps;
     if (maxSteps !== null && (typeof maxSteps !== "number" || !Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > most))
@@ -303,7 +303,8 @@ export class SubagentRunner implements SessionSubagents {
   }
   #finish(run: Run, { reply: said, stopReason, steps, error: failure, cutOff }: TurnResult): string {
     // A report that was cut off looks whole to whoever waits for it.
-    const error = failure ?? cutOff ?? null;
+    const own = run.live?.own ?? null, error = failure === null || own === null || !this.s.outdated(own) ? failure ?? cutOff ?? null
+      : `${failure} (${run.name} has the model entry and key from before /extensions reload; start a new subagent for the new ones)`;
     const status = run.stopped ? "stopped" : stopReason, durationMs = Math.floor(SYSTEM.now() - run.startedAt), reply = capped(said, this.s.loop.resultChars);
     Object.assign(run, { status, steps: run.steps + steps, durationMs, endedAt: SYSTEM.now(), reply, replyLine: firstLine(said), error, current: "" });
     const why = error === null ? {} : { error };

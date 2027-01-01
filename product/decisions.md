@@ -223,7 +223,7 @@ Last updated: 2027-01-01
 | D-207 | Model failures in plain words: the profile and the server (`qwen at localhost:1234`), what happened per cause, the status in parentheses. Retries show as one line in the waiting line, in place; a line each without it and on stderr in `-p`. `/model NAME` during a failed request's retry wait sends the next attempt to that profile at once; during the rest of a turn it is queued for the turn's end or Esc. Other commands that can't run during a turn say so and aren't queued. `[interrupted]` is replaced by a notice of where the turn stood and what is left (`turn.completed` carries it); a message the model never answered leaves the conversation and stays in the history; a partial reply stays. The retry policy is unchanged. Extends D-058 | Accepted |
 | D-208 | `api.git({op: "pr"})` opens pull requests on every host one `Forge` adapter serves: GitHub (github.com and Enterprise Server on `HOST/api/v3`), GitLab (merge requests, `Draft:` titles), Gitea and Forgejo (no drafts). Built-in hosts are github.com, gitlab.com and codeberg.org; a self-hosted one is named in the user's `git.hosts` (host to kind), never a project's. The token is the git host's `git.credentials` key and goes only to its adapter's API, checked before sending; https, ssh and scp-like remotes are read for `pr`. GitHub's behaviour, the call and the result are unchanged. Bitbucket fits as new adapters (spec 173). Extends D-169 | Accepted |
 | D-210 | The browser view's menu sections (View and Session too) and the plugins pane's are all `<details>`, closed until opened, their open state remembered per browser (`jharness.sections`) and closed by Reset to defaults; nothing opens one by itself, counts on the titles say what's inside. Working or idle moves to the header, the dictation key to the Settings panel, and the gear becomes a cog; the Todos panel has a collapsible list per running agent, follows the Agent filter and uses icon buttons; Settings gains a Text width (760, 980, 1280 px or full) | Accepted |
-| D-211 | Extensions changed while running: `/plugins reload` (and the browser pane's Reload) starts new plugins, restarts changed ones and stops removed ones under the start's trust rules; `/extensions reload` also restarts changed MCP servers, rereads tool definitions (the project's only as confirmed, D-066), instruction files and the status line script, after the main turn where a turn uses them; hooks stay start-only; `/c-` commands are read when their folders change; every "not loaded" message says why and what loads it | Accepted |
+| D-211 | Extensions changed while running: `/plugins reload` (and the browser pane's Reload) starts new plugins, restarts changed ones and stops removed ones under the start's trust rules; `/extensions reload` also restarts changed MCP servers, rereads tool definitions (the project's only as confirmed, D-066), instruction files and the status line script, after the main turn where a turn uses them; hooks stay start-only; `/c-` commands are read when their folders change; every "not loaded" message says why and what loads it | Accepted; amended by D-320 (model profiles and their keys reload too) |
 | D-212 | One event level list on both sides, `none · steps · details · all`: the host stamps each event's envelope with `level` (the lowest choice that shows it) in one function, and the terminal's `/events` and the browser's Events select only compare it; `/follow all` shows main and every subagent in one terminal stream, subagents tagged, the prompt live; `/follow` and the browser's Agent select offer main, each subagent, all. Amends D-006 (the envelope) and spec 126's details | Accepted |
 | D-213 | Sandbox hardening: every sandboxed child also can't read or write other tools' credential files under the home (`~/.git-credentials`, `~/.npmrc`, `~/.m2/settings.xml` and 25 more, `ChildSandbox.HOME_HIDDEN`), nor the workspace's deny-listed files (git excepted; `.git` never hidden; over 2,000 refuse the run); a user's own tool file gives one back read-only with `reads`; a failed run naming a hidden file gets a hint; user agents, skills and functions that others can write or another user owns are refused. Amends D-048 | Accepted |
 | D-214 | Supply chain: `install.sh` checks the release's build attestation with `gh` (release workflow, tag), refuses a failing one, says how to check by hand without `gh`, and `--require-attestation` refuses without it; every Maven artifact is pinned by SHA-256 in `.mvn/checksums/checksums.sha256` with Maven Resolver's trusted checksums, checked by every build; `scripts/maven-pins.py` refreshes the pins and a CI job names a missing or changed one; CI builds the jars twice and compares them byte for byte (native images not compared) | Accepted |
@@ -295,6 +295,7 @@ Last updated: 2027-01-01
 | D-317 | The deny list ignores case on every system; what gives something back keeps it on Linux (amends the case rule of spec 216, D-250) | Accepted |
 | D-318 | The built-in list of protected files is a file of the user's, with exceptions, and one more for each project; a repository only adds (amends D-041) | Accepted |
 | D-319 | jharness.dev has two more pages, "JHarness message flow" and "How JHarness is built", in the same design; their diagrams have color | Accepted; amends D-236 |
+| D-320 | `/extensions reload` also reads the model profiles and their keys; a project's settings bring in no new address that way | Accepted; amends D-211 |
 
 ---
 
@@ -3986,6 +3987,8 @@ The name drops control, format and space characters and is cut to 20 characters 
 
 **Source.** User, 2026-12-13: the `/plugins changes` report; `/plugins reload`, messages that say why, an audit of the other kinds and `/extensions reload` where safe, with the same trust rules. Specifying 175-extensions-reload.
 
+**Amended.** [D-320](#d-320--a-reload-reads-the-models-and-their-keys) (spec 267): `/extensions reload` also reads the model profiles and their keys again.
+
 ## D-212 — One event level list, stamped by the host, and /follow all
 
 **Decision.** Spec 176. Amends D-006 (one more envelope field) and spec 126 (the browser's details become a level).
@@ -5246,6 +5249,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q300 | What does an eval task that runs out of time take of a run's budget? | What it cost, plus the reserve when requests were broken off: `jharness --max-time` ends the run by itself and says so. Only one that had to be killed still counts at its full limit | The user, 2026-12-22, spec 223 | D-252 |
 | Q301 | Do the pages "JHarness message flow" and "How JHarness is built" become part of jharness.dev? | Yes, as two pages beside the main one, with these names and in its design; "Built with Claude" goes on leading to the README; the message flow is recorded anew for the release | The user, 2027-01-01, spec 266 | D-319 |
 | Q302 | May they have colors, on a website that is black and white? | Yes, in the diagrams: colors help visitors understand them | The user, 2027-01-01, spec 266 | D-319 |
+| Q303 | Does `/extensions reload` load a model that was added or changed in `~/.jharness/settings.json`? | It should: the models and their keys, with one line that says what changed. A request under way keeps its old entry, a mistake in the file changes nothing, and a project's own settings bring in no address for the user's keys | The user, 2027-01-01, spec 267 | D-320 |
 
 ---
 
@@ -5492,3 +5496,23 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 **Why:** both pages existed for people who asked how JHarness works and how it is made, and visitors ask the same. Five who talk with each other are hard to tell apart in black and white.
 
 **Rejected:** both on the main page, which has to stay short. The pages in their old design, with fonts from another host. A recording that loads with the page: 0.9 MB for a visitor who only looks.
+
+## D-320 — A reload reads the models and their keys
+**Status: Accepted by the user, 2027-01-01.** Spec 267. Amends D-211, by which `mcp` was the only section of the settings that `/extensions reload` read again.
+
+**Decision:**
+
+| Part | Choice |
+| --- | --- |
+| What is read again | `models`, the top-level `instructions` list, and the keys of model profiles from `~/.jharness/secrets`, in the way and with the trust of the start. All else needs a new start, and the reload names the sections that changed |
+| The profile in use | Changes with the next request; a request under way ends with the old entry, retries included. One that is gone goes on until `/model`. A new default is said, not switched to |
+| Open subagents | Keep the entry and the key that they started with until they are closed |
+| A mistake | Nothing changes |
+| Network | The rules that JHarness adds itself (D-025) follow the profiles; an old address closes once nothing uses it |
+| A project's settings | Bring in no address that is new since the start, and no other key for a known one, unless the user's own settings name the same. Else nothing changes until a new start |
+
+**Why:** adding a model is common, and a new start loses the session's subagents and background processes. A file of a trusted project can change with a branch or a pull, and the user who types a reload thinks of their own file; so a reload never lets such a file choose where a key or the conversation goes.
+
+**Price:** a project that brings a new address holds up the user's own model changes until a new start.
+
+**Rejected:** reloading every setting: limits, permissions and the reviewer are read once by design (D-211). Taking the good profiles and leaving out the bad ones: nobody could tell what is in use. Open subagents that change in the middle of their task.

@@ -322,6 +322,8 @@ export class AgentLoop {
   /** The blocks as one text, for whoever measures or compares the prompt. */
   get systemText(): string { return this.#systemText; }
   get provider(): ModelProvider { return this.#provider; }
+  /** The one whose request is under way, which may be an earlier one; null between requests. */
+  get calling(): ModelProvider | null { return this.#calling; }
   /** Uses `next` from the next request on. */
   useProvider(next: ModelProvider): void {
     this.#provider = next;

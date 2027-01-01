@@ -7,12 +7,14 @@ import { reloadExtensions, reloadPlugins } from "../../src/agent/extensionreload
 import { plugins } from "../../src/agent/pluginrunner.ts";
 import { subagents } from "../../src/agent/subagentrunner.ts";
 import { parse as parseState, pathFor } from "../../src/agent/sessionstate.ts";
+import { layered, type Layered } from "../../src/config/settings.ts";
 import { write, type Fields } from "../../src/events/json.ts";
+import type { HttpProvider } from "../../src/llm/httpprovider.ts";
 import { Cancel } from "../../src/process/cancel.ts";
 import { descendants, stillRuns } from "../../src/process/runner.ts";
 import type { Operation } from "../../src/security/operation.ts";
 import type { Prompter } from "../../src/security/permissions.ts";
-import { cleanUp, file } from "../support/help.ts";
+import { cleanUp, file, temp } from "../support/help.ts";
 import { Gen } from "../support/gen.ts";
 import { validLog } from "../support/logcheck.ts";
 import * as Streams from "../support/streams.ts";
@@ -23,7 +25,7 @@ afterEach(cleanUp);
 const CODE = ["api.readFile('src/App.java')", "api.writeFile('a.txt', String(Math.random()))", "api.editFile('src/App.java', 'class', 'class ')", "while (true) {}", "api.git({op: 'status'})", "api.tool('nap', {op: 'x'})",
   "throw new Error('mine')", "api.todos([{text: 'x', status: 'in_progress'}])", "greeting()", "api.grep({pattern: 'answer'})", "for (let i = 0; i < 20; i++) api.writeFile('n' + i, 'x')"];
 /** Known ends of what the user asked for: the session closed under it, or there was nothing to do. */
-const FINE = /closed|closing|interrupted|cancelled|stopped|nothing to compact|ended|no turn|changed since/i;
+const FINE = /closed|closing|interrupted|cancelled|stopped|nothing to compact|ended|no turn|changed since|unknown model profile "[ab]"/i;
 
 async function play(seed: number): Promise<void> {
   const g = new Gen(seed), nap = (most: number): Promise<void> => Bun.sleep(g.below(most)), wrong: string[] = [], tag = `seed ${seed}`;
@@ -56,7 +58,11 @@ async function play(seed: number): Promise<void> {
   const profile = (model: string): Fields => ({ provider: "openai-compatible", baseUrl: `http://127.0.0.1:${server.port}/v1`, model, retries: 1, retryMaxWait: "1s", contextWindow: g.of([32768, 100_000]) });
   // On macOS the list names the program that makes it, which is over by the time it is read.
   const before = new Set(descendants(process.pid).map(p => p.pid)), left = (): number[] => descendants(process.pid).filter(p => !before.has(p.pid) && stillRuns(p)).map(p => p.pid);
-  const s = await open({ provider: null, prompter, trusted: true, settings: write({ model: "a", models: { a: profile("a"), b: profile("b") }, agent: { maxSteps: 5 } }), before: p => {
+  // Spec 267: the profiles are in files, which a reload reads again; now and then the one in use is gone.
+  const tmp = temp(), home = join(tmp, "home"), root = join(tmp, "ws"), users = (m: Fields): string => file(jh(home, "settings.json"), write({ models: m, agent: { maxSteps: 5 } }));
+  users({ a: profile("a"), b: profile("b") });
+  const again = (): Layered => layered(home, root, true), first = again();
+  const s = await open({ tmp, home, root, provider: null, prompter, trusted: true, profile: "a", settingsOf: () => first.settings, source: { first, again }, before: p => {
     file(jh(p.home, "functions/greeting.js"), "function greeting() { return 'hi'; }");
     file(jh(p.home, "hooks/note.js"), "function postTool(c) { return c.api === 'readFile' ? {message: 'seen'} : null; }");
     file(jh(p.home, "commands/say.js"), "function run(a) { api.readFile('src/App.java'); return {print: a}; }");
@@ -73,6 +79,7 @@ async function play(seed: number): Promise<void> {
     compact: () => loop.compact(), clear: () => session.clear(), undo: () => loop.undo(g.below(2) === 0), model: () => session.switchModel(g.of(["a", "b"]), g.below(2) === 0),
     mode: () => session.switchMode(g.of(["ask", "accept-edits", "auto", "plan"]), "user"), snapshot: () => loop.snapshot(), commands: () => session.commands(), stopCommands: () => session.stopCommands(),
     command: async () => (await session.commands()).run("say", "x"),
+    models: () => { const all = { a: profile(g.of(["a", "a2"])), b: profile("b") }; users(g.of<Fields>([all, all, { b: all.b }, { a: all.a }])); return reloadExtensions(session, "user"); },
     reload: () => { file(jh(s.home, "functions/more.js"), `function more() { return ${g.below(99)}; }`); return reloadExtensions(session, "user"); }, diff: () => loop.lastTurnDiff(),
   };
   const names = [...Object.keys(act), "turn", "turn", "esc"];
@@ -86,9 +93,12 @@ async function play(seed: number): Promise<void> {
   let over = false;
   void all.then(() => { over = true; });
   // Half of the time the end comes in the middle of it all.
-  if (g.below(2) === 0) { while (!over) { loop.interrupt(); await Bun.sleep(20); } await session.reloaded(); }
-  const t0 = performance.now(), closing = session.close(), again = session.close();
-  await Promise.all([closing, again]);
+  if (g.below(2) === 0) { while (!over) { loop.interrupt(); await Bun.sleep(20); } await session.reloaded();
+    const { profile } = session, set = session.models.all.get(profile!), used = (loop.provider as HttpProvider).profile;
+    expect(used, `${tag}: what main runs on is what the settings say, unless they have it no more: ${did.join(" ")}`).toEqual(set ?? { ...used, name: profile! });
+  }
+  const t0 = performance.now(), closing = session.close(), closedAgain = session.close();
+  await Promise.all([closing, closedAgain]);
   expect(performance.now() - t0, `${tag}: the close takes no longer than what it stops`).toBeLessThan(8000);
   const events = s.events.length, sent = s.of("model.request").length;
   await until(`${tag}: the end of ${did.join(" ")}`, () => over, 8000);

@@ -55,6 +55,8 @@ export interface SessionParts extends Places {
   engine(agent: string, turns: TurnCounter, profile: ProfileName, o?: { readonly bus?: EventBus; readonly spare?: boolean }): AgentEngine;
   /** A client of its own for a model profile, whose events carry that agent's name; the caller closes it. */
   provider(profile: string, turns: TurnCounter): ModelProvider;
+  /** Whether /extensions reload brought another entry or key for the profile that this client of `provider` was made from (spec 267). */
+  outdated(p: ModelProvider): boolean;
   /** The blocks of the system prompt for a subagent on a model profile, as they are now. */
   prompt(profile: string | null, agent: AgentDefinition | null): Promise<readonly string[]>;
   /** For each agent's `loop.around`: has the saved functions read before each block, and keeps blocks and reloads apart. `who` is the agent, "main" unless given. */

@@ -1,6 +1,6 @@
 # Plan 267 — /extensions reload reads the models too
 
-Spec: `spec.md` · Status: In progress · Created: 2027-01-01
+Spec: `spec.md` · Status: Done · Created: 2027-01-01
 
 ## Constitution check
 
@@ -52,3 +52,11 @@ A provider keeps the `Secrets` it was made with. Today it asks the session for t
 | `--log-model-bodies` | The function that reads again turns it on for the new profiles too |
 | `--model NAME` or a custom agent's model names a profile that is gone | The reload reads without it, so that the file alone decides |
 | The price tier, compaction thresholds, cache marks | They come from the provider, which is replaced; `useProvider` resets what belongs to the old one |
+
+## Found and tried
+
+- The MCP servers are in the same file: their part of the reload said the same mistake a second time, and with what it quoted. It is cleaned too now, and said once.
+- A host with a dot at its end can't be named by a network rule, so a profile with one is a mistake at a reload, before anything changes.
+- A custom agent whose own model is gone got the main agent's old entry. It is refused now, as `spawnAgent` with that name is.
+- 21 faults planted by hand: each check of a project's address, whose key a provider asks for, which addresses stay open, what the body log and the messages know, trust and flags of the second read, the lock with `/model`. 20 were noticed at once; for the lock a test was added that holds the server's answer to `/model`.
+- `test/agent/orders.test.ts` changes the profiles among prompts, Esc, `/model`, compactions and reloads; 40 orders each of its two games passed.

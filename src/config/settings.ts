@@ -95,6 +95,10 @@ export interface Layered {
   /** The project's keys that were ignored, and why. */
   readonly ignored: readonly string[];
   readonly reason: string;
+  /** The user's and the project's settings as one, before the command line's. */
+  readonly files: Obj;
+  /** What the user's own file says of models. */
+  readonly users: Models.ModelProfiles;
 }
 /** What a project never sets, trusted or not. */
 const USER_ONLY: readonly (readonly [string, string?])[] = [
@@ -120,7 +124,7 @@ export function layered(home: string, workspace: string, trusted: boolean, sessi
   // With the home folder as the workspace this is the user's file, not a project's: read once, as theirs.
   const text = ProjectFolder.isUsers(home, workspace, "settings.json") ? null : ProjectFolder.read(pf);
   let project: Obj = text === null ? new Map<string, Node>() : object(text, pf);
-  const { permissions: { mode }, files: { deny: mine } } = parseLayer(user, uf, false);
+  const { permissions: { mode }, files: { deny: mine }, models: users } = parseLayer(user, uf, false);
   for (const [name, key] of USER_ONLY) {
     const s = project.get(name), at = key === undefined ? project : isObject(s) ? s : null;
     if (at?.delete(key ?? name)) ignored.push(key === undefined ? name : `${name}.${key}`);
@@ -135,13 +139,15 @@ export function layered(home: string, workspace: string, trusted: boolean, sessi
   else if (servers !== undefined) project.set("languageServers", Servers.projectLayer(servers, Servers.knownNames(user.get("languageServers")), ignored));
   const theirs = parseLayer(checkable(project, pf), pf, false).files.deny;
   Files.checkProjectDeny(theirs, pf);
-  const merged = copyObject(user), over = from(session ?? {}) as Obj;
-  merge(merged, project, "");
+  const files = copyObject(user), over = from(session ?? {}) as Obj;
+  merge(files, project, "");
+  const merged = copyObject(files);
   merge(merged, over, "");
   const settings = parseLayer(merged, `${uf} + ${pf}${over.size === 0 ? "" : " + command line"}`, true);
   return {
     settings: { ...settings, files: { ...settings.files, projectDeny: theirs.filter(g => !mine.includes(g)) } }, ignored,
     reason: !trusted ? "the project is not trusted" : link !== null ? P.relativize(workspace, link) + " is a link" : "a project can't set these",
+    files, users,
   };
 }
 

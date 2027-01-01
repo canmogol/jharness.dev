@@ -24,7 +24,7 @@ const FIELDS: Readonly<Record<string, string>> = {
   "hook.proposed": "rule hookable name scope path cases reason", "hook.tested": "name passed failed error", "hook.saved": "name scope path",
   "hook.declined": "by reason rule", "subagent.waiting": "summary", "subagent.wait_ended": "outcome", "question.waiting": "summary",
   "folder.deleted": "path files bytes", "tools.updates": "missing differ", "instructions.loaded": "profile folder files missing refused",
-  "instructions.changed": "profile before listed files missing refused", "conversation.cleared": "messages clearedThrough",
+  "instructions.changed": "profile before listed files missing refused", "extensions.reloaded": "by error models changes prompt", "conversation.cleared": "messages clearedThrough",
   "checkpoints.pruned": "sessions bytes days", "question.wait_ended": "api outcome", "web.control": "action outcome", "ui.theme": "theme before",
   "subagent.completed": "stopReason steps durationMs error", "context.compacted": "by reason tokensBefore tokensAfter messagesAfter",
   "context.compact_failed": "by error stopReason outputTokens thinkingChars attempts", "context.let_go": "reason results tokensBefore tokensAfter", "model.context_window": "profile window from server reported set",

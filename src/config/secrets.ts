@@ -24,6 +24,8 @@ export class Secrets {
     const v = this.#env(name) ?? "";
     return isBlank(v) ? this.#file.get(name) ?? null : v;
   }
+  /** What the file holds, for whoever has to keep it out of a text. */
+  get values(): string[] { return [...this.#file.values()]; }
   /** The names in the file only, for whatever prints it. */
   toString(): string { return `Secrets[${[...this.#file.keys()].join(", ")}]`; }
   toJSON(): string { return this.toString(); }

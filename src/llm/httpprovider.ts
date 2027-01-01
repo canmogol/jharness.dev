@@ -75,6 +75,8 @@ export abstract class HttpProvider extends ModelProvider {
   }
   override get provider(): string { return this.profile.provider; }
   override get model(): string { return this.profile.model; }
+  /** Whether it sends nothing any more. */
+  get closed(): boolean { return this.#closed; }
   /**
    * Spec 066 and 109: the profile's contextWindow when it is set, else what the server reported, else the default. A server that
    * reports less than the profile says wins, since longer requests would fail.

@@ -4,7 +4,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { readablePaths } from "../config/processsettings.ts";
 import { linkNotice } from "../config/projectfolder.ts";
-import { load as loadSecrets, type Lookup } from "../config/secrets.ts";
+import { load as loadSecrets, type Lookup, type Secrets } from "../config/secrets.ts";
 import { projectFile, type Settings } from "../config/settings.ts";
 import * as Themes from "../config/themes.ts";
 import { heapWithin, lacksEngine, type Options as EngineOptions } from "../engine/engine.ts";
@@ -65,6 +65,7 @@ import { Protection } from "./protection.ts";
 import { cantWork, instructionsEvent, Session } from "./session.ts";
 import { forges, gitTokens, mcpSecrets, reviewerKey, startProxy, tellShortSecrets } from "./sessionnetwork.ts";
 import type { PluginsFactory, SubagentsFactory } from "./sessionparts.ts";
+import { SessionModels, type SettingsSource } from "./sessionmodels.ts";
 import { ReviewerSwitch, reviewing as makeReviewing } from "./sessionreviewer.ts";
 import { readState, save, type Resume } from "./sessionstate.ts";
 import * as SessionTemp from "./sessiontemp.ts";
@@ -80,6 +81,8 @@ export interface SessionOptions {
   readonly home: string;
   readonly workspace: string;
   readonly settings: Settings;
+  /** The files that the settings came from, for /extensions reload; without them it leaves the models as they are. */
+  readonly source?: SettingsSource;
   /** The model profile to start on; without it the settings' default. */
   readonly profile?: string | null;
   /** Instead of a profile: a replay, or a test's. */
@@ -140,8 +143,11 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   const ws = new Workspace(o.workspace), workspace = ws.root, at = { home, workspace, trusted },
     // Spec 258: a broken file of protected files stops the start before anything is made.
     protection = new Protection(home, workspace, settings.files, () => onSpent());
-  const secrets = loadSecrets(home, o.env ?? Environment.get), lookup: Lookup = n => secrets.get(n), tokens = gitTokens(settings, secrets);
-  const knownForges = forges(settings), key = reviewerKey(settings, secrets), first = o.provider ? null : settings.models.resolve(o.profile ?? null);
+  const readSecrets = (): Secrets => loadSecrets(home, o.env ?? Environment.get), secrets = readSecrets(), lookup: Lookup = n => secrets.get(n), tokens = gitTokens(settings, secrets);
+  const knownForges = forges(settings), key = reviewerKey(settings, secrets), models = new SessionModels({ workspace, profiles: settings.models, secrets, readSecrets,
+    learn: values => bodies.secrets(values), source: o.source ?? null });
+  models.main = o.provider ? null : models.entry(o.profile ?? null);
+  const first = models.main?.profile ?? null;
 
   // ---- The log first, so that all that follows is in it
   if (resume !== null && resume.state.workspace !== workspace) throw new Error(`session ${resume.state.session} belongs to ${resume.state.workspace}, not ${workspace}`);
@@ -177,7 +183,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
 
   // ---- The network and the model
   let { reviewer } = settings;
-  const proxy = await startProxy(at, settings, prompter, bus, origin, () => reviewer), requests = requestsOf(bus);
+  const proxy = await startProxy(at, settings, prompter, bus, origin, () => models.reachable(), () => reviewer), requests = requestsOf(bus);
   opening.keep(() => { stopProxy(proxy.address); return proxy.close(); });
   const provider = o.provider?.(bus, origin) ?? create(first!, bus, origin, lookup, { bodies, clock, offline: settings.offline });
   opening.keep(() => { provider.cancel(); provider.close(); });
@@ -322,7 +328,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
     folders = settings.folderInstructions ? new FolderInstructions(files, true) : null;
 
   const s = new Session({
-    ...at, settings, secrets, bus, log, bodies, turns, clock, interactive, profile: first?.name ?? null, agent, permissions, startMode, ws, files, links, proxy, temp,
+    ...at, settings, secrets, bus, log, bodies, turns, clock, interactive, models, agent, permissions, startMode, ws, files, links, proxy, temp,
       childTmp,
     runner, dictationRunner, tools, toolUpdates, projectTools, builds, plans, functions, skills, definitionDeny, protection, folders, mcp, lsp, reviewing, theme, resumed: resume,
       contextNotice,
@@ -358,6 +364,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   engine.helpers = agent?.helpers ?? null;
   const loop = s.loop = new AgentLoop({ provider, engine, services: s.services, turns, system: await s.systemPrompt(s.promptParts),
     maxSteps: agent?.maxSteps ?? settings.agent.maxSteps, resultChars: outputChars, tracksStops: true, clock });
+  models.inUse = () => s.profilesInUse();
   loop.checkpoints = checkpoints;
   loop.autoCompact = settings.agent.autoCompact;
   loop.compactAt = settings.agent.compactAt;
@@ -414,7 +421,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   Object.assign(plans.stores, {
     commands: new CommandStore(definitions, () => s.commands(), async () => s.forgetCommands(), bus, origin),
     // Spec 080: the session's custom agent for main, a subagent's own for a subagent.
-    agents: new AgentStore(definitions, m => settings.models.all.has(m),
+    agents: new AgentStore(definitions, m => models.profiles.all.has(m),
       who => who === "main" ? agent?.tools ?? null : s.subagents?.tools(who) ?? null, bus, origin),
     mounts: s.mounts, functions: new FunctionStore(definitions, functions, s.checkFunction, bus, origin),
     skills, skillStore: new SkillStore(definitions, bus, origin),

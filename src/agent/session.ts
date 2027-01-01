@@ -7,7 +7,8 @@
 //   at a time (`#reloads`).
 // - The system prompt is made of the instruction files, the user's file and the tools; /model and a reload change it, one after the other (`#prompt`).
 // - The slash commands are loaded one load at a time (`#commandLoads`), when a file of theirs changed.
-// - Models are switched one after the other (`#switches`), as a switch asks its server first.
+// - Models are switched one after the other (`#switches`), as a switch asks its server first. A reload of the profiles goes the same way, so that neither sees
+//   half of the other.
 // - Closing runs once. It ends the turns first, so that nothing starts anything on what is being closed, and waits for a reload and a switch under way.
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ModelProfile, ModelProfiles } from "../config/modelprofiles.ts";
@@ -30,6 +31,7 @@ import type { SessionLog } from "../events/sessionlog.ts";
 import { inSlices } from "../events/slices.ts";
 import type { ApiServices } from "../host/apiservices.ts";
 import { agentEngine, runJs } from "../host/hostapi.ts";
+import { HttpProvider } from "../llm/httpprovider.ts";
 import type { ModelProvider, OnDelta } from "../llm/modelprovider.ts";
 import { create } from "../llm/modelproviders.ts";
 import type { LanguageServers } from "../lsp/languageservers.ts";
@@ -60,10 +62,12 @@ import type { HookRunner } from "./hookrunner.ts";
 import * as InstructionFiles from "./instructionfiles.ts";
 import type { LinkWalk } from "./linkwalk.ts";
 import * as Mentions from "./mentions.ts";
+import type { ModelsReloaded } from "./modelchange.ts";
 import type { MountStore } from "./mountstore.ts";
 import type { PlanState } from "./planstate.ts";
 import type { Holding, SessionParts, SessionPlugins, SessionSubagents } from "./sessionparts.ts";
 import { describe as describeReviewing, type ReviewerSwitch, type Switched } from "./sessionreviewer.ts";
+import type { Entry, SessionModels } from "./sessionmodels.ts";
 import type { Resume } from "./sessionstate.ts";
 import type { SessionTemp } from "./sessiontemp.ts";
 import type { SkillLibrary } from "./skilllibrary.ts";
@@ -97,7 +101,7 @@ export interface Made extends Places {
   readonly turns: TurnCounter;
   readonly clock: HostClock;
   readonly interactive: boolean;
-  readonly profile: string | null;
+  readonly models: SessionModels;
   readonly agent: AgentDefinition | null;
   readonly permissions: PermissionEngine | null;
   readonly startMode: Mode;
@@ -140,7 +144,9 @@ export class Session implements SessionParts {
   readonly home: string;
   readonly workspace: string;
   readonly trusted: boolean;
-  readonly settings: Settings;
+  /** A reload changes its models, and nothing else of it. */
+  settings: Settings;
+  /** As they were read at the start; the model profiles' keys are in their entries. */
   readonly secrets: Secrets;
   readonly bus: EventBus;
   readonly turns: TurnCounter;
@@ -185,7 +191,6 @@ export class Session implements SessionParts {
   /** Changed in `changingPrompt` only. */
   promptParts!: PromptParts;
 
-  #profile: string | null;
   #contextNotice: string | null;
   readonly #made: Made;
   readonly #blocks = new Turnstile();
@@ -203,6 +208,8 @@ export class Session implements SessionParts {
   /** How often they were stopped. */
   #stops = 0;
   readonly #providers = new Set<ModelProvider>();
+  /** Those of subagents, with what each was made from, until they are closed. */
+  readonly #lent = new Map<HttpProvider, Entry>();
   readonly #engineNotices = new Set<string>();
   /** Kept until a screen takes them; later ones reach it as events. */
   #startNotices: string[] | null = [];
@@ -217,7 +224,7 @@ export class Session implements SessionParts {
       definitionDeny: this.definitionDeny, protection: this.protection,
       folders: this.folders, agent: this.agent, files: this.files, proxy: this.proxy, mcp: this.mcp, lsp: this.lsp, builds: this.builds, branch: this.branch,
       dictationRunner: this.dictationRunner, childTmp: this.childTmp, toolUpdates: this.toolUpdates, projectTools: this.projectTools, theme: this.theme,
-      resumed: this.resumed, pluginsOff: this.pluginsOff, tools: this.tools, serverWrites: this.serverWrites, profile: this.#profile,
+      resumed: this.resumed, pluginsOff: this.pluginsOff, tools: this.tools, serverWrites: this.serverWrites,
       contextNotice: this.#contextNotice } = m);
     this.mcpSettings = m.settings.mcp;
   }
@@ -230,8 +237,9 @@ export class Session implements SessionParts {
   get bodyLogPath(): string | null { return this.#current?.logBodies ? this.#made.bodies.path : null; }
   get offline(): boolean { return this.settings.offline; }
   get models(): ModelProfiles { return this.settings.models; }
-  get profile(): string | null { return this.#profile; }
-  get #current(): ModelProfile | null { return this.#profile === null ? null : this.models.all.get(this.#profile) ?? null; }
+  /** The name stays when a reload found the profile gone, as the session goes on with it. */
+  get profile(): string | null { return this.#current?.name ?? null; }
+  get #current(): ModelProfile | null { return this.#made.models.main?.profile ?? null; }
   /** Spec 066: a line about the model's context window, for the start or after /model, or null. */
   get contextNotice(): string | null { return this.#contextNotice; }
   /** The line about the action reviewer at the start, or null when there is none. */
@@ -271,7 +279,18 @@ export class Session implements SessionParts {
     this.publish("session.log_notice", { notice });
   };
   provider(profile: string, turns: TurnCounter): ModelProvider {
-    return create(this.models.resolve(profile), this.bus, turns.origin, n => this.secrets.get(n), { bodies: this.#made.bodies, offline: this.offline });
+    const e = this.#made.models.entry(profile), p = create(e.profile, this.bus, turns.origin, n => e.secrets.get(n), { bodies: this.#made.bodies, offline: this.offline });
+    this.#lent.set(p, e);
+    return p;
+  }
+  /** The profiles that an agent's requests go out with now: main's, also one that `/model` or a reload replaced during a request, and open subagents'. */
+  profilesInUse(): ModelProfile[] {
+    for (const p of this.#lent.keys()) if (p.closed) this.#lent.delete(p);
+    return [this.loop.provider, this.loop.calling, ...this.#lent.keys()].flatMap(p => p instanceof HttpProvider ? [p.profile] : []);
+  }
+  outdated(p: ModelProvider): boolean {
+    const e = p instanceof HttpProvider ? this.#lent.get(p) : undefined;
+    return e !== undefined && this.#made.models.outdated(e);
   }
   /** Keeps a provider of the main agent, to be closed with the session. */
   owns(p: ModelProvider): ModelProvider { this.#providers.add(p); return p; }
@@ -288,7 +307,7 @@ export class Session implements SessionParts {
   /** @param wait whether the list of what deny-listed links lead to has to be up to date first */
   async readInstructions(profile: string | null, wait = true): Promise<InstructionFiles.Loaded> {
     if (wait) await this.#made.links.fresh(Cancel.current());
-    return InstructionFiles.read(this.files, this.models.instructions(profile));
+    return InstructionFiles.read(this.files, this.#made.models.instructions(profile));
   }
   /** The blocks of the main agent's prompt from these parts. */
   systemPrompt = async ({ context, tools, instructions: { files }, userMd }: PromptParts): Promise<readonly string[]> =>
@@ -299,6 +318,8 @@ export class Session implements SessionParts {
   async toolsText(): Promise<string> {
     return await SystemPrompt.tools(this.builds.list()) + (this.mcp.any ? await SystemPrompt.mcp(JSON.stringify(this.mcp.list())) : "");
   }
+  /** What is wrong with a settings file, as the log may have it. */
+  cleaned(message: string): string { return this.#made.models.cleaned(message); }
   /** Runs `body`, which changes `promptParts`, while nothing else does. */
   changingPrompt<T>(body: () => Promise<T>): Promise<T> { return this.#prompt.run(body); }
   get instructions(): InstructionFiles.Loaded { return this.promptParts.instructions; }
@@ -354,27 +375,50 @@ export class Session implements SessionParts {
   switchModel(name: string, now = false): Promise<boolean> {
     return this.#switches.run(async () => {
       if (this.#closing) throw new Error("the session is closed");
-      const p = this.models.resolve(name), provider = this.owns(create(p, this.bus, this.turns.origin, n => this.secrets.get(n),
-        { bodies: this.#made.bodies, clock: this.clock, offline: this.offline }));
-      const notice = await provider.discoverContext();
-      if (this.#closing) throw new Error("the session is closed");
-      this.#contextNotice = notice;
-      const retried = now && this.loop.useProviderNow(provider);
-      if (!now) this.loop.useProvider(provider);
-      this.#profile = p.name;
-      // Spec 085: the new model's context window, so that the status line shows it at once.
-      const c = this.loop.context();
-      this.publish("session.model_changed", { profile: p.name, provider: provider.provider, model: provider.model, contextWindow: c.window,
-        compactAtTokens: threshold(c), priceTier: c.priceTier > 0 ? c.priceTier : null, ...provider.cacheTtl !== null && { promptCacheTtl: provider.cacheTtl },
-        ...p.logBodies && { bodyLog: this.#made.bodies.path }, ...retried && { during: "retry" } });
-      await this.#switchInstructions(p.name);
+      const e = this.#made.models.entry(name), retried = await this.#runOn(e, now ? "retry" : null);
+      await this.#switchInstructions(e.profile.name);
       return retried;
+    });
+  }
+  /** Has the main agent's next request go out with this entry; with "retry" one that waits to be sent again too. Says whether one did. */
+  async #runOn(e: Entry, during: "retry" | "reload" | null): Promise<boolean> {
+    const { profile: p, secrets } = e, { models, bodies } = this.#made, provider = this.owns(create(p, this.bus, this.turns.origin, n => secrets.get(n),
+      { bodies, clock: this.clock, offline: this.offline }));
+    const notice = await provider.discoverContext();
+    if (this.#closing) throw new Error("the session is closed");
+    this.#contextNotice = notice;
+    const now = during === "retry", retried = now && this.loop.useProviderNow(provider);
+    if (!now) this.loop.useProvider(provider);
+    models.main = e;
+    // Spec 085: the new model's context window, so that the status line shows it at once.
+    const c = this.loop.context();
+    this.publish("session.model_changed", { profile: p.name, provider: provider.provider, model: provider.model, contextWindow: c.window,
+      compactAtTokens: threshold(c), priceTier: c.priceTier > 0 ? c.priceTier : null, ...provider.cacheTtl !== null && { promptCacheTtl: provider.cacheTtl },
+      ...p.logBodies && { bodyLog: bodies.path }, ...(retried || during === "reload") && { during } });
+    return retried;
+  }
+  /**
+   * Spec 267 (D-320): the model profiles and their keys as the files have them now, for /extensions reload. A mistake in them changes nothing. Gives what is to
+   * be said, or null when the session has no files. Another list of instruction files is the caller's to read.
+   */
+  reloadModels(): Promise<ModelsReloaded | null> {
+    return this.#switches.run(async () => {
+      const { models } = this.#made;
+      let read;
+      try { read = models.read(); }
+      catch (e) { if (e instanceof ConfigError) return { profiles: [], error: e.message }; throw e; }
+      if (read === null) return null;
+      const { said, next } = models.take(read);
+      this.settings = { ...this.settings, models: models.profiles };
+      if (next === null) return said;
+      await this.#runOn(next, "reload");
+      return { ...said, ...this.#contextNotice !== null && { notice: this.#contextNotice } };
     });
   }
   /** Spec 144: a profile with another instruction list gets a system prompt with its files; the next request then reads only the first two blocks from the cache. */
   #switchInstructions(profile: string): Promise<void> {
     return this.changingPrompt(async () => {
-      const before = this.instructions.listed, next = this.models.instructions(profile);
+      const before = this.instructions.listed, next = this.#made.models.instructions(profile);
       if (next.length === before.length && next.every((n, i) => n === before[i])) return;
       const parts = { ...this.promptParts, instructions: await this.readInstructions(profile) };
       this.loop.system = await this.systemPrompt(parts);

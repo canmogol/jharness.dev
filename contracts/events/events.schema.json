@@ -282,7 +282,7 @@
     "plugins.limited": {"required": ["plugin", "limit"], "properties": {"limit": {"type": "string"}, "plugin": {"type": "string"}}},
     "plugins.unloaded": {"required": ["plugin", "reason", "by"], "properties": {"by": {"type": "string"}, "plugin": {"type": "string"}, "reason": {"type": "string"}}},
     "plugins.reloaded": {"required": ["plugins", "errors", "changes", "by"], "properties": {"by": {"type": "string"}, "changes": {"type": "array"}, "errors": {"type": "object"}, "plugins": {"type": "array"}}},
-    "extensions.reloaded": {"required": ["by", "changes", "prompt"], "properties": {"by": {"type": "string"}, "changes": {"type": "array"}, "error": {"type": "string"}, "prompt": {"type": "boolean"}}},
+    "extensions.reloaded": {"required": ["by", "changes", "prompt"], "properties": {"by": {"type": "string"}, "changes": {"type": "array"}, "error": {"type": "string"}, "models": {"type": "object"}, "prompt": {"type": "boolean"}}},
     "git.branch": {"required": ["branch", "detached", "before"], "properties": {"before": {"type": "string"}, "branch": {"type": ["null", "string"]}, "detached": {"type": "boolean"}}}
   }
 }
