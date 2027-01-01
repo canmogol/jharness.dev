@@ -3,7 +3,7 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
-import { NOT_BESIDE, chosen, controlled, CONTROLS, listed, mutants, places, second, stale, testsOf, UNKNOWN_MS, wall, where, worth } from "../scripts/mutants.ts";
+import { NOT_BESIDE, chosen, controlled, CONTROLS, listed, mutants, places, plainLimit, second, stale, testsOf, UNKNOWN_MS, wall, where, worth } from "../scripts/mutants.ts";
 import type { FileResult, Machine, Options } from "../scripts/mutants.ts";
 import { modules } from "../scripts/modules.ts";
 import { cleanUp, dir, file, link, temp } from "./support/help.ts";
@@ -95,6 +95,12 @@ test("a fault is tried with the nearest tests first, then the fastest, and one t
   expect(chosen(far, known, 100)).toEqual(["quick", "slow", "far"]);
   expect(chosen(far, known, 10_000)).toEqual(["quick", "slow", "long", "far"]);
   expect(chosen(new Map([["new", 1]]), known, UNKNOWN_MS - 1), "one that CI hasn't measured isn't taken for a quick one").toEqual([]);
+});
+
+test("a test file that CI hasn't measured gets the time of a long one before it counts as failing without a fault", () => {
+  // gitwords.test.ts had no time yet and takes 44 s on GitHub: with the limit of a quick one, 35 s, a night was red by chance.
+  expect(plainLimit(undefined)).toBeGreaterThan(4 * 44_000);
+  expect([plainLimit(100), plainLimit(20_000)]).toEqual([35_000, 110_000]);
 });
 
 test("a file's own tests aren't left out for their time: those that import it, are named for it, or are a suite of its folder", () => {

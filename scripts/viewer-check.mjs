@@ -1931,6 +1931,9 @@ async function followFacts(tag) {
     lastSeen: md ? md.getBoundingClientRect().bottom <= limit + 1 && md.getBoundingClientRect().bottom > 0 : false,
     jump: !jump.classList.contains("hidden"),
     jumpInView: !jump.classList.contains("hidden") && btn.top >= 0 && btn.bottom <= limit + 1 && btn.height >= 24,
+    // Where the menu, the plugins pane and the message box stand, to a hundredth of a pixel.
+    still: [["menu", "top"], ["plugins", "top"], ["control", "bottom"]].map(([id, edge]) => [id, document.getElementById(id).getBoundingClientRect()[edge]])
+      .map(([id, at]) => id + " " + at.toFixed(2)).join(", "),
   };
 }
 
@@ -1961,6 +1964,9 @@ function judgePinned(samples, what) {
   const ys = mid.map(f => f.y);
   if (ys.length > 1 && !(ys[ys.length - 1] > ys[0])) fails.push(what + ": the page didn't move down while the reply streamed");
   if (mid.some(f => f.jump)) fails.push(what + ": the jump button showed while following");
+  // A page whose height ends in a fraction of a pixel once moved them with every line.
+  const places = [...new Set(mid.map(f => f.still))];
+  if (places.length > 1) fails.push(what + ": the panes or the message box moved while it streamed: " + places.slice(0, 3).join(" | "));
   return fails;
 }
 

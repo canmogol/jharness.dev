@@ -63,7 +63,7 @@ describe("UpdateCommandTest", () => {
   });
   test("nothingNewerChangesNothing", async () => {
     using c = new Update();
-    for (const [version, args, said] of [[VERSION, [], `There is no newer release: the newest is 0.0.8, and this is ${VERSION}.`], ["0.0.8", [], "JHarness 0.0.8 is the newest release."],
+    for (const [version, args, said] of [["0.1.0-SNAPSHOT", [], "There is no newer release: the newest is 0.0.8, and this is 0.1.0-SNAPSHOT."], ["0.0.8", [], "JHarness 0.0.8 is the newest release."],
       ["0.0.8-SNAPSHOT", ["--check"], "JHarness 0.0.8 is out, and this is 0.0.8-SNAPSHOT. This installs it: jharness update"], ["0.0.8", ["--version", "0.0.8"], "This is JHarness 0.0.8 already."]] as const) {
       c.releases.publish("0.0.8", packed("0.0.8"));
       for (const more of args.length > 0 ? [args] : [[], ["--check"]]) { expect(await c.update(more, { version }), c.err).toBe(0); expect([c.out, c.err]).toEqual([said + "\n", ""]); }
@@ -81,12 +81,13 @@ describe("UpdateCommandTest", () => {
   });
   test("aNamedReleaseIsInstalledAlsoAnOlderOne", async () => {
     using c = new Update();
-    for (const [args, version] of [[["--version", "0.0.8"], "0.0.8"], [["--version=v0.0.9"], "0.0.9"]] as const) {
+    // Neither may ever be the version that is being released: 0.0.8 never was, and 7.0.2 is far off.
+    for (const [args, version] of [[["--version", "0.0.8"], "0.0.8"], [["--version=v7.0.2"], "7.0.2"]] as const) {
       c.releases.publish(version, packed(version));
       expect(await c.update(args), c.err).toBe(0);
       expect(c.versions[0]).toBe(version);
     }
-    expect(c.releases.asked.every(a => /^download\/v0\.0\.[89]\//.test(a))).toBe(true);
+    expect(c.releases.asked.every(a => /^download\/v(0\.0\.8|7\.0\.2)\//.test(a))).toBe(true);
     expect(await c.update(["--version", "0.0.7"])).toBe(1);
     expect(c.err).toBe(`jharness update: JHarness ${VERSION} stays: there is no release 0.0.7, or it isn't signed: it has no release.json (0.0.7 and earlier have none)\n`);
   });

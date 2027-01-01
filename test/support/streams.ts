@@ -1,7 +1,7 @@
 // Model replies in each provider's streaming wire format (OpenAI Chat Completions chunks, Anthropic Messages events), for the stub
 // server. Spec 168: each one fits the provider's contract in contracts/models/; a stream cut short on purpose still starts as a
 // real one does, and every event in it fits.
-import { write } from "../../src/events/json.ts";
+import { write, type Fields } from "../../src/events/json.ts";
 
 const data = (...chunks: string[]): string => chunks.map(c => `data: ${c}\n\n`).join("");
 /** Events named after their type. */
@@ -67,6 +67,13 @@ export const OPENAI_REASONING = data(
   '{"id":"c3","object":"chat.completion.chunk","created":1700000000,"model":"m-1","choices":[{"index":0,"delta":{"content":"Hi!"},"finish_reason":"stop"}]}',
   '[DONE]',
 );
+/** Chunks whose `delta.content` is each of these, then the stop and [DONE]. */
+export const contents = (...all: unknown[]): string => data(...all.map(content => write({
+  id: "c4", object: "chat.completion.chunk", created: 1700000000, model: "m-1", choices: [{ index: 0, delta: { content }, finish_reason: null }],
+}))) + chunk(null, "stop") + data("[DONE]");
+const thought = (text: string): Fields => ({ type: "thinking", thinking: [{ type: "text", text }] });
+/** Mistral's reasoning models: lists while it thinks, one list with the last thought and the first piece of the reply, then strings. */
+export const OPENAI_PARTS = contents("", [thought("Read ")], [thought("a.")], [thought(""), { type: "text", text: "```" }], "js\napi.readFile('a", ".txt')\n```");
 /** Inline thinking with split tags and a code block inside it, which must not run. */
 export const OPENAI_THINK_TAGS = data(
   '{"id":"c3","object":"chat.completion.chunk","created":1700000000,"model":"m-1","choices":[{"index":0,"delta":{"content":"<thi"},"finish_reason":null}]}',
