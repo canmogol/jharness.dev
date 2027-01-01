@@ -391,8 +391,8 @@ export class BrowserControl implements Control {
 /** A question as the page shows it: its words may come from anywhere, and what would reorder or hide them is made visible, as in the terminal. */
 function question(op: Operation): Fields {
   const d = op.detail ?? {}, always = d["always"], file = asText(d["text"]);
-  // An agent's or a skill's text has its helpers.js in it.
-  const code = file !== "" && (/\.js$/.test(asText(d["path"])) || /^helpers\.js:$/m.test(file));
+  // The page shows the letters of what JHarness keeps in its folder in the order of the text, whatever their script.
+  const code = file !== "" && /(^|\/)\.jharness\//.test(asText(d["path"]));
   return { api: escape(op.api), summary: escape(op.summary), kind: op.kind, diff: safe(shortened(asText(d["diff"]))),
     review: safe(asText(at(d, "review", "reason"))),
     text: safe(shortened(asText(d["text"], asText(d["plan"], asText(d["note"]))))), ...typeof always === "string" && { always: escape(always) }, ...code && { code }, choices: choices(op) };

@@ -531,17 +531,18 @@ function jharnessPolls(fetchState, controller, later) {
   return p;
 }
 
-// Spec 268: whether a file is prose, whose right-to-left letters read as they are written. In all others they stand in the order of the text, as they could
-// reorder code.
-function jharnessProse(path) {
-  return /(^|\/)([^/]+\.(md|markdown|txt|text|rst|adoc|asciidoc|org|tex|csv|tsv|po|srt|vtt|log)|(readme|licen[cs]e|changelog|notice|authors|contributing)[^/.]*)$/i.test(path);
+// Spec 268: whether a file is program code, or JHarness's own folder has it. There the letters of every script stand in the order of the text, as right-to-left ones
+// could reorder code. In all other files they read as they are written.
+function jharnessCode(path) {
+  return /(^|\/)\.jharness\//i.test(path) || /\.([cm]?[jt]sx?|java|kts?|scala|groovy|gradle|clj[cs]?|pyi?|rb|php|p[lm]|lua|r|jl|go|rs|c|h|cc|cpp|cxx|hh|hpp|hxx|mm?|cs|fsx?|vb|swift|dart|zig|nim|d|exs?|[eh]rl|hs|mli?|elm|sh|bash|zsh|fish|ps1|bat|cmd|sql|graphql|proto|vue|svelte|astro|s?css|less|asm|s|wat|sol|tf|hcl|cmake|mk|vim|el|lisp|scm|rkt)$/i.test(path)
+    || /(^|\/)(makefile|dockerfile|containerfile|jenkinsfile|rakefile|gemfile|justfile|vagrantfile|gradlew|mvnw|cmakelists\.txt)$/i.test(path);
 }
 
 // Each line of a diff with its class, by where it stands and not by how it looks, as kinds() in src/host/diffs.ts says it, and whether it is code.
 function jharnessDiffLines(text) {
   let code = true;
   return jharnessDiffKinds(text).map(({ line, cls, file }) => {
-    if (file && !line.endsWith(" /dev/null")) code = !jharnessProse(line.slice(4));
+    if (file && !line.endsWith(" /dev/null")) code = jharnessCode(line.slice(6));
     return { line, cls, code };
   });
 }

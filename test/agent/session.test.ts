@@ -563,6 +563,7 @@ describe("TurnStopTest", () => {
     // Spec 186: a question asked on the terminal at once, and one let go to the terminal from waiting.
     expect(says("permission.asked", { ...q("write g.txt (4 bytes)"), kind: "write" })).toBe(waited("write g.txt (4 bytes)"));
     expect(says("permission.decided", { api: "writeFile", kind: "write", allowed: true })).toBe(ran);
+    expect(says("permission.asked", { ...q("save the plugin x, +3 and -1 lines"), told: "save the plugin x", kind: "config" }), "this goes into turn.completed, which plugins read").toBe(waited("save the plugin x"));
     says("question.waiting", q("write b.txt (1 bytes)"));
     expect(says("question.wait_ended", { api: "writeFile", outcome: "asked" })).toBe(waited("write b.txt (1 bytes)"));
     // Once the stop came, what it ends doesn't move where the turn stood.

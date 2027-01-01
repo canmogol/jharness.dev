@@ -5529,16 +5529,16 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 | Part | Choice |
 | --- | --- |
 | What | `plugin.json` and `plugin.js` of one plugin, new or there already, whole or by one replaced text; the project's or the user's own |
-| The question | A `config` change: in every mode, yes or no only. Every line and character of both files that changes, invisible characters written out, blank lines folded, the number of lines, and in words the events and each `api` method that are gained, of names that exist. When what runs isn't what is on the disk, both files whole and all rights; also whole when the code has a comment, a template or a string that can go over lines. What can't be shown honestly is refused, as is a question of more than 1,500 rows at 40 columns |
+| The question | A `config` change: in every mode, yes or no only. Every line and character of both files that changes, invisible characters written out, blank lines folded, the number of lines, and in words the events and each `api` method that are gained, of names that exist. When what runs isn't what is on the disk, both files whole and all rights; `plugin.js` is whole whenever it changes, as a small change can alter what lines further down do. What can't be shown honestly is refused, as is a question of more than 1,500 rows at 40 columns |
 | Every question with a change | Long lines are broken by JHarness, each next row marked; lines are colored by their place in the diff |
 | The write | What was shown, both files or none; refused when anything changed since. Only these texts start |
 | After it | This plugin alone starts. Turned off by the user it stays off; after failures it starts |
-| The agent reads | Whether it runs, and the error of `init`, cut to 500 characters and named as the plugin's own words. Of a plugin of the user's own nothing that tells what is in it: one sentence for every refusal |
+| The agent reads | Whether it runs, and the error of `init`, cut to 500 characters and named as the plugin's own words. Of a plugin of the user's own nothing that tells what is in it: one sentence for every refusal. Plugins read no more of it than the agent |
 | Refused | Plan mode, an untrusted project for both scopes, `-p`, links, deny-listed names, every plugin's call, methods that the saving agent lacks |
 | Closed as before | Settings, network rules, hooks, tool definitions |
 
 **Why:** the agent could find a plugin's fault and only print the fix for the user to paste. A plugin runs at each event with the session's rights after one yes, perhaps a tired one, so the question is stricter than those of the other saves.
 
-**Price:** in an untrusted project the agent can't save the user's own plugins either, though it can save their skills and agents. A very long change takes several questions. The agent can't repair the user's own plugins by a replaced text, as it can't read them (D-248).
+**Price:** in an untrusted project the agent can't save the user's own plugins either, though it can save their skills and agents. A plugin of more than 1,500 rows of code is the user's to change. The agent can't repair the user's own plugins by a replaced text, as it can't read them (D-248).
 
 **Rejected:** opening `.jharness/plugins/` to `writeFile` and `editFile`: saved rules and `auto` would answer. Loading every changed plugin after a save: the user said yes to one. A diff cut at 200 lines, as in other questions.

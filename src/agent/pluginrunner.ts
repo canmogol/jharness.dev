@@ -127,7 +127,11 @@ export class PluginRunner implements SessionPlugins {
     // What is for the user alone: a plugin could write it where the agent reads it.
     if (e.body["private"] === true) return;
     let json: string | null = null;
-    for (const p of this.#live.values()) if (p.on && wants(p.plugin.manifest, type)) p.offer(json ??= cut(toJson(e)));
+    const text = (): string => {
+      const { told, ...body } = e.body;
+      return cut(toJson(told === undefined ? e : { ...e, body: { ...body, summary: told } }));
+    };
+    for (const p of this.#live.values()) if (p.on && wants(p.plugin.manifest, type)) p.offer(json ??= text());
   };
 
   // ---- Reloads

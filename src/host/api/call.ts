@@ -13,7 +13,7 @@ import { reason } from "../../events/files.ts";
 import { CHUNK, chunkEnd, inSlices } from "../../events/slices.ts";
 import { Interrupted } from "../../events/cancel.ts";
 import type { Target } from "../../security/filepolicy.ts";
-import type { Kind } from "../../security/operation.ts";
+import { summaries, type Kind } from "../../security/operation.ts";
 import { Caller, type Decision } from "../../security/permissions.ts";
 import type { ApiServices, Status } from "../apiservices.ts";
 import { NotPlain } from "../plainfiles.ts";
@@ -102,8 +102,9 @@ export class Call {
     const { api, s: { hooks = null, gate } } = this, { agent } = this.origin, folders = [...this.#folders];
     this.#folders = new Set();
     summary = shown(summary);
+    const said = summaries({ summary, detail });
     const ended = async (status: Status, result: string | null, error: string | null, more: Fields = {}): Promise<void> => {
-      this.publish("api.call", { api, status, summary, ...this.#late && { late: true }, ...this.#about, ...more });
+      this.publish("api.call", { api, status, ...said, ...this.#late && { late: true }, ...this.#about, ...more });
       // These hooks only watch: one that fails changes nothing that was done, and none runs in the name of a run that is over.
       if (hooks) await this.asking(() => hooks.postTool(agent, api, kind, summary, status, result, error)).catch(() => {});
     };
@@ -117,7 +118,7 @@ export class Call {
     }
     const d = await this.asking(() => gate.decide({ api, kind, summary, detail }));
     // Spec 120: `by` is who answered the question.
-    this.publish("permission.decided", { api, kind, allowed: d.allowed, reason: d.reason, summary, ...d.by !== null && { by: d.by } });
+    this.publish("permission.decided", { api, kind, allowed: d.allowed, reason: d.reason, ...said, ...d.by !== null && { by: d.by } });
     if (!d.allowed) {
       await ended("denied", null, d.reason);
       return { error: "permission denied: " + d.reason };

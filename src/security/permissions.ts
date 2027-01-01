@@ -13,7 +13,7 @@ import { Cancel } from "../events/cancel.ts";
 import type { EventBus, Origin } from "../events/bus.ts";
 import { SWITCHED_OFF } from "../events/eventlevel.ts";
 import type { HostType } from "../events/eventtypes.ts";
-import { changesState, yesNoOnly, type Operation } from "./operation.ts";
+import { changesState, summaries, told, yesNoOnly, type Operation } from "./operation.ts";
 import { ruleFor, ruleJson, type ProjectRules } from "./projectrules.ts";
 
 /** The outcome of a permission check; `reason` is shown to the model when denied. */
@@ -56,8 +56,6 @@ export const NOBODY_REASON =
 /** The same for a change that always asks (spec 069), which no rule and no mode answers. */
 export const NOBODY_ALWAYS = "no one could answer, as this run has no prompt, and this always asks the user (run jharness in a terminal)";
 export const BACKGROUND_ALWAYS = "no one answered while this ran in the background, and this always asks the user (the user can /switch to the subagent to answer, or run the subagent in the foreground)";
-/** What a refusal tells the agent of an operation: its summary, or what stands for it where that has more than the agent may read (`told`). */
-const told = (op: Operation): string => { const t = op.detail?.["told"]; return typeof t === "string" ? t : op.summary; };
 /** No one to ask (headless): every question is denied. */
 export const noPrompter: Prompter = async () => ({ answer: "nobody" });
 
@@ -184,7 +182,7 @@ export class PermissionEngine implements PermissionGate {
   }
   /** @param review the reviewer's verdict, when it is the one that asks */
   async #ask(op: Operation, review: Verdict | null = null): Promise<Decision> {
-    this.#publish("permission.asked", { api: op.api, kind: op.kind, summary: op.summary });
+    this.#publish("permission.asked", { api: op.api, kind: op.kind, ...summaries(op) });
     const { answer, by = null } = await this.#prompter(op);
     // Nobody waits for the answer any more, so an "always" saves no rule: the question it was given to went with its run.
     if (Cancel.cancelled()) return deny("interrupted: " + told(op));

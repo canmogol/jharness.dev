@@ -418,7 +418,7 @@ describe("what the control link refuses", () => {
       expect(wanted.filter(l => !screen.includes(l)), "in the terminal").toEqual([]);
       const from = screen.indexOf(long.slice(0, 199)), to = screen.findIndex((l, i) => i > from && !l.startsWith(">"));
       expect(screen.slice(from, to).map((l, i) => i === 0 ? l : l.slice(1)).join(""), "in rows that say that they go on").toBe(long);
-      for (const [where, said] of [["in the browser", q["text"]], ["in the terminal", u.plain]] as const) expect(said, where).toContain("plugin.js has a comment, a template or a string that can go over lines");
+      for (const [where, said] of [["in the browser", q["text"]], ["in the terminal", u.plain]] as const) expect(said, where).toContain("Every line of the code shows, as a small change can alter what lines further down do.");
       expect(u.plain).toContain(`Allow savePlugin: ${says}?`);
       expect((await b.post("answer", { id: q.id, choice: "a" })).ok, "no always").toBe(false);
       await b.post("answer", { id: q.id, choice: "y" });
@@ -426,9 +426,8 @@ describe("what the control link refuses", () => {
       expect(readFileSync(at(u.opened.root), "utf8")).toContain("const x399 = 399;\n");
     });
   });
-  test("the page is told which text is code", async () => {
-    const calls = ["saveCommand({name: 'a', text: 'Say it.'})", "saveCommand({name: 'b', kind: 'js', text: 'function run() {}'})", "saveSkill({name: 'c', description: 'd', body: 'Do it.'})",
-      "saveSkill({name: 'e', description: 'd', body: 'Do it.', helpers: 'function f() {}'})"];
+  test("the page is told which text stands in the order of its letters", async () => {
+    const calls = ["saveCommand({name: 'a', text: 'Say it.'})", "saveSkill({name: 'c', description: 'd', body: 'Do it.', scope: 'user'})", "writeFile('a.md', 'x')", `requestMount({path: '${temp()}', reason: 'r'})`];
     await steered({ replies: [js(calls.map(c => `try { api.${c}; } catch (e) {}`).join("\n")), "Done."] }, async b => {
       await b.post("send", { text: "go" });
       const said: unknown[] = [];
@@ -438,7 +437,7 @@ describe("what the control link refuses", () => {
         said.push(q["code"] ?? false);
         await b.post("answer", { id: q.id, choice: "n" });
       }
-      expect(said).toEqual([false, true, false, true]);
+      expect(said).toEqual([true, true, false, false]);
     });
   });
   test("an answer for a question that was replaced doesn't count for the next one", async () => {

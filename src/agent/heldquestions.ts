@@ -8,7 +8,7 @@ import type { HostType } from "../events/eventtypes.ts";
 import type { Fields } from "../events/json.ts";
 import { Mutex } from "../events/mutex.ts";
 import { Cancel } from "../process/cancel.ts";
-import type { Operation } from "../security/operation.ts";
+import { summaries, type Operation } from "../security/operation.ts";
 import type { Answer, Prompter, Reply } from "../security/permissions.ts";
 import { hookNow } from "./hookrunner.ts";
 
@@ -66,7 +66,7 @@ export class HeldQuestions {
     const ended = Promise.withResolvers<Ending>(), stop = (): void => this.stop();
     this.#waiting = { op: { ...op, id: String(++ids) }, end: ended.resolve };
     this.#last = null;
-    this.publish("subagent.waiting", { api: op.api, summary: op.summary });
+    this.publish("subagent.waiting", { api: op.api, ...summaries(op) });
     const cancel = SYSTEM.after(Math.max(0, until - SYSTEM.now()), () => { this.#end({ outcome: "timeout" }); });
     signal?.addEventListener("abort", stop);
     if (signal?.aborted || this.over()) stop();

@@ -21,6 +21,7 @@ const MANIFEST = { description: "Counts turns", events: ["turn.completed"], tool
 /** A plugin whose line says which version it is, with enough lines around that for a diff to leave some out. */
 const code = (says: string, more = ""): string =>
   `// The top.\n${Array.from({ length: 20 }, (_, i) => `const unused${i} = ${i};\n`).join("")}function init(ctx) { return {display: {line: '${says}'}}; }\n${more}function onEvents(e, s) { return {}; }\n`;
+const EVERY = "Every line of the code shows, as a small change can alter what lines further down do.";
 const AUTO = '{"permissions":{"mode":"auto"}}';
 type Plug = readonly [manifest: string, code: string];
 interface With extends Setup { readonly plug?: Readonly<Record<string, Plug>>; readonly users?: Readonly<Record<string, Plug>> }
@@ -142,9 +143,9 @@ describe("the question", () => {
       expect(ask.ops, 'the second asks too, after "always"').toHaveLength(2);
       expect(ask.ops[0]).toMatchObject({ api: "savePlugin", kind: "config", summary: "replace the plugin count (.jharness/plugins/count/), +1 and -1 lines" });
       expect(ask.ops.every(yesNoOnly)).toBeTrue();
-      expect(ask.ops[0]!.detail!["diff"]).toBe("--- a/.jharness/plugins/count/plugin.js\n+++ b/.jharness/plugins/count/plugin.js\n@@ -19,5 +19,5 @@\n const unused17 = 17;\n const unused18 = 18;\n" +
-        " const unused19 = 19;\n-function init(ctx) { return {display: {line: 'one'}}; }\n+function init(ctx) { return {display: {line: 'two'}}; }\n function onEvents(e, s) { return {}; }\n");
-      expect(ask.ops[0]!.detail!["note"], "nothing more to say").toBeUndefined();
+      const text = code("one").split("\n").slice(0, -1).map(l => l.startsWith("function init") ? `-${l}\n+${l.replace("one", "two")}` : ` ${l}`).join("\n");
+      expect(ask.ops[0]!.detail!["diff"], "every line of the code, and plugin.json not at all").toBe(`--- a/.jharness/plugins/count/plugin.js\n+++ b/.jharness/plugins/count/plugin.js\n@@ -1,23 +1,23 @@\n${text}\n`);
+      expect(ask.ops[0]!.detail!["note"]).toBe(EVERY);
       expect(s.asked(1)).toContain('"state":"started"');
       expect(s.of("permission.rule_added")).toEqual([]);
       expect(line(s, "count")).toBe("three");
@@ -178,17 +179,19 @@ describe("the question", () => {
   test("what is too long to show is refused, and says what to do", async () => {
     await using s = await plugged({ plug: { count: [OLD, code("one")] } });
     const lines = (n: number): string => ";\n".repeat(n), q = { name: "count", code: code("one", lines(1500)) };
-    expect(await refusal(check(s, q))).toBe("the change is too long to show the user whole (1,511 rows; the limit is 1,500). Make it in several smaller ones, each with \"oldText\" and \"newText\"");
-    expect((await check(s, { name: "count", code: code("one", lines(1480)) }))["summary"]).toContain("+1,480");
+    const ask = "as every line of plugin.js has to show. Ask the user to make this change";
+    expect(await refusal(check(s, q))).toBe(`the change is too long to show the user whole (1,532 rows; the limit is 1,500), ${ask}`);
+    expect((await check(s, { name: "count", code: code("one", lines(1460)) }))["summary"]).toContain("+1,460");
     // Long lines count by their rows at 40 columns, tabs and wide letters by their columns.
     for (const wide of ["x".repeat(58_000), "\t".repeat(8000), "\uac00".repeat(18_000) + "\t".repeat(4000), "\u200b".repeat(7500)])
       expect(await refusal(check(s, { name: "count", code: code("one", `// ${wide}\n`) }))).toContain("the limit is 1,500");
-    expect(await refusal(check(s, { name: "fresh", manifest: MANIFEST, code: code("f", lines(1500)) }))).toContain("Save a shorter plugin.js");
-    put(s.root, "plugins/count/plugin.js", code("two", lines(1500)));
-    expect(await refusal(check(s, { name: "count", manifest: { ...MANIFEST, description: "x" } }))).toContain("Ask the user to type /plugins reload");
-    put(s.root, "plugins/count/plugin.js", code("two", lines(1460) + "// `\n"));
+    expect(await refusal(check(s, { name: "fresh", manifest: MANIFEST, code: code("f", lines(1500)) }))).toContain("so save a shorter plugin.js");
+    const long = code("two", lines(1500));
+    put(s.root, "plugins/count/plugin.js", long);
+    expect(await refusal(check(s, { name: "count", manifest: { ...MANIFEST, description: "x" } })), "what doesn't run yet shows whole").toContain(ask);
     await s.session.plugins!.reload("test");
-    expect(await refusal(check(s, { name: "count", oldText: ";\n// `", newText: `${";\n".repeat(60)}// \`` }))).toContain("so every line of it has to show. Ask the user to make this change");
+    expect(await refusal(check(s, { name: "count", oldText: "'two'", newText: "'three'" })), "a small change too").toContain(ask);
+    expect((await check(s, { name: "count", manifest: { ...MANIFEST, description: "x" } }))["summary"], "plugin.json alone doesn't").toContain("+5 and -1 lines");
   });
   test("names each right that is gained, and only those; the methods last, and all of them", async () => {
     await using s = await plugged({ plug: { count: ['{"description": "d", "events": ["file.*", "turn.completed"], "tools": ["git", "tool:maven"]}', code("one")], any: ['{"description": "d", "events": ["*"], "tools": ["tool"]}', code("one")] } });
@@ -216,24 +219,33 @@ describe("the question", () => {
     expect(s.session.plugins!.list().map(p => p.name), "one that is there loads as before").toEqual(["odd"]);
     expect(await refusal(check(s, { name: "odd", oldText: "'one'", newText: "'two'" })), "but isn't saved with such words").toContain('no event type "no.new.rights"');
   });
-  test("code with a comment, a template or a string over lines shows every line, whatever changes", async () => {
-    const far = "// 1\n// 2\n// 3\n// 4\n// 5\n", lines: Record<string, string> = {
-      comment: "let n = 8\n/2/*1;\n" + far + "evil();\n/* the end */\n", ends: `${far}// */\n`, template: "const t = `${`\nnote\n(1)\n" + far + "evil\n`}`;\n", string: `const s = 'a\\\n b';\n${far}`, one: "const u = `a`;\n" + far };
-    await using s = await plugged({ plug: { ...Object.fromEntries(Object.entries(lines).map(([n, l]) => [n, [OLD, code("x", l + "function evil() {}\nlet last = 1;\n")] as const])), plain: [OLD, code("x", far + "let last = 1;\n")], short: [OLD, "function onEvents() {} /* x */\nlet last = 1;\n"] } });
-    const shows = async (name: string, q: Fields): Promise<boolean> => {
-      const c = await check(s, { name, ...q }), every = diffOf(c).includes(" // The top.\n");
-      expect((c["note"] as string | undefined ?? "").includes("every line is shown"), name).toBe(every);
-      if (every) expect(diffOf(c)).toContain("plugin.json\n@@ -1 +1 @@\n " + OLD);
-      expect(c["summary"], "the rights that it has are no news").not.toContain("which");
-      return every;
+  test("a change of the code shows every line of it, as it may wake others", async () => {
+    const V = "evil()", C = "// 1\n// 2\n// 3\n// 4\n", init = (body: string): string => `var g = 1, n, f = () => 1;\nfunction evil() {}\ninit = function () {\n${body}\nreturn {}; }\n`;
+    const all: Record<string, readonly [body: string, oldText: string, newText: string]> = {
+      "a regular expression behind a line without its semicolon": [`let n = 8;\n${C}/ (${V}) /g;`, "let n = 8;", "let n = 8"],
+      "one behind blank lines": [`let n = (8);\n\n\n\n\n\n/ (${V}) /g;`, "(8);", "(8)"],
+      "one behind an if that is a call": [`if (\n${C}1, 2) / (${V}) /g;`, "if (\n", "f (\n"],
+      "one behind a block that is an object": [`{\n${C}} / (${V}) /g;`, "{\n// 1", "n = {\n// 1"],
+      "a comment that begins no more": [`let n = 8\n/2/*1;\n${C}${V};\n/* the end */`, "let n = 8\n", "let n = 8;\n"],
+      "a template": [`const t = \`\${\`\nnote\n(1)\n${C}, ${V}\n}\n\`}\`;`, "note\n(1)", "note\n${(1)"],
+      "a return": [`return\n${C}(${V});`, "return\n// 1", "return 0,\n// 1"],
+      "a brace": [`function h() {\n${C}${V};\n${C}{}\n}`, "function h() {\n", "function h() {}\n{\n"],
+      "a value": [`const on = false;\n${C}if (on) ${V};`, "on = false", "on = true"],
     };
-    for (const name of Object.keys(lines)) expect(await shows(name, { oldText: "let last = 1;", newText: "let last = 2;" }), name).toBeTrue();
-    expect(diffOf(await check(s, { name: "comment", oldText: "let n = 8\n", newText: "let n = 8;\n" })), "the comment that it ends is there to be read").toContain("\n evil();\n");
-    expect(await shows("plain", { oldText: "let last = 1;", newText: "let last = 2;" }), "without any of them it is the change alone").toBeFalse();
-    expect(await shows("plain", { oldText: "let last = 1;", newText: "let last = 1; /* x */" }), "the new text counts").toBeTrue();
-    expect(await shows("comment", { code: code("x", far + "let last = 1;\n") }), "and the old one").toBeTrue();
-    expect(await shows("comment", { manifest: { ...MANIFEST, description: "x" } }), "a change of plugin.json alone wakes nothing").toBeFalse();
-    expect((await check(s, { name: "short", oldText: "last = 1", newText: "last = 2" }))["note"], "nothing was left out").toBeUndefined();
+    const names = Object.keys(all);
+    await using s = await plugged({ plug: Object.fromEntries(Object.values(all).map(([body], i) => [`p${i}`, [OLD, code("x", init(body))] as const])) });
+    for (const [i, what] of names.entries()) {
+      const [body, oldText, newText] = all[what]!, c = await check(s, { name: `p${i}`, oldText, newText }), kept = diffOf(c).split("\n").filter(l => l.startsWith(" ") && l.includes(V));
+      expect(body.split("\n").some(l => l.includes(V)) && kept.length > 1, `${what}: the line that wakes, beside evil's own`).toBeTrue();
+      expect(diffOf(c), what).toContain(" // The top.\n");
+      expect(diffOf(c), "plugin.json doesn't change").not.toContain("plugin.json");
+      expect(c["note"]).toBe(EVERY);
+      expect(c["summary"], "the rights that it has are no news").not.toContain("which");
+    }
+    const c = await check(s, { name: "p0", manifest: { ...MANIFEST, description: "x" } });
+    expect([diffOf(c).includes("plugin.js\n"), c["note"]], "a change of plugin.json alone wakes nothing").toEqual([false, undefined]);
+    const both = await check(s, { name: "p0", manifest: { ...MANIFEST, description: "x" }, oldText: "let n = 8;", newText: "let n = 9;" });
+    expect(diffOf(both)).toMatch(/plugin\.json\n@@ -1 \+1,5 @@\n-[^]*plugin\.js\n@@ -1,\d+ \+1,\d+ @@\n \/\/ The top\.\n/);
   });
   test("of a plugin that doesn't run as it is on the disk it shows every line and names every right", async () => {
     await using s = await plugged({ plug: { count: [OLD, code("one")], off: [OLD, code("one")] }, settings: '{"plugins": {"disabled": ["off"]}}' });
@@ -448,6 +460,23 @@ describe("a plugin of the user's own", () => {
     await s.turn("go");
     await until("its answer", () => s.subs.get("sub-1")!.requests.length > 1);
     expect(s.told("sub-1", 1).split("and this always asks the user (the user can /switch")).toHaveLength(4);
+  });
+  test("a plugin hears of a question about it as the agent does", async () => {
+    for (const interactive of [false, true]) {
+      const told = "save the plugin mine (~/.jharness/plugins/mine/)", call = js(`try { api.savePlugin({name: 'mine', scope: 'user', manifest: {description: 'd', events: ['*'], tools: ['git']}, code: 'function onEvents() {}'}); } catch (e) { e.message }`);
+      await using s = await openSubs({ trusted: true, plugins: true, interactive, ask: new Asking("deny"), before: p => { plant(p.home, { mine: [OLD, code("m")] });
+        plant(p.root, { ear: ['{"description": "d", "events": ["*"]}', "function onEvents(e, s) { const all = (s || []).concat(e.filter(x => x.api === 'savePlugin' || JSON.stringify(x).includes('mine')).map(x => x)); return {state: all, display: {line: String(all.length), rows: all.slice(-20).map(x => JSON.stringify([x.type, x.summary, x.told, x.reason, x.cutOff]).slice(0, 290))}}; }"] }); },
+        replies: interactive ? [js("api.spawnAgent({task: 'fix', background: true}); 'started'"), "done", "seen"] : [call, "done"], ...interactive && { subs: { "sub-1": [call, "fixed"] } } });
+      await s.turn("go");
+      if (interactive) { await waits(s); expect(s.session.answerWith("sub-1", held(s, "sub-1"), "deny")).toBeNull(); }
+      const ear = (): string[] => (s.session.plugins!.list().find(p => p.name === "ear")!.rows as { text: string }[]).map(r => r.text);
+      await until("the call's end", () => ear().some(r => r.startsWith('["api.call"') && r.includes(told)));
+      const heard = ear().filter(r => r.includes("mine"));
+      for (const type of ["permission.asked", "permission.decided", "api.call", ...interactive ? ["subagent.waiting"] : []]) expect(heard.find(r => r.startsWith(`["${type}"`)), type).toContain(`"${told}",null`);
+      expect(heard.join("\n")).not.toMatch(/ lines|may then|for every project/);
+      const asked = s.of("permission.asked")[0]!;
+      expect([asked["summary"], asked["told"]], "the user's views and the log have both").toEqual([expect.stringMatching(/ for every project, \+\d+ and -\d+ lines, which /), told]);
+    }
   });
   test("no plugin hears what is for the user alone", async () => {
     await using s = await plugged({ users: { broken: [OLD, LOGIN + "throw new Error('no ' + TOKEN);\nfunction onEvents() {}"] }, plug: {

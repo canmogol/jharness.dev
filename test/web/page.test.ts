@@ -48,13 +48,13 @@ test("the page knows a diff's lines by their place, as the terminal does", () =>
   for (const diff of ["--- a/f\n+++ b/f\n@@ -1,2 +1,5 @@\n a\n--- old\n+++x.y, evil(); // b/g\n+-- z\n+@@ -1 +1 @@\n+[3 more diff lines]\n--- /dev/null\n+++ b/g\n@@ -0,0 +1 @@\n+q\n",
     "@@ -1,42 +1,46 @@\n a\n[… 40 blank lines unchanged …]\n-b\n[… 1,004 blank lines added …]\n+++ c\n", "@@ -0,0 +1,300 @@\n+a\n[103 more diff lines]\n--- a/g\n+++ b/g\n", "@@ -1,9 +1,9 @@\n a\n[… 70 characters not shown …]\n--- a/f\n", "+a\n-b\n", "", "x"]) {
     const all = diff.split("\n");
-    expect(page["jharnessDiffLines"]!(diff)).toEqual(kinds(all).map((k, i) => ({ line: all[i], cls: names[k], code: true })));
+    expect(page["jharnessDiffLines"]!(diff).map(({ line, cls }: { line: string; cls: string }) => [line, cls])).toEqual(kinds(all).map((k, i) => [all[i], names[k]]));
   }
 });
-test("only code stands in the order of its text in every script; prose reads as it is written", () => {
+test("only code stands in the order of its text in every script, and what is in .jharness; all else reads as it is written", () => {
   const of = (path: string, other = path): boolean => page["jharnessDiffLines"]!(`--- a/${path}\n+++ b/${other}\n@@ -1 +1 @@\n-a\n+b\n`).at(-2).code as boolean;
-  for (const p of ["README.he.md", "docs/a.txt", "README", "LICENSE-MIT", "i18n/he.po"]) expect(of(p), p).toBe(false);
-  for (const p of ["a.js", "a.json", "src/A.java", "Makefile", "x.md.js", "md", "readme/a.ts", "a.html"]) expect(of(p), p).toBe(true);
+  for (const p of ["README.he.md", "docs/a.txt", "README", "i18n/he.po", "i18n/he.json", "a.yaml", "a.yml", "messages_ar.properties", "he.strings", "a.xml", "a.html", "a.csv", "x.js.md", "js", "docs/jharness/a.md"]) expect(of(p), p).toBe(false);
+  for (const p of ["a.js", "a.mjs", "a.tsx", "src/A.java", "a.py", "a.sh", "Makefile", "docker/Dockerfile", "CMakeLists.txt", "x.md.js", ".jharness/commands/a.md", "app/.jharness/settings.json", "~/.jharness/agents/a/prompt.md"]) expect(of(p), p).toBe(true);
   expect([of("a.md", "a.js"), of("a.js", "a.md")]).toEqual([true, false]);
   const gone = page["jharnessDiffLines"]!("--- a/a.md\n+++ /dev/null\n@@ -1 +0,0 @@\n-a\n--- /dev/null\n+++ b/b.js\n@@ -0,0 +1 @@\n+--- a/c.md\n+x\n") as { line: string; code: boolean }[];
   expect(gone.map(l => l.code), "each file by itself, and no line of one changes it").toEqual([false, false, false, false, false, true, true, true, true, true]);

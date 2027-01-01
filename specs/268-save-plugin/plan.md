@@ -87,6 +87,14 @@ The second look:
 | Hebrew and Arabic prose read backwards | Strict order for code only |
 | A command's or an agent's text had no set-in rows in the browser | It has |
 
+The third look:
+
+| Found | Now |
+| --- | --- |
+| A regular expression is a text too: a semicolon or a brace less wakes what is in it, and nothing in the code gives it away | No search for signs. Every line of the code shows when it changes |
+| Translations and other files of texts read backwards in the browser | Strict order for program code and for `.jharness/` alone |
+| A plugin that follows `*` read the number of lines and the rights of the user's own plugin in the question's events | Plugins get the words that the agent gets; the log and the views have both |
+
 - Planted again: 39 of the reviewer's faults, those whose lines are still there, and 69 in what is new. What went unnoticed has a test now, but for four that change nothing that anyone can see: the fingerprint without the old texts or without the new ones (each says what the other does), without the sentence that goes with the diff, and a file written again with the text that it has.
 - In a terminal of 80 columns, tmux, the built program: the line before 60,000 blank ones is on the screen; the next row of a padded line begins with `>`; what follows 300 tabs shows.
 - In Chromium: a line with Hebrew letters reads in the order of its text, and 3,000 spaces before a call show as rows that are set in.

@@ -11,7 +11,7 @@ import * as P from "../events/paths.ts";
 import type { Folder } from "../events/safefs.ts";
 import { inSlices } from "../events/slices.ts";
 import { find } from "../host/api/files.ts";
-import { EVERY_LINE, folded, kinds, rowsIn, UNCUT, unified, type Extent, type LineKind } from "../host/diffs.ts";
+import { EVERY_LINE, folded, kinds, rowsIn, UNCUT, unified, type LineKind } from "../host/diffs.ts";
 import { asText } from "../net/jsonfields.ts";
 import * as UserFiles from "../security/userfiles.ts";
 import { API } from "./agentdefinition.ts";
@@ -60,11 +60,6 @@ const visible = (s: string): string =>
   s.replace(/(?![ \n\t])[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Z}\p{Default_Ignorable_Code_Point}\u2800\ufffc\u{1d159}]/gu, c => `\\u{${c.codePointAt(0)!.toString(16)}}`);
 /** Line ends of JavaScript that don't look like one, so that a comment goes on as code; and NUL, which no source has. */
 const MISLEADING = /\r(?!\n)|[\u2028\u2029\0]/;
-/**
- * What begins or ends a comment, a template or a string over lines. In code that has one of them a change can turn lines that it doesn't touch from text into code,
- * also by what it does to a slash or a brace before it: after "let n = 8;" the next line's "/2/*1" begins no comment any more.
- */
-const SPANS = /\/\*|\*\/|`|\\$/m;
 /** How much the change is: "+12 and -3 lines". */
 function size(diff: string): string {
   const all = kinds(diff.split("\n")), count = (k: LineKind): string => grouped(all.filter(x => x === k).length);
@@ -168,24 +163,18 @@ export class PluginStore {
     if (run) await this.#runs(plugin); else checkCode(after.code);
 
     // What the user has running already needs no second look. Anything else starts with this yes, so every line of it shows and each right counts as new. And
-    // every line shows where one that the change leaves as it is may get another meaning.
+    // where the code changes, every line of it shows: one semicolon or brace less can turn a text further down into code, or change when a line runs.
     const live = this.p.plugins()?.running(name) ?? null, known = live !== null && before.json !== null && before.code !== null
-      && sameFiles(live, { ...plugin, json: before.json, code: before.code });
-    const diff1 = (file: string, was: string | null, now: string, extent: Extent): Promise<string> => unified(shown + file, was, now, undefined, extent),
-      changed = await diff1(CODE, before.code, after.code, UNCUT), code = await diff1(CODE, before.code, after.code, EVERY_LINE),
-      wide = known && changed !== "" && changed !== code && (SPANS.test(before.code) || SPANS.test(after.code));
-    const whole = known && !wide ? await diff1(JSON_FILE, before.json, after.json, UNCUT) + changed : await diff1(JSON_FILE, before.json, after.json, EVERY_LINE) + code,
-      diff = visible(folded(whole));
+      && sameFiles(live, { ...plugin, json: before.json, code: before.code }), coded = after.code !== before.code;
+    const whole = await unified(shown + JSON_FILE, before.json, after.json, undefined, known ? UNCUT : EVERY_LINE)
+      + (known && !coded ? "" : await unified(shown + CODE, before.code, after.code, undefined, EVERY_LINE)), diff = visible(folded(whole));
     const summary = `${exists ? "replace" : "save"} the plugin ${name} (${shown})${scope === "user" ? " for every project" : ""}${
       scope === "user" && other?.scope === "project" ? ", in place of this project's own plugin of that name" : ""}, ${size(whole)}${gains(known ? live.manifest : null, read)}`,
       note = exists && !known ? "These files don't run as they are on the disk now. A yes starts all of them, so every line is shown."
-        : wide ? "plugin.js has a comment, a template or a string that can go over lines. There a change can give lines that it leaves as they are another meaning, so every line is shown." : "";
+        : known && coded ? "Every line of the code shows, as a small change can alter what lines further down do." : "";
     const rows = [diff, summary, note].reduce((n, t) => n + rowsIn(t, COLUMNS), 0);
-    if (rows > MAX_ROWS) throw new Error(`the change is too long to show the user whole (${grouped(rows)} rows; the limit is ${grouped(MAX_ROWS)}). ` +
-      (wide ? "plugin.js has /*, */, a backtick or a line that ends in \\, so every line of it has to show. Ask the user to make this change"
-        : known ? 'Make it in several smaller ones, each with "oldText" and "newText"'
-        : exists ? "Ask the user to type /plugins reload, as every line has to show while the files don't run as they are; then make several smaller changes"
-        : 'Save a shorter plugin.js, then add to it with "oldText" and "newText"'));
+    if (rows > MAX_ROWS) throw new Error(`the change is too long to show the user whole (${grouped(rows)} rows; the limit is ${grouped(MAX_ROWS)}), ` +
+      (exists ? "as every line of plugin.js has to show. Ask the user to make this change" : "so save a shorter plugin.js"));
     return { name, scope, path: shown, summary, diff, note, before, after, plugin,
       fingerprint: createHash("sha256").update(write([scope, name, summary, note, diff, before, after])).digest("hex") };
   }

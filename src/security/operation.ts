@@ -35,3 +35,7 @@ export interface Operation {
  */
 export const yesNoOnly = (op: Operation): boolean =>
   op.kind === "config" || op.api === "proposePlan" || op.detail?.["yesNoOnly"] === true;
+/** What stands for the summary wherever an agent or a plugin reads it: where the summary says more than they may know, its `told`. */
+export const told = ({ summary, detail }: Pick<Operation, "summary" | "detail">): string => { const t = detail?.["told"]; return typeof t === "string" ? t : summary; };
+/** The summary for an event, and beside it what plugins get in its place. */
+export const summaries = (op: Pick<Operation, "summary" | "detail">): Fields => ({ summary: op.summary, ...told(op) !== op.summary && { told: told(op) } });
