@@ -6,7 +6,7 @@
 
 - Security fix, found in the release test: JHarness looked a host's name up before it checked the network rules or asked you. A made-up name could carry a piece of a file to the name server of its domain, also with a `deny` line, `default deny` or `--offline`. Now a name that the rules refuse is never looked up, and a new one only after your yes. 0.0.7 and earlier have the fault. Where your rules allow an address or a range, new names are still looked up first.
 - So the question comes for a name that doesn't exist, too.
-- An "always" for a name that leads to an internal address counts for the session only, as a saved line would open every other internal address to that name.
+- A yes for a name that leads to an internal address saves no line, as that would open every other internal address to the name. Unless a rule allows the address, it stays blocked.
 - `localhost` and `*.localhost` always mean this machine and are never looked up.
 
 ## 2026-12-31 · Replies of Mistral's models
