@@ -32,7 +32,7 @@ The sessions that write, review and test are the same kind of model, so they can
 - **Random and hostile input** for parsers and rules, and suites that play a hostile repository and a hostile model ([all kinds of tests](testing/README.md)).
 - **Real use.** Some faults were found by nobody but the maintainer at work, such as panes in the browser view that moved by a fraction of a pixel.
 
-An example from 0.0.8: the release test found that JHarness looked up a host's name before it asked about the host, so a made-up name could carry data out. Every earlier review had missed it. The fix went through three rounds of review, and a tester then watched the network from outside to see that no lookup left the machine before a yes ([F-A01](../findings/v0.0.8.md)).
+An example from the release test of 0.0.8, which went out as 0.0.9: it found that JHarness looked up a host's name before it asked about the host, so a made-up name could carry data out. Every earlier review had missed it. The fix went through three rounds of review, and a tester then watched the network from outside to see that no lookup left the machine before a yes ([F-A01](../findings/v0.0.8.md)).
 
 ## In the history
 

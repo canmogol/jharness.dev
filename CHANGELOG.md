@@ -1,12 +1,16 @@
 # Changelog
 
-<!-- last-commit: ca60faf4a5b289eb2762b6344b87090f06f91314 -->
+<!-- last-commit: 72522e363ae61f4077397ed8d72c37383b118270 -->
 
-## 2027-01-01 · v0.0.8
+## 2027-01-01 · v0.0.9
 
-- v0.0.8, the first signed release, is out with everything below down to v0.0.7. `docs/releases/v0.0.8.md` says what to know before upgrading and lists the known limits. From now on `jharness update` installs new releases.
+- v0.0.9, the first signed release, is out with everything below down to v0.0.7. `docs/releases/v0.0.9.md` says what to know before upgrading and lists the known limits. From now on `jharness update` installs new releases. There is no release 0.0.8, as the next entry says.
 - 0.0.7 and earlier look up a host's name before your network rules and your answer count, so a misled agent could send data out in a made-up name. Please upgrade.
-- Its live eval solved 25 of 25 tasks with Claude Opus 5.6 and 25 of 25 with Claude Sonnet 5.6. The release test ran on clean Linux x86-64, Linux ARM64 and macOS machines; its one high finding is fixed, and `findings/v0.0.8.md` has all 26.
+- The live eval of the same program, then numbered 0.0.8, solved 25 of 25 tasks with Claude Opus 5.6 and 25 of 25 with Claude Sonnet 5.6. The release test ran on clean Linux x86-64, Linux ARM64 and macOS machines; its one high finding is fixed, and `findings/v0.0.8.md` has all 26.
+
+## 2027-01-01 · 0.0.9 in place of 0.0.8
+
+- v0.0.8 was tagged, but its release stopped: GitHub refused to attest the container image, as the image's bill of materials had no serial number. Nothing was published but the image, without the name `latest`. The bill has its number now, and a test asks for what GitHub asks. A pushed tag can't be moved, so the release is 0.0.9. The programs are the same but for the number.
 - `docs/how-its-made.md` and the README say how JHarness is made, and Claude's part in it.
 
 ## 2027-01-01 · Names are looked up after the rules and the question
