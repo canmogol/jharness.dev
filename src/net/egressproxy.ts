@@ -104,7 +104,7 @@ interface Counts { logged: number; left: number; readonly hosts: Set<string> }
 /** What an "always" counts for. */
 type Always = "session" | "project" | "every project";
 
-/** Whether a text is a name to look up. 0x7f.1 is an address to some and a name to none; with other characters, a resolver and the rules could read two names. */
+/** Whether it is a name to look up. 0x7f.1 is an address to some and a name to none; with other characters, a resolver and the rules could read two names. */
 const isName = (host: string): boolean => /^[A-Za-z0-9._-]+$/.test(host) && !/^(0x[0-9a-f]*|[0-9]+)(\.(0x[0-9a-f]*|[0-9]+))*$/i.test(host);
 /** Whether a name server is asked for it: not for an address, this machine, or what is no name. */
 const goesOutside = (host: string): boolean => !isLocal(host) && isName(host);

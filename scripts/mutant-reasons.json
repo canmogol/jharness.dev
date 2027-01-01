@@ -325,7 +325,7 @@
   {
     "file": "src/net/networkrules.ts",
     "in": "firstMatch",
-    "within": "export function firstMatch(rules: readonly Rule[], action: Action, host: string, port: number, { bytes }: A.Address, explicit = «false»): Rule | undefined {",
+    "within": "export function firstMatch(rules: readonly Rule[], action: Action, host: string, port: number, ip: A.Address | null, explicit = «false»): Rule | undefined {",
     "fault": "true",
     "reason": "Every caller says whether it wants exact names only, so the default is never used"
   },

@@ -218,6 +218,6 @@ export function decideByName(r: NetworkRules, host: string, port: number): Decis
   const d = decide(r, host, port, null), allowsAddress = (file: RulesFile): boolean => linesCount(r, file, "allow")
     && file.rules.some(x => x.action === "allow" && "range" in x.target && (x.port === 0 || x.port === port));
   if (d.action === "allow") return "look up";
-  const refused = [r.project, r.general].some(f => firstMatch(f.rules, "deny", host, port, null));
+  const refused = [r.project, r.general].some(f => firstMatch(f.rules, "deny", host, port, null, false));
   return !refused && (allowsAddress(r.general) || allowsAddress(r.project)) ? "look up" : d;
 }
