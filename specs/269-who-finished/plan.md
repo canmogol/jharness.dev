@@ -1,6 +1,6 @@
 # Plan 269 — The line that main goes on names the subagents that finished
 
-Spec: `spec.md` · Status: In progress · Created: 2027-01-01
+Spec: `spec.md` · Status: Done · Created: 2027-01-01
 
 ## Constitution check
 
@@ -40,3 +40,10 @@ The page writes its own words, as for spec 263's row; a test gives both the same
 | A failed one is hidden behind `and 3 more` | Failed ones come first then |
 | A follow-up's steps are added to those of the first task | The steps of the last run, as the row showed them |
 | A log written by 0.0.9 has the event at level `all` | The page shows the line at every level |
+| The user turns `/follow all` on after one has failed | Only one whose end line has printed goes by its name alone, so the failure is still said here |
+
+## Measured and tried
+
+- 25 faults planted by hand in the words, the names, the event, its printing and the page; each was noticed by a unit test.
+- By hand in tmux at 100x30, 50x24 and 120x40, with a failed one: a turn that starts by itself, a message with `autoTurns: 0`, `/follow all`, `/events none`, six at once.
+- `viewer-check.mjs --only viewer,events,agents` in Chromium 159, Firefox 159 and WebKit 27.2 on Linux.

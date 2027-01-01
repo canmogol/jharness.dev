@@ -277,7 +277,7 @@ describe("TuiTest", () => {
     const u = new Ui({ input: "go\n" }),
       sc = await u.run({ replies: [js(`api.spawnAgent({task: 'count TODOs', background: true});\n${runsUntil(agents + "[0].status !== 'running'")}\n'started'`),
       "Found 3 TODOs.", "Started it.", "sub-1 found 3 TODOs."] });
-    const notice = sc.indexOf("▸ the main agent goes on with the finished subagents' replies (Esc stops it)");
+    const notice = sc.indexOf("▸ sub-1 (done) finished; the main agent goes on with its reply (Esc stops it)");
     expect(notice).toBeGreaterThan(sc.indexOf("Started it."));
     expect(sc.indexOf("sub-1 found 3 TODOs.")).toBeGreaterThan(notice);
     const last = u.opened.asked(u.opened.replay.requests.length - 1);
@@ -297,7 +297,7 @@ describe("TuiTest", () => {
       await until('"It finished." on the screen', () => w.screen.includes("It finished."));
       w.term.input.type("/exit\n");
     } });
-    expect(sc.indexOf("▸ the main agent goes on with the finished subagents' replies")).toBeGreaterThan(sc.indexOf("Started it."));
+    expect(sc.indexOf("▸ sub-1 (done, 1 step) finished; the main agent goes on with its reply")).toBeGreaterThan(sc.indexOf("Started it."));
     expect(sc).not.toContain("[interrupted]");
   });
   test("automaticTurnsStopAtTheLimit", async () => {
@@ -308,6 +308,7 @@ describe("TuiTest", () => {
     expect(times(sc, "the main agent goes on with"), "one automatic turn").toBe(1);
     expect(sc).toContain("▸ the main agent went on by itself 1 time in a row (agent.autoTurns); the next replies wait for your message");
     expect(sc).toContain("Both are done.");
+    expect(times(sc, "▸ sub-2 (done) finished; the main agent reads its reply with your message"), "the next one with the message").toBe(1);
     const last = u.opened.asked(u.opened.replay.requests.length - 1);
     expect(last).toContain("sub-2 (done after 0 steps): second job done");
     expect(last, "it came with the message").toEndWith("thanks");

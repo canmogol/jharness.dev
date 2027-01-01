@@ -309,7 +309,7 @@ describe("TuiLiveTest", () => {
       js(`api.spawnAgent({task: 'count TODOs', background: true});\n${runsUntil("JSON.parse(api.agents())[0].status !== 'running'")}\n'started'`),
       "Found 3 TODOs.", "Started it.",
       "All three done."] });
-    expect(sc).toContain("▸ the main agent goes on with the finished subagents' replies (Esc stops it)");
+    expect(sc).toContain("finished; the main agent goes on with its reply (Esc stops it)");
   });
 });
 /** The prompt reads with text in it that came back. */

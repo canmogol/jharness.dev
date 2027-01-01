@@ -1,6 +1,6 @@
 # Spec 269 — The line that main goes on names the subagents that finished
 
-Status: In progress · Phase: Bun · Created: 2027-01-01
+Status: Done · Phase: Bun · Created: 2027-01-01
 
 ## Summary
 
@@ -37,7 +37,7 @@ When a background subagent ends, the main agent goes on by itself, and the termi
 
 **The browser view** shows the same line in **main**, **all** and at each Events level, without `(Esc stops it)` and `(/agents)`, which are the terminal's. It always says how each one ended, as the Agent menu can change what shows at any time. A log from before this spec gives the names alone.
 
-**The event.** `subagent.delivered` keeps `agents` and gets `ended`, a list of `{agent, status, steps}`.
+**The event.** `subagent.delivered` keeps `agents` and gets `ended`, a list of `{agent, status, steps}`. Its level is `none`, where 0.0.6 had `all`: a comparison with 0.0.6 shows that and the line as differences.
 
 ## Acceptance criteria
 

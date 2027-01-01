@@ -36,6 +36,7 @@ body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--fo
 .who { color: var(--accent); font-size: calc(12rem / 15); margin-right: 6px; }
 .step { color: var(--dim); font-size: calc(13rem / 15); margin: 4px 0; overflow-wrap: anywhere; }
 .step.bad { color: var(--del); }
+.step .bad { color: var(--del); }
 .step.ask { color: var(--warn); }
 pre { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; overflow-x: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: calc(12.5rem / 15); line-height: var(--lh-code, 1.45); margin: 6px 0; }
 pre .add { color: var(--add); }

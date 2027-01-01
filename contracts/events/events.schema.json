@@ -181,7 +181,7 @@
     "model.retry": {"required": ["provider", "model", "attempt", "attempts", "waitMs", "reason"], "properties": {"attempt": {"type": "integer"}, "attempts": {"type": "integer"}, "fromServer": {"type": "boolean"}, "message": {"type": "string"}, "model": {"type": "string"}, "profile": {"type": "string"}, "provider": {"type": "string"}, "reason": {"type": "string"}, "server": {"type": "string"}, "waitMs": {"type": "integer"}}},
     "subagent.started": {"required": ["task", "customAgent", "maxSteps", "background"], "properties": {"background": {"type": "boolean"}, "by": {"type": "string"}, "customAgent": {"type": "string"}, "maxSteps": {"type": "integer"}, "mode": {"type": "string"}, "model": {"type": "string"}, "modelId": {"type": "string"}, "task": {"type": "string"}}},
     "subagent.completed": {"required": ["stopReason", "steps", "durationMs"], "properties": {"durationMs": {"type": "integer"}, "error": {"type": "string"}, "steps": {"type": "integer"}, "stopReason": {"type": "string"}}},
-    "subagent.delivered": {"required": ["agents"], "properties": {"agents": {"type": "array"}}},
+    "subagent.delivered": {"required": ["agents"], "properties": {"agents": {"type": "array"}, "ended": {"type": "array"}}},
     "subagent.waiting": {"required": ["api", "summary"], "properties": {"api": {"type": "string"}, "summary": {"type": "string"}}},
     "subagent.wait_ended": {"required": ["outcome"], "properties": {"outcome": {"type": "string"}}},
     "question.waiting": {"required": ["api", "summary"], "properties": {"api": {"type": "string"}, "summary": {"type": "string"}}},

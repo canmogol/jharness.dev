@@ -620,7 +620,6 @@ export class Tui {
   async #autoTurn(s: Session): Promise<boolean> {
     if (!this.#wantsAutoTurn(s)) return false;
     this.#autoRun++;
-    this.step("▸ the main agent goes on with the finished subagents' replies (Esc stops it)");
     const r = await this.#turn(s, null);
     if (r === null) { this.#autoRun--; return false; }
     // Esc stops the chain until the user writes again.

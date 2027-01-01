@@ -72,6 +72,8 @@ interface Run {
   /** running, or how its last turn ended. */
   status: string;
   steps: number;
+  /** Those of its last turn alone. */
+  lastSteps: number;
   startedAt: number;
   /** -1 while it runs. */
   durationMs: number;
@@ -217,7 +219,7 @@ export class SubagentRunner implements SessionSubagents {
     const run: Run = {
       name, task, customAgent: def?.name ?? "default", model: profile ?? (modelId === "" ? "session" : modelId), modelId, background, byUser, mode, turns, live,
       questions, tools: both(s.agent?.tools ?? null, def?.tools ?? null),
-      status: "running", steps: 0, startedAt: SYSTEM.now(), durationMs: -1, endedAt: 0, reply: "", replyLine: "", error: null, current: "", stopped: false,
+      status: "running", steps: 0, lastSteps: 0, startedAt: SYSTEM.now(), durationMs: -1, endedAt: 0, reply: "", replyLine: "", error: null, current: "", stopped: false,
       // A run that the user started is never delivered to the main agent (spec 072).
       collected: byUser || !background, ended: Promise.withResolvers(),
     };
@@ -308,7 +310,7 @@ export class SubagentRunner implements SessionSubagents {
     const own = run.live?.own ?? null, error = failure === null || own === null || !REFUSED.test(failure) || !this.s.outdated(own) ? failure ?? cutOff ?? null
       : `${failure} (${run.name} has the model entry and key from before /extensions reload; start a new subagent for the new ones)`;
     const status = run.stopped ? "stopped" : stopReason, durationMs = Math.floor(SYSTEM.now() - run.startedAt), reply = capped(said, this.s.loop.resultChars);
-    Object.assign(run, { status, steps: run.steps + steps, durationMs, endedAt: SYSTEM.now(), reply, replyLine: firstLine(said), error, current: "" });
+    Object.assign(run, { status, steps: run.steps + steps, lastSteps: steps, durationMs, endedAt: SYSTEM.now(), reply, replyLine: firstLine(said), error, current: "" });
     const why = error === null ? {} : { error };
     try { this.#publish(run, "subagent.completed", { stopReason: status, steps, durationMs, ...why }); }
     finally {
@@ -415,7 +417,8 @@ export class SubagentRunner implements SessionSubagents {
       // Spec 163: one that failed says why, so that the main agent isn't left with an empty reply.
       if (r.error !== null) text += `${r.reply === "" ? "" : " "}[error: ${r.error}]`;
     }
-    this.s.bus.publish(this.s.turns.origin(), "subagent.delivered", { agents: ready.map(r => r.name) });
+    this.s.bus.publish(this.s.turns.origin(), "subagent.delivered", { agents: ready.map(r => r.name),
+      ended: ready.map(r => ({ agent: r.name, status: r.status, steps: r.lastSteps })) });
     return text;
   }
   models(): string {

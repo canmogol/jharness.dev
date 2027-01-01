@@ -60,7 +60,9 @@
 // Spec 176: on a view of its own of the first session's log with every "level" taken out (a log from before levels): the
 // View's Events select has none, steps, details and all; at each one the lines shown are exactly those whose host-stamped
 // level it includes (an event line per event only at all); the choice is remembered after a reload; the Agent select is
-// main, all. The agents check also wants the Agent select to be main, sub-1, sub-2, all, as /follow's Tab offers.
+// main, each subagent, all. The agents check also wants the Agent select to be main, sub-1, sub-2, all, as /follow's Tab offers.
+// Spec 269: that log gets two turns with subagents' replies, the second as JHarness 0.0.9 wrote it: with main and all, at every
+// level, the lines name them, and only the failed one's part is red.
 // Spec 196 (target): a live session whose main agent starts the custom agent adversarial-reviewer as sub-1 and a default
 // subagent as sub-2: on the control link the message box's To select and the View's Agent select both name them
 // "adversarial-reviewer (sub-1)" and "sub-2", the options' values stay main, sub-1 and sub-2, and the placeholder names
@@ -521,11 +523,30 @@ function withoutLevels(s, tmp) {
         delete o.level;
         return JSON.stringify(o);
       }).join("\n"));
+      fs.appendFileSync(p, finishedEvents(JSON.parse(fs.readFileSync(p, "utf8").trim().split("\n").at(-1))));
     }
   });
   walk(path.join(home, ".jharness", "sessions"));
   if (!lines) throw new Error("the recorded log had no level fields to take out");
   return { home, ws: s.ws };
+}
+
+// Spec 269: two turns with the replies of subagents that finished, as lines of the log that ends with `last`.
+function finishedEvents({ session, ts }) {
+  let n = 0;
+  const line = (agent, turn, type, body) => JSON.stringify({ id: "finished-" + ++n, ts, session, agent, turn, source: "host", type, ...body }) + "\n";
+  const sub = (k, customAgent, stopReason, steps) => line("sub-" + k, 1, "subagent.started", { task: "t", customAgent, maxSteps: 9, background: true })
+    + line("sub-" + k, 1, "subagent.completed", { stopReason, steps, durationMs: 5 });
+  return sub(1, "jack", "error", 0) + sub(2, "default", "done", 14) + line("main", 8, "turn.started", { prompt: "auto", auto: true })
+    + line("main", 8, "subagent.delivered", { agents: ["sub-2", "sub-1"], ended: [{ agent: "sub-2", status: "done", steps: 14 }, { agent: "sub-1", status: "error", steps: 0 }] })
+    + sub(3, "default", "done", 2) + line("main", 9, "turn.started", { prompt: "and?" }) + line("main", 9, "subagent.delivered", { level: "all", agents: ["sub-3"] });
+}
+const FINISHED = ["▸ sub-2 (done, 14 steps) and jack (failed) finished; the main agent goes on with their replies", "▸ sub-3 finished; the main agent reads its reply with your message"];
+
+// Runs in the page: the lines that show of them, and the parts in another color than their line.
+function finishedFacts() {
+  const all = [...document.querySelectorAll("#log .step")].filter(e => e.textContent.includes(" finished; the main agent ") && e.checkVisibility());
+  return { lines: all.map(e => e.textContent), red: all.flatMap(e => [...e.querySelectorAll("span")].filter(s => getComputedStyle(s).color !== getComputedStyle(e).color).map(s => s.textContent)) };
 }
 
 // Spec 262: JHarness's own lookups around a git call are one closed line, which opens to them by a click and by Enter.
@@ -582,7 +603,7 @@ async function checkEvents(pw, name, url, out, timeout) {
     if (f.options !== "none,steps,details,all") fails.push("Events offers " + f.options);
     if (f.choice !== "steps") fails.push("Events starts at " + f.choice + ", not steps");
     if (f.checkboxes) fails.push("the details or every-event checkbox is still there");
-    if (f.agents !== "main,all") fails.push("the Agent select offers " + f.agents + ", want main, all");
+    if (f.agents !== "main,jack (sub-1),sub-2,sub-3,all") fails.push("the Agent select offers " + f.agents + ", want main, jack (sub-1), sub-2, sub-3, all");
     if (f.unlevelled) fails.push(f.unlevelled + " lines have no level: the feed didn't stamp the old log");
     const counts = {};
     for (const level of ["none", "steps", "details", "all"]) {
@@ -592,6 +613,11 @@ async function checkEvents(pw, name, url, out, timeout) {
       for (const w of f.wrong.slice(0, 5)) fails.push(level + ": shown wrongly: " + w);
       if ((level === "all") !== (f.raw > 0)) fails.push(level + ": " + f.raw + " event lines shown");
       if (f.stored !== level) fails.push(level + ": stored " + f.stored);
+      for (const agent of ["main", ""]) {
+        await page.selectOption("#agent", agent);
+        const said = await page.evaluate(finishedFacts);
+        if (said.lines.join("|") !== FINISHED.join("|") || said.red.join("|") !== "jack (failed)") fails.push(level + ", " + (agent || "all") + ": who finished: " + JSON.stringify(said));
+      }
     }
     // Each level shows something more than the one before.
     if (!(counts.steps[1] > 0 && counts.details[2] > 0 && counts.all[3] > 0 && counts.none[0] > 0)) fails.push("counts per level " + JSON.stringify(counts));

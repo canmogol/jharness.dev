@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createContext, runInContext } from "node:vm";
+import { finishedLine } from "../../src/cli/finishedline.ts";
 import { lookupsLine, programFailed } from "../../src/cli/gitlookups.ts";
 import { MainWaits, waitsRow, type MainNow } from "../../src/cli/mainwaits.ts";
 import { nameOf } from "../../src/cli/talking.ts";
@@ -11,6 +12,7 @@ import { GROUPED } from "../../src/cli/width.ts";
 import type { Fields } from "../../src/events/json.ts";
 import { letGoLine } from "../../src/agent/oldresults.ts";
 import { LEVELS, levelOf, shows } from "../../src/events/eventlevel.ts";
+import { words } from "../../src/events/pieces.ts";
 import { event } from "../cli/ui.ts";
 
 const asset = (name: string): string => readFileSync(join(import.meta.dir, "../../assets/web", name), "utf8");
@@ -32,6 +34,45 @@ const count = (text: string, part: string): number => text.split(part).length - 
 /** Text never becomes markup or an attribute, and colors come from the theme. */
 const onlyText = (): void => hasNot(app, "innerHTML", "insertAdjacentHTML", "outerHTML", "setAttribute", ".style.cssText");
 const COLOR = /#[0-9a-fA-F]{3,8}\b|rgb\(/;
+
+/** Spec 269: whose replies main got, in the words of the terminal's line. */
+describe("the line that names the finished", () => {
+  const line = page["jharnessFinishedLine"]!, text = (parts: { text: string }[]): string => "▸ " + parts.map(p => p.text).join("");
+  const one = (label: string, status: string, steps: number): { label: string; status: string; steps: number } => ({ label, status, steps });
+  const all = ["done", "error", "max_steps", "no_action", "stopped", "interrupted", "odd_end", ""].map((s, i) => one(`sub-${i + 1}`, s, i));
+  test("the page says what the terminal says, but for what only the terminal has", () => {
+    for (const auto of [true, false]) for (let from = 0; from < all.length; from++) for (let to = from + 1; to <= all.length; to++) {
+      const some = all.slice(from, to), theirs = finishedLine(some, auto), parts = line(some, auto);
+      expect(text(parts)).toBe(words(theirs).replace(" (Esc stops it)", "").replace(" (/agents)", ""));
+      expect(parts.filter((p: any) => p.bad).map((p: any) => p.text), "what is red").toEqual(theirs.flatMap(p => typeof p !== "string" && p[0] === "error" ? [p[1]] : []));
+    }
+    expect(text(line([one("sub-2", "done", 14), one("jack", "error", 0)], true))).toBe("▸ sub-2 (done, 14 steps) and jack (failed) finished; the main agent goes on with their replies");
+  });
+  test("an agent goes by the terminal's name", () => {
+    const s = new MainWaits(), labels = page["jharnessFinishedLabels"]!, working = new Set<string>(), tags = new Map<string, string>();
+    const same = (names: string[], want: string[]): void => { expect(s.labels(names)).toEqual(want); expect(labels(names, working, tags)).toEqual(want); };
+    const start = (n: number, customAgent: string): void => {
+      s.onEvent(event(`sub-${n}`, "subagent.started", { task: "t", customAgent, background: true }));
+      working.add(`sub-${n}`);
+      if (customAgent !== "default") tags.set(`sub-${n}`, customAgent);
+    };
+    const ends = (n: number): void => { s.onEvent(event(`sub-${n}`, "subagent.completed")); working.delete(`sub-${n}`); };
+    start(1, "jack");
+    start(2, "default");
+    ends(1);
+    ends(2);
+    same(["sub-1", "sub-2"], ["jack", "sub-2"]);
+    start(3, "jack");
+    same(["sub-1"], ["sub-1"]);
+    ends(3);
+    same(["sub-3"], ["jack"]);
+    same(["sub-1", "sub-3"], ["sub-1", "sub-3"]);
+  });
+  test("it is made from the event, at every level, as text", () => {
+    has(between(app, 'case "subagent.delivered":', "break;"), 'el("span", p.bad ? "bad" : "", p.text)', '"none"');
+    has(css, ".step .bad { color: var(--del); }");
+  });
+});
 
 /** Spec 263: what main waits for, in the words of the terminal's row, and the filter of the menu's cards. */
 describe("the row and the filter of subagents", () => {
