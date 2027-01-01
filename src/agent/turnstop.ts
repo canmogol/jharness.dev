@@ -23,7 +23,7 @@ export interface TurnResult {
   /** The user's message was taken back out of the conversation, so it can be sent again. */
   readonly unsent?: boolean;
 }
-type Phase = "start" | "model" | "reply" | "retry" | "code" | "process" | "question" | "subagent";
+type Phase = "start" | "model" | "reply" | "retry" | "code" | "process" | "question" | "subagent" | "hook";
 /** A stopped or failed turn: the notice, the line after it (may be empty), and what turn.completed says of it. */
 export interface Stop {
   readonly notice: string;
@@ -114,6 +114,8 @@ export class TurnStop {
   /** Spec 186: the turn is being stopped (Esc); called before the stop reaches the model, the code or a question. */
   stopping(): void { this.#stopping = true; }
 
+  /** The reply is complete, and Stop hooks look at it now: no event of this agent's says so. */
+  hooks(): void { if (!this.#stopping) this.#phase = "hook"; }
   /** Where a stopped turn stood, as a sentence. */
   where(partialKept: boolean): string {
     const goesOn = this.git.ofTurn(this.agent).some(c => c.running);
@@ -128,6 +130,7 @@ export class TurnStop {
       case "question": return `Stopped while a question waited for you${isBlank(this.#summary) ? "" : ` (${cut(oneLine(strip(this.#summary)), 60)})`}; it ` +
         `was denied.`;
       case "subagent": return `Stopped while ${this.#subagent} worked; it was stopped too.`;
+      case "hook": return "Stopped while a Stop hook ran.";
       case "start": return NOT_ASKED;
     }
   }

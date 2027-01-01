@@ -62,6 +62,8 @@ export const HOST_TYPES = {
   "model.error": ["provider", "message"],
   // Spec 214 (D-252): a headless run's --max-cost reached, or a request it couldn't price.
   "cost.limit_reached": ["limitUsd", "costUsd", "reason"],
+  // Spec 223: a headless run's --max-time is up, but for the time that its ending takes.
+  "time.limit_reached": ["limitMs", "elapsedMs"],
   "model.retry": ["provider", "model", "attempt", "attempts", "waitMs", "reason"],
   "subagent.started": ["task", "customAgent", "maxSteps", "background"],
   "subagent.completed": ["stopReason", "steps", "durationMs"],

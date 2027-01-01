@@ -296,6 +296,9 @@ function known(s: string): string {
   // The JDK's client asks a proxy without its credentials first; ours sends them at once. The start asks the
   // server about its window beside the rest, so when that is heard, if at all, varies.
   const lines = s.split("\n").filter(l => !l.includes('"reason":"the request came without proxy credentials"') && !(l.includes('"turn":0,') && l.includes('"type":"network.allowed"')));
+  // What the session's close says comes after the result there (spec 223); its log is compared whole.
+  const result = lines.findIndex(l => l.startsWith('{"type":"result"'));
+  if (result >= 0) lines.length = result + 1;
   const beside = (l: string): boolean => l.includes('"turn":0,') && l.includes('"type":"model.context_window"');
   // How git's filter drivers are listed: two events for the process, which has other arguments and output.
   const filters = (l = ""): boolean => l.includes('"--name-only","--get-regexp","^filter') || l.includes('"--null","--name-only","--list"]');

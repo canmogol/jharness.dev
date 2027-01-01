@@ -240,8 +240,8 @@ jobs:
         run: scripts/smoke.sh "$RUNNER_TEMP/jharness-linux-amd64"
 
       # The only step with the key: jharness sessions, 300 seconds a task at most, no task started that can't end
-      # before the step's own limit. live-eval.py searches all it wrote for the key, in any common encoding, before
-      # anything is kept.
+      # before the step's own limit. live-eval.py searches all it wrote for the key, in any common encoding, and keeps
+      # only what it searched.
       - name: Eval
         id: eval
         timeout-minutes: 270
@@ -261,7 +261,8 @@ jobs:
           set +e
           python3 -I scripts/live-eval.py run "$RUNNER_TEMP/jharness-linux-amd64/jharness" --home evals/live-home \
             --models "$MODELS" --left "$LEFT" --out "$RUNNER_TEMP/live" --trigger "$TRIGGER" --label "$label" \
-            --commit "$COMMIT" --tasks "$TASKS" --timeout 300 --time-budget 15600
+            --commit "$COMMIT" --tasks "$TASKS" --timeout 300 --time-budget 15600 \
+            --summary "$GITHUB_STEP_SUMMARY"
           code=$?
           set -e
           if ls "$RUNNER_TEMP"/live/sessions/*.tar.gz > /dev/null 2>&1; then echo "sessions=true" >> "$GITHUB_OUTPUT"; fi

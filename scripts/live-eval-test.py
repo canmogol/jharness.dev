@@ -20,6 +20,7 @@ import tempfile
 import unittest
 import urllib.parse
 from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -41,7 +42,10 @@ KEY = "sk-ant-test-0123456789abcdefXYZ"
 # Prints one result object. FAKE_COST: what each run would cost; it stops at --max-cost plus a cent, as jharness's
 # limit stops after the request that crosses it. FAKE_UNPRICED: a profile without a price. FAKE_SOLVE: writes ok.txt.
 # FAKE_SLEEP: seconds to sleep first. FAKE_ECHO_KEY: puts the key's value in the session log. FAKE_LOG: appends the
-# arguments and the home's files there.
+# arguments and the home's files there. FAKE_OUT_OF_TIME: ends as at --max-time, with that many requests broken off.
+# FAKE_NOT_OPENED: the same before its session was open. FAKE_NO_ANSWER: ends with an error, without an answered request.
+# FAKE_DENIED: "900 x" for 900 refused calls in the result, each with 3,000 x.
+# FAKE_LEAVES: Python that runs in the workspace, for what an agent may leave there; {"model": code} with a model's name in it.
 FAKE = r'''#!/usr/bin/env python3
 import json, os, sys, time
 a = sys.argv[1:]
@@ -67,6 +71,14 @@ if cap is not None and cost >= float(cap):
     cost, stop = float(cap) + 0.01, "max_cost"
 if os.environ.get("FAKE_SOLVE"):
     open(os.path.join(ws, "ok.txt"), "w").write("yes")
+leaves = json.loads(os.environ.get("FAKE_LEAVES", "{}")).get(arg("--model"))
+if leaves:
+    here = os.getcwd()
+    os.chdir(ws)
+    exec(leaves)
+    os.chdir(here)
+if os.environ.get("FAKE_OUT_OF_TIME"):
+    stop = "max_time"
 reply = "done " + (os.environ.get("ANTHROPIC_API_KEY", "") if os.environ.get("FAKE_ECHO_KEY") else "")
 sessions = os.path.join(home, ".jharness", "sessions", "w")
 os.makedirs(sessions, exist_ok=True)
@@ -77,8 +89,15 @@ with open(os.path.join(sessions, "s-1.jsonl"), "w") as f:
 usage = {"requests": 1, "inputTokens": 10, "outputTokens": 1}
 if cap is not None or os.environ.get("FAKE_COST"):
     usage["costUsd"] = round(cost, 6)
-print(json.dumps({"type": "result", "session": "s-1", "stopReason": stop, "reply": "done", "steps": 1,
-                  "exitCode": 0 if stop == "done" else 1, "usage": usage, "filesChanged": [], "subagents": []}))
+if int(os.environ.get("FAKE_OUT_OF_TIME", "0")):
+    usage["unfinishedRequests"] = int(os.environ["FAKE_OUT_OF_TIME"])
+if os.environ.get("FAKE_NO_ANSWER"):
+    stop = "error"
+if os.environ.get("FAKE_NOT_OPENED") or os.environ.get("FAKE_NO_ANSWER"):
+    usage = {"requests": 0, "inputTokens": 0, "outputTokens": 0, "unpricedRequests": 0}
+print(json.dumps({"type": "result", "session": None if os.environ.get("FAKE_NOT_OPENED") else "s-1", "stopReason": stop, "reply": "done", "steps": 1,
+                  "exitCode": 0 if stop == "done" else 1, "usage": usage, "filesChanged": [], "subagents": [],
+                  "denied": [{"agent": "main", "api": "http", "summary": os.environ["FAKE_DENIED"][-1] * 3000}] * int(os.environ["FAKE_DENIED"][:-2]) if "FAKE_DENIED" in os.environ else []}))
 sys.exit(0 if stop == "done" else 1)
 '''
 
@@ -145,10 +164,13 @@ class Fixture(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="live-eval-test-")
         self.bin = os.path.join(self.tmp, "jharness")
+        self.setUpBin()
+        self.tasks = os.path.join(self.tmp, "tasks")
+
+    def setUpBin(self):
         with open(self.bin, "w") as f:
             f.write(FAKE)
         os.chmod(self.bin, 0o755)
-        self.tasks = os.path.join(self.tmp, "tasks")
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -361,6 +383,8 @@ class Ledger(Fixture):
         self.task("a")
         self.task("b")
         ledger = os.path.join(self.tmp, "spend.jsonl")
+        self.addCleanup(setattr, evalpy, "KILL_AFTER", evalpy.KILL_AFTER)
+        evalpy.KILL_AFTER = 0
         self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--max-cost", "3", "--reserve", "0.25", "--timeout", "1",
                       "--sessions", os.path.join(self.tmp, "w"), "--spend", ledger, env={"FAKE_SLEEP": "3", "FAKE_COST": "0.1"})
         entries = evalpy.ledger_read(ledger)
@@ -380,6 +404,40 @@ class Ledger(Fixture):
                       "(jharness timed out)", found[0][1])
         self.assertEqual(3.0, evalpy.ledger_total(entries))
         self.assertEqual(0.25, entries[0]["reserveUsd"])
+
+    def test_a_task_out_of_time_counts_at_its_cost(self):
+        """Spec 223: jharness ends by itself at --max-time and says what it spent; only what it broke off isn't known."""
+        self.task("a", timeout=20)
+        # Two requests can be under way at once here, so the reserve of $0.25 is for two; the task's limit is $2.75.
+        for unfinished, more, counted in (("0", {}, 0.1), ("2", {}, 0.35), ("5", {}, 0.85), ("99", {}, 3.0), ("0", {"FAKE_NOT_OPENED": "1"}, 0.0)):
+            ledger, out, log = (os.path.join(self.tmp, n + str(counted)) for n in ("spend", "r", "log"))
+            code, text = self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--max-cost", "3", "--reserve", "0.25", "--out", out,
+                                       "--spend", ledger, env=dict(more, FAKE_OUT_OF_TIME=unfinished, FAKE_COST="0.1", FAKE_SOLVE="1", FAKE_LOG=log))
+            self.assertEqual(1, code, text)
+            args = json.loads(lines_of(log)[0])["args"]
+            self.assertEqual("20", args[args.index("--max-time") + 1])
+            end = evalpy.ledger_read(ledger)[1]
+            self.assertEqual((True, counted), (end["known"], end["countedUsd"]))
+            t = self.results(out)["tasks"][0]
+            self.assertEqual((False, "stopped at its time limit of 20 s"), (t["passed"], t["reason"]))
+            self.assertFalse(t["costUnknown"])
+            self.assertEqual("fail", live.outcome(live.sanitize_doc(self.results(out)), "a"))
+
+    def test_a_task_without_an_answered_request_isnt_free(self):
+        """Its requests may have reached the model all the same: only a session that never opened sent none."""
+        self.task("a")
+        for more in ({"FAKE_NO_ANSWER": "1"}, {"FAKE_NO_ANSWER": "1", "FAKE_OUT_OF_TIME": "0"}):
+            ledger = os.path.join(self.tmp, "spend%d" % len(more))
+            self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--max-cost", "3", "--reserve", "0.25", "--spend", ledger, env=more)
+            end = evalpy.ledger_read(ledger)[1]
+            self.assertEqual((False, 3.0), (end["known"], end["countedUsd"]))
+
+    def test_jharness_ends_by_itself_before_it_is_killed(self):
+        self.task("a")
+        out = os.path.join(self.tmp, "r.json")
+        self.evaluate(self.bin, "--home", self.home(), "--timeout", "1", "--out", out, env={"FAKE_SLEEP": "2", "FAKE_SOLVE": "1"})
+        self.assertTrue(self.results(out)["tasks"][0]["passed"], "not killed at its limit")
+        self.assertGreaterEqual(evalpy.KILL_AFTER, 20)
 
     def test_a_task_that_never_ended_counts_at_its_limit_and_reserve_and_nothing_below_zero(self):
         entries = [{"model": "m", "task": "a", "run": "r", "event": "start", "limitUsd": 1.5, "reserveUsd": 0.5},
@@ -404,9 +462,12 @@ class Ledger(Fixture):
         self.task("a")
         self.task("b")
         work = os.path.join(self.tmp, "w")
-        self.evaluate(self.bin, "--replay", "--timeout", "30", "--time-budget", "91", "--sessions", work, env={"FAKE_SLEEP": "2"})
+        self.evaluate(self.bin, "--replay", "--timeout", "30", "--time-budget", "121", "--sessions", work, env={"FAKE_SLEEP": "2"})
         meta = json.loads(text_of(os.path.join(work, "run.json")))
         self.assertEqual({"b": "time"}, meta["skips"])
+        # Its limit, the later kill and the margin: a second less is too little for the first one too.
+        self.evaluate(self.bin, "--replay", "--timeout", "30", "--time-budget", "119", "--sessions", work + "2")
+        self.assertEqual({"a": "time", "b": "time"}, json.loads(text_of(os.path.join(work + "2", "run.json")))["skips"])
         self.assertTrue(os.path.isfile(os.path.join(work, "a", "session.json")))
 
 
@@ -447,7 +508,7 @@ class Phases(Fixture):
         self.assertIn(base64.b64encode(KEY.encode()).decode(), leaked["reason"])
         os.environ["LIVE_EVAL_TEST_KEY"] = KEY
         try:
-            self.assertEqual([out], live.scan("LIVE_EVAL_TEST_KEY", [out]))
+            self.assertEqual(([out], []), live.scan("LIVE_EVAL_TEST_KEY", [out]))
         finally:
             del os.environ["LIVE_EVAL_TEST_KEY"]
 
@@ -475,7 +536,7 @@ class Phases(Fixture):
             f.write("nothing here but sk-ant-something-else and " + base64.b64encode(b"hello world").decode())
         os.environ["LIVE_EVAL_TEST_KEY"] = KEY
         try:
-            found = {os.path.basename(p)[:-4] for p in live.scan("LIVE_EVAL_TEST_KEY", [d])}
+            found = {os.path.basename(p)[:-4] for p in live.scan("LIVE_EVAL_TEST_KEY", [d])[0]}
             out = io.StringIO()
             with redirect_stdout(out):
                 code = live.main(["scan", "LIVE_EVAL_TEST_KEY", d])
@@ -491,6 +552,217 @@ class Phases(Fixture):
                             self.home(settings), "--models", models, "--left", str(left), "--out", out, "--tasks-dir", self.tasks],
                            capture_output=True, text=True, env=dict(scrubbed(), **env), check=False)
         return p, out
+
+    def left(self, leaves, check=True):
+        """A run of the models m and n where m's agent leaves this: the run, its summary, what the packs hold, and the checks' results."""
+        if not os.path.isdir(self.tasks):
+            self.task("a")
+        self.addCleanup(evalpy.remove, self.tmp)
+        out, summary = os.path.join(self.tmp, "live"), os.path.join(self.tmp, "summary.md")
+        for old in (out, os.path.join(self.tmp, "res")):
+            evalpy.remove(old)
+        open(summary, "w").close()
+        try:
+            p = subprocess.run([sys.executable, "-I", os.path.join(HERE, "live-eval.py"), "run", self.bin, "--home", self.home(priced(names=("m", "n"))),
+                                "--models", "m,n", "--left", "40", "--out", out, "--tasks-dir", self.tasks, "--summary", summary], capture_output=True,
+                               text=True, timeout=30, env=dict(scrubbed(), ANTHROPIC_API_KEY=KEY, FAKE_SOLVE="1", FAKE_COST="0.02",
+                                                               FAKE_LEAVES=json.dumps({"m": leaves})), check=False)
+        except subprocess.TimeoutExpired:
+            self.fail("the run hangs")
+        packs = {}
+        for name in sorted(os.listdir(os.path.join(out, "sessions"))):
+            with tarfile.open(os.path.join(out, "sessions", name)) as tar:
+                packs[name[0]] = {t.name: t for t in tar.getmembers()}
+        res = os.path.join(self.tmp, "res")
+        if check:
+            subprocess.run([sys.executable, "-I", os.path.join(HERE, "live-eval.py"), "checks", os.path.join(out, "sessions"), "--out", res,
+                            "--tasks-dir", self.tasks], capture_output=True, env=scrubbed(), timeout=60, check=False)
+        passed = {m: self.results(os.path.join(res, m + ".json"))["summary"]["passed"] for m in "mn" if os.path.isfile(os.path.join(res, m + ".json"))}
+        return p, text_of(summary), packs, passed
+
+    def test_what_cant_be_searched_isnt_packed(self):
+        """Spec 223: what an agent leaves neither hangs the run nor costs another model its own."""
+        many = "import socket\nos.mkfifo('pipe')\nsocket.socket(socket.AF_UNIX).bind('sock')\nwith open('big', 'wb') as f: f.truncate(1 << 40)\nos.symlink('/dev/zero', 'zero')\n"
+        p, summary, packs, passed = self.left(many)
+        self.assertEqual(0, p.returncode, p.stdout + p.stderr)
+        names = {n for n in packs["m"] if "/ws/" in n and "/.git" not in n}
+        self.assertEqual({"m/a/ws/README.md", "m/a/ws/ok.txt", "m/a/ws/zero"}, names)
+        for says in ("## Live eval: m", '`"a/ws/pipe"` (a named pipe)', '`"a/ws/sock"` (a socket)', '`"a/ws/big"` (larger than 16 MB)'):
+            self.assertIn(says, summary)
+        self.assertIn("::warning title=live eval (m)::3 thing(s)", p.stdout)
+        self.assertNotIn("Live eval: n", summary)
+        # An absolute link costs m its results in the check phase, never n.
+        self.assertEqual({"n": 1}, passed)
+        self.assertEqual({"m": 1, "n": 1}, self.left("os.mkfifo('pipe')")[3])
+
+    def test_what_an_agent_made_unreadable_is_searched_and_packed(self):
+        shut = "os.makedirs('shut/in')\nopen('shut/in/f', 'w').write(%r)\nos.chmod('shut/in/f', 0)\nos.chmod('shut/in', 0)\nos.chmod('shut', 0o300)\n"
+        p, summary, packs, passed = self.left(shut % "text")
+        self.assertEqual((0, ""), (p.returncode, summary), p.stdout + p.stderr)
+        self.assertEqual(4, packs["m"]["m/a/ws/shut/in/f"].size)
+        self.assertEqual([0, 0, 0o300], [packs["m"]["m/a/ws/shut" + n].mode for n in ("/in/f", "/in", "")], "the modes that the agent left")
+        self.assertEqual({"m": 1, "n": 1}, passed)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "live", "work")))
+        # The key in such a place was never found before, and the pack would have held it.
+        p, _, packs, _ = self.left(shut % KEY, check=False)
+        self.assertEqual((3, {}), (p.returncode, packs), p.stdout + p.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "live", "work")))
+
+    def test_the_mode_of_what_a_link_leads_to_stays(self):
+        outside = os.path.join(self.tmp, "outside")
+        os.makedirs(os.path.join(outside, "in"))
+        os.chmod(os.path.join(outside, "in"), 0o200)
+        os.chmod(outside, 0o300)
+        self.left("os.symlink(%r, 'out')" % outside, check=False)
+        self.assertEqual(0o300, os.stat(outside).st_mode & 0o777)
+        self.assertEqual(0o200, os.stat(os.path.join(outside, "in")).st_mode & 0o777)
+
+    def test_the_key_in_a_name_or_a_link_is_found_and_never_printed(self):
+        for leaves in ("open('x-' + os.environ['ANTHROPIC_API_KEY'], 'w').close()", "os.symlink('/' + os.environ['ANTHROPIC_API_KEY'], 'l')",
+                       "os.makedirs(os.environ['ANTHROPIC_API_KEY'])\nos.mkfifo(os.environ['ANTHROPIC_API_KEY'] + '/pipe')"):
+            p, summary, packs, _ = self.left(leaves, check=False)
+            self.assertEqual((3, {}), (p.returncode, packs), p.stdout + p.stderr)
+            self.assertIn("a/ws", p.stdout)
+            self.assertNotIn(KEY, p.stdout + p.stderr + summary)
+
+    def test_a_name_forges_no_line_of_the_log(self):
+        p, summary, _, _ = self.left("os.mkfifo('x\\n::error::forged\\n`# big')", check=False)
+        self.assertIn("1 thing(s)", p.stdout)
+        self.assertFalse([l for l in (p.stdout + summary).splitlines() if l.startswith(("::error::", "`#", "#  "))])
+
+    def test_a_run_has_limits_that_its_agent_cant_outlast(self):
+        """Files with holes and second names of one file cost an agent nothing, and empty files hardly anything."""
+        for name, small in (("MAX_BYTES", 40_000), ("MAX_ENTRIES", 300)):
+            self.addCleanup(setattr, live, name, getattr(live, name))
+        work = os.path.join(self.tmp, "work")
+        for task in ("a", "b"):
+            os.makedirs(os.path.join(work, "m", task, "ws", "d"))
+            os.makedirs(os.path.join(work, "m", task, "sessions"))
+            for name, size in (("session.json", 100), ("sessions/s.jsonl", 5000), ("ws/ok", 10)):
+                with open(os.path.join(work, "m", task, name), "w") as f:
+                    f.write("x" * size)
+        with open(os.path.join(work, "m", "run.json"), "w") as f:
+            f.write("{}")
+        ws, to = os.path.join(work, "m", "a", "ws"), os.path.join(self.tmp, "p.tar.gz")
+        own = {"m/run.json", "m/a/session.json", "m/b/session.json", "m/a/sessions/s.jsonl", "m/b/sessions/s.jsonl"}
+        def packed():
+            found, left = live.pack(work, "m", set(), to)
+            self.assertEqual([], found)
+            with tarfile.open(to) as tar:
+                return {t.name: t.size for t in tar.getmembers()}, left
+        live.MAX_BYTES = 40_000
+        with open(os.path.join(ws, "d", "h0"), "wb") as f:
+            f.truncate(9000)
+        for i in range(1, 100):
+            os.link(os.path.join(ws, "d", "h0"), os.path.join(ws, "d", "h%d" % i))
+        names, left = packed()
+        self.assertLessEqual(own, set(names))
+        self.assertLessEqual(sum(names.values()), 40_000)
+        self.assertEqual(3, sum(1 for n in names if "/d/h" in n))
+        self.assertEqual(97, len(left))
+        self.assertIn("that are searched of one run", left[0][1])
+        shutil.rmtree(os.path.join(ws, "d"))
+        os.mkdir(os.path.join(ws, "d"))
+        live.MAX_BYTES, live.MAX_ENTRIES = 1 << 20, 300
+        for i in range(1000):
+            open(os.path.join(ws, "d", str(i)), "w").close()
+        names, left = packed()
+        self.assertLessEqual(own, set(names))
+        self.assertLessEqual(len(names), 300)
+        self.assertIn(("a/ws/d", "more in it than the 300 files and folders that are searched of one run"), left)
+
+        # Every task's result goes before any log.
+        live.MAX_BYTES = 9_000
+        shutil.rmtree(os.path.join(ws, "d"))
+        with open(os.path.join(work, "m", "b", "session.json"), "w") as f:
+            f.write("x" * 4000)
+        names, _ = packed()
+        self.assertEqual({"m/run.json", "m/a/session.json", "m/b/session.json"}, {n for n, size in names.items() if size and "/ws" not in n})
+
+    def test_a_result_of_any_length_reaches_the_checks(self):
+        """Refused calls in a loop once made a result of 123 MB, which was left out, and its task counted as skipped."""
+        self.task("a")
+        # A control character takes six bytes, so the first step isn't enough for them.
+        for denied, of, kept, letters in ((900, "x", 900, 1000), (50_000, "x", 1000, 1000), (50_000, "\x01", 100, 200)):
+            work, out = os.path.join(self.tmp, "w%d%d" % (denied, kept)), os.path.join(self.tmp, "r.json")
+            self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--sessions", work,
+                          env={"FAKE_DENIED": "%d %s" % (denied, of), "FAKE_OUT_OF_TIME": "0", "FAKE_COST": "0.1"})
+            path = os.path.join(work, "a", "session.json")
+            self.assertLess(os.path.getsize(path), 3 * 1024 * 1024)
+            record = json.loads(text_of(path))
+            self.assertEqual((kept, letters), (len(record["result"]["denied"]), len(record["result"]["denied"][0]["summary"])))
+            self.assertEqual(({"denied": denied - kept} if denied > kept else {}) | {"denied texts": kept * (3000 - letters)}, record["resultCut"])
+            self.evaluate("--check", work, "--out", out)
+            t = self.results(out)["tasks"][0]
+            self.assertEqual("stopped at its time limit of 900 s", t["reason"])
+            self.assertEqual(record["resultCut"], t["resultCut"])
+
+    def test_a_missing_result_is_a_fail(self):
+        for n in ("a", "b"):
+            self.task(n)
+        work, out = os.path.join(self.tmp, "w"), os.path.join(self.tmp, "r.json")
+        self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--sessions", work, env={"FAKE_SOLVE": "1"})
+        os.remove(os.path.join(work, "a", "session.json"))
+        code, text = self.evaluate("--check", work, "--out", out)
+        self.assertEqual(1, code, text)
+        clean = live.sanitize_doc(self.results(out))
+        self.assertEqual(["fail", "pass"], [live.outcome(clean, n) for n in ("a", "b")])
+        self.assertIn("its result was left out", clean["tasks"][0]["reason"])
+        self.assertEqual((1, 2, 0), tuple(clean["summary"][k] for k in ("passed", "total", "skipped")))
+
+    def test_a_task_that_never_started_is_no_fail(self):
+        """The machine's fault, such as a full disk while the task's workspace is copied."""
+        self.task("a")
+        for broken in ("prepare", "make_home"):
+            work = os.path.join(self.tmp, broken)
+            args = evalpy.parse([self.bin, "--home", self.home(), "--model", "m", "--sessions", work, "--tasks-dir", self.tasks])
+            with self.subTest(broken), mock.patch.object(evalpy, broken, side_effect=OSError("No space left on device")):
+                with self.assertRaises(OSError), redirect_stdout(io.StringIO()):
+                    evalpy.sessions_phase([evalpy.load("a", self.tasks)], args, work)
+                self.assertFalse(os.path.exists(os.path.join(work, "a")))
+
+    def test_a_removal_has_a_time_limit(self):
+        said = io.StringIO()
+        slow = mock.Mock(side_effect=subprocess.TimeoutExpired("rm", 1))
+        with mock.patch.object(evalpy.subprocess, "run", slow), redirect_stderr(said):
+            evalpy.remove(self.tmp)
+        self.assertEqual(2, slow.call_count)
+        self.assertTrue(all(c.kwargs["timeout"] <= evalpy.REMOVE_TIMEOUT for c in slow.call_args_list))
+        self.assertIn("couldn't be removed whole", said.getvalue())
+
+    def test_the_search_needs_little_memory(self):
+        import tracemalloc
+        data = b"a " * (4 << 20)
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        self.assertFalse(live.holds(data, live.needles(KEY)))
+        self.assertLess(tracemalloc.get_traced_memory()[1], 4 * len(data))
+
+    def test_a_very_deep_folder_costs_nothing(self):
+        deep = "for i in range(1010):\n    os.mkdir('d')\n    os.chdir('d')\nopen('f', 'w').close()\n"
+        p, summary, _, passed = self.left(deep)
+        self.assertEqual((0, {"m": 1, "n": 1}), (p.returncode, passed), p.stdout + p.stderr)
+        self.assertIn("a folder in more than 100 others", summary)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "live", "work")))
+
+    def test_a_pack_that_cant_be_written_costs_its_own_model(self):
+        """Such as on a full disk."""
+        self.task("a")
+        out = os.path.join(self.tmp, "live")
+        pack = live.pack
+        self.addCleanup(setattr, live, "pack", pack)
+        def full(work, model, forms, to):
+            if model == "m":
+                raise OSError(28, "No space left on device")
+            return pack(work, model, forms, to)
+        live.pack = full
+        said = io.StringIO()
+        with redirect_stdout(said):
+            code = live.main(["run", self.bin, "--home", self.home(priced(names=("m", "n"))), "--models", "m,n", "--left", "40", "--out", out,
+                              "--tasks-dir", self.tasks])
+        self.assertEqual(2, code)
+        self.assertEqual(["n.tar.gz"], os.listdir(os.path.join(out, "sessions")))
+        self.assertIn("::error title=live eval, no verdict (m)::its sessions can't be packed", said.getvalue())
 
     def test_a_leak_removes_the_sessions_and_keeps_the_spend(self):
         """What a run spent must be counted even when its sessions can't be kept."""
@@ -653,6 +925,14 @@ class EvalTasks(Fixture):
         for t in tasks[1:3]:
             self.assertIn("the check couldn't run on what the agent left", t["reason"])
 
+    def test_a_pipe_that_git_reads_doesnt_hang_the_checks(self):
+        self.task("a", check={"replyContains": ["done"], "unchanged": True})
+        self.addCleanup(setattr, evalpy, "CHECK_TIMEOUT", evalpy.CHECK_TIMEOUT)
+        evalpy.CHECK_TIMEOUT = 2
+        out = os.path.join(self.tmp, "r.json")
+        self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--out", out, env={"FAKE_LEAVES": json.dumps({"m": "os.mkfifo('.gitignore')"})})
+        self.assertIn("the check couldn't run on what the agent left (TimeoutExpired)", self.results(out)["tasks"][0]["reason"])
+
     def test_an_unknown_tag_is_broken(self):
         self.task("a", tags=("nonsense",))
         code, _ = self.evaluate("--list")
@@ -768,6 +1048,18 @@ class TheTasks(unittest.TestCase):
 @unittest.skipUnless(os.environ.get("JHARNESS_BIN"), "set JHARNESS_BIN to a jharness binary")
 class RealBinary(Fixture):
     """The cap with the real jharness, its --max-cost and its replies priced like the profile."""
+
+    def test_a_real_run_ends_before_its_time_limit(self):
+        self.task("a")
+        with open(os.path.join(self.tasks, "a", "replay.jsonl"), "w") as f:
+            f.write(json.dumps({"reply": "```js\n1\n```", "inputTokens": 10000}) + "\n" + json.dumps({"reply": "```js\nwhile (true) {}\n```", "inputTokens": 10000}) + "\n")
+        out, ledger = os.path.join(self.tmp, "r.json"), os.path.join(self.tmp, "spend.jsonl")
+        self.evaluate(os.environ["JHARNESS_BIN"], "--replay", "--home", self.home(priced(contextWindow=100000)), "--max-cost", "3", "--timeout", "12", "--out", out,
+                      "--spend", ledger)
+        t = self.results(out)["tasks"][0]
+        self.assertEqual(("max_time", "stopped at its time limit of 12 s", 1), (t["stopReason"], t["reason"], t["exitCode"]))
+        self.assertLess(t["seconds"], 12)
+        self.assertEqual([0.04], [e["countedUsd"] for e in evalpy.ledger_read(ledger) if e["event"] == "end"])
 
     def test_a_real_run_stays_within_its_cap(self):
         step = json.dumps({"reply": "```js\n\"step\"\n```", "inputTokens": 10000, "outputTokens": 100})
@@ -895,13 +1187,44 @@ class LiveEval(unittest.TestCase):
             json.dump(doc("m", "2026-12-02T00:00:00Z", {"a": "pass"}), f)
         with redirect_stdout(io.StringIO()):
             self.assertEqual(0, live.main(["sanitize", src, os.path.join(self.tmp, "out", "x.json")]))
-        self.assertTrue(live.load_results(os.path.join(self.tmp, "out")))
+        self.assertEqual((1, []), (len((got := live.load_results(os.path.join(self.tmp, "out")))[0]), got[1]))
 
     def record(self, *args):
         out = io.StringIO()
         with redirect_stdout(out):
             code = live.main(list(args))
         return code, out.getvalue()
+
+    def test_a_damaged_earlier_file_is_an_error_that_names_it(self):
+        """Spec 223: a run compared with fewer earlier ones than there are could miss a regression."""
+        res = os.path.join(self.tmp, "results")
+        os.makedirs(res)
+        with open(os.path.join(res, "m.json"), "w") as f:
+            json.dump(doc("m", "2026-12-09T00:00:00Z", {"a": "pass"}), f)
+        self.write("2026-12/good.json", doc("m", "2026-12-01T00:00:00Z", {"a": "pass"}))
+        hist = os.path.join(self.tmp, "hist")
+        code, out = self.record("compare", hist, res, "--models", "m")
+        self.assertEqual(0, code, out)
+        damages = {"torn": '{"mode": "live"', "empty": "", "list": "[]", "no-tasks": json.dumps(dict(doc("m", "2026-12-02T00:00:00Z", {}), tasks=None)),
+                   "no-model": json.dumps(doc(None, "2026-12-02T00:00:00Z", {"a": "pass"})), "no-date": json.dumps(doc("m", None, {"a": "pass"})),
+                   "none-ran": json.dumps(doc("m", "2026-12-02T00:00:00Z", {})),
+                   "steps": json.dumps(doc("m", "2026-12-02T00:00:00Z", {"a": "pass"})).replace('"passed": true', '"passed": 1')}
+        for name, text in damages.items():
+            path = os.path.join(hist, "2026-12", name + ".json")
+            with open(path, "w") as f:
+                f.write(text)
+            code, out = self.record("compare", hist, res, "--models", "m")
+            self.assertEqual(1, code, name)
+            self.assertIn("::error title=live eval::the earlier results file 2026-12/%s.json is damaged" % name, out)
+            self.assertIn("| Previous | 1/1 |", out, "the comparison goes on with the others")
+            self.assertIn("`2026-12/%s.json`" % name, out.split("## Live eval")[-1])
+            os.remove(path)
+
+    def test_the_kept_results_files_pass(self):
+        """Those of evals/results: hand runs, the oldest of before there were tags."""
+        docs, damaged = live.load_results(os.path.join(ROOT, "evals", "results"))
+        self.assertEqual([], damaged)
+        self.assertGreaterEqual(len(docs), 6)
 
     def test_results_are_read_by_name_one_per_model(self):
         """A file a check adds to the results folder is never read, nor a malformed one kept."""

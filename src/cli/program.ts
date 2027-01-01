@@ -17,7 +17,7 @@ import { projectPlugins } from "../agent/pluginlibrary.ts";
 import { projectSkills } from "../agent/skilllibrary.ts";
 import { main as ofMain, type Event } from "../events/bus.ts";
 import { Interrupted } from "../events/cancel.ts";
-import { SYSTEM, within } from "../events/clock.ts";
+import { SYSTEM, within, type HostClock } from "../events/clock.ts";
 import * as Environment from "../events/environment.ts";
 import * as F from "../events/files.ts";
 import { ignored } from "../events/libc.ts";
@@ -38,7 +38,7 @@ import * as Crash from "./crashreport.ts";
 import { dictation } from "./dictation.ts";
 import { dictationKey } from "./dictationkey.ts";
 import { Ending, SIGNALS } from "./ending.ts";
-import { headless, jsonLine, OUTPUTS, startFailed, type Format } from "./headless.ts";
+import { headless, jsonLine, notOpened, OUTPUTS, startFailed, type Format } from "./headless.ts";
 import { log } from "./logcommand.ts";
 import { models } from "./modelscommand.ts";
 import { complaint, help, parse, type Command, type Options } from "./options.ts";
@@ -46,6 +46,7 @@ import { output, type Output } from "./output.ts";
 import { atTerminal, places, type Run, type Subcommand } from "./subcommand.ts";
 import { open as openTerminal, type Tty } from "./terminal.ts";
 import * as Safe from "./terminalsafe.ts";
+import { millisOf, TimeLimit } from "./timelimit.ts";
 import { tools } from "./toolscommand.ts";
 import { askProjectTools, askTrust } from "./trustquestions.ts";
 import { historyFile, Tui, type TuiOptions } from "./tui.ts";
@@ -61,6 +62,9 @@ export interface Program {
   readonly color?: boolean;
   /** Whether signals end a session in order: in the program, not in tests that run it in their process. */
   readonly signals?: boolean;
+  /** When the program started, by `clock`, for --max-time; without it that is now. */
+  readonly began?: number;
+  readonly clock?: HostClock;
   /** What other parts add to the terminal UI, and for tests a terminal of their own. */
   readonly tui?: TuiOptions;
   readonly terminal?: Tty;
@@ -72,7 +76,7 @@ export interface Program {
 const LAST_MS = 2000;
 /** Runs the program and ends it. */
 export async function main(args: readonly string[]): Promise<never> {
-  const p: Program = { out: output(process.stdout), err: output(process.stderr), signals: true };
+  const p: Program = { out: output(process.stdout), err: output(process.stderr), signals: true, /* its clock's zero */ began: 0 };
   const code = await run(args, p);
   const read = Promise.all([p.out.flushed(), p.err.flushed()]);
   // After a signal nobody may read any more, such as a terminal that was stopped.
@@ -135,6 +139,7 @@ class Main {
   readonly #opening = new Opening();
   #session: Session | null = null;
   #tui: Tui | null = null;
+  #limit: TimeLimit | null = null;
   /** The terminal's width once the UI started; 0 wraps nothing. */
   #columns = 0;
   readonly #home: string;
@@ -143,7 +148,7 @@ class Main {
   }
   /** What is wrong with the options themselves, or null. */
   #wrong(): string | null {
-    const { output, prompt, maxCost, mode, resume, fork } = this.o;
+    const { output, prompt, maxCost, maxTime, mode, resume, fork } = this.o;
     if (output !== undefined && !(OUTPUTS as readonly string[]).includes(
       output)) return `--output must be text, json or stream-json, not ${Safe.escape(output)}`;
     if (output !== undefined && prompt === undefined) return "--output works with -p";
@@ -151,34 +156,50 @@ class Main {
     if (prompt !== undefined && P.isBlank(prompt)) return "the prompt after -p is empty";
     if (maxCost !== undefined && prompt === undefined) return "--max-cost works with -p";
     if (maxCost !== undefined && !(maxCost > 0 && Number.isFinite(maxCost))) return "--max-cost must be a positive number of US dollars";
+    if (maxTime !== undefined && prompt === undefined) return "--max-time works with -p";
+    if (maxTime !== undefined && millisOf(maxTime) === null)
+      return "--max-time must be a positive number of seconds, or a number with s, m or h, such as 90, 90s, 10m or 1.5h";
     if (mode !== undefined && !(MODES as readonly string[]).includes(mode)) return `--mode must be ask, accept-edits, plan or auto, not ${Safe.escape(mode)}`;
     return resume !== undefined && fork !== undefined ? "use --resume or --fork, not both" : null;
   }
   async call(): Promise<number> {
-    const { o: { cwd = "", prompt, output }, say } = this, workspace = RealPath.shorter(P.normalize(P.absolute(cwd)));
+    const { o: { cwd = "", prompt, output, maxTime }, p: { signals = false, clock = SYSTEM, began = clock.now() }, say } = this,
+      workspace = RealPath.shorter(P.normalize(P.absolute(cwd)));
     const unnamed = unnamedFolder([this.#home, workspace, userHome()]);
     if (unnamed !== null) { say(Safe.escape(unnamed)); return 2; }
     if (!F.isDirectory(workspace)) { say(Safe.text(workspace) + " is not a folder"); return 2; }
     const wrong = this.#wrong();
     if (wrong !== null) { say(wrong); return 2; }
     // Its nudge ends what the UI waits for at the terminal; there is none while there is no UI.
-    const ending = this.p.signals ? new Ending(() => this.#session, this.#opening, () => this.#tui?.end()) : null, format = (output ?? "text") as Format;
+    const ending = signals || maxTime !== undefined ? new Ending(() => this.#session, this.#opening, () => this.#tui?.end()) : null,
+      format = (output ?? "text") as Format;
     /** A promise nobody waited for, or an event's handler: a report and a line, and the session goes on. */
     const beside = (e: unknown): void => this.#beside(e, "main");
-    if (ending) for (const event of ["uncaughtException", "unhandledRejection"]) process.on(event, beside);
+    if (maxTime !== undefined) this.#limit = new TimeLimit(maxTime, millisOf(maxTime)!, clock, began, () => ending!.timeUp());
+    if (signals) for (const event of ["uncaughtException", "unhandledRejection"]) process.on(event, beside);
     // A signal says the exit code, whenever it comes: also while the session closes, or while a slow reader takes the rest. That reader is waited for here, as
     // an ending waits only so long.
     try {
       const code = await this.#outcome(workspace, prompt, format, ending);
       if (ending) await Promise.all([this.p.out.flushed(), this.p.err.flushed()]);
+      // What was just stopped may take a while to go on a busy machine, and there is time until the limit.
+      if (ending?.byTime) await within(SYSTEM, this.#limit!.left, lastEnded());
       return ending?.code || code;
-    } finally { ending?.finished(); }
+    } finally {
+      this.#limit?.cancel();
+      ending?.finished();
+    }
   }
   async #outcome(workspace: string, prompt: string | undefined, format: Format, ending: Ending | null): Promise<number> {
     const { say } = this;
     try { return prompt === undefined ? await this.#interactive(workspace, ending) : await this.#headless(workspace, prompt, format, ending); }
     catch (e) {
-      if (e instanceof Ended || e instanceof Interrupted && ending?.code) return 1;
+      if (e instanceof Ended || e instanceof Interrupted && ending?.underWay) {
+        if (!ending?.byTime) return 1;
+        const { error } = this.#limit!;
+        if (format === "text") say(`stopped: max_time (${error})`); else this.p.out.write(jsonLine(notOpened(error, ending.code || 1)));
+        return 1;
+      }
       if (!isTheirs(e)) return this.#crashed(e);
       // Spec 123 (F-07): wrapped at words once the UI ran.
       say(wrapText("jharness: " + Safe.text(e.message), this.#columns).slice("jharness: ".length));
@@ -200,7 +221,7 @@ class Main {
     if (changed.length > 0) say(`the project's tools ${Safe.text(changed.join(", "))} are new or changed since you confirmed them; they are left out (start ` +
       "jharness in this folder to review them)");
     // Ctrl+C too: there is no key handling here.
-    ending?.on("HUP", "TERM", "INT");
+    if (p.signals) ending?.on("HUP", "TERM", "INT");
     const before: Event[] = [];
     let opened = false;
     const s = await openSession({
@@ -208,6 +229,7 @@ class Main {
       listener: e => { if (!opened) before.push(e); }, ...o.replay !== undefined && { provider: this.#replay(o.replay, price) }, ...p.session,
     });
     this.#session = s;
+    ending?.look();
     try {
       if (ignored.length > 0) s.bus.publish(ofMain(0), "settings.ignored", { keys: ignored, reason });
       if (changed.length > 0) s.bus.publish(ofMain(0), "tools.project_ignored", { reason: "headless runs can't ask about changed project tools",
@@ -215,7 +237,7 @@ class Main {
       opened = true;
       try {
         await p.afterOpen?.(s, (e, where) => this.#beside(e, where));
-        return await headless(s, { prompt, format, debug: o.debug, maxCost: o.maxCost ?? null, out: p.out, err: p.err, before,
+        return await headless(s, { prompt, format, debug: o.debug, maxCost: o.maxCost ?? null, time: this.#limit, out: p.out, err: p.err, before,
           ended: () => ending?.code ?? 0 });
       } catch (e) {
         if (e instanceof ConfigError || typeof (e as { code?: unknown }).code === "string") throw e;
