@@ -74,3 +74,7 @@ What an attacker wants: code of their own that runs at each event with the sessi
 | `init` that fails at once with `failuresToDisable: 1` read as `started`; a plugin that was turned off came back after a version that didn't load | Both settled |
 | `+++x` in a hunk was colored as a file's name; right-to-left letters reordered code in the browser; U+2800 and its like showed as spaces | By place; strictly left to right; written out |
 | Putting the old text back needed room on the disk, and lost the mode and the first error | Renames alone |
+
+- Planted again: the reviewer's faults and 80 more in what is new. What went unnoticed has a test now, but for four that change nothing that anyone can see: the fingerprint without the old texts or without the new ones (each says what the other does), without the sentence that goes with the diff, and a file written again with the text that it has.
+- In a terminal of 80 columns, tmux, the built program: the line before 60,000 blank ones is on the screen; the next row of a padded line begins with `>`; what follows 300 tabs shows.
+- In Chromium: a line with Hebrew letters reads in the order of its text, and 3,000 spaces before a call show as rows that are set in.
