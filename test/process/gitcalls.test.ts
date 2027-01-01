@@ -74,6 +74,23 @@ describe("what git answers", () => {
     expect((await bareGit(ws, { instead: says("log", { exitCode: 128, output: words }) }).git.run({ op: "log" })).output).toBe(`${words}\n${PARTIAL("origin")}`);
   });
 
+  test("a hidden file stays hidden below a folder whose name has a line break", async () => {
+    for (const at of ["two\nlines", "two\nlines/sub", "one/in\nside"]) {
+      const top = repository(`${tmp}/${at.split("/")[0]}`), here1 = dir(tmp, at);
+      for (const text of ["secret one\n", "secret two\n"]) { file(here1 + "/my.key", text); file(here1 + "/a.txt", text.slice(7)); sh(top, "add", "."); sh(top, "commit", "-q", "-m", "m"); }
+      file(here1 + "/my.key", "secret three\n");
+      file(here1 + "/a.txt", "three\n");
+      // By its place in the workspace, and not by its name alone.
+      const { git } = bareGit(here1), hidden = (p: string): boolean => p === "my.key";
+      for (const req of [{ op: "status" }, { op: "diff" }, { op: "diff", rev: "HEAD~1" }, { op: "show", rev: "HEAD" }]) {
+        const r = await git.run(req, hidden);
+        expect([r.exitCode, r.output.includes("a.txt"), /my\.key|secret/.test(r.output)], `${JSON.stringify(at)} ${JSON.stringify(req)}`).toEqual([0, true, false]);
+      }
+      expect((await git.run({ op: "show", rev: "HEAD:./a.txt" }, hidden)).output).toBe("two\n");
+      expect(await refused(() => git.run({ op: "show", rev: "HEAD:./my.key" }, hidden))).toContain("which the file policy hides");
+    }
+  });
+
   test("where there is no repository each call ends with git's answer, and a switch before it", async () => {
     const plain = dir(tmp, "plain"), g = bareGit(plain).git, git = tryGit(plain, ["status"]).text, unchecked = "JHarness couldn't check that .jharness/ stays as it is, so it didn't go on: ";
     expect(git).toStartWith("fatal: not a git repository");
@@ -199,6 +216,27 @@ describe("add, restore and commit", () => {
       const r = await b.git.run(MORE, NONE);
       expect([r.exitCode, r.output.startsWith(IGNORED)]).toEqual([1, true]);
       expect(r.output).toEndWith(`the repository's settings changed while JHarness looked at it, so git didn't start; run it again.\n${first(b, "staged")}\n`);
+    }, 30_000);
+    test("what the agent gets is never longer than any output, however much there was to warn of", async () => {
+      const MOST = 30_000, warnings = Array.from({ length: 1000 }, (_, i) => `warning: in the working copy of '${"w".repeat(50)}${i}', LF will be replaced by CRLF\n`);
+      /** The first group comes with these, and then `then` has its turn. */
+      const warns = (then?: Instead): Instead => { const one = at(1, () => ({ output: warnings.join("") })); return r => { const x = one(r), y = then?.(r); return x ?? y; }; };
+      let b = bareGit(ws, { instead: warns(at(2, () => ({ exitCode: 3, output: "fatal: bad config line 9\n" }), true)) });
+      const said = await refused(() => b.git.run(ADD, NONE)), own = `git config failed (exit 3): fatal: bad config line 9. ${first(b, "staged")}\n`;
+      expect(said).toStartWith(own + "warning: in the working copy of ");
+      expect(said, "the end of it, in whole lines").toEndWith(warnings.at(-1)!.trimEnd());
+      expect(said.length - own.length).toBeWithin(MOST - 200, MOST + 1);
+      for (const [then, ends] of [[at(2, () => ({ exitCode: 128, output: "fatal: the disk is full\n" })), true], [at(2, () => { here("config", "core.abbrev", "20"); }, true), true], [undefined, false]] as const) {
+        b = bareGit(ws, { instead: warns(then) });
+        const r = await b.git.run(ADD, NONE);
+        expect([r.exitCode === 0, r.truncated], r.output.slice(-300)).toEqual([!ends, true]);
+        expect(r.output.length).toBeLessThan(MOST + 500);
+        expect(r.output).toContain(warnings.at(-1)!);
+        expect(r.full, "the log has all of it").toContain(warnings[0]!);
+        if (ends) expect(r.output).toEndWith(first(b, "staged") + "\n");
+      }
+      const line = bareGit(ws, { instead: at(1, () => ({ exitCode: 128, output: "x".repeat(2 * MOST) })) });
+      expect((await line.git.run(ADD)).output, "one line that is longer is cut in it").toBe("x".repeat(MOST));
     }, 30_000);
     test("before the first one there is nothing to tell of earlier ones", async () => {
       let lists = 0;

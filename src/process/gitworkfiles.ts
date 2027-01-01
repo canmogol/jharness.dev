@@ -55,7 +55,8 @@ export interface RestoreLimits {
   changedSince: (file: string) => boolean | Promise<boolean>;
 }
 
-const RAW = /^:[0-7]{6} [0-7]{6} [0-9a-f]+ [0-9a-f]+ [A-Z][0-9]*$/;
+/** What comes before a path in a --raw listing: ":MODE MODE HASH HASH STATUS". */
+export const RAW = /^:[0-7]{6} [0-7]{6} [0-9a-f]+ [0-9a-f]+ [A-Z][0-9]*$/;
 /** The most repositories inside this one that an add leaves to be looked at one by one. */
 const MAX_NESTED = 500;
 /** The folders on the way to a path: a and a/b for a/b/c. */

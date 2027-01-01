@@ -21,7 +21,7 @@ import { checkRemote, copied, known, ofRemote, refused } from "./gitconfig.ts";
 import { COMMITTED, GitOutputFilter, onlyCommits, STAGED } from "./gitoutputfilter.ts";
 import { GitWords, HIDDEN, hidesAddress, namesHidden, SOMEWHERE_HIDDEN, type HidesPath } from "./gitwords.ts";
 import * as Request from "./gitrequest.ts";
-import { HARDENING, KEEP_IGNORED, NETWORK, STATUS } from "./gitrequest.ts";
+import { HARDENING, NETWORK, STATUS } from "./gitrequest.ts";
 import { answered, ENV, GitRuns, LOCAL, saidNo, WORK } from "./gitruns.ts";
 import { changedProjectFile, configMessage, FAST_FORWARD, GitSwitch, type FastForward, prefixed, type SamePlace } from "./gitswitch.ts";
 import { clean, count, GitWorkFiles, groups, leftOut, names, refusedWith, shownArguments, Unlisted, type RestoreLimits,
@@ -464,6 +464,11 @@ export class GitOperations {
       `/undo can't bring back ${names(s.tooBig)}: over ${Math.floor(undo!.maxBytes / 2 ** 20)} MB, so it wasn't saved.\n`);
   }
 
+  /** With the end of `full` as the output, in whole lines, and no more of it than a run of git gives. */
+  #cut(r: ProcessResult): ProcessResult {
+    const from = r.full.length - this.#runner.outputChars, line = r.full.indexOf("\n", from - 1) + 1;
+    return from <= 0 ? r : { ...r, output: r.full.slice(line === 0 || line === r.full.length ? from : line), truncated: true };
+  }
   /** Runs git commands with the files each gets, after `first`, whose exit code stands when they succeed, then says what was left out. */
   async #changed(
     g: GitRuns, s: Selection, steps: readonly (readonly [command: readonly string[], files: readonly string[]])[], first: ProcessResult, done: string,
@@ -471,7 +476,7 @@ export class GitOperations {
   ): Promise<ProcessResult> {
     // All commands that change files on disk share one time, however many the files need.
     const step = g.stepTime(t), t0 = performance.now();
-    let all = first, before = 0, deadline = 0;
+    let all = this.#cut(first), before = 0, deadline = 0;
     const ran = (args: readonly string[]): Promise<ProcessResult> => {
       if (done !== "restored") return g.local(args, t, given, t, closing);
       if (before === 0) {
@@ -491,13 +496,13 @@ export class GitOperations {
         if (before === 0 || !(e instanceof OperationException)) throw e;
         // The groups before this one are done. In JHarness's own words, as when the settings changed since, nothing has to be left out.
         if (e.constructor === OperationException) return suffixed(all, `${e.message}.\n${firstWere(before, done)}`, 1);
-        if (e instanceof GitSaid) throw e.followedBy(`. ${firstWere(before, done)}${all.full}`.trimEnd());
+        if (e instanceof GitSaid) throw e.followedBy(`. ${firstWere(before, done)}${all.output}`.trimEnd());
         if (!(e instanceof OutOfTime)) throw e;
         r = refusedWith(-1, "", { timedOut: true, durationMs: 0 });
       }
       // Its files were shown; why it failed can name another.
       if (hidden !== null && r.exitCode !== 0 && !P.isBlank(r.full)) r = await this.#filter(g, done === "staged" ? "add" : "restore", hidden, left(step, t0)).withoutHiddenNames(r);
-      all = prefixed(r, all.full);
+      all = this.#cut(prefixed(r, all.full));
       if (r.exitCode !== 0) return before === 0 || r.timedOut || killed(r) ? all : suffixed(all, firstWere(before, done));
       before += group.length;
       closing.did(group.length);
@@ -560,12 +565,13 @@ export class GitOperations {
     const f = await this.#network(plan, t, () => closing.fetches());
     if (f.exitCode !== 0) return f;
     const g = this.#runs(plan.op), to = await this.#fetchedToMerge(g);
-    await this.#switcher(g, hidden).refuseConfigChange(to, "pulling from " + plan.remote!, "pull");
+    const switcher = this.#switcher(g, hidden);
+    await switcher.refuseConfigChange(to, "pulling from " + plan.remote!, "pull");
     const empty = await g.commitOf("HEAD") === null ? await g.headRef() : null;
     closing.movesTo(to);
     // On a branch without a commit git's merge writes over ignored files whatever it is told; switch doesn't. And -c refuses when the branch got a
     // commit meanwhile.
-    if (empty?.startsWith("refs/heads/")) return g.changeFiles(["switch", KEEP_IGNORED, "--no-track", "-c", empty.slice("refs/heads/".length), to], t, closing);
+    if (empty?.startsWith("refs/heads/")) return switcher.first(empty.slice("refs/heads/".length), to, t, closing);
     // The commit that was checked, not FETCH_HEAD, which can name several.
     return g.changeFiles([...FAST_FORWARD, to], t, closing);
   }

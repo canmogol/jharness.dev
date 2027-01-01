@@ -11,6 +11,7 @@ import { filterOverrides, LIST, settings, VALUES, type Setting } from "./gitconf
 import { type Clone, type GitClosing, type Head, type Made } from "./gitclosing.ts";
 import { asksWorktree, checkGitFolder, isStillOne, placeOf, SharedIndex, type GitFolders } from "./gitfolder.ts";
 import { HASH } from "./gitoutputfilter.ts";
+import { RAW } from "./gitworkfiles.ts";
 import { namesHidden, type Git, type HidesPath } from "./gitwords.ts";
 import { HARDENING, HARDENING_MAGIC } from "./gitrequest.ts";
 import { Tokens } from "./nestedrepositories.ts";
@@ -66,7 +67,7 @@ function* within(work: Generator<void, void>, deadline: number): Generator<void,
 
 /** The commits of other repositories that the index records, by their paths' bytes; the path is null for one that isn't UTF-8. */
 type Links = Map<string, string | null>;
-const LINK = Buffer.from("160000 ");
+const LINK_MODE = "160000", LINK = Buffer.from(LINK_MODE + " ");
 const taken = (links: Links, name: Uint8Array): void => { links.set(Buffer.from(name).toString("latin1"), utf8(name)); };
 
 /** One call's runs of git: lookups of JHarness's own, but for those that do the call's work or print what it returns. */
@@ -323,13 +324,19 @@ export class GitRuns {
    */
   async nested(rev: string | null): Promise<(string | null)[]> {
     const found = (await this.index()).links;
-    // ":MODE MODE HASH HASH STATUS", the second mode being that of the commit, then the path: the two come by turns.
-    let isPath = false, isLink = false;
+    // ":MODE MODE HASH HASH STATUS", then the path: the two come by turns. The commit's mode is the second, but for an entry that isn't merged.
+    let head: string | null = null;
+    const odd = (): OperationException => unchecked("git's list of changes can't be read");
     if (rev !== null) await this.eachName(b => {
-      if (!isPath) isLink = b.subarray(8, 8 + LINK.length).equals(LINK);
-      else if (isLink) taken(found, b);
-      isPath = !isPath;
+      if (head === null) {
+        head = b.toString("latin1");
+        if (!RAW.test(head)) throw odd();
+        return;
+      }
+      if (head.slice(1).split(" ", 2).includes(LINK_MODE)) taken(found, b);
+      head = null;
     }, "diff-index", "--cached", "-R", "--raw", "-z", "--no-renames", "--ignore-submodules=none", rev, "--", ":/");
+    if (head !== null) throw odd();
     return this.here(found);
   }
   /** Those of the links with a .git on the disk. */

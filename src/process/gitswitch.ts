@@ -263,6 +263,10 @@ export class GitSwitch {
     closing.makesBranch(branch);
     return this.#go(["-c", branch], branch, null, true, timeoutMs, closing);
   }
+  /** Makes the first commit of a branch that has none: this one, which is checked. */
+  first(branch: string, to: string, timeoutMs: number, closing: GitClosing): Promise<ProcessResult> {
+    return this.#go(["--no-track", "-c", branch, to], branch, to, true, timeoutMs, closing);
+  }
   /**
    * git switch, which ends by listing the changed files. With a repository nested in this one that would run its programs, so git then says nothing and the
    * list is made here, without looking into it.

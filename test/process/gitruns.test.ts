@@ -7,7 +7,8 @@ import { Interrupted } from "../../src/process/cancel.ts";
 import { GitRuns } from "../../src/process/gitruns.ts";
 import { OperationException } from "../../src/process/operationexception.ts";
 import { bareGit, type Instead, type Said } from "../support/baregit.ts";
-import { commitFile, holds, repository, sh, tryGit } from "../support/git.ts";
+import { commitFile, holds, identity, ok, repository, sh, tryGit } from "../support/git.ts";
+import { GitServer } from "../support/gitserver.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
 
 afterEach(cleanUp);
@@ -123,9 +124,9 @@ describe("where the repository is", () => {
 
 describe("repositories inside this one", () => {
   const LINK = ":100644 160000 x";
-  /** A repository in `ws` at this path, with a filter of its own that leaves a file when it runs, and a change that git would ask it about. */
-  function inside(path: string): string {
-    const at = repository(`${ws}/${path}`), mark = `${tmp}/ran`;
+  /** A repository at this path, with a filter of its own that leaves a file when it runs, and a change that git would ask it about. */
+  function inside(path: string, top = ws, mark = tmp + "/ran"): string {
+    const at = repository(`${top}/${path}`);
     commitFile(at, "f", "1\n");
     sh(at, "config", "filter.p.clean", `touch '${mark}'; cat`);
     file(at + "/.git/info/attributes", "* filter=p\n");
@@ -163,6 +164,79 @@ describe("repositories inside this one", () => {
     expect(await g.nested("up")).toEqual([LINK, "zlib"]);
     expect(await g.nested(null), "the index has none").toEqual([]);
   });
+  test("a list that can't be read by its turns stops the call", async () => {
+    inside("lib");
+    branch("lib");
+    const head = `:000000 160000 ${"0".repeat(40)} ${"a".repeat(40)} A`, UNREADABLE = UNCHECKED + "git's list of changes can't be read";
+    const nested = async (output: string): Promise<unknown> => {
+      const g = bareGit(ws, { instead: says("diff-index --cached -R --raw", { output }) }).runs();
+      await g.checkFolder(null);
+      return g.nested("up");
+    };
+    expect(await nested(`${head}\0lib\0`)).toEqual(["lib"]);
+    for (const odd of [`${head}\0lib\0${head}\0`, `lib\0${head}\0`, `${head}\0lib\0a.txt\0lib\0`, "\0lib\0"]) expect(await refused(() => nested(odd)), JSON.stringify(odd)).toBe(UNREADABLE);
+    // For an entry that isn't merged git names what the commit has first.
+    expect(await nested(`:160000 000000 ${"a".repeat(40)} ${"0".repeat(40)} U\0lib\0`)).toEqual(["lib"]);
+  });
+
+  test("no call starts a program of one that is there", async () => {
+    const mark = inside("lib"), URL = "https://git.test/x.git", plain = HEAD();
+    branch("lib");
+    sh(tmp, "clone", "-q", "--bare", ws, tmp + "/x.git");
+    for (const [k, v] of [["remote.origin.url", URL], ["remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"], ["branch.up.remote", "origin"], ["branch.up.merge", "refs/heads/up"]] as const) here("config", k, v);
+    const quiet = async (at: string, req: Fields): Promise<string> => {
+      const r = await bareGit(at, { far: tmp }).git.run(req, NONE);
+      expect([r.exitCode, existsSync(mark)], `${JSON.stringify(req)}: ${r.output}`).toEqual([0, false]);
+      return r.output;
+    };
+    await quiet(ws, FETCH);
+    await quiet(ws, SWITCH);
+    for (const more of [{}, { rev: "HEAD~1" }, { staged: true }, { stat: true }]) await quiet(ws, { op: "diff", ...more });
+    for (const req of [{ op: "status" }, { op: "log" }, { op: "show", rev: "HEAD", stat: true }, { op: "show", rev: "HEAD:" }, { op: "branch" }]) await quiet(ws, req);
+    file(ws + "/a.txt", "2\n");
+    for (const req of [{ op: "add", paths: ["."] }, { op: "add", paths: ["lib"] }, { op: "restore", staged: true, paths: ["."] }, { op: "restore", paths: ["a.txt"] }, { op: "restore", paths: ["."] }]) await quiet(ws, req);
+    file(ws + "/b.txt");
+    await quiet(ws, { op: "add", paths: ["b.txt"] });
+    await quiet(ws, COMMIT);
+    await quiet(ws, { op: "push" });
+    await quiet(ws, { op: "switch", branch: "new", create: true });
+    // Back to where the remote's branch goes on from, by an update and by a pull.
+    here("update-ref", "refs/heads/up", "up~1");
+    await quiet(ws, { ...SWITCH, update: true });
+    here("update-ref", "HEAD", "up~1");
+    here("read-tree", "HEAD");
+    renameSync(ws + "/b.txt", tmp + "/b.txt");
+    await quiet(ws, { op: "pull" });
+    // A first commit, and a pull into a branch that has none.
+    for (const first of [COMMIT, { op: "pull", ref: "up" }]) {
+      here("symbolic-ref", "HEAD", "refs/heads/first" + String(first["op"]));
+      here("read-tree", first === COMMIT ? "up" : "--empty");
+      if (first !== COMMIT) for (const f of ["a.txt", "b.txt"]) renameSync(`${ws}/${f}`, `${tmp}/${f}.away`);
+      expect(await quiet(ws, first)).not.toBe("");
+    }
+    expect(HEAD()).not.toBe(plain);
+    expect(here("status", "--porcelain"), "git itself looks inside").toContain("lib");
+    expect(existsSync(mark)).toBeTrue();
+  });
+  test("nor does a pull into a branch without a commit, in the sandbox", async () => {
+    const s = await GitServer.open();
+    try {
+      await ok(await s.ops(), { op: "clone", url: s.url(), dir: "b" });
+      // The sandbox lets git write in the server's workspace, so the mark is there too.
+      const other = s.ws + "/b", none = repository(s.ws + "/none"), mark = inside("lib", none, none + "/ran");
+      identity(other);
+      sh(none, "config", "remote.origin.url", s.url());
+      sh(other, "update-index", "--add", "--cacheinfo", `160000,${sh(none + "/lib", "rev-parse", "HEAD")},lib`);
+      sh(other, "commit", "-q", "-m", "link");
+      await ok(await s.ops(other), { op: "push", ref: "main" });
+      const r = await ok(await s.ops(none), { op: "pull", ref: "main" }, NONE);
+      expect([existsSync(mark), existsSync(none + "/README.md")]).toEqual([false, true]);
+      expect(r.output).toEndWith("Switched to a new branch 'main'\n");
+      expect(sh(none, "status", "--porcelain"), "git itself looks inside").not.toBe("");
+      expect(existsSync(mark)).toBeTrue();
+    } finally { s.close(); }
+  });
+
   test("a file of the commit is none, though a repository is there on the disk", async () => {
     file(ws + "/x");
     file(ws + "/y");

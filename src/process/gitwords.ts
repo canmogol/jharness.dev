@@ -122,7 +122,7 @@ export class GitWords {
   async #top(): Promise<string | null> {
     if ((this.top ??= this.#git.top ?? null) !== null) return this.top;
     try {
-      const r = await this.#git.run(true, ["rev-parse", "--show-toplevel"]), at = r.stdout.toString().split("\n", 1)[0]!;
+      const r = await this.#git.run(true, ["rev-parse", "--show-toplevel"]), at = r.stdout.toString().replace(/\n$/, "");
       if (r.timedOut) return null;
       if (r.exitCode === 128) this.top = this.#root;
       else if (r.exitCode === 0 && !r.stdoutCut && at !== "") this.top = P.absolute(at);
