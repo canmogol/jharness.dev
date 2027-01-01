@@ -262,12 +262,12 @@ What the agent saves of these kinds is used later, perhaps often, after one yes.
 
 - **Everything shows,** as a diff of each file with its unchanged lines and those that go. More than three blank lines in a row show as one (`[… 40 blank lines added …]`), and characters that nobody sees are written out (`\u{200b}`); an emoji's own are not.
 - **The last line** says how many lines come and go and what it is used for, such as `save /c-lint (.jharness/commands/lint.js), +12 and -0 lines, whose code runs when you type /c-lint`. What code calls isn't said, as nobody can know it from its text: read the code. When a project's one takes the place of one of your own, it says so.
-- **Too long** is refused: more than 1,500 rows at 40 columns. When only the old and the new text together are longer, the new one shows whole and a sentence says that the lines that go don't. A plugin that is there is then yours to change.
+- **Too long** is refused: more than 1,500 rows at 40 columns. (A project's function that is saved without a question has no such limit.) When only the old and the new text together are longer, the new one shows whole and a sentence says that the lines that go don't, and which files go as a whole. A plugin that is there is then yours to change.
 - **After your yes** what you saw is written, all files or none. When one changed while you read, nothing is.
 - **Your own in `~/.jharness`:** the agent can't read the files of your commands, agents and plugins. A refusal and the events that plugins get name only what was to be saved and where.
-- **A delete** shows what goes in the same way; a text that is too long to show is left out, and a sentence says so.
+- **A delete** shows what goes in the same way; of a long text the first rows, and how many lines more go.
 
-A hook finds the diff in `call.detail.diff` and, but for plugins, the plain text in `call.detail.text`: of an agent or a skill all files one after the other, each under its name.
+A hook finds the diff in `call.detail.diff` and, but for plugins, the plain text in `call.detail.text`: of an agent or a skill all files one after the other, each under its name. When the save or delete is in your `~/.jharness`, a project's hook gets no diff and a shorter `summary`, and for a delete an empty `text`, so that it can't read what you have there; your own hooks get all.
 
 ## Plugins
 

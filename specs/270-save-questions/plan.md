@@ -39,10 +39,23 @@ Spec: `spec.md` · Status: Done · Created: 2027-01-01
 | The user's agent is changed while the question waits | Compared whole, and once more right before the write |
 | The disk is full between two files | The old ones are renamed aside and back |
 | A tag character or a zero-width space in a skill, which the model reads and the user doesn't see | Written out |
-| A delete whose text is very long | The number of lines and a sentence |
+| A delete whose text is very long | Its first rows, and how many lines more |
+| A project's hook reads what is in the user's own files, or how long it is | It gets neither the diff nor the whole summary |
 
 ## Found and tried
 
 - 56 faults planted by hand. 51 were noticed at once. Four have a test now: blank lines that aren't folded where the new text shows alone, a project's refusal without its last line, a fingerprint without the summary, and a name of the user's own that a deny list hides. The fifth was in a branch that nothing used, which is gone.
 - Against 0.0.6, 2,500 random scenes of saving and listing: what differs by this spec is a file that was a link or a folder and is refused before the question, a file's mode that stays, a function that isn't UTF-8 text and can be deleted now, a lone `\r` in code, and the two new fields of `function.changed`.
 - A hook that gets the largest skill, 90,000 blank lines and its diff, still runs.
+
+## After the review
+
+| Found | Now |
+| --- | --- |
+| A delete that was too long had no diff, and both views fell back to the text for hooks: whole, unfolded, with its invisible characters | Its first rows and how many lines more; no view looks at that text for a save or a delete |
+| A function that a subagent saved showed as the main agent's | As the one's who saved it |
+| `helpers.js` went without a word when the lines that go weren't shown | Each such file is named, with its lines |
+| An agent's last line left out its code and its steps | It has both |
+| A project's hook read the old text of the user's own files in the diff | Not the diff, and nothing else that tells of it |
+| A long project function was refused where nobody is asked | Only where someone is |
+| A command's and a function's file lost its mode | It keeps it |

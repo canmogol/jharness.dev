@@ -10,7 +10,7 @@ import type { PermissionGate } from "../security/permissions.ts";
 import { ask, checkCode, HIDES, hidesUsers, unchanged, type Asked } from "./askedchange.ts";
 import { MAX_FILE_BYTES, NAME, type Command, type CommandRunner } from "./commandrunner.ts";
 import { refuse, type Definitions } from "./denieddefinitions.ts";
-import { folder, forChange, isFile, look, notOther, put, request, scopeOf, shown, was, writable, type Scope, type Was } from "./extensionfiles.ts";
+import { folder, forChange, isFile, look, notOther, putAll, request, scopeOf, shown, was, writable, type Scope, type Was } from "./extensionfiles.ts";
 
 /** A checked change. */
 export interface Change extends Asked {
@@ -117,7 +117,7 @@ export class CommandStore {
         dir.deleteFile(file);
       } else {
         change = notOther(dir!, file) ? "replaced" : "saved";
-        put(dir!, file, text);
+        putAll(dir!, new Map([[file, text]]));
       }
     }
     await this.reload();

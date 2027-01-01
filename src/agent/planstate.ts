@@ -228,7 +228,7 @@ export class PlanState implements Planning {
   async commands(): Promise<string> { return this.#commands().list(); }
   async commandChange(json: string | null, remove: boolean, gate: PermissionGate): Promise<Fields> {
     const c = await this.#commands().check(json, remove, gate);
-    return { ...detailOf(c), text: c.text, summary: c.summary };
+    return { ...detailOf(c), text: c.text, ...remove && { deleted: true }, summary: c.summary };
   }
   async applyCommandChange(json: string | null, remove: boolean, gate: PermissionGate, asked: Fields): Promise<string> {
     return this.#commands().apply(await this.#same(this.#commands().check(as(json, asked), remove, gate, false), asked));
@@ -238,7 +238,7 @@ export class PlanState implements Planning {
   async customAgents(): Promise<string> { return this.#agents().list(); }
   async agentChange(json: string | null, remove: boolean, caller: string): Promise<Fields> {
     const c = await this.#agents().check(json, remove, caller);
-    return { ...detailOf(c), text: c.text, summary: c.summary };
+    return { ...detailOf(c), text: c.text, ...remove && { deleted: true }, summary: c.summary };
   }
   async applyAgentChange(json: string | null, remove: boolean, caller: string, asked: Fields): Promise<string> {
     return this.#agents().apply(await this.#same(this.#agents().check(as(json, asked), remove, caller), asked));

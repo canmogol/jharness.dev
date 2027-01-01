@@ -390,10 +390,10 @@ export class BrowserControl implements Control {
 }
 /** A question as the page shows it: its words may come from anywhere, and what would reorder or hide them is made visible, as in the terminal. */
 function question(op: Operation): Fields {
-  // The diff of what is saved has all of it; its text beside that is for hooks (spec 270).
+  // What is saved or deleted shows by its diff alone; its text beside that is for hooks (spec 270).
   const d = op.detail ?? {}, always = d["always"], diff = asText(d["diff"]), own = asText(d["plan"], asText(d["note"]));
   return { api: escape(op.api), summary: escape(op.summary), kind: op.kind, diff: safe(shortened(diff)), review: safe(asText(at(d, "review", "reason"))),
-    text: safe(shortened(diff === "" ? asText(d["text"], own) : own)), ...typeof always === "string" && { always: escape(always) }, choices: choices(op) };
+    text: safe(shortened("diff" in d ? own : asText(d["text"], own))), ...typeof always === "string" && { always: escape(always) }, choices: choices(op) };
 }
 
 /** What /view starts: the page of this session, with a control link for a UI that can take what the browser does. */

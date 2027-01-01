@@ -6,10 +6,10 @@ import * as P from "../events/paths.ts";
 import { inSlices } from "../events/slices.ts";
 import { unified } from "../host/diffs.ts";
 import { asText } from "../net/jsonfields.ts";
-import type { PermissionGate } from "../security/permissions.ts";
+import { Caller, type PermissionGate } from "../security/permissions.ts";
 import { ask, checkCode, HIDES, hidesUsers, unchanged, type Asked } from "./askedchange.ts";
 import { refuse, type Definitions } from "./denieddefinitions.ts";
-import { defaultScope, folder, forChange, isFile, notOther, put, request, scopeOf, was, writable, type Scope, type Was } from "./extensionfiles.ts";
+import { defaultScope, folder, forChange, isFile, notOther, putAll, request, scopeOf, was, writable, type Scope, type Was } from "./extensionfiles.ts";
 import { MAX_FILE_BYTES, MAX_FUNCTIONS, NAME, parse, path, type FunctionLibrary } from "./functionlibrary.ts";
 
 /** Runs a function's code once, with every change refused and its other calls through the caller's gate, and gives `typeof NAME`; throws why it can't. */
@@ -79,7 +79,7 @@ export class FunctionStore {
     } catch (e) { throw new Error("the function wouldn't load: " + (e as Error).message); }
     if (type !== "function") throw new Error(`the code doesn't declare function ${name}(…)`);
     const what = `${there ? "replace" : "save"} fn.${name} (${shown})`, hides = !there && scope === "project" && await hidesUsers(this.at, "functions", [[file, () => denied("user")]]);
-    return { name, scope, text, before, what, ...await ask([{ path: shown, before, after: text }], what, `${hides ? HIDES : ""}, whose code runs in each block that calls fn.${name}`, scope) };
+    return { name, scope, text, before, what, ...await ask([{ path: shown, before, after: text }], what, `${hides ? HIDES : ""}, whose code runs in each block that calls fn.${name}`, scope, scope === "project") };
   }
 
   /** After the gate's yes: makes the change and says what happened, as JSON. */
@@ -94,10 +94,11 @@ export class FunctionStore {
         dir.deleteFile(file);
       } else {
         change = notOther(dir!, file) ? "replaced" : "saved";
-        put(dir!, file, text);
+        putAll(dir!, new Map([[file, text]]));
       }
     }
-    this.bus.publish(this.origin(), "function.changed", { name, scope, change,
+    // As the one who saved it, so that it shows where what that one writes does, and not again after a question that showed it.
+    this.bus.publish({ agent: Caller.current(), turn: this.origin().turn }, "function.changed", { name, scope, change,
       // Decided like a write, perhaps without a question: then the views show it as they show one.
       ...scope === "project" && { path: path(c), diff: await unified(path(c), before.text, text), ...text === null && { deleted: true } } });
     const error = (await this.library.read()).errors.get(path(c));

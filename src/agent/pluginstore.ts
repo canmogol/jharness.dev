@@ -146,7 +146,7 @@ export class PluginStore {
     if (n > MAX_ROWS) throw new Error(`the change is too long to show the user whole (${grouped(n)} rows; the limit is ${grouped(MAX_ROWS)}), ` +
       (exists ? "as every line of plugin.js has to show. Ask the user to make this change" : "so save a shorter plugin.js"));
     return { name, scope, path: shown, summary, diff, note, before, after, plugin,
-      told: scope === "user" ? `save the plugin ${name} (${shown})` : null, fingerprint: fingerprint(scope, name, summary, note, diff, before, after) };
+      told: scope === "user" ? `save the plugin ${name} (${shown})` : null, tooLong: null, fingerprint: fingerprint(scope, name, summary, note, diff, before, after) };
   }
   #there(scope: Scope, name: string): Texts {
     using dir = this.#folder(scope, name, false);

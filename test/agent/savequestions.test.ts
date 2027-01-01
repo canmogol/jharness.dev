@@ -72,7 +72,17 @@ describe("what the questions show", () => {
       const blank = await check(s, kind, q(`${lines(700, "x")}${"\n".repeat(3000)}${lines(700, "x")}`));
       expect([diffOf(blank).includes("[… 2,999 blank lines added …]"), blank["note"]], "folded there too").toEqual([true, all["note"]]);
     }
-    expect(await refusal(check(s, "function", WITH.function[0](Array(1500).fill(";").join("\n"))))).toContain("too long to show");
+    expect(await refusal(check(s, "function", WITH.function[0](Array(1500).fill(";").join("\n"), { scope: "user" })))).toContain("too long to show");
+  });
+  test("where the lines that go aren't shown, each file that goes is named", async () => {
+    await using s = await session();
+    const lines = (c: string): string => Array(1400).fill(c).join("\n"), helpers = "// a\n// b\nvar guard = 1;";
+    for (const [kind, gone] of [["agent", [".jharness/agents/x/helpers.js goes as a whole, 3 lines."]], ["skill", [".jharness/skills/x/helpers.js goes as a whole, 3 lines."]]] as const) {
+      const first = WITH[kind][0](lines(";"), { helpers });
+      await apply(s, kind, first, await check(s, kind, first));
+      expect((await check(s, kind, WITH[kind][0](lines("x"))))["note"], kind).toBe(["The new text shows whole. The lines that go aren't shown, as both together are too long.", ...gone].join(" "));
+      expect(diffOf(await check(s, kind, WITH[kind][0](";")))).toMatch(/too|\n-var guard = 1;\n/);
+    }
   });
   test("a file that can't be shown is named", async () => {
     await using s = await session({ before: p => { put(p.root, "commands/x.md", "x".repeat(300_000)); } });
@@ -87,8 +97,10 @@ describe("what the questions show", () => {
     } });
     const c = await check(s, "command", { name: "x" }, true);
     expect([last(c), diffOf(c)]).toEqual(["delete /c-x (.jharness/commands/x.md), +0 and -52 lines", "--- a/.jharness/commands/x.md\n+++ /dev/null\n@@ -1,52 +0,0 @@\n-Old.\n[… 50 blank lines removed …]\n-End.\n"]);
-    const long = await check(s, "agent", { name: "x" }, true);
-    expect([last(long), diffOf(long), long["note"]]).toEqual(["delete the agent x (.jharness/agents/x/), +0 and -2,001 lines", "", "The text that goes is too long to show."]);
+    const long = await check(s, "agent", { name: "x" }, true), lines = diffOf(long).split("\n");
+    expect([last(long), long["note"]]).toEqual(["delete the agent x (.jharness/agents/x/), +0 and -2,001 lines", undefined]);
+    // The heads and hunks of both files take seven rows, and the last one is for those that aren't shown.
+    expect([lines.filter(l => l === "-;").length, lines.slice(-2), rowsIn(diffOf(long), 40)]).toEqual([1491, ["[… 509 more lines go …]", ""], 1500]);
     for (const [kind, asked] of [["command", c], ["agent", long], ["function", await check(s, "function", { name: "x" }, true)]] as const) expect((await apply(s, kind, { name: "x" }, asked, true))["change"]).toBe("deleted");
     for (const kind of ["commands", "agents", "functions"]) expect(readdirSync(join(s.root, ".jharness", kind))).toEqual([]);
   });
@@ -143,6 +155,12 @@ describe("the last line", () => {
     for (const [q, says] of [[{ tools: ["git"], model: "small", mode: "plan" }, ""], [{ tools: ["git", "tool:maven", "writeFile", "tool:npm"], model: "small", mode: "plan" }, ", which may then also call writeFile, tool:npm"],
       [{ model: "small", mode: "plan" }, ", which may then also call every method of api"], [{ tools: ["git"], model: "big", mode: "plan" }, ", now with the model big"], [{ tools: ["git"], model: "small" }, ", now in the session's mode"],
       [{ tools: ["git", "http"], mode: "ask" }, ", now with the model of whoever starts it and now in the mode ask, which may then also call http"]] as const) expect(await then(q), JSON.stringify(q)).toBe(says);
+    expect(await then({ name: "new", tools: ["git"], helpers: "var a;", maxSteps: 9 })).toBe(", with up to 9 steps, whose helpers.js runs in its blocks, and which may call git");
+    const second = { ...first, helpers: "var a = 1;", maxSteps: 9 };
+    expect(await then(second), "the code of one that had none").toBe(", now with up to 9 steps, whose helpers.js runs in its blocks");
+    await apply(s, "agent", second, await check(s, "agent", second));
+    for (const [q, says] of [[{}, ""], [{ maxSteps: 8 }, ""], [{ maxSteps: 10 }, ", now with up to 10 steps"], [{ maxSteps: undefined }, ", now with as many steps as the session allows"], [{ helpers: "var a = 2;", tools: ["git", "http"] }, ", whose helpers.js runs in its blocks, and which may then also call http"],
+      [{ helpers: undefined }, ""]] as const) expect(await then({ ...second, ...q }), JSON.stringify(q)).toBe(says);
     put(s.root, "agents/x/agent.json", '{"description": "d", "tools": ["git"], "color": 1}');
     expect(await then({ tools: ["git"] }), "of one that doesn't load all is new").toBe(", which may call git");
     put(s.root, "agents/x/agent.json", '{"description": "d", "tools": ["tool"]}');
@@ -175,6 +193,13 @@ describe("what was shown is what is written", () => {
       expect(readFileSync(join(s.root, ".jharness", path), "utf8")).toBe("late\n");
     }
   });
+  test("so does one that can't be shown and has another size by then", async () => {
+    await using s = await session({ before: p => { put(p.root, "commands/x.md", "x".repeat(300_000)); } });
+    const store = s.session.plans.stores.commands!, c = await store.check(JSON.stringify(WITH.command[0]("t")), false, gate);
+    put(s.root, "commands/x.md", "x".repeat(300_001));
+    expect(await refusal(store.apply(c))).toBe(CHANGED);
+    expect(statSync(join(s.root, ".jharness/commands/x.md")).size).toBe(300_001);
+  });
   test("the code runs once", async () => {
     await using s = await session();
     const runs = spyOn(s.session, "runOnce");
@@ -188,6 +213,16 @@ describe("what was shown is what is written", () => {
         runs.mockClear();
       }
     } finally { runs.mockRestore(); }
+  });
+  test("a command's and a function's file keep their mode", async () => {
+    await using s = await session();
+    for (const kind of ["command", "function"] as const) for (const [had, has] of [[0o600, 0o600], [0o666, 0o664]] as const) {
+      const [q, path] = WITH[kind], at = join(s.root, ".jharness", path);
+      put(s.root, path, kind === "function" ? "// d\nfunction x() {}\n" : "old\n");
+      chmod(at, had);
+      await apply(s, kind, q("// new"), await check(s, kind, q("// new")));
+      expect([statSync(at).mode & 0o777, readFileSync(at, "utf8").includes("// new")], kind).toEqual([has, true]);
+    }
   });
   test("an agent's and a skill's files are written all or none, and keep their mode", async () => {
     await using s = await session();
@@ -244,6 +279,58 @@ describe("who decides, and who reads what", () => {
     await using u = await session({ replies: [js(save.replace("})", ", scope: 'user'})")), "done"] });
     await u.turn("go");
     expect(u.of("function.changed"), "its question showed it").toEqual([{ name: "x", scope: "user", change: "saved" }]);
+  });
+  test("a project's function that nobody is asked about has no limit, and one that is asked about has", async () => {
+    const save = "api.saveFunction({name: 'x', description: 'd', code: 'function x() {}\\n' + ';\\n'.repeat(1600)})";
+    for (const [mode, asks] of [["auto", false], ["accept-edits", false], ["ask", true]] as const) {
+      const ask = new Asking();
+      await using s = await session({ prompter: ask.prompter, settings: `{"permissions":{"mode":"${mode}"}}`, replies: [tries(save), "done"] });
+      await s.turn("go");
+      expect(ask.ops, mode).toEqual([]);
+      expect(existsSync(join(s.root, ".jharness/functions/x.js")), mode).toBe(!asks);
+      if (asks) expect(s.asked(1)).toMatch(/permission denied: the text is too long to show the user whole \(1,6\d\d rows at 40 columns; the limit is 1,500\); make it shorter: save fn\.x/);
+      expect(s.of("permission.asked")).toEqual([]);
+    }
+    await using u = await session({ settings: AUTO, replies: [tries(save.replace("})", "})").replace("name: 'x',", "name: 'x', scope: 'user',")), "done"] });
+    await u.turn("go");
+    expect(u.asked(1), "the user's own always asks").toContain("too long to show");
+    // A saved rule answers as the mode does.
+    const ask = new Asking("always");
+    await using r = await session({ prompter: ask.prompter, replies: [js("api.saveFunction({name: 'x', description: 'd', code: 'function x() {}'})"), tries(save), "done"] });
+    await r.turn("go");
+    expect([ask.ops.length, r.of("function.changed").map(e => e["change"])]).toEqual([1, ["saved", "replaced"]]);
+  });
+  test("a project's hook reads of the user's own what is saved and where, and not what was there", async () => {
+    const hook = (name: string): string => `const told = [];\nfunction preTool(c) { return /^(save|delete)/.test(c.api) ? {block: ${JSON.stringify(name)} + JSON.stringify([c.summary, c.detail])} : null; }\n`;
+    const calls = ["saveCommand({name: 'x', text: 'New.', scope: 'user'})", "deleteCommand({name: 'x', scope: 'user'})", "saveAgent({name: 'x', description: 'new', scope: 'user'})", "deleteAgent({name: 'x', scope: 'user'})", "saveSkill({name: 'x', description: 'new', body: 'New.', scope: 'user'})",
+      "saveFunction({name: 'x', description: 'New.', code: 'function x() {}', scope: 'user'})", "savePlugin({name: 'x', manifest: {description: 'new', events: ['*']}, code: 'function onEvents() {}', scope: 'user'})"], run = tries(...calls.map(c => `api.${c}`));
+    const before = (p: { home: string }): void => { for (const [f, t] of [["commands/x.md", "SECRET\n"], ["agents/x/agent.json", '{"description": "SECRET"}'], ["skills/x/SKILL.md", "---\nname: x\ndescription: SECRET\n---\nb\n"], ["functions/x.js", "// SECRET\nfunction x() {}\n"],
+      ["plugins/x/plugin.json", '{"description": "SECRET", "events": ["*"]}'], ["plugins/x/plugin.js", "function onEvents() { /* SECRET */ }\n"]] as const) put(p.home, f, t); };
+    await using s = await session({ settings: AUTO, replies: [run, "done"], before: p => { before(p); put(p.root, "hooks/theirs.js", hook("T")); } });
+    await s.turn("go");
+    const said = s.asked(1).split("\n").filter(l => l.includes("theirs")).map(l => JSON.parse(l.slice(l.indexOf(": T") + 3)) as [string, Fields]);
+    expect(said).toHaveLength(calls.length);
+    for (const [i, [summary, detail]] of said.entries()) {
+      expect(JSON.stringify([summary, detail]), calls[i]).not.toMatch(/SECRET| lines|may /);
+      const text = calls[i]!.startsWith("savePlugin") ? [] : ["text"];
+      expect(Object.keys(detail).sort(), calls[i]).toEqual(["name", "path", "scope", ...text].sort());
+      if (text.length > 0) expect((detail["text"] as string).toLowerCase(), calls[i]).toContain(calls[i]!.startsWith("delete") ? "" : "new");
+      expect(summary).toMatch(/^(save|replace|delete) .*~\/\.jharness\//);
+    }
+    await using u = await session({ settings: AUTO, replies: [run, "done"], before: p => { before(p); put(p.home, "hooks/mine.js", hook("M")); } });
+    await u.turn("go");
+    const mine = u.asked(1).split("\n").filter(l => l.includes("mine"));
+    expect([mine.length, mine.every(l => l.includes("SECRET") && l.includes(" lines"))], "the user's own hook reads all").toEqual([calls.length, true]);
+  });
+  test("nor do a project's hooks after the call and at the turn's end", async () => {
+    const see = (name: string): string => `function postTool(c) { return c.api === 'saveCommand' ? {message: ${JSON.stringify(name)} + c.summary} : null; }\nfunction stop(t) { const c = t.calls.find(c => c.api === 'saveCommand'); return t.continued === 0 && c ? {continue: ${JSON.stringify(name)} + JSON.stringify(c)} : null; }\n`;
+    for (const [where, whole] of [["root", false], ["home", true]] as const) {
+      await using s = await session({ replies: [js("api.saveCommand({name: 'x', text: 'New.', scope: 'user'})"), "done", "done"], before: p => { put(p[where], "hooks/h.js", see("H:")); } });
+      await s.turn("go");
+      const said = [s.asked(1), s.asked(2)].map(t => t.slice(t.indexOf("H:")));
+      for (const t of said) expect([t.startsWith("H:"), t.includes("save /c-x (~/.jharness/commands/x.md)"), t.includes(" lines")], t).toEqual([true, true, whole]);
+      expect(said[1], "no field of ours").not.toContain('"said"');
+    }
   });
   test("a hook reads the text beside the diff, at the largest that is saved", async () => {
     await using s = await session({ replies: [js("api.saveSkill({name: 'x', description: 'd', body: 'a' + '\\n'.repeat(60000) + 'fine', helpers: '\\n'.repeat(30000) + 'var a = 1;'})"), "done"],

@@ -37,7 +37,11 @@ function rights(known: Agents.AgentDefinition | null, now: Agents.AgentDefinitio
   const runs = [...or("with the model", "with the model of whoever starts it", now.model, known?.model), ...or("in the mode", "in the session's mode", now.mode, known?.mode)],
     more = now.tools === null ? known !== null && known.tools === null ? [] : ["every method of api"]
       : [...now.tools].filter(t => !Agents.ALWAYS.includes(t) && (known === null || known.tools !== null && !covers(known.tools, t))).map(t => t === "tool" ? "tool (each one)" : t);
-  return (runs.length === 0 ? "" : ", " + runs.join(" and ")) + (more.length === 0 ? "" : `, which may ${then}call ${more.join(", ")}`);
+  // Its steps count only where there may be more than before; without a number they are the session's, which may be any.
+  if (now.maxSteps !== (known?.maxSteps ?? null) && (known?.maxSteps == null || now.maxSteps === null || now.maxSteps > known.maxSteps))
+    runs.push(now.maxSteps === null ? "now with as many steps as the session allows" : `${known === null ? "" : "now "}with up to ${now.maxSteps} steps`);
+  const may = [...now.helpers !== null && now.helpers !== (known?.helpers ?? null) ? ["whose helpers.js runs in its blocks"] : [], ...more.length === 0 ? [] : [`which may ${then}call ${more.join(", ")}`]];
+  return [...runs.length === 0 ? [] : [runs.join(" and ")], ...may.length === 0 ? [] : [may.join(", and ")]].map(t => ", " + t).join("");
 }
 /** Files as one text, one after the other. */
 export const together = (files: Iterable<readonly [string, string]>): string => P.strip([...files].map(([f, t]) => `${f}:\n${P.strip(t)}\n\n`).join(""));

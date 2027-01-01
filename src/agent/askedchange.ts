@@ -51,45 +51,61 @@ export interface Asked {
   readonly note: string;
   /** What stands for the summary where that tells what is in a file of the user's own, which the agent can't read. */
   readonly told: string | null;
+  /** Why it can't be asked about, where only the one who decides knows whether it is to be asked (`ask`, `unasked`); else null. */
+  readonly tooLong: string | null;
   /** Of all that the question shows and of each file, before and after. */
   readonly fingerprint: string;
 }
 /** The question's detail. */
-export const detailOf = ({ path, name, scope, diff, note, told, fingerprint }: Asked & { readonly path: string; readonly name: string; readonly scope: Scope }): Fields =>
-  ({ path, name, scope, diff, ...note !== "" && { note }, ...told !== null && { told }, fingerprint });
+export const detailOf = ({ path, name, scope, diff, note, told, tooLong, fingerprint }: Asked & { readonly path: string; readonly name: string; readonly scope: Scope }): Fields =>
+  ({ path, name, scope, diff, ...note !== "" && { note }, ...told !== null && { told }, ...tooLong !== null && { tooLong }, fingerprint });
 export const fingerprint = (...all: readonly unknown[]): string => createHash("sha256").update(write(all)).digest("hex");
 
 /** One file of a change, by its path as the user sees it; `after` is null for one that goes. */
 export interface FileChange { readonly path: string; readonly before: Was; readonly after: string | null }
+/** How many lines go in these lines of a diff, folded ones too. */
+const going = (lines: readonly string[]): number => kinds(lines).reduce((n, k, i) => n + (k !== "removed" ? 0 : Number(/^\[… ([\d,]+) /.exec(lines[i]!)?.[1]?.replaceAll(",", "") ?? 1)), 0);
+/** The first rows of a diff of what goes, and how many more lines go. That row can't be imitated, as each line of a file begins with its sign. */
+function top(shown: string): string {
+  const all = shown.split("\n");
+  let kept = 0;
+  for (let used = 1; kept < all.length; kept++) if ((used += rows(all[kept]!)) > MAX_ROWS) break;
+  return `${all.slice(0, kept).join("\n")}\n[… ${grouped(going(all) - going(all.slice(0, kept)))} more lines go …]\n`;
+}
+/** How many lines a file has. */
+const count = (text: string): number => text.split("\n").length - (text.endsWith("\n") || text === "" ? 1 : 0);
 /**
  * The question about a change of these files. When the old and the new text together are too long, the new one alone shows; when that is too long by itself the
- * change is refused, so that what is there now decides nothing that the agent could read. What only goes is never refused.
+ * change is refused, so that what is there now decides nothing that the agent could read. What only goes is never refused: its first rows show.
  *
  * @param what what is done to what, such as "replace the skill notes (…)"
  * @param then what follows from it, which ends the summary
+ * @param unasked whether it may be made without a question. Then its length is no reason to refuse it before there is one
  */
-export async function ask(files: readonly FileChange[], what: string, then: string, scope: Scope): Promise<Asked> {
+export async function ask(files: readonly FileChange[], what: string, then: string, scope: Scope, unasked = false): Promise<Asked> {
   const diff = async (all: readonly FileChange[], fresh: boolean): Promise<string> => {
     let out = "";
     for (const { path, before, after } of all) if ((!fresh && before.text !== null) || after !== null) out += await unified(path, fresh ? null : before.text, after, undefined, EVERY_LINE);
     return out;
   };
   const whole = await diff(files, false), notes = files.flatMap(({ path, before }) => before.why === null ? [] : [`What ${path} has now can't be shown: ${before.why}.`]);
-  let shown = visible(folded(whole));
+  let shown = visible(folded(whole)), tooLong: string | null = null;
   if (rows(shown) > MAX_ROWS) {
     const kept = files.filter(f => f.after !== null);
-    if (kept.length === 0) {
-      shown = "";
-      notes.push("The text that goes is too long to show.");
-    } else {
-      shown = visible(folded(await diff(kept, true)));
-      const n = rows(shown);
-      if (n > MAX_ROWS) throw new Error(`the text is too long to show the user whole (${grouped(n)} rows at ${COLUMNS} columns; the limit is ${grouped(MAX_ROWS)}); make it shorter`);
-      notes.push("The new text shows whole. The lines that go aren't shown, as both together are too long.");
+    if (kept.length === 0) shown = top(shown);
+    else {
+      const fresh = visible(folded(await diff(kept, true))), n = rows(fresh);
+      if (n > MAX_ROWS) {
+        tooLong = `the text is too long to show the user whole (${grouped(n)} rows at ${COLUMNS} columns; the limit is ${grouped(MAX_ROWS)}); make it shorter`;
+        if (!unasked) throw new Error(tooLong);
+      }
+      shown = fresh;
+      notes.push("The new text shows whole. The lines that go aren't shown, as both together are too long.",
+        ...files.flatMap(({ path, before: { text }, after }) => after === null && text !== null ? [`${path} goes as a whole, ${grouped(count(text))} lines.`] : []));
     }
   }
   const summary = `${what}${scope === "user" ? " for every project" : ""}, ${size(whole)}${then}`, note = notes.join(" ");
-  return { summary, diff: shown, note, told: scope === "user" ? what : null, fingerprint: fingerprint(summary, note, shown, files) };
+  return { summary, diff: shown, note, told: scope === "user" ? what : null, tooLong, fingerprint: fingerprint(summary, note, shown, files) };
 }
 /** Refuses a change when a file isn't as it was when the question was made; right before the write, with no wait between them. */
 export function unchanged(now: (file: string) => Was, before: ReadonlyMap<string, Was>): void {
