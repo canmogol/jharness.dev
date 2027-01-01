@@ -375,7 +375,7 @@ function jharnessClock(seconds) {
 
 // Spec 146: what the Settings panel's reset buttons clear. "prefs" is the panel's own settings (theme, font, size, line
 // spacing, and since spec 174 the dictation key), the menu's open sections (spec 174) and the filter of its subagents
-// (spec 263): the localStorage keys to remove
+// (spec 263), and the line that says which link this is (spec 261): the localStorage keys to remove
 // and the value each select goes back to (the theme's "" is "terminal's"; the rest are jharnessTextStyle's defaults; the
 // dictation key's default is the platform's, and no section is open). "widths" is the menu's and the plugins pane's widths
 // (spec 130). Nothing else is touched: the menu's filters, whether the menu is shown and whether the plugins pane is are
@@ -383,8 +383,17 @@ function jharnessClock(seconds) {
 function jharnessResetKeys(what) {
   if (what === "widths") return { remove: ["jharness.menuWidth", "jharness.pluginsWidth"], values: {} };
   if (what !== "prefs") return { remove: [], values: {} };
-  return { remove: ["jharness.theme", "jharness.font", "jharness.size", "jharness.spacing", "jharness.width", "jharness.dictationKey", "jharness.sections", "jharness.agents"],
+  return { remove: ["jharness.theme", "jharness.font", "jharness.size", "jharness.spacing", "jharness.width", "jharness.dictationKey", "jharness.sections", "jharness.agents",
+    "jharness.line.control", "jharness.line.watch"],
     values: { theme: "", font: "system", size: "medium", spacing: "normal", width: "normal" } };
+}
+
+// Spec 261: the line that says which link this is, the short label of it that stays in the header, and the key under which this
+// browser remembers that the line was closed, for each link by itself.
+function jharnessLinkLine(control) {
+  const text = control ? "Control link: this page can message the agent and answer its questions. Share the watch link instead."
+    : "Read-only: this page shows the session and can't change it.";
+  return { key: "jharness.line." + (control ? "control" : "watch"), label: text.slice(0, text.indexOf(":")), text };
 }
 
 // Spec 174: the sections of the menu and the plugins pane not in their default state, as stored in jharness.sections: a
@@ -411,6 +420,16 @@ function jharnessWhere(w) {
   if (b.length > 32) b = b.slice(0, 31) + "…";
   return [(w.workspace || "") + (b ? " (" + b + ")" : ""), w.trusted ? "trusted" : "not trusted", w.offline ? "offline" : ""]
     .filter(Boolean).join(" · ");
+}
+
+// Spec 261: a path's forms from the whole to the shortest, for a narrow window: names go from its beginning, as the folder's own
+// name says most, "…/portal/frontend"; of a very long name the end stays.
+function jharnessPathForms(path) {
+  const names = path.split("/").filter(Boolean), forms = [path];
+  for (let i = 1; i < names.length; i++) forms.push("…/" + names.slice(i).join("/"));
+  const name = Array.from(names.length ? names[names.length - 1] : "");
+  for (const n of [40, 24, 12]) if (name.length > n) forms.push("…" + name.slice(-n).join(""));
+  return forms;
 }
 
 // Spec 169: whether an event is new to this page. A stream that fell behind is cut by the server, and the browser's
@@ -1116,7 +1135,7 @@ function jharnessFollowing(following, y, lastY, gap) {
     applyText();
     closeSections();
     onReset.forEach(f => f());
-    resetMsg.textContent = "Theme, font, size, line spacing, text width and the dictation key are back to their defaults, all subagents show, and the menu's sections are closed.";
+    resetMsg.textContent = "Theme, font, size, line spacing, text width and the dictation key are back to their defaults, all subagents show, the line that says which link this is has come back, and the menu's sections are closed.";
   });
   document.getElementById("resetWidths").addEventListener("click", () => {
     for (const k of resetPrefs("widths").remove) if (widthResets[k]) widthResets[k]();
@@ -1153,6 +1172,28 @@ function jharnessFollowing(following, y, lastY, gap) {
   let serverStatus = false;
   // Spec 204: the browser view shows the price tier line once, as the terminal does.
   const tierState = { noticed: false };
+  // Spec 261: the header's place. In a narrow window the path is as long as fits in two lines; the branch, the trust and offline are never cut.
+  const wherePath = document.getElementById("wherePath"), whereRest = document.getElementById("whereRest"), whereSpoken = document.getElementById("whereSpoken");
+  function showPlace() {
+    where.title = jharnessWhere(placed);
+    fitPlace();
+  }
+  function fitPlace() {
+    const path = placed.workspace || "", put = (e, text) => { if (e.textContent !== text) e.textContent = text; };
+    // In one piece where there is room: letters stand a little differently in two.
+    put(whereRest, narrow.matches ? where.title.slice(path.length) : "");
+    for (const form of narrow.matches ? jharnessPathForms(path) : [where.title]) {
+      put(wherePath, form);
+      // By lines and not by boxes: names that are written from right to left have boxes of their own.
+      if (new Set(Array.from(wherePath.getClientRects(), r => Math.round(r.bottom))).size <= 2) break;
+    }
+    // Screen readers get the whole path, never a cut one.
+    const cut = narrow.matches && wherePath.textContent !== path;
+    wherePath.ariaHidden = cut ? "true" : null;
+    put(whereSpoken, cut ? path : "");
+  }
+  if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(fitPlace)).observe(document.querySelector(".head"));
+  narrow.addEventListener("change", fitPlace);
   function watchStatus() {
     if (serverStatus) return;
     statusLine.textContent = [watched.model, watched.turn > 0 ? "turn " + watched.turn : ""].filter(Boolean).join(" · ");
@@ -1176,9 +1217,9 @@ function jharnessFollowing(following, y, lastY, gap) {
     }
     switch (ev.type) {
       case "session.started":
-        document.getElementById("title").textContent = "JHarness session " + (ev.session || "");
+        document.getElementById("title").textContent = document.getElementById("title").title = "JHarness session " + (ev.session || "");
         placed = { workspace: ev.workspace, branch: ev.branch, trusted: ev.trusted, offline: ev.offline };
-        where.textContent = jharnessWhere(placed);
+        showPlace();
         watched.model = ev.model || "";
         watchStatus();
         followTheme(ev.theme, ev.themeColors);
@@ -1193,7 +1234,7 @@ function jharnessFollowing(following, y, lastY, gap) {
         break;
       case "git.branch":
         placed.branch = ev.branch;
-        where.textContent = jharnessWhere(placed);
+        showPlace();
         step(ev, "branch: " + (ev.branch || "none"));
         break;
       case "session.model_changed":
@@ -1435,10 +1476,24 @@ function jharnessFollowing(following, y, lastY, gap) {
   // Spec 097: the control link adds a footer that sends messages, answers questions, stops a turn and switches the mode.
   // Every request carries the control token in a header; the page never builds markup from the answers either.
   const control = document.body.dataset.control === "1";
+  const line = jharnessLinkLine(control), noteLine = document.getElementById("note"), linkKind = document.getElementById("linkKind");
+  document.getElementById("noteText").textContent = document.getElementById("linkText").textContent = linkKind.title = line.text;
+  document.getElementById("linkLabel").textContent = line.label;
+  function showLine(closed) { noteLine.classList.toggle("hidden", closed); }
+  const drawLine = () => showLine(stored(line.key) === "closed");
+  drawLine();
+  onReset.push(drawLine);
+  // Another page of this browser closed it, or brought it back.
+  window.addEventListener("storage", e => { if (e.key === line.key || e.key === null) drawLine(); });
+  document.getElementById("noteClose").onclick = () => {
+    store(line.key, "closed");
+    showLine(true);
+    // The focus goes on from here, but not into the message box, which would open a phone's keyboard.
+    document.getElementById("noteEnd").focus({ preventScroll: true });
+  };
   let refreshSoon = null;
   let streamLost = null;
   if (control) {
-    document.getElementById("note").textContent = "Control link: this page can message the agent and answer its questions. Share the watch link instead.";
     const panel = document.getElementById("control");
     const questions = document.getElementById("questions");
     const message = document.getElementById("message");
@@ -1523,7 +1578,7 @@ function jharnessFollowing(following, y, lastY, gap) {
       if (typeof st.status === "string") { serverStatus = true; statusLine.textContent = st.status; }
       if (st.branch !== undefined && st.branch !== placed.branch) {
         placed.branch = st.branch;
-        if (placed.workspace) where.textContent = jharnessWhere(placed);
+        if (placed.workspace) showPlace();
       }
       busyEl.textContent = jharnessMainState(st.busy, st.queued, st.waits);
       waits = { of: st.waits, at: Date.now() };
@@ -2179,10 +2234,10 @@ function jharnessFollowing(following, y, lastY, gap) {
   const shownIds = new Set();
   let dropped = false;
   source.onopen = () => {
-    status.textContent = dropped ? "live (reconnected; caught up from the backlog)" : "live";
+    status.textContent = status.title = dropped ? "live (reconnected; caught up from the backlog)" : "live";
     status.className = "status live";
   };
-  source.onerror = () => { dropped = true; status.textContent = "disconnected (the session may have ended)"; status.className = "status"; if (streamLost) streamLost(); };
+  source.onerror = () => { dropped = true; status.textContent = status.title = "disconnected (the session may have ended)"; status.className = "status"; if (streamLost) streamLost(); };
   source.onmessage = (m) => {
     let ev;
     try { ev = JSON.parse(m.data); } catch (e) { return; }
