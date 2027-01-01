@@ -62,7 +62,7 @@ This repository is planned with spec-driven development: product docs first, the
 | `docs/testing/`, `findings/` | How everything is tested, and what the release tests found |
 | `docs/spike/` | The experiment that came before the move to Bun |
 | `tla/` | A model of the session flow, checked by TLC |
-| `website/` | The page jharness.dev |
+| `website/` | The pages of jharness.dev |
 
 ## IDs used in the docs
 

@@ -245,6 +245,16 @@ Spec 207, D-236; spec 219, D-254. The jharness.dev page in `website/` has no bui
 3. The first paint is in the system's theme; the sun or moon button switches it, its label says which way, and a reload keeps the choice. Each menu link scrolls to its section (instantly with reduced motion on). Copy says "Copied" and the clipboard holds the README's install command; each Install block's Copy holds its commands without the comment line. `/404.html` shows the not-found page in the same theme. Play each demo video and drag its scrubber to the middle: it seeks, also from a server that ignores Range requests (`python3 -m http.server` does, like the host), since `site.js` plays it from a fetched `blob:`.
 4. Tab through the page: every link and button shows its focus.
 5. The browser's console has no error, and its network panel shows no request to another host.
+6. The two other pages, `/message-flow` and `/how-its-built` (spec 266, D-319), the same way at 360, 768 and 1280 px. Python's server needs the ending `.html`. On the message flow the network panel shows `message-flow.json` only once a step is opened or a scenario picked; open all steps of each scenario, filter them, and open `/message-flow.html#letgo`. Without JavaScript both can be read. On the other, the stations have numbers, and arrows from one to the next.
+
+## The message flow of the website
+
+Spec 266, D-319. The page "JHarness message flow" shows a recording of a release, made on Linux with tmux, Maven and Java 21 or later; no real model is asked.
+
+1. `python3 scripts/website-flow/record.py jharness-linux-amd64/jharness vX.Y.Z`, with the program from the release. It runs eleven scenarios in `work/website-flow`, and one more with a build of the tag that writes down the messages on the pipes; about three minutes. Where `pipe-log.patch` no longer fits the source, mend it.
+2. `python3 scripts/website-flow/build.py --list` writes `website/message-flow.json` and the page's steps, and lists them. It stops when something private is left. That search knows the usual spellings of homes, names, addresses, keys and tokens, and no others: look through the new lines of the JSON too.
+3. Read the list, and the page's own sentences, against the release notes: each has to be true for this version.
+4. `python3 -I scripts/website-check.py`, then the browser check above.
 
 ## The demo videos
 

@@ -1,6 +1,12 @@
 # Changelog
 
-<!-- last-commit: 2a27e8b79856d91c12c9ff0a685e06671e4f6f82 -->
+<!-- last-commit: 72522e363ae61f4077397ed8d72c37383b118270 -->
+
+## 2027-01-01 · v0.0.9
+
+- v0.0.9, the first signed release, is out with everything below down to v0.0.7. `docs/releases/v0.0.9.md` says what to know before upgrading and lists the known limits. From now on `jharness update` installs new releases. There is no release 0.0.8, as the next entry says.
+- 0.0.7 and earlier look up a host's name before your network rules and your answer count, so a misled agent could send data out in a made-up name. Please upgrade.
+- The live eval of the same program, then numbered 0.0.8, solved 25 of 25 tasks with Claude Opus 5.6 and 25 of 25 with Claude Sonnet 5.6. The release test ran on clean Linux x86-64, Linux ARM64 and macOS machines; its one high finding is fixed, and `findings/v0.0.8.md` has all 26.
 
 ## 2027-01-01 · 0.0.9 in place of 0.0.8
 
