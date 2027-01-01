@@ -32,7 +32,7 @@ async function plugged({ plug = {}, users = {}, before, ...o }: With = {}): Prom
   await s.session.plugins?.awaitIdle(30_000);
   return s;
 }
-const check = (s: Opened, q: Fields, caller = "main"): Promise<Fields> => s.session.plans.pluginChange(JSON.stringify(q), caller) as Promise<Fields>;
+const check = (s: Opened, q: Fields, caller = "main"): Promise<Fields> => s.session.plans.pluginChange(JSON.stringify(q), caller);
 const apply = async (s: Opened, q: Fields, { summary: _, ...asked }: Fields): Promise<Fields> => JSON.parse(await s.session.plans.applyPluginChange(JSON.stringify(q), "main", asked)) as Fields;
 const save = async (s: Opened, q: Fields): Promise<Fields> => apply(s, q, await check(s, q));
 const at = (base: string, name: string, file = "plugin.js"): string => join(base, ".jharness/plugins", name, file);

@@ -45,7 +45,7 @@ describe("ApiReferenceTest", () => {
   test("theDocMatchesTheDeclarations", () => expect(render(declaration)).toBe(readFileSync(DOC, "utf8")));
   test("everyMethodAndTypeIsRead", () => {
     const { methods, types, overview } = parse(declaration);
-    expect(methods.length).toBe(45);
+    expect(methods.length).toBe(46);
     for (const m of methods) expect(m.doc, m.name).not.toBe("");
     expect(types.find(t => t.name === "GitRequest")?.text).toContain('op: "clone"');
     expect(overview).toStartWith("The JHarness api.");
