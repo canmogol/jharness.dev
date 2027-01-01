@@ -1,6 +1,6 @@
 # How JHarness is made
 
-Most of the code, tests and documents in this repository were written by Claude, Anthropic's AI model, working in Claude Code. This page says who does what, how a change gets in, and what keeps the result honest. Every step leaves something you can read here.
+Most of the code, tests and documents in this repository were written by Claude, Anthropic's AI model, working in Claude Code. This page says who does what, how a change gets in, and what keeps the result honest. Every step leaves something you can read here. [How JHarness is built](https://jharness.dev/how-its-built) shows the same in pictures.
 
 ## Who does what
 
@@ -37,7 +37,7 @@ An example from the release test of 0.0.8, which went out as 0.0.9: it found tha
 ## In the history
 
 - Since 1 January 2027, commits that Claude wrote end with `Co-Authored-By: Claude <noreply@anthropic.com>`. Most earlier ones don't say so, although Claude wrote most of them too; the history isn't rewritten.
-- On that day the repository held 248 specs, 280 decisions and 463 merged pull requests, since 17 November 2026.
+- On 1 January 2027 the repository held 249 specs, 280 decisions and 470 merged pull requests, since 17 November 2026.
 - The instructions that Claude works by are in [`CLAUDE.md`](../CLAUDE.md).
 
 JHarness is an independent project. Anthropic doesn't run or endorse it.
