@@ -40,13 +40,14 @@ export class ReplyEnd {
   #mark = "";
   #count = 0;
   #label = "";
-  constructor(out: (text: string) => void) { this.#out = out; }
+  /** @param signal gives up a large part that is being read: `feed` then rejects with its reason, and lets nothing of the part through */
+  constructor(out: (text: string) => void, private readonly signal?: AbortSignal) { this.#out = out; }
 
   /** What was let through. */
   get text(): string { return this.#text.text; }
 
   /** Whether the reply goes on: at once for a part as models send them, and in slices for a large one, which has to be waited for before the next. */
-  feed(part: string): boolean | Promise<boolean> { return part.length <= STRETCH ? this.#now(part) : inSlices(this.#feeding(part)); }
+  feed(part: string): boolean | Promise<boolean> { return part.length <= STRETCH ? this.#now(part) : inSlices(this.#feeding(part), this.signal); }
   #now(part: string): boolean { return this.ended === null && this.#passed(part, this.#read(part, 0, -1)[1]); }
   *#feeding(part: string): Generator<void, boolean> {
     let at = 0, sure = -1;

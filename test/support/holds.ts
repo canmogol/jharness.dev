@@ -1,3 +1,6 @@
+import { gc } from "bun";
+import { heapStats } from "bun:jsc";
+
 /** The part of a time by the clock that this program worked in, all in milliseconds: on a busy machine it waits for a processor itself, for 300 ms at times. */
 const worked = (gap: number, from: NodeJS.CpuUsage, to: NodeJS.CpuUsage): number => Math.min(gap, (to.user - from.user + to.system - from.system) / 1000);
 /** The processor time in milliseconds of work that never pauses. It says nothing of a call that waits, for a disk or a lock. */
@@ -5,6 +8,11 @@ export function spent(work: () => unknown): number {
   const start = performance.now(), used = process.cpuUsage();
   work();
   return worked(performance.now() - start, used, process.cpuUsage());
+}
+/** How many objects and strings are alive, for a test that something holds few. */
+export function objects(): number {
+  gc(true);
+  return heapStats().objectCount;
 }
 /**
  * How long anything else on the thread had to wait at most while `work` ran, in milliseconds, the gap after the last turn too; and how

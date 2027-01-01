@@ -3,11 +3,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { parse, type Fields } from "../../src/events/json.ts";
 import { forgetReported } from "../../src/llm/contextprobe.ts";
 import { chat, user, type ChatRequest } from "../../src/llm/modelprovider.ts";
-import { STOP_SEQUENCES } from "../../src/llm/replyend.ts";
+import { ReplyEnd, STOP_SEQUENCES } from "../../src/llm/replyend.ts";
 import { ReplayProvider } from "../../src/llm/replay.ts";
 import { broken, CHAT, MESSAGES } from "../support/shapes.ts";
 import { proxied } from "../support/proxied.ts";
-import { fair, longestWait } from "../support/holds.ts";
+import { fair, longestWait, objects } from "../support/holds.ts";
 import { anthropic, FIRST, openAi, SHAPES, WHOLE } from "../support/ranon.ts";
 import { chunk } from "../support/streams.ts";
 import { hanging, sse, StubModel } from "../support/stubmodel.ts";
@@ -130,6 +130,75 @@ test("a part of megabytes leaves the thread to others, and is seen as one", asyn
     expect(k.deltas[0] === text).toBeTrue();
     expect(k.first("model.completed"), "and the stream is closed").toMatchObject({ endedAt: "block", usageEstimated: true });
     expect(longest, kind).toBeLessThan(fair(took));
+  }
+});
+describe("a large part that is being read", () => {
+  const LONG = "```js\n/*" + "y\n".repeat(1_200_000);
+  /** How many turns of the event loop `ends` takes from `stop` on, which comes once the reader is in the part; reading it to its end takes some fifty. */
+  async function turns(stop: () => void, ends: () => Promise<unknown>): Promise<{ after: number; said: string }> {
+    const feed = ReplyEnd.prototype.feed;
+    let reading = false, after = -1, over = false;
+    ReplyEnd.prototype.feed = function (part) { reading ||= part.length > 1e6; return feed.call(this, part); };
+    const turn = (): void => {
+      if (over) return;
+      if (after >= 0) after++;
+      else if (reading) { after = 0; stop(); }
+      setImmediate(turn);
+    };
+    setImmediate(turn);
+    try { return { said: await ends().then(() => "a whole reply", (e: unknown) => (e as Error).message), after }; }
+    finally { over = true; ReplyEnd.prototype.feed = feed; }
+  }
+  test("is left at once when the call is stopped or closed", async () => {
+    for (const kind of [ANTHROPIC, OPENAI]) for (const how of ["cancel", "close"] as const) {
+      const k = new Kit(), p = k.provider(kind, stub.baseUrl, { retries: 2 });
+      stub.requests.length = 0;
+      stub.enqueue(hanging(kind === ANTHROPIC ? anthropic(LONG, null, 1e9) : openAi(LONG, 1e9), HOLD));
+      const { after, said } = await turns(() => p[how](), () => p.stream(TALK, nothing));
+      expect(said, `${kind}, ${how}`).toContain(how === "cancel" ? "interrupted" : "closed");
+      expect(after, `${kind}, ${how}`).toBeWithin(0, 12);
+      expect([k.deltas, stub.requests.length, k.of("model.error").length]).toEqual([[], 1, 1]);
+    }
+  });
+  test("of a recording too", async () => {
+    const p = ReplayProvider.ofReplies([LONG.replaceAll("\n", "\r")], kit.bus, () => ({ agent: "main", turn: 1 }));
+    const { after, said } = await turns(() => p.cancel(), () => p.stream(TALK, nothing));
+    expect(said).toBe("interrupted");
+    expect(after).toBeWithin(0, 12);
+    expect(kit.of("model.error")).toMatchObject([{ message: "interrupted" }]);
+  });
+  test("is whole before the next one of a recording is read", async () => {
+    const text = "```js\n/*" + "x".repeat(50) + "\n" + "z\r".repeat(400_000) + "\nshort\n*/ 1\n```";
+    const r = await ReplayProvider.ofReplies([text], kit.bus, () => ({ agent: "main", turn: 1 })).stream(TALK, nothing);
+    expect([r.text.length, r.text === text, kit.deltas.join("") === text]).toEqual([text.length, true, true]);
+  });
+});
+test("a reply that is only the start of a tag is that text", async () => {
+  for (const text of ["<", "<thi"]) {
+    const k = new Kit();
+    stub.enqueue(sse(chunk(text, "stop") + DONE));
+    expect((await k.provider(OPENAI, stub.baseUrl, {}).stream(TALK, nothing)).text).toBe(text);
+    expect(k.deltas).toEqual([text]);
+  }
+});
+test("a reply in very many parts leaves no chain of them, at a provider and in the reader", async () => {
+  const MANY = 100_000, all = Array.from({ length: MANY }, (_, i) => `w${i}\n`).join("").length, enc = new TextEncoder();
+  for (const kind of [ANTHROPIC, OPENAI]) {
+    const p = new Kit().provider(kind, stub.baseUrl, {}), end = new ReplyEnd(nothing);
+    let held = 0;
+    const body = async function* (): AsyncGenerator<Uint8Array> {
+      const before = objects();
+      for (let i = 0; i < MANY; i += 1000) {
+        const some = Array.from({ length: 1000 }, (_, j) => `w${i + j}\n`);
+        yield enc.encode(some.map(t => kind === ANTHROPIC ? `data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":${JSON.stringify(t)}}}\n\n` : chunk(t)).join(""));
+      }
+      held = objects() - before;
+      yield enc.encode(kind === ANTHROPIC ? 'data: {"type":"message_stop"}\n\n' : DONE);
+    };
+    const r = await p.parse(body(), t => end.feed(t), nothing, TALK);
+    expect([r.text.length, end.text.length]).toEqual([all, all]);
+    // A chain or a list of them would be 100,000 each.
+    expect(held, kind).toBeLessThan(MANY / 10);
   }
 });
 describe("what a closed reply counts", () => {
