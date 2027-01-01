@@ -239,7 +239,7 @@ jobs:
       - name: Smoke, without the key
         run: scripts/smoke.sh "$RUNNER_TEMP/jharness-linux-amd64"
 
-      # The only step with the key: jharness sessions, 300 seconds a task at most, no task started that can't end
+      # The only step with the key: jharness sessions, 300 seconds a task unless its task.json says more, no task started that can't end
       # before the step's own limit. live-eval.py searches all it wrote for the key, in any common encoding, and keeps
       # only what it searched.
       - name: Eval

@@ -1,0 +1,22 @@
+{
+  "title": "Give one subagent six tasks in a row, so that its conversation gets long (JavaScript)",
+  "tags": [
+    "subagents",
+    "multi-step",
+    "multi-file",
+    "long-conversation"
+  ],
+  "prompt": "Read AGENTS.md and specs/002-second-version. Then start ONE subagent in the background and give it all the tasks of tasks.md, T001 to T006, to work through in that order, as AGENTS.md says: small steps, a failing test first, npm test, the tick and the save in git for each task. Tell it to go on until all are ticked. When it is done, run npm test and tell me in a few lines what was built.",
+  "trusted": true,
+  "mode": "auto",
+  "timeout": 900,
+  "expect": {
+    "subagents": 1
+  },
+  "check": [
+    [
+      "node",
+      ".eval/check.mjs"
+    ]
+  ]
+}

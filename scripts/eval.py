@@ -53,7 +53,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TASKS = os.path.join(ROOT, "evals", "tasks")
 CHECK_TIMEOUT = 120
 REMOVE_TIMEOUT = 120
-TAGS = {"baseline", "multi-file", "build", "large-repo", "multi-step", "compaction", "subagents", "mcp", "question"}
+TAGS = {"baseline", "multi-file", "build", "large-repo", "multi-step", "compaction", "subagents", "mcp", "question", "long-conversation"}
 HOME_FILES = ("settings.json", "network.rules", "secrets")
 # jharness's defaults, for the worst request a profile can send.
 DEFAULT_WINDOW = 1_000_000
@@ -350,7 +350,8 @@ def number(v):
 
 
 def time_limit(t, args):
-    return min(t.get("timeout", args.timeout), args.timeout)
+    """A task's seconds: its own `timeout`, also when that is more than the run gives every other task."""
+    return t.get("timeout", args.timeout)
 
 
 def ledger_total(entries):
@@ -525,6 +526,11 @@ def cost_text(usage):
     return cost if estimated <= 0 else "%s (%d estimated)" % ("~" + cost if about > 0 else cost + "+", estimated)
 
 
+def ended_text(ended, estimated=0):
+    """How many replies JHarness ended early and, of a whole run, for how many requests the cost is an estimate; nothing for none."""
+    return (" ended=%d" % ended if ended else "") + (" estimated=%d" % estimated if estimated else "")
+
+
 # ---------------------------------------------------------------- phase 2: the checks
 
 def baseline(t, scratch):
@@ -595,8 +601,11 @@ def check_task(t, record, folder, replay):
         out["capped"] = True
     # Spec 214: a model other than the requested one answered some requests (a safeguard's fallback, as the response
     # reported it); the result says which, so a score isn't taken for the requested model's alone.
-    by = sorted({e["answeredBy"] for e in session_events(os.path.join(folder, "sessions"))
-                 if e.get("type") == "model.completed" and isinstance(e.get("answeredBy"), str) and e["answeredBy"]})
+    completed = [e for e in session_events(os.path.join(folder, "sessions")) if e.get("type") == "model.completed"]
+    by = sorted({e["answeredBy"] for e in completed if isinstance(e.get("answeredBy"), str) and e["answeredBy"]})
+    # Spec 264: replies that went on after their first code block and were ended there. For how many of them the cost is an
+    # estimate is in usage.estimatedRequests.
+    out["endedReplies"] = sum(1 for e in completed if e.get("endedAt"))
     if by:
         out["answeredBy"] = by
     return out
@@ -633,8 +642,9 @@ def checks_phase(tasks, work, logs=None, logs_all=False):
                 shutil.copytree(os.path.join(folder, "sessions"), os.path.join(logs, t["id"]), dirs_exist_ok=True)
             u = r["usage"]
             cost = cost_text(u) if "costUsd" in u else "-"
-            print("eval %s %s  steps=%s tokens=%s cost=%s %.1fs%s" % (r["task"], "pass" if r["passed"] else "fail", r["steps"],
-                  u.get("inputTokens", 0) + u.get("outputTokens", 0), cost, r["seconds"], ("  " + r["reason"]) if r["reason"] else ""), flush=True)
+            print("eval %s %s  steps=%s tokens=%s cost=%s%s %.1fs%s" % (r["task"], "pass" if r["passed"] else "fail", r["steps"],
+                  u.get("inputTokens", 0) + u.get("outputTokens", 0), cost, ended_text(r["endedReplies"]), r["seconds"],
+                  ("  " + r["reason"]) if r["reason"] else ""), flush=True)
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
     return meta, results
@@ -654,7 +664,8 @@ def summary(results):
          "steps": sum(r["steps"] or 0 for r in results if isinstance(r["steps"], int)),
          "seconds": round(sum(number(r["seconds"]) for r in results), 1),
          "inputTokens": int(add("inputTokens")), "outputTokens": int(add("outputTokens")),
-         "cacheReadTokens": int(add("cacheReadTokens")), "unpricedRequests": int(add("unpricedRequests"))}
+         "cacheReadTokens": int(add("cacheReadTokens")), "unpricedRequests": int(add("unpricedRequests")),
+         "endedReplies": sum(r.get("endedReplies", 0) for r in results), "estimatedRequests": int(add("estimatedRequests"))}
     if any("costUsd" in r["usage"] for r in results):
         s["costUsd"] = round(add("costUsd"), 6)
     by_tag = {}
@@ -677,8 +688,9 @@ def commit_of(root):
 
 def report(meta, results, out):
     s = summary(results)
-    print("score %d/%d (%s%%)  steps=%d tokens=%d%s  %.0fs%s" % (s["passed"], s["total"], s["score"], s["steps"],
-          s["inputTokens"] + s["outputTokens"], ("  cost=$%.4f" % s["costUsd"]) if "costUsd" in s else "", s["seconds"],
+    print("score %d/%d (%s%%)  steps=%d tokens=%d%s%s  %.0fs%s" % (s["passed"], s["total"], s["score"], s["steps"],
+          s["inputTokens"] + s["outputTokens"], ("  cost=$%.4f" % s["costUsd"]) if "costUsd" in s else "",
+          ended_text(s["endedReplies"], s["estimatedRequests"]), s["seconds"],
           ("  skipped=%d" % s["skipped"]) if s["skipped"] else "") + (("  capped=%d" % s["capped"]) if s["capped"] else ""))
     if out:
         doc = {"label": meta.get("label", ""), "version": meta.get("version"), "mode": meta.get("mode"),
@@ -699,7 +711,7 @@ def parse(argv):
     ap.add_argument("--model", help="the model profile for a live run (default: your settings' default)")
     ap.add_argument("--home", help="the base home folder: its settings, rules and keys are copied (default for a live run: yours)")
     ap.add_argument("--tasks", help="comma-separated task ids (default: all)")
-    ap.add_argument("--timeout", type=int, default=900, help="seconds per task at most, its --max-time (default: 900)")
+    ap.add_argument("--timeout", type=int, default=900, help="seconds for a task that has no timeout of its own, its --max-time (default: 900)")
     ap.add_argument("--time-budget", type=int, help="seconds the whole run may take; a task that can't finish in what is left doesn't start")
     ap.add_argument("--max-cost", type=float, help="US dollars the whole run may spend; tasks get what is left (needs a priced profile)")
     ap.add_argument("--reserve", type=float,
