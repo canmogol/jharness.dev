@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { expect, test } from "bun:test";
+import { Gathered } from "../../src/events/gathered.ts";
 import { atOnce, inSlices } from "../../src/events/slices.ts";
 import { longestWait } from "../support/holds.ts";
 
@@ -67,4 +68,18 @@ test("work goes on as the caller that started it, whoever shares its slice", asy
     return [...by];
   }
   expect(await Promise.all(["one", "two", "three"].map(c => caller.run(c, () => inSlices(seen()))))).toEqual([["one"], ["two"], ["three"]]);
+});
+
+test("a text in many small parts is the same text, asked for at any time", () => {
+  for (const many of [0, 1, 2, 255, 256, 257, 1000, 100_000]) {
+    const g = new Gathered();
+    let want = "";
+    for (let i = 0; i < many; i++) {
+      const part = i % 7 === 0 ? "" : String(i) + "é😀\n".slice(i % 4);
+      g.add(part);
+      want += part;
+      if (i % 9973 === 300) expect(g.text === want).toBeTrue();
+    }
+    expect([g.length, g.text === want, g.text === want]).toEqual([want.length, true, true]);
+  }
 });

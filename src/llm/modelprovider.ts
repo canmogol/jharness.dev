@@ -77,8 +77,8 @@ export class Declined extends ModelException {}
 export const DECLINED: readonly string[] = ["refusal", "content_filter"];
 
 export type OnDelta = (text: string) => void;
-/** Takes a part of a reply, and says whether the reply goes on. */
-export type OnText = (text: string) => boolean;
+/** Takes a part of a reply, and says whether the reply goes on; it takes its time for a large one, and the next may only come then. */
+export type OnText = (text: string) => boolean | Promise<boolean>;
 export abstract class ModelProvider {
   /** openai-compatible or anthropic. */
   abstract readonly provider: string;

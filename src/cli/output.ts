@@ -1,5 +1,6 @@
 // Where a run without a terminal writes. Nothing here waits for a reader that is slow: the run goes on, as Esc and signals must, and `flushed` waits at the
 // end.
+import { Gathered } from "../events/gathered.ts";
 import type { Writable } from "node:stream";
 import { utf8, write, writing } from "../events/json.ts";
 import { CHUNK, inSlices } from "../events/slices.ts";
@@ -33,9 +34,10 @@ export function output(to: Writable): Output {
 }
 /** Keeps what is written, for tests. */
 export class Kept implements Output {
-  text = "";
+  readonly #said = new Gathered();
   readonly gone = false;
-  write(text: string): void { this.text += text; }
+  get text(): string { return this.#said.text; }
+  write(text: string): void { this.#said.add(text); }
   async flushed(): Promise<void> {}
 }
 

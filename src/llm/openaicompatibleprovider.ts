@@ -1,3 +1,4 @@
+import { Gathered } from "../events/gathered.ts";
 import { JsonError, parseInSlices, type Fields } from "../events/json.ts";
 import type { Header } from "../net/conn.ts";
 import { asCount, asText, at, str } from "../net/jsonfields.ts";
@@ -35,10 +36,18 @@ export class OpenAiCompatibleProvider extends HttpProvider {
 
   async parse(body: AsyncIterable<Uint8Array>, delta: OnText, thinkingDelta: OnDelta): Promise<ChatReply> {
     const { baseUrl } = this.profile;
-    let text = "", thinking = "", stop: string | null = null, usage: unknown, goesOn = true;
-    const think = (t: string): void => { thinking += t; thinkingDelta(t); };
+    const text = new Gathered(), thinking = new Gathered();
+    let fresh = "", stop: string | null = null, usage: unknown, goesOn = true;
+    const think = (t: string): void => { thinking.add(t); thinkingDelta(t); };
     // A leading <think>…</think> in the content is thinking, not reply (D-046).
-    const split = new ThinkSplitter(t => { text += t; goesOn &&= delta(t); }, think);
+    const split = new ThinkSplitter(t => { fresh += t; }, think);
+    const pass = async (): Promise<void> => {
+      const t = fresh;
+      if (t === "") return;
+      fresh = "";
+      text.add(t);
+      goesOn &&= await delta(t);
+    };
     const done = await Sse.read(body, async (_, data) => {
       if (data === "[DONE]") return false;
       let j: unknown;
@@ -57,6 +66,7 @@ export class OpenAiCompatibleProvider extends HttpProvider {
         if (t !== "") think(t);
         split.feed(textOf(content));
       } else split.feed(asText(content));
+      await pass();
       if (why !== undefined && why !== null) stop = asText(why);
       usage = at(j, "usage") ?? usage;
       // After the last words only the usage follows.
@@ -64,11 +74,12 @@ export class OpenAiCompatibleProvider extends HttpProvider {
     });
     const usageEstimated = !goesOn && stop === null;
     split.finish();
+    await pass();
     // Spec 163: retryable, so that a stream that ended before any text is sent again; text the user saw never is.
     if (!done && stop === null) throw new ModelException(`the stream from ${baseUrl} ended before the reply was complete`, true);
     const thought = at(usage, "completion_tokens_details", "reasoning_tokens");
     return reply({
-      text, thinking, usageEstimated, thinkingTokens: thought === undefined || thought === null ? null : asCount(thought),
+      text: text.text, thinking: thinking.text, usageEstimated, thinkingTokens: thought === undefined || thought === null ? null : asCount(thought),
       stopReason: stop ?? "stop", inputTokens: asCount(at(usage, "prompt_tokens")), outputTokens: asCount(at(usage, "completion_tokens")),
       // Already part of prompt_tokens (OpenAI, vLLM and LM Studio report it; spec 040).
       cacheReadTokens: asCount(at(usage, "prompt_tokens_details", "cached_tokens")),
