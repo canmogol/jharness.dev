@@ -239,8 +239,8 @@ describe("NetworkRulesTest", () => {
     }
   });
   test("localHosts", () => {
-    for (const h of ["localhost", "LOCALHOST", "ollama.localhost", "127.0.0.1", "192.168.68.140", "10.0.0.5", "[::1]", "fd00::1"]) expect(isLocal(h), h).toBe(true);
-    for (const h of ["api.anthropic.com", "93.184.216.34", "localhost.example.com", "[2001:db8::1]", "10.example"]) expect(isLocal(h), h).toBe(false);
+    for (const h of ["localhost", "LOCALHOST", "ollama.localhost", "localhost.", "Ollama.Localhost.", "127.0.0.1", "192.168.68.140", "10.0.0.5", "[::1]", "fd00::1"]) expect(isLocal(h), h).toBe(true);
+    for (const h of ["api.anthropic.com", "93.184.216.34", "localhost.example.com", "localhost..", "[2001:db8::1]", "10.example"]) expect(isLocal(h), h).toBe(false);
     // What stands in one bracket only is no address, and nothing is cut off it to make one.
     for (const h of ["[127.0.0.12", "127.0.0.1]", "x127.0.0.1]", "[localhostx", "xlocalhost]"]) expect(isLocal(h), h).toBe(false);
   });

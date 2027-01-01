@@ -917,7 +917,7 @@ describe("ProjectLinksTest", () => {
       expect(notices(s), root).toEqual([]);
     }
   });
-  const decision = (s: Opened, host: string): string => decide(s.session.proxy.rules, host, 443, address("93.184.216.34")!).action;
+  const decision = (s: Opened, host: string): string => decide(s.session.proxy.rules, host, 443, address("93.184.216.34")).action;
   test("whatTheAgentWritesBehindALinkWidensNothing", async () => {
     const tmp = temp(), home = dir(tmp, "home"), docs = dir(tmp, "docs");
     put(home, "settings.json", '{"permissions": {"mode": "accept-edits"}}');
