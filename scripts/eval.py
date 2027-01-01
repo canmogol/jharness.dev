@@ -25,14 +25,14 @@ A task folder holds task.json, repo/, check/ and replay.jsonl. task.json:
   "title", "prompt", "check": a list of commands (argv lists) run in the workspace that must all exit 0, or
       {"replyContains": [...], "unchanged": true} for a question whose answer is in the reply;
   "tags": what the task exercises ("baseline", "multi-file", "build", "large-repo", "multi-step", "compaction",
-      "subagents", "mcp", "question"); "mode" and "timeout" (seconds), optional;
+      "subagents", "mcp", "question", "long-conversation"); "mode", "timeout" (seconds) and "normalUsd" (below), optional;
   "trusted": true when the agent runs the project's tools; "settings": merged into the home's settings.json, with
       ${TASK} replaced by the task's folder; "profile": merged into a live run's model profile (a replay has none);
       "expect": {"subagents": N, "events": {"context.compacted": N}}, what a replay must show (a live run reports a
       miss but is scored by its check only).
 
 Prints one line per task and a score, over the tasks that passed or failed. A task the run's budget starved is neither:
-`skipped` if it never started, `capped` if it started with less than a normal budget ($1) and its --max-cost stopped it.
+`skipped` if it never started, `capped` if it started with less than a normal budget ($1, or its normalUsd) and its --max-cost stopped it.
 One stopped with a normal budget fails. Exits 1 unless every task passed, 2 for a broken task, a profile without a price
 under --max-cost, or bad arguments.
 """
@@ -64,7 +64,7 @@ DEFAULT_RUNNING = 4
 # skipped as `cap` rather than started and stopped at once (the local live run on 2940bec0 had one at $0.04).
 MIN_TASK = 0.25
 # A task given at least this much and still stopped by its limit failed: about eight times what a live task averages.
-# Below it, what the run had left starved the task, which says nothing about the model.
+# Below it, what the run had left starved the task, which says nothing about the model. A dearer task has its own `normalUsd`.
 NORMAL_TASK = 1.0
 # Seconds kept for a task's setup and its checks on top of its timeout, when deciding whether it can still start.
 TASK_MARGIN = 60
@@ -581,7 +581,7 @@ def check_task(t, record, folder, replay):
     capped = False
     if code is not None and result.get("stopReason") == "max_cost":
         limit = number(record.get("limitUsd"))
-        capped = limit < NORMAL_TASK
+        capped = limit < t.get("normalUsd", NORMAL_TASK)
         passed, reason = False, "%sstopped at its --max-cost limit of $%.2f" % ("capped: " if capped else "", limit)
     usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
     out = {

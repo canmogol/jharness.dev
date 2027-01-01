@@ -10,6 +10,7 @@
   "trusted": true,
   "mode": "auto",
   "timeout": 900,
+  "normalUsd": 1.75,
   "expect": {
     "subagents": 1
   },

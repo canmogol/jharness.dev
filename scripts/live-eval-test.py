@@ -337,6 +337,12 @@ class EvalCap(Fixture):
             self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--max-cost", cost, "--reserve", "0.25", "--tasks", "a",
                           "--out", out, env={"FAKE_COST": "50", "FAKE_SOLVE": "1"})
             self.assertEqual(capped, self.results(out)["tasks"][0].get("capped"), cost)
+        # A task that costs more than most says what is normal for it.
+        self.task("dear", normalUsd=1.75)
+        for cost, capped in (("2.00", None), ("1.99", True)):
+            self.evaluate(self.bin, "--home", self.home(), "--model", "m", "--max-cost", cost, "--reserve", "0.25", "--tasks", "dear",
+                          "--out", out, env={"FAKE_COST": "50", "FAKE_SOLVE": "1"})
+            self.assertEqual(capped, self.results(out)["tasks"][0].get("capped"), cost)
 
     def test_starved_tasks_are_out_of_the_score_and_counted_apart(self):
         """A skipped task, like a capped one, is neither a pass nor a fail."""

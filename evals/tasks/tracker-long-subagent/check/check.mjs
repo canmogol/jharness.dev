@@ -185,18 +185,19 @@ await part("T003", async () => {
 
 await part("T004", async () => {
   const call = await onDay(join(dir, "tags.json"));
-  const a = await create(call, { name: "A", tags: [" Health ", "home", "HEALTH"] }), b = await create(call, { name: "B" });
+  const a = await create(call, { name: "A", tags: [" Home ", "health", "HOME"] }), b = await create(call, { name: "B" });
   const tags = (value) => call("PATCH", b, { tags: value });
   const [first, second] = (await call("GET", "/api/habits")).json?.habits ?? [];
-  is("T004 tags in capitals, doubled", first?.tags, ["health", "home"]);
+  is("T004 tags in capitals, doubled", first?.tags, ["home", "health"]);
   is("T004 the tags of a habit without any", second?.tags, undefined);
-  is("T004 five tags and a double", (await tags(["a", "b", "c", "d", "e", "A"])).habit.tags, ["a", "b", "c", "d", "e"]);
+  is("T004 five tags and a double", (await tags(["e", "b", "a", "d", "c", "E"])).habit.tags, ["e", "b", "a", "d", "c"]);
   is("T004 six tags", (await tags(["a", "b", "c", "d", "e", "f"])).status, 400);
   is("T004 tags that are no list", (await tags("a")).status, 400);
-  await tags(["home"]);
-  is("T004 the tags after a new name", (await call("PATCH", b, { name: "B2" })).habit.tags, ["home"]);
-  for (const [tag, want] of [["health", ["A"]], ["HOME", ["A", "B2"]], ["hom", []]]) {
-    is(`T004 the habits with the tag ${tag}`, names(await call("GET", `/api/habits?tag=${tag}`)), want);
+  for (const blank of ["", " "]) is(`T004 the tag ${JSON.stringify(blank)}`, (await tags(["a", blank])).status, 400);
+  await tags(["home", "Übung"]);
+  is("T004 the tags after a new name", (await call("PATCH", b, { name: "B2" })).habit.tags, ["home", "übung"]);
+  for (const [tag, want] of [["health", ["A"]], ["HOME", ["A", "B2"]], ["hom", []], ["ÜBUNG", ["B2"]]]) {
+    is(`T004 the habits with the tag ${tag}`, names(await call("GET", `/api/habits?tag=${encodeURIComponent(tag)}`)), want);
   }
   is("T004 tags removed", (await call("PATCH", a, { tags: [] })).habit.tags, undefined);
   await call.stop();
@@ -230,16 +231,21 @@ await part("T006", async () => {
   await tick(call, habit, ["2024-01-29", "2024-01-30", "2024-01-31", "2024-02-01", "2024-02-02", "2024-02-03", "2024-02-05", "2024-02-06",
     "2024-02-07", "2024-02-12", "2024-02-29", "2024-03-01", "2024-03-02", "2024-03-03", "2024-03-04", "2024-03-05"]);
   await call("POST", `${habit}/pauses`, { from: "2024-02-12", to: "2024-02-13" });
-  const month = async (name) => {
-    const { stats: s } = (await call("GET", `${habit}/months/${name}`)).json ?? {};
+  const month = async (name, of = habit) => {
+    const { stats: s } = (await call("GET", `${of}/months/${name}`)).json ?? {};
     return s && [s.month, s.done, s.planned, s.bestWeek && [s.bestWeek.start, s.bestWeek.done], s.mostMissed && [s.mostMissed.weekday, s.mostMissed.missed]];
   };
   const what = "[month, done, planned, best week, missed most] of";
   // Three days in each of two weeks, the first of which has three more in January. The 29th is done; the 12th is ticked, but in the pause.
   is(`T006 ${what} a February with 29 days`, await month("2024-02"), ["2024-02", 7, 12, ["2024-01-29", 3], ["sunday", 4]]);
-  // Five weekdays were missed twice before today, which is a Wednesday and isn't over.
+  // Every weekday was missed twice before today, which is a Wednesday and isn't over.
   is(`T006 ${what} the month that runs`, await month("2024-03"), ["2024-03", 5, 13, ["2024-02-26", 3], ["monday", 2]]);
   is(`T006 ${what} a month before the first tick`, await month("2023-12"), ["2023-12", 0, 13, null, ["friday", 5]]);
+  // Five Mondays, two of them in a pause; five Tuesdays, two of them done; five Wednesdays, the last of them the 31st. With a goal of 7 every day is planned.
+  const other = await create(call, { goal: 7 });
+  await tick(call, other, ["2024-01-02", "2024-01-09"]);
+  for (const day of ["2024-01-01", "2024-01-08"]) await call("POST", `${other}/pauses`, { from: day, to: day });
+  is(`T006 ${what} a month of 31 days with pauses`, await month("2024-01", other), ["2024-01", 2, 29, ["2024-01-01", 1], ["wednesday", 5]]);
   is(`T006 ${what} a month to come`, await month("2024-04"), ["2024-04", 0, 13, null, null]);
   for (const bad of ["2024-13", "2024-2"]) is(`T006 the month ${bad}`, (await call("GET", `${habit}/months/${bad}`)).status, 400);
   await call.stop();
