@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { write, type Fields } from "../../src/events/json.ts";
 import { API as CLOUD_API, BITBUCKET_CLOUD } from "../../src/net/bitbucketcloud.ts";
 import { BITBUCKET_DATA_CENTER } from "../../src/net/bitbucketdatacenter.ts";
 import { ConnError } from "../../src/net/conn.ts";
 import { forgeRepo, idOf, shaOf, type Forge } from "../../src/net/forge.ts";
-import { ForgeClient, isUnder, readHeaders, type Asked } from "../../src/net/forgeclient.ts";
+import { ForgeClient, isUnder, jsonOf, readHeaders, type Asked } from "../../src/net/forgeclient.ts";
 import { ADAPTERS } from "../../src/net/forges.ts";
 import { FORGEJO, GITEA } from "../../src/net/gitea.ts";
 import { API, GITHUB, lastPage, run } from "../../src/net/github.ts";
@@ -130,8 +130,65 @@ describe("PullReadsTest", () => {
     fits(await view(BITBUCKET_DATA_CENTER, REPOS.dc, 101), { "/mergeable": false, "/checks/state": "pending", "/review/state": "changes_requested", "/review/approvals": 1 });
     expect(fake.only(builds).query).toBe("limit=100");
   });
+  /** What an adapter reads from made-up answers to its follow-up calls. */
+  const reads = (f: Forge, call: string, ...answers: unknown[]): V.PullView => { const v = new V.PullView(); for (const a of answers) f.read(call, a, v); return v; };
+  const whoSaid = (v: V.PullView): [string, string][] => [...v.reviewers];
+  test("gitHubAndGiteaTellReviewsApart", () => {
+    const by = (login: string, state?: string, more = {}): object => ({ user: { login }, state, ...more });
+    for (const [f, ask, rows] of [
+      [GITHUB, "CHANGES_REQUESTED", [["DISMISSED", "commented"], ["COMMENTED", "commented"]]], [GITEA, "REQUEST_CHANGES", [["COMMENT", "commented"], ["REQUEST_REVIEW", "pending"]]],
+    ] as const) {
+      for (const [state, word] of [["APPROVED", "approved"], [ask, "changes_requested"], ...rows] as const) expect(whoSaid(reads(f, "reviews", [by("a", state)])), `${f.kind} ${state}`).toEqual([["a", word]]);
+      for (const state of ["PENDING", "", undefined]) expect(whoSaid(reads(f, "reviews", [by("a", state)])), `${f.kind} ${state}`).toEqual([]);
+      const comment = f === GITEA ? "COMMENT" : "COMMENTED";
+      expect(whoSaid(reads(f, "reviews", [by("a", "APPROVED"), by("a", comment)])), "a comment takes no approval back").toEqual([["a", "approved"]]);
+    }
+    expect(whoSaid(reads(GITHUB, "reviews", [by("a", "APPROVED"), by("a", "DISMISSED")])), "a dismissed one is none any more").toEqual([["a", "commented"]]);
+    expect(whoSaid(reads(GITEA, "reviews", [by("a", "REQUEST_CHANGES"), by("a", "REQUEST_REVIEW")])), "nor does being asked again").toEqual([["a", "changes_requested"]]);
+    expect(whoSaid(reads(GITEA, "reviews", [by("a", "APPROVED", { dismissed: true })]))).toEqual([]);
+  });
+  test("moreChecksThanWereReadAreSaid", () => {
+    for (const [f, call, list] of [[GITHUB, "checks", "check_runs"], [GITHUB, "statuses", "statuses"], [GITEA, "statuses", "statuses"]] as const)
+      for (const [total, more] of [[2, false], [3, true], [1, false], [undefined, false]] as const)
+        expect(reads(f, call, { total_count: total, [list]: [{}, {}] }).checksTruncated, `${f.kind} ${call} ${total}`).toBe(more);
+    for (const [n, more] of [[99, false], [100, true]] as const) expect(reads(GITLAB, "jobs", Array(n).fill({ status: "success" })).checksTruncated, String(n)).toBe(more);
+  });
+  test("aViewWithoutAHeadCommitAsksForNoChecks", () => {
+    for (const f of [GITHUB, GITEA]) {
+      const v = new V.PullView();
+      f.viewed({ number: 1, state: "open", head: {} }, v);
+      expect(f.more(REPOS.github, v).map(c => c.name), f.kind).toEqual(["reviews"]);
+      expect([v.notes, v.checksState], f.kind).toEqual([["the answer named no head commit, so its checks weren't read"], "unknown"]);
+    }
+  });
+  test("gitHubSaysMergedInTwoWays", () => {
+    const state = (pr: object): string => GITHUB.listed([pr])[0]!.state, at = "2026-01-01T00:00:00Z";
+    for (const [pr, word] of [
+      [{ state: "closed", merged: true }, "merged"], [{ state: "closed", merged_at: at }, "merged"], [{ state: "closed", merged: false, merged_at: at }, "merged"], [{ state: "closed", merged: false, merged_at: null }, "closed"],
+      [{ state: "closed" }, "closed"], [{ state: "open" }, "open"],
+    ] as const) expect(state(pr), write(pr)).toBe(word);
+  });
+  test("gitHubsSecondPageOfReviews", () => {
+    const full = Array(100).fill({}), path = REVIEWS + "?per_page=100", link = (n: number): string => `<https://api.github.com/r?page=${n}>; rel="last"`;
+    for (const [name, at, items, header, next, cut] of [
+      ["reviews", path, full, link(2), 2, false], ["reviews", path, full, link(3), 3, true], ["reviews", path, full, null, null, true], ["reviews", path, full, link(1), null, false], ["reviews", path, full, link(0), null, false],
+      // Not after a page that isn't full, another call, or the page that it led to.
+      ["reviews", path, full.slice(1), link(3), null, false], ["statuses", path, full, link(3), null, false], ["reviews", path + "&page=3", full, link(4), null, false],
+    ] as const) {
+      const v = new V.PullView();
+      expect(GITHUB.next!({ name, path: at }, items, header, v), `${name} ${at} ${header}`).toEqual(next === null ? null : { name: "reviews", path: `${path}&page=${next}` });
+      expect(v.reviewTruncated, `${name} ${at} ${header}`).toBe(cut);
+    }
+  });
+  test("gitLabsConflictsAndDrafts", () => {
+    const view = (mr: object): V.PullView => { const v = new V.PullView(); GITLAB.viewed(mr, v); return v; };
+    for (const [mr, mergeable] of [
+      [{ has_conflicts: false, detailed_merge_status: "mergeable" }, true], [{ has_conflicts: true, detailed_merge_status: "conflict" }, false], [{ has_conflicts: false }, true],
+      [{ has_conflicts: false, detailed_merge_status: "checking" }, null], [{ has_conflicts: true, detailed_merge_status: "unchecked" }, null], [{ detailed_merge_status: "mergeable" }, null], [{ has_conflicts: null }, null],
+    ] as const) expect(view(mr).mergeable, write(mr)).toBe(mergeable);
+    for (const [mr, draft] of [[{}, false], [{ draft: true }, true], [{ work_in_progress: true }, true], [{ draft: false, work_in_progress: true }, false]] as const) expect(view(mr).pull.draft, write(mr)).toBe(draft);
+  });
   const DC = BITBUCKET_DATA_CENTER, dcView = (answer: object): V.PullView => { const v = new V.PullView(); DC.viewed(answer, v); return v; };
-  const dcRead = (call: string, ...answers: object[]): V.PullView => { const v = new V.PullView(); for (const a of answers) DC.read(call, a, v); return v; };
   test("bitbucketDataCenterStatesAndDates", () => {
     const one = (pr: object): V.Listed => DC.listed({ values: [pr] })[0]!;
     for (const [state, word] of [["OPEN", "open"], ["MERGED", "merged"], ["DECLINED", "closed"], ["SUPERSEDED", "closed"], [undefined, "closed"]] as const) expect(one({ state }).state, state).toBe(word);
@@ -146,14 +203,14 @@ describe("PullReadsTest", () => {
     for (const [answer, mergeable] of [
       [{ outcome: "CLEAN", conflicted: false }, true], [{ outcome: "CONFLICTED", conflicted: true }, false], [{ conflicted: false }, true],
       [{ outcome: "UNKNOWN", conflicted: false }, null], [{ outcome: "UNKNOWN", conflicted: true }, null], [{ outcome: "CLEAN" }, null], [{ outcome: "CLEAN", conflicted: "false" }, null], [{}, null],
-    ] as const) expect(dcRead("merge", answer).mergeable, write(answer)).toBe(mergeable);
+    ] as const) expect(reads(DC, "merge", answer).mergeable, write(answer)).toBe(mergeable);
   });
   test("bitbucketDataCenterBuildsAndTheirPages", () => {
     const build = (state?: string): object => ({ state, name: "", key: "K", url: "https://ci.example.com/1" });
     for (const [state, word] of [["SUCCESSFUL", "passed"], ["FAILED", "failed"], ["CANCELLED", "failed"], ["INPROGRESS", "pending"], ["UNKNOWN", "pending"], [undefined, "pending"]] as const)
-      expect(dcRead("builds", { values: [build(state)] }).checks, state).toEqual([{ name: "K", state: word, url: "https://ci.example.com/1" }]);
+      expect(reads(DC, "builds", { values: [build(state)] }).checks, state).toEqual([{ name: "K", state: word, url: "https://ci.example.com/1" }]);
     for (const [page, more] of [[{ isLastPage: false }, true], [{ isLastPage: true }, false], [{}, false], [{ isLastPage: null }, false], [{ isLastPage: "no" }, false]] as const)
-      expect(dcRead("builds", { values: [build("SUCCESSFUL")], ...page }).checksTruncated, write(page)).toBe(more);
+      expect(reads(DC, "builds", { values: [build("SUCCESSFUL")], ...page }).checksTruncated, write(page)).toBe(more);
   });
   test("bitbucketDataCenterAsksOnlyForWhatTheAnswerHas", () => {
     const pulls = "/api/latest/projects/PRJ/repos/my-repo/pull-requests", sha = "babecafe", merge = { name: "merge", path: pulls + "/5/merge" };
@@ -262,6 +319,9 @@ describe("PullReadsTest", () => {
       ["https://api.split.test/2.0x/steal", base, null, false], ["https://api.split.test/2.0/a/../../steal", base, null, false], ["https://api.split.test/2.0/a/%2e%2e/steal", base, null, false], ["https://api.split.test/2.0/a/b?x=1", base, null, true],
       // GitLab's id is one encoded part, never a step in the path; any other % is refused.
       [v4 + "/projects/g%2F../merge_requests", v4, "g%2F..", true], [v4 + "/projects/g%2F../x%2F/merge_requests", v4, "g%2F..", false],
+      ["https://evil.test/2.0/a/b", base, null, false], ["http://api.split.test/2.0/a/b", base, null, false], ["https://api.split.test/2.0/./a", base, null, false],
+      // Above the root a .. has nothing to take away, so it is still there in the path's shortest form.
+      ["https://h/../a", "https://h", null, false],
     ] as const) expect(isUnder(url, of, encoded), url).toBe(ok);
     for (const path of [["octocat", "."], ["%2e%2e", "x"], ["a%2Fb", "c"], ["a", "b%00"]]) await expect(list(GITHUB, forgeRepo("github.com", path)), String(path)).rejects.toThrow("not under");
     expect(fake.seen).toEqual([]);
@@ -365,7 +425,10 @@ describe("PullReadsTest", () => {
   test("theLastPageIsReadFromTheLinkHeader", () => {
     for (const [link, page] of [
       ['<https://x/r?per_page=100&page=2>; rel="next", <https://x/r?per_page=100&page=3>; rel="last"', 3], ['<https://x/r?page=2>; rel="next"', -1], ['<https://x/r?page=99999999999>; rel="last"', -1], [null, -1], ["<".repeat(10_000), -1],
-    ] as const) expect(lastPage(link)).toBe(page);
+      ['<https://x/r?page=3>; rel="last"', 3], ['<https://x/r?page=3>;rel="last"', 3], ['><https://x/r?page=3>; rel="last"', 3], ['https://x/r?page=3>; rel="last"', -1], ['<https://x/r?page=3&x=1; rel="last"', -1],
+      // As long as a header may be, and one more.
+      ['<https://x/r?page=3>; rel="last"'.padEnd(4096), 3], ['<https://x/r?page=3>; rel="last"'.padEnd(4097), -1],
+    ] as const) expect(lastPage(link), link?.slice(0, 80)).toBe(page);
   });
   test("manyReviewersAreCut", () => {
     const v = new V.PullView();
@@ -397,6 +460,103 @@ describe("PullReadsTest", () => {
     expect(r["timedOut"]).toBe(false);
     expect(r["notes"], "every call was still tried").toHaveLength(3);
   });
+  /** A client that runs `then` after its answer to request number `n`, before the next is sent. */
+  const after = (n: number, then: () => void): (() => HttpClient) => () => { const real = client(); return { send: async (r, s) => { const a = await real.send(r, s); if (--n === 0) then(); return a; } }; };
+  /** Runs `f` with a clock that stands still until `late` sets it to the very end of a call's ten seconds. */
+  const clocked = async <T>(f: (late: () => void) => Promise<T>): Promise<T> => {
+    let at = 0;
+    const clock = spyOn(performance, "now").mockImplementation(() => at);
+    try { return await f(() => { at = 10_000; }); } finally { clock.mockRestore(); }
+  };
+  test("aCallThatTheTimeIsOverForIsNotMade", async () => {
+    whole();
+    const r = await clocked(late => fake.client({ client: after(1, late) }).view(asked(GITHUB, REPOS.github), 1347));
+    expect(fake.seen.map(s => s.path)).toEqual([PULL]);
+    fits(r, { "/timedOut": true, "/checks/state": "unknown", "/review/state": "unknown", "/notes": ["checks", "statuses", "reviews"].map(c => `the ${c} call wasn't made: the view timed out after 10000 ms`) });
+    // The first page was read, so only what comes after it is missing.
+    put(REVIEWS, "github", "pulls.listReviews", Array(100).fill(parsed("github", "pulls.listReviews", 0)[0]));
+    fake.header(REVIEWS, 'Link: <https://api.github.com/r?page=2>; rel="last"');
+    fake.seen.length = 0;
+    const second = await clocked(late => fake.client({ client: after(4, late) }).view(asked(GITHUB, REPOS.github), 1347));
+    expect(fake.seen.map(s => s.path)).toEqual([PULL, CHECKS, STATUS, REVIEWS]);
+    fits(second, { "/timedOut": true, "/review/state": "approved", "/notes": [] });
+  });
+  test("whatWasReadInTimeDidntTimeOut", async () => {
+    whole();
+    const from = performance.now(), r = await github();
+    expect(r["timedOut"]).toBe(false);
+    expect(r["durationMs"] as number).toBeLessThanOrEqual(performance.now() - from);
+    fake.on(CHECKS, 403, "{}");
+    expect((await github())["timedOut"], "nor did a refused call").toBe(false);
+  });
+  test("aLargeAnswerCutOffWhileItIsParsedIsNotAnEmptyOne", async () => {
+    const large = `[${"1,".repeat(2_000_000)}1]`;
+    await expect(jsonOf(large, AbortSignal.abort(new TimedOut("request timed out")))).rejects.toThrow(TimedOut);
+    expect(await jsonOf(large.slice(1)), "nor is one that is no JSON an error").toEqual({});
+  });
+  test("aUsersStopEndsTheWholeView", async () => {
+    whole();
+    const stop = new AbortController(), stopped = fake.client({ client: after(1, () => { stop.abort(); }) }).view(asked(GITHUB, REPOS.github, { signal: stop.signal }), 1347);
+    expect((await refusal(() => stopped)).message).toStartWith("interrupted while reading the ");
+    whole();
+    let sent = 0;
+    const late = new AbortController(), between: () => HttpClient = () => { const real = client(); return { send: (r, s) => { if (++sent === 2) late.abort(); return real.send(r, s); } }; };
+    expect((await refusal(() => fake.client({ client: between }).view(asked(GITHUB, REPOS.github, { signal: late.signal }), 1347))).message).toBe("interrupted while reading the checks");
+    expect(fake.seen.filter(s => s.path === STATUS), "nothing after it was asked").toEqual([]);
+  });
+  test("aMistakeOfOursIsNoNote", async () => {
+    whole();
+    const broken: Forge = { ...GITHUB, read: () => { throw new TypeError("a mistake"); } };
+    await expect(view(broken, REPOS.github, 1347)).rejects.toThrow(TypeError);
+  });
+  test("answersOfAnotherShapeAreRefused", async () => {
+    for (const a of ["{}", '{"values": 1}', "null", '"x"']) { fake.on(GH + "/pulls", 200, a); await expect(list(GITHUB, REPOS.github), a).rejects.toThrow(); }
+    for (const a of ["{}", '{"values": {}}', "no JSON"]) { fake.on(GH + "/pulls", 200, a); expect((await refusal(() => list(GITHUB, REPOS.github))).message, a).toBe("GitHub answered 200 without a list of pull requests"); }
+    for (const a of ["[]", "null", '"x"', "7", "[{}]"]) { fake.on(PULL, 200, a); expect((await refusal(github)).message, a).toBe("GitHub answered 200 without a pull request"); }
+  });
+  test("theListsBounds", async () => {
+    fake.on(GH + "/pulls", 200, "[]");
+    for (const max of [1, 50]) expect((await list(GITHUB, REPOS.github, max))["count"], String(max)).toBe(0);
+    for (const max of [0, 51, NaN]) await expect(list(GITHUB, REPOS.github, max), String(max)).rejects.toThrow("max must be from 1 to 50");
+  });
+  test("aTokenSpelledWithEscapesIsRedactedToo", async () => {
+    const pr = parsed("github", "pulls.get", 0), spelled = "\\u0074" + TOKEN.slice(1);
+    fake.on(GH + "/pulls", 200, write([{ ...pr, title: "HERE" }]).replace("HERE", spelled));
+    fake.on(PULL, 200, write({ ...pr, title: "HERE" }).replace("HERE", spelled));
+    const l = await list(GITHUB, REPOS.github), v = await github();
+    expect(write([l, v])).not.toContain(TOKEN);
+    expect([pick(l, "/pullRequests/0/title"), v["title"]]).toEqual(["***", "***"]);
+  });
+  test("withoutATokenNothingIsReplacedAndOneIsAskedFor", async () => {
+    put(GH + "/pulls", "github", "pulls.list", [{ ...parsed("github", "pulls.list", 0)[0], title: "null and a full rule" }]);
+    const none = { token: null, source: "no token" };
+    expect(pick(await list(GITHUB, REPOS.github, 20, none), "/pullRequests/0/title")).toBe("null and a full rule");
+    for (const status of [401, 403]) {
+      fake.on(GH + "/pulls", status, '{"message": "No"}');
+      const said = async (more: Partial<Asked> = {}): Promise<string> => (await refusal(() => list(GITHUB, REPOS.github, 20, more))).message;
+      expect(await said(none), String(status)).toContain(" (GitHub wants a token: the user (not the agent) maps one to github.com/octocat/Hello-World");
+      const own = await said();
+      expect(own, String(status)).toContain(` (${SOURCE} ${status === 401 ? "was refused" : "can't read pull requests on octocat/Hello-World"}`);
+      expect(own, String(status)).not.toContain("wants a token");
+    }
+  });
+  test("failuresSayWhatWasBeingDone", async () => {
+    const reading = (e: Error): Promise<HttpException> => refusal(() => new ForgeClient({ client: failing(e) }).list(asked(GITHUB, REPOS.github), 20));
+    const refused = new ConnError("Connection refused", "refused");
+    expect((await reading(refused)).message).toBe("GitHub didn't answer: Connection refused (no connection was made, so nothing was read)");
+    expect((await open(refused)).message).toBe("GitHub didn't answer: Connection refused (no connection was made, so nothing was sent: nothing was opened)");
+    expect((await reading(new Error("odd"))).message).toBe("GitHub request failed while reading the pull requests: odd");
+    expect((await open(new Error("odd"))).message).toBe("GitHub request failed while opening the pull request: odd");
+  });
+  test("anOpenedOneWhoseAnswerIsTooLongIsStillOpened", async () => {
+    fake.answer = " ".repeat(16 * 1024 * 1024 + 1);
+    for (const [status, opened] of [[200, true], [201, true], [299, true], [300, false], [500, false]] as const) {
+      fake.status = status;
+      expect((await refusal(() => fake.client().open(asked(GITHUB, REPOS.github), proposal()))).message, String(status)).toBe(opened
+        ? `GitHub answered ${status}: the pull request was opened, but its answer is over 16777216 bytes, so its number and URL weren't read; find it with api.git({op: "prList"})`
+        : "GitHub's answer while opening the pull request is over http.maxResponseBytes (16777216 bytes)");
+    }
+  }, 20_000);
   test("aConnectFailureSaysNothingWasOpened", async () => {
     for (const why of [CONNECT_TIMED_OUT, "Connection refused"]) {
       const { message } = await open(new ConnError(why, "refused"));

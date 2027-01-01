@@ -56,6 +56,7 @@ describe("ForgesTest", () => {
     expect(gl.forge.api(gl.repo)).toBe("https://gitlab.com/api/v4");
     expect(cb.forge).toBe(FORGEJO);
     expect(cb.forge.api(cb.repo)).toBe("https://codeberg.org/api/v1");
+    for (const f of ADAPTERS) expect(f.tokenNeeds, f.kind).toMatch(/^An? .* token .*needs .*\.$/);
   });
   test("selfHostedHostsAreNamedByTheUser", () => {
     for (const part of ["https://github.com/OWNER/REPO", '"git": {"hosts": {"ghe.acme.corp": "KIND"}}', "github, gitlab, gitea, forgejo", "GitHub Enterprise Server is github"]) expect(() => of("https://ghe.acme.corp/o/r.git")).toThrow(part);
@@ -153,6 +154,15 @@ describe("GitRemoteTest", () => {
     }
     expect(() => parse("https://u:pw@github.com/a/b")).toThrow("user name or password");
     expect(() => parse("http://github.com/a/b")).toThrow("https://, ssh:// or USER@HOST:PATH");
+    for (const [bad, why] of [
+      ["://github.com/a/b", "the remote's scheme is :; pull"], [`${"s".repeat(20)}://h/a/b`, `the remote's scheme is ${"s".repeat(20)}:; pull`], [`${"s".repeat(21)}://h/a/b`, `the remote's scheme is ${"s".repeat(20)}…:; pull`],
+      ["@github.com:a/b", "the remote's user name isn't plain"], ["a!b@github.com:a/b", "the remote's user name isn't plain"], ["https://[::1/a/b", "the remote's URL isn't valid: "],
+      ["https://github.com/", "the remote's URL has no repository path"], ["git@github.com:.git", "the remote's URL has no repository path"],
+    ] as const) expect(() => parse(bad), bad).toThrow(why);
+    // As long as a URL may be, and one more.
+    const long = (n: number): string => "https://github.com/" + "a/".repeat(1100).slice(0, n - 20) + "b";
+    expect(parse(long(2048)).host).toBe("github.com");
+    expect(() => parse(long(2049))).toThrow("over 2048 characters");
   });
   test("anAdversarialHostIsRefusedQuickly", () => {
     const from = performance.now();
@@ -248,6 +258,8 @@ describe("GitLabForgeTest", () => {
     has(await says(open, 400, '{"error": "title is missing"}'), "(HTTP 400): title is missing");
     has(await says(open, 404, '{"message": "404 Project Not Found"}'), "no project group/sub/project the token can see on git.acme.corp");
     expect((await says(open, 500, "<html>oops</html>")).message).toEndWith("(HTTP 500): <html>oops</html>");
+    has(await says(open, 400, '{"message": "Source branch \\"docs-move\\" does not exist"}'), "(push docs-move first");
+    for (const other of ["The source branch is protected", "The milestone does not exist"]) expect((await says(open, 400, write({ message: other }))).message).toEndWith("(HTTP 400): " + other);
   });
   test("refusedTokensSayHowToFixThem", async () => {
     has(await says(open, 401, '{"message": "401 Unauthorized glpat-secret"}'), SOURCE + " was refused", "restarts JHarness");
@@ -264,6 +276,8 @@ describe("GitLabForgeTest", () => {
     expect(GitLab.wordsOf({ message: { title: ["can't", "be blank"], base: "x" } }, "")).toBe("title can't be blank; base x");
     expect(GitLab.wordsOf({ error: "invalid_token", error_description: "Token was revoked" }, "")).toBe("invalid_token: Token was revoked");
     expect(GitLab.wordsOf({}, " raw \n text ")).toBe("raw text");
+    expect(GitLab.wordsOf({}, "r".repeat(1000)), "a thousand characters are shown").toBe("r".repeat(1000));
+    expect(GitLab.wordsOf({}, "r".repeat(1001))).toBe("r".repeat(1000) + "…");
   });
 });
 
@@ -293,6 +307,7 @@ describe("GiteaForgeTest", () => {
     const e = await says(open, 409, '{"message": "pull request already exists for these targets", "url": "https://code.acme.corp/api/swagger"}');
     expect(e.message).toStartWith("Gitea refused the pull request (HTTP 409): pull request already exists");
     has(e, "is already open");
+    for (const words of ["The target branch is gone", "No such head"]) has(await says(open, 404, write({ message: words })), `(HTTP 404): ${words} (push docs-move first`);
     has(await says(open, 404, `{"message": "The target couldn't be found."}`), "no repository o/r the token can see on code.acme.corp, or no branch docs-move there");
     has(await says(open, 404, '{"message": "head branch docs-move does not exist"}'), "push docs-move first");
     expect((await says(forgejo, 423, '{"message": "repo is archived"}')).message).toStartWith("Forgejo refused the pull request (HTTP 423)");
@@ -463,6 +478,8 @@ describe("GitHubPullsTest", () => {
     fake.answer = pr(8, true);
     expect(await open(proposal({ body: null, draft: true }))).toMatchObject({ draft: true, exitCode: 0, output: `opened pull request #8: ${URL7} (docs-move → main) (draft)\n` });
     expect(body()["draft"]).toBe(true);
+    fake.answer = pr(9, false);
+    expect(await open(proposal({ draft: true })), "one that doesn't draft it").toMatchObject({ draft: false, output: `opened pull request #9: ${URL7} (docs-move → main)\n(GitHub opened it ready for review, not as a draft)\n` });
   });
   test("refusalsSayWhy", async () => {
     const invalid = (error: object): string => write({ message: "Validation Failed", errors: [{ resource: "PullRequest", ...error }], documentation_url: "https://docs.github.com/rest/pulls/pulls#create-a-pull-request", status: "422" });
