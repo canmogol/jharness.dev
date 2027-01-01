@@ -317,32 +317,39 @@ describe("ViewerEventsTest", () => {
 });
 
 describe("ViewerFollowTest", () => {
-  const follows = (...a: [before: boolean, y: number, lastY: number, gap: number]): boolean => page["jharnessFollowing"]!(...a);
-  const all = (want: boolean, ...cases: [boolean, number, number, number][]): void => { for (const c of cases) expect(follows(...c), c.join(" ")).toBe(want); };
-  test("growthAndOwnScrollsKeepFollowing", () => all(true, [true, 1000, 1000, 600], [true, 1600, 1000, 0], [true, 1600, 1000, 300], [true, 1599.6, 1600, 0.4],
-    [true, 1200, 1600, 0]));
-  test("movingUpStops", () => all(false, [true, 1500, 1600, 100], [true, 1580, 1600, 20], [false, 1200, 1300, 600], [false, 1300, 1200, 500],
-    [false, 1300, 1300, 500]));
-  test("theBottomResumes", () => all(true, [false, 2000, 1400, 0], [false, 1990, 1400, 30], [false, 2000, 2000, 2]));
+  const all = (want: boolean, ...cases: [before: boolean, moved: number, gap: number, up?: "no" | "asked" | "went", pulled?: boolean][]): void =>
+    { for (const [before, moved, gap, up = "no", pulled = false] of cases) expect(page["jharnessFollowing"]!(before, moved, gap, up, pulled), [before, moved, gap, up, pulled].join(" ")).toBe(want); };
+  test("growthAndOwnScrollsKeepFollowing", () => {
+    // The late event of its own scroll, a way down, and a page that got shorter.
+    all(true, [true, 0, 600], [true, -0.9, 55], [true, 600, 0], [true, 600, 300], [true, -400, 0], [true, -2, 0.4]);
+    all(false, [false, 0, 0], [false, 0.9, 0, "went"], [false, -400, 0]);
+  });
+  test("movingUpStops", () => all(false, [true, -100, 100], [true, -20, 20], [true, -2, 2], [true, -1, 1], [false, -100, 600], [false, 100, 500]));
+  test("theBottomResumes", () => {
+    all(true, [false, 600, 0], [false, 590, 30], [false, 600, 2, "went"]);
+    // After a way up only the end itself counts, and before the move that a sign asks for nothing does.
+    all(false, [false, 20, 30, "went"], [false, 590, 41], [false, 22, 0, "asked"]);
+  });
+  test("aPageThatBouncesBackIsStillFollowed", () => { all(true, [true, -30, 33, "no", true]); all(false, [true, -30, 33], [false, -30, 33, "no", true]); });
   test("oneMechanismPinsTheView", () => {
-    has(app, 'new ResizeObserver(pin).observe(document.querySelector(".content"));', 'window.addEventListener("resize", pin);',
-      'window.scrollTo({ top: pageEl.scrollHeight, behavior: "auto" });',
-      "if (frame !== null && frame === scrolledAt) {", "if (!retry) { retry = true; requestAnimationFrame(() => { retry = false; pin(); }); }",
-        "if (!following || gap() <= 0) return;",
+    has(app, 'new ResizeObserver(pin).observe(document.querySelector(".content"));', 'if (taller && up !== "asked" && gap() < 1) follow(); else pin();',
+      'window.scrollTo({ top: pageEl.scrollHeight, behavior: "auto" });', "if (!following) return;",
       'if (!node.classList.contains("hidden")) arrived();', "JHarnessMarkdown.render(body, body.raw);\n    });\n    arrived();");
     expect(count(app, "scrollTo(")).toBe(1);
     hasNot(app, "atBottom");
   });
-  test("theReadersIntentCounts", () => has(app, 'window.addEventListener("wheel", e => { if (e.deltaY < 0) unfollow(); }, { passive: true });',
-    'window.addEventListener("touchmove"',
-    'e.key === "PageUp" || e.key === "ArrowUp" || e.key === "Home"', 'else if (e.key === "End") follow();', "/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)",
-      "if (e.defaultPrevented",
-    "function unfollow() {\n    if (pageEl.scrollHeight <= window.innerHeight) return;\n    following = false;\n    heldAt = window.scrollY;",
-    "if (heldAt !== null && Math.abs(window.scrollY - heldAt) < 1) { lastY = window.scrollY; return; }"));
+  test("theReadersIntentCounts", () => {
+    has(app, 'window.addEventListener("wheel", e => { if (e.deltaY && !e.ctrlKey && !e.shiftKey) sign(e.target, e.deltaY < 0); }, { passive: true });', 'window.addEventListener("touchmove"',
+      'e.key === "PageUp" || e.key === "ArrowUp" || e.key === "Home"', 'else if (e.key === "End") follow();', "/^(TEXTAREA|SELECT)$/.test(t.tagName)", "if (e.defaultPrevented",
+      "if (upwards) following = pulled = false;");
+    // Nothing takes a sign back.
+    hasNot(between(app, "// Spec 133: the view follows", "// Spec 115: the menu on the left"), "setTimeout", "performance.now");
+    has(css, "overscroll-behavior: contain; border-right");
+  });
   test("theJumpButton", () => {
     has(html, '<div id="jump" class="jump hidden">', '<button id="jumpBtn" type="button"', "Jump to latest");
     has(app, 'document.getElementById("jumpBtn").addEventListener("click", follow);',
-      "function follow() { following = true; heldAt = null; showJump(false); pin(); }", "if (!following) showJump(true);",
+      "function follow() { following = true; up = \"no\"; pulled = false; showJump(false); pin(); }", "if (!following) showJump(true);",
       'document.documentElement.style.setProperty("--footer", footer.offsetHeight + "px")');
     has(css, ".jump.hidden { display: none; }", ".jump { position: sticky; bottom: var(--footer, 0px);");
     const rules = after(css, "/* Spec 133");
