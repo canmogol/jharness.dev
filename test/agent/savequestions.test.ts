@@ -76,11 +76,11 @@ describe("what the questions show", () => {
   });
   test("where the lines that go aren't shown, each file that goes is named", async () => {
     await using s = await session();
-    const lines = (c: string): string => Array(1400).fill(c).join("\n"), helpers = "// a\n// b\nvar guard = 1;";
-    for (const [kind, gone] of [["agent", [".jharness/agents/x/helpers.js goes as a whole, 3 lines."]], ["skill", [".jharness/skills/x/helpers.js goes as a whole, 3 lines."]]] as const) {
+    const lines = (c: string): string => Array(1400).fill(c).join("\n");
+    for (const [kind, helpers, gone] of [["agent", "// a\n// b\nvar guard = 1;", "3 lines"], ["skill", "var guard = 1;\n", "1 line"]] as const) {
       const first = WITH[kind][0](lines(";"), { helpers });
       await apply(s, kind, first, await check(s, kind, first));
-      expect((await check(s, kind, WITH[kind][0](lines("x"))))["note"], kind).toBe(["The new text shows whole. The lines that go aren't shown, as both together are too long.", ...gone].join(" "));
+      expect((await check(s, kind, WITH[kind][0](lines("x"))))["note"], kind).toBe(["The new text shows whole. The lines that go aren't shown, as both together are too long.", `.jharness/${kind}s/x/helpers.js goes as a whole, ${gone}.`].join(" "));
       expect(diffOf(await check(s, kind, WITH[kind][0](";")))).toMatch(/too|\n-var guard = 1;\n/);
     }
   });

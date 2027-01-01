@@ -72,8 +72,11 @@ function top(shown: string): string {
   for (let used = 1; kept < all.length; kept++) if ((used += rows(all[kept]!)) > MAX_ROWS) break;
   return `${all.slice(0, kept).join("\n")}\n[… ${grouped(going(all) - going(all.slice(0, kept)))} more lines go …]\n`;
 }
-/** How many lines a file has. */
-const count = (text: string): number => text.split("\n").length - (text.endsWith("\n") || text === "" ? 1 : 0);
+/** How many lines a file has, in words. */
+function count(text: string): string {
+  const n = text.split("\n").length - (text.endsWith("\n") || text === "" ? 1 : 0);
+  return `${grouped(n)} line${n === 1 ? "" : "s"}`;
+}
 /**
  * The question about a change of these files. When the old and the new text together are too long, the new one alone shows; when that is too long by itself the
  * change is refused, so that what is there now decides nothing that the agent could read. What only goes is never refused: its first rows show.
@@ -101,7 +104,7 @@ export async function ask(files: readonly FileChange[], what: string, then: stri
       }
       shown = fresh;
       notes.push("The new text shows whole. The lines that go aren't shown, as both together are too long.",
-        ...files.flatMap(({ path, before: { text }, after }) => after === null && text !== null ? [`${path} goes as a whole, ${grouped(count(text))} lines.`] : []));
+        ...files.flatMap(({ path, before: { text }, after }) => after === null && text !== null ? [`${path} goes as a whole, ${count(text)}.`] : []));
     }
   }
   const summary = `${what}${scope === "user" ? " for every project" : ""}, ${size(whole)}${then}`, note = notes.join(" ");
