@@ -223,8 +223,8 @@ export class Exchange {
     }
   }
 
-  /** Writes the response line, once; `why` is the reason of an error or a cancel. */
-  async ended(end: "complete" | "error" | "cancelled", why?: string | null): Promise<void> {
+  /** Writes the response line, once; `why` is the reason of an error or a cancel; `closed`, that JHarness had enough of the reply (spec 264). */
+  async ended(end: "complete" | "closed" | "error" | "cancelled", why?: string | null): Promise<void> {
     if (this.id === null || this.#ended) return;
     this.#ended = true;
     await this.#write({
@@ -240,7 +240,7 @@ export class Exchange {
     let text = yield* redacting(yield* redactStream(received, this.#secrets), this.#secrets);
     // The capture stopped inside the stream: a secret it ends in the middle of loses what it shows.
     if (torn) text = dropSecretPrefix(text, this.#secrets);
-    // So may the reply itself when it was cancelled or broke off. A few characters say nothing, and are often no key at all.
+    // So may the reply itself when it was closed, cancelled or broke off. A few characters say nothing, and are often no key at all.
     else if (end !== "complete") text = dropSecretPrefix(text, this.#secrets, MIN_SECRET);
     const b = utf8(text);
     yield;

@@ -16,6 +16,8 @@ export interface TurnResult {
   /** RunJS steps taken in the turn. */
   readonly steps: number;
   readonly error: string | null;
+  /** For one that is done: that its reply reached the token limit in the middle of its text, in words. */
+  readonly cutOff?: string;
   /** Spec 171: for a stopped or failed main turn, where it stood or what failed, in words. */
   readonly notice?: string;
   /** The line after the notice (the message kept, the file changes), possibly empty. */

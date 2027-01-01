@@ -179,14 +179,14 @@ class World {
     }
     const names = [...this.given.keys()], code = g.below(8) === 0 ? null : names.length > 0 && g.below(5) === 0 ? "old " + g.of([...names, 999_999])
       : g.below(12) === 0 ? "stop" : "print " + g.of([0, 100, 1990, 1992, 2100, 9000, 20_000, 31_000]);
-    const text = code === null ? g.below(6) === 0 ? "```ts\napi.x()\n```" : "done" : "```js\n" + code + "\n```" + (g.below(6) === 0 ? "\n```js\nmore\n```" : "");
+    const text = code === null ? g.below(6) === 0 ? "```ts\napi.x()\n```" : "done" : "```js\n" + code + "\n```" + (g.below(6) === 0 ? "\n" : "");
     onDelta(text);
     ended();
     this.push("assistant", text);
     // A model that counts more tokens than we estimate, or fewer.
     const all = tokens(SYSTEM) + q.messages.reduce((n, m) => n + tokens(m.content) + 4, 0), inputTokens = Math.round(g.of([0.7, 1, 2]) * all), outputTokens = tokens(text) + 300;
     if (counts) [this.counted, this.known] = [this.msgs.length, inputTokens + outputTokens];
-    return reply({ text, stopReason: "end_turn", ...counts && { inputTokens, outputTokens } });
+    return reply({ text, stopReason: "end_turn", endedAt: text.endsWith("```\n") ? "block" : null, ...counts && { inputTokens, outputTokens } });
   };
   compacted = false;
   asked = false;
@@ -214,7 +214,7 @@ class World {
     // An old result may take a little more, so that one that was cut isn't cut again.
     const said = "Result: " + r.value, most = what === "old" && this.given.get(Number(arg)) === r.value ? Math.min(Math.max(30_000, r.value.length + 100), 31_000) : 30_000;
     const printed = said.length <= most ? said : `[${said.length - most} characters cut]\n${said.slice(-most)}`;
-    const more = this.msgs.at(-1)!.full.includes("\n```js\nmore") ? "\n\nNote: your reply had 1 more js block(s) after the first; they did not run. Send the next one in your next reply." : "";
+    const more = this.msgs.at(-1)!.full.endsWith("```\n") ? "\n\nNote: your reply was ended where its second code block began, as only the first one runs. Send the next one after you have read this result. If it was an answer for the user, they saw nothing from there on: write it again, with another label than js." : "";
     this.push("user", RESULT_PREFIX + printed + more + rest, printed.length);
     return r;
   };
@@ -256,6 +256,7 @@ class World {
   turning = false;
   async act(): Promise<void> {
     const { g, loop } = this, cut = (turn: number): void => {
+      this.counted = 0;
       const at = Math.min(...[...this.starts].filter(([t]) => t >= turn).map(([, i]) => i));
       this.msgs.length = Math.min(this.msgs.length, at);
       for (const t of [...this.starts.keys()]) if (t >= turn) this.starts.delete(t);

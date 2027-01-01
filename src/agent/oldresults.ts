@@ -5,13 +5,12 @@
 // message was printed is known from when it was made, never looked for in the text, which the agent's code could imitate.
 import type { CacheTtl } from "../config/modelprofiles.ts";
 import { utf8Length, type Fields } from "../events/json.ts";
-import { user, type ChatMessage } from "../llm/modelprovider.ts";
+import { estimate, user, type ChatMessage } from "../llm/modelprovider.ts";
+import { RESULT_LINE } from "../llm/replyend.ts";
 import { asInt, at as field, items } from "../net/jsonfields.ts";
 import { grouped } from "./javatext.ts";
 
-export const RESULT_PREFIX = "Result of your code:\n";
-/** About 3.5 characters a token, which overestimates a little for code and English. */
-export const estimate = (text: string): number => Math.trunc((text.length * 2 + 6) / 7);
+export const RESULT_PREFIX = RESULT_LINE + "\n";
 
 /** The agent works with its latest results, long or short. */
 export const KEEP_LAST = 5;

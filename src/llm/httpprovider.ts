@@ -17,7 +17,8 @@ import { Cancelled, check, client, CONNECT_TIMED_OUT, TimedOut, TUNNEL_FAILED, t
   type HttpResponse } from "../net/httpclient.ts";
 import * as Probe from "./contextprobe.ts";
 import * as Events from "./modelevents.ts";
-import { Declined, DECLINED, ModelException, ModelProvider, type ChatReply, type ChatRequest, type OnDelta } from "./modelprovider.ts";
+import { Declined, DECLINED, estimate, ModelException, ModelProvider, systemText, type ChatReply, type ChatRequest, type OnDelta, type OnText } from "./modelprovider.ts";
+import { ReplyEnd } from "./replyend.ts";
 
 /** Waits before a retry (spec 020); false when the wait ended because the request was cancelled. Tests give one that doesn't wait. */
 export type RetryWait = (ms: number) => Promise<boolean>;
@@ -91,8 +92,8 @@ export abstract class HttpProvider extends ModelProvider {
   protected abstract headers(): Header[];
   /** The request's JSON body. */
   abstract body(req: ChatRequest): Fields;
-  /** Reads the event stream; `delta` gets each part of the reply, `thinking` each part of the thinking. */
-  abstract parse(body: AsyncIterable<Uint8Array>, delta: OnDelta, thinking: OnDelta, req: ChatRequest): Promise<ChatReply>;
+  /** Reads the event stream; `delta` gets each part of the reply, and reading ends once it says no; `thinking` gets each part of the thinking. */
+  abstract parse(body: AsyncIterable<Uint8Array>, delta: OnText, thinking: OnDelta, req: ChatRequest): Promise<ChatReply>;
   /** The message from an error body, whose text is `text`. */
   abstract errorMessage(body: unknown, text: string): string;
   /** Asks the server for the model's context. */
@@ -234,7 +235,7 @@ export abstract class HttpProvider extends ModelProvider {
     this.#publish("model.request", { ...requested, ...id });
     try {
       const done = await this.#exchange(r, ex, id, req, onDelta, attempt, cut);
-      await ex.ended("complete");
+      await ex.ended(done.usageEstimated ? "closed" : "complete");
       return done;
     } catch (e) {
       await ex.ended(this.#cancelled ? "cancelled" : "error", (e as Error).message);
@@ -281,7 +282,11 @@ export abstract class HttpProvider extends ModelProvider {
       this.#publish(type, { text });
       on(text);
     };
-    try { return await this.parse(this.#noting(ex.capture(watched)), each("model.delta", onDelta), each("model.thinking_delta", () => {}), req); }
+    const say = each("model.delta", onDelta), end = req.oneBlock ? new ReplyEnd(say) : null;
+    try {
+      const r = await this.parse(this.#noting(ex.capture(watched)), t => { if (end) return end.feed(t); say(t); return true; }, each("model.thinking_delta", () => {}), req);
+      return end === null ? r : endedBy(end, r, req);
+    }
     catch (e) {
       if (this.#cancelled && (e instanceof Cancelled || e instanceof ConnError || e instanceof Stalled)) throw new ModelException("interrupted");
       // Not sent again, as a request that timed out isn't.
@@ -362,6 +367,22 @@ async function* watch(body: Body, ms: number, cut: AbortController): AsyncGenera
       yield b;
     }
   } finally { body.close(); }
+}
+
+/**
+ * What the agent gets of a reply that `end` read. One that was ended while it still came has no count of its output, as providers give that last: it took at
+ * least what its text and visible thinking would. Its prompt's count came first, or never; then the caller's stands, or without one what the text gives.
+ */
+function endedBy(end: ReplyEnd, r: ChatReply, req: ChatRequest): ChatReply {
+  if (r.stopSequence !== null) end.met(r.stopSequence);
+  end.finish();
+  const read = { ...r, text: end.text, endedAt: end.ended ?? (r.stopSequence === null ? null : "sequence" as const) };
+  if (!r.usageEstimated) return read;
+  const guess = { ...read, stopReason: "ended", outputTokens: Math.max(r.outputTokens, estimate(r.text) + estimate(r.thinking)) };
+  if (r.inputTokens > 0) return guess;
+  const { tokens = 0, cached = 0 } = req.expected ?? {};
+  const inputTokens = tokens || estimate(systemText(req.system)) + req.messages.reduce((n, m) => n + estimate(m.content), 0);
+  return { ...guess, inputEstimated: true, inputTokens, cacheReadTokens: Math.min(cached, inputTokens) };
 }
 
 /** Response headers that go on model.response: none can hold a credential (spec 021 AC-02). */

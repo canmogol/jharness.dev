@@ -508,13 +508,21 @@ def sessions_phase(tasks, args, work):
             if r["exitCode"] == 2 and "--max-cost needs" in str(r["result"].get("error", "")):
                 raise Broken("the model profile has no price, so --max-cost can't count the run: " + r["result"]["error"])
             print("eval %s ran  exit=%s steps=%s cost=%s %.1fs" % (t["id"], r["exitCode"], r["result"].get("steps"),
-                  ("$%.4f" % cost) if known else "unknown, counted $%.4f" % counted, r["seconds"]), flush=True)
+                  cost_text(usage) if known else "unknown, counted $%.4f" % counted, r["seconds"]), flush=True)
     finally:
         shutil.rmtree(homes, ignore_errors=True)
         meta["skips"] = {k: v["skipped"] for k, v in records.items() if "skipped" in v}
         with open(os.path.join(work, "run.json"), "w", encoding="utf-8") as f:
             json.dump(meta, f, indent=2)
     return records, spent
+
+
+def cost_text(usage):
+    """What a task cost. The requests whose reply JHarness ended itself are in it with an estimate: at least what they took (+),
+    or about that (~) when a server didn't even say what the prompt took."""
+    estimated, about = (int(number(usage.get(k))) for k in ("estimatedRequests", "inputEstimatedRequests"))
+    cost = "$%.4f" % max(0.0, number(usage.get("costUsd")))
+    return cost if estimated <= 0 else "%s (%d estimated)" % ("~" + cost if about > 0 else cost + "+", estimated)
 
 
 # ---------------------------------------------------------------- phase 2: the checks
@@ -624,7 +632,7 @@ def checks_phase(tasks, work, logs=None, logs_all=False):
             if logs and (not r["passed"] or logs_all) and os.path.isdir(os.path.join(folder, "sessions")):
                 shutil.copytree(os.path.join(folder, "sessions"), os.path.join(logs, t["id"]), dirs_exist_ok=True)
             u = r["usage"]
-            cost = ("$%.4f" % u["costUsd"]) if "costUsd" in u else "-"
+            cost = cost_text(u) if "costUsd" in u else "-"
             print("eval %s %s  steps=%s tokens=%s cost=%s %.1fs%s" % (r["task"], "pass" if r["passed"] else "fail", r["steps"],
                   u.get("inputTokens", 0) + u.get("outputTokens", 0), cost, r["seconds"], ("  " + r["reason"]) if r["reason"] else ""), flush=True)
     finally:

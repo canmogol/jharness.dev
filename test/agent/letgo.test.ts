@@ -4,10 +4,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SUMMARY_PREFIX } from "../../src/agent/agentloop.ts";
-import { estimate, RESULT_PREFIX } from "../../src/agent/oldresults.ts";
+import { RESULT_PREFIX } from "../../src/agent/oldresults.ts";
 import * as State from "../../src/agent/sessionstate.ts";
 import type { CacheTtl } from "../../src/config/modelprofiles.ts";
-import { ModelException, ModelProvider, reply, type ChatReply, type ChatRequest, type OnDelta } from "../../src/llm/modelprovider.ts";
+import { estimate, ModelException, ModelProvider, reply, type ChatReply, type ChatRequest, type OnDelta } from "../../src/llm/modelprovider.ts";
 import { allowAll } from "../../src/security/permissions.ts";
 import { cleanUp, file } from "../support/help.ts";
 import { SimClock } from "../support/simclock.ts";
@@ -206,7 +206,7 @@ describe("the rest of the message, and the calls", () => {
       file(join(root, "src/AGENTS.md"), "Tabs in src.");
       put(home, "hooks/say.js", "function postTool(e) { if (e.api === 'readFile') return {message: 'read ' + e.summary}; }");
     } };
-    const replies = (): string[] => [js("api.readFile('src/App.java'); 'q'.repeat(20000)") + "\n" + js("2"), ...EIGHT.slice(0, 5).map(n => gives(n, 100)), "done", "again"];
+    const replies = (): Player["replies"] => [{ text: js("api.readFile('src/App.java'); 'q'.repeat(20000)"), endedAt: "block" }, ...EIGHT.slice(0, 5).map(n => gives(n, 100)), "done", "again"];
     const run = async (ms: number): Promise<string> => {
       await using s = await play(replies(), setup);
       let n = 0;
@@ -218,7 +218,7 @@ describe("the rest of the message, and the calls", () => {
     };
     const whole = await run(0), less = await run(6 * MINUTE), printed = "Result: " + "q".repeat(20_000), rest = whole.slice(RESULT_PREFIX.length + printed.length);
     expect(whole).toStartWith(RESULT_PREFIX + printed);
-    for (const part of ["Tabs in src.", "Hook notes:\n", "read ", "The user changed your todo list.", "1 more js block(s)"]) expect(rest).toContain(part);
+    for (const part of ["Tabs in src.", "Hook notes:\n", "read ", "The user changed your todo list.", "where its second code block began"]) expect(rest).toContain(part);
     expect(less).toStartWith(RESULT_PREFIX + printed.slice(0, 300) + "\n[19,408 characters let go");
     expect(less).toEndWith("since.]\n" + printed.slice(-300) + rest);
   });

@@ -135,6 +135,25 @@ var JHarnessMarkdown = (function () {
     return [node, i];
   }
 
+  // Spec 264: how many empty code blocks in a row start at line i, blank lines between them or none, and the line after the last.
+  function emptyBlocks(src, i) {
+    let n = 0, next = i;
+    for (let m; (m = FENCE.exec(src[i])); n++) {
+      const close = closing(m[1]);
+      i++;
+      while (i < src.length && !src[i].trim()) i++;
+      if (i >= src.length || !close.test(src[i])) break;
+      next = ++i;
+      while (i < src.length && !src[i].trim()) i++;
+      if (i >= src.length) { n++; break; }
+    }
+    return [n, next];
+  }
+
+  function closing(fence) {
+    return new RegExp("^ {0,3}" + fence[0] + "{" + fence.length + ",}\\s*$");
+  }
+
   function blocks(parent, text) {
     const src = String(text).replace(/\r\n?/g, "\n").split("\n");
     let para = [];
@@ -152,7 +171,13 @@ var JHarnessMarkdown = (function () {
       let m;
       if ((m = FENCE.exec(line))) {
         flush();
-        const close = new RegExp("^ {0,3}" + m[1][0] + "{" + m[1].length + ",}\\s*$");
+        const [empty, next] = emptyBlocks(src, i);
+        if (empty > 1) {
+          parent.appendChild(el("p", "empties", empty + " empty code blocks"));
+          i = next;
+          continue;
+        }
+        const close = closing(m[1]);
         const body = [];
         i++;
         while (i < src.length && !close.test(src[i])) body.push(src[i++]);

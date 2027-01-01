@@ -77,6 +77,36 @@ describe("TuiFramesGoldenTest", () => {
   });
 });
 
+/** Spec 264: what is on the screen of a reply that was ended is what a reply without the rest shows, down to the blank rows. */
+describe("a reply that was ended early", () => {
+  const rows = async (reply: string, o: UiOptions, kinds: Setup = {}): Promise<string[]> => {
+    const u = live((u, settled) => [() => u.tui.reader.reading, "\f", "go\r", u.shows("All done."), settled, "/exit\r"], { rows: 60, ...o });
+    await u.run({ replies: [reply, "All done."], ...kinds });
+    const all = u.vt.logicalLines.map(l => l.replace(/\d+(\.\d+)? ?m?s\b/g, "<time>").trimEnd()), from = all.findIndex(l => l.includes("> go"));
+    expect(from).toBeGreaterThanOrEqual(0);
+    return all.slice(from, all.findIndex(l => l.includes("All done.")) + 1);
+  };
+  /** The rows without the one that says that the reply was ended, which is there once. */
+  const but = (rows: string[]): string[] => {
+    const at = rows.findIndex(r => r.startsWith("▸ the reply was ended at "));
+    expect(rows.filter(r => r.includes("was ended"))).toHaveLength(1);
+    return rows.toSpliced(at, 1);
+  };
+  const ONE = "Reading.\n\n" + js("1"), MORE = "\n\n" + js("2");
+  for (const columns of [38, 100]) test(`leaves no half line and no blank row, ${columns} columns`, async () => {
+    const want = await rows(ONE, { columns }), then = await rows(ONE + "\n\nThen the next:", { columns });
+    expect(want.join("\n")).toContain("Reading.");
+    expect(then.join("\n")).toContain("Then the next:");
+    for (const rest of [MORE, "\n" + js("2"), "\n\n```js\n```".repeat(400), "\n\n```\n```", "\n\n\nResult of your code:\n1\n\nSo it is 1.", "\n\nResult of your code: 1"])
+      expect(but(await rows(ONE + rest, { columns })), JSON.stringify(rest.slice(0, 40))).toEqual(want);
+    expect(but(await rows(`${ONE}\n\nThen the next:${MORE}`, { columns }))).toEqual(then);
+  }, 60_000);
+  test("empty blocks in a row are one row", async () => {
+    const shown = await rows("Hm.\n\n" + "```\n```\n".repeat(30) + "All done.", { columns: 60 });
+    expect(shown.slice(-4)).toEqual(["Hm.", "", "── 30 empty code blocks", "All done."]);
+  });
+});
+
 /** The main prompt reads while the main agent works (spec 055). */
 describe("TuiLiveTest", () => {
   const SLOW = js(runsUntilLetGo() + "\n'slept'"), LONG = js("const t = Date.now(); while (Date.now() - t < 20000) {}\n'slept'"),

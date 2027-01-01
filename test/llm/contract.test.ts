@@ -28,7 +28,7 @@ describe("ModelContractTest", () => {
   const TALK = chat("You write JS.", [user("read a"), assistant("```js\napi.readFile('a')\n```"), user("result: ok")]);
 
   test("theRequestsFitTheContracts", async () => {
-    for (const c of BOTH) for (const cache of [true, false]) for (const req of [TALK, chat(null, [user("hi")], 7, cache)]) {
+    for (const c of BOTH) for (const cache of [true, false]) for (const req of [TALK, { ...TALK, oneBlock: true }, chat(null, [user("hi")], 7, cache)]) {
       const doc = contract(c) as any, what = `${c} request (cache ${cache})`;
       stub.requests.length = 0;
       stub.enqueue(sse(OK(c)));

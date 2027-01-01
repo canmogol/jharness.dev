@@ -43,6 +43,7 @@ KEY = "sk-ant-test-0123456789abcdefXYZ"
 # limit stops after the request that crosses it. FAKE_UNPRICED: a profile without a price. FAKE_SOLVE: writes ok.txt.
 # FAKE_SLEEP: seconds to sleep first. FAKE_ECHO_KEY: puts the key's value in the session log. FAKE_LOG: appends the
 # arguments and the home's files there. FAKE_OUT_OF_TIME: ends as at --max-time, with that many requests broken off.
+# FAKE_ESTIMATED, FAKE_ABOUT: how many requests the usage says are estimated, and of how many also the prompt.
 # FAKE_NOT_OPENED: the same before its session was open. FAKE_NO_ANSWER: ends with an error, without an answered request.
 # FAKE_DENIED: "900 x" for 900 refused calls in the result, each with 3,000 x.
 # FAKE_LEAVES: Python that runs in the workspace, for what an agent may leave there; {"model": code} with a model's name in it.
@@ -91,6 +92,10 @@ if cap is not None or os.environ.get("FAKE_COST"):
     usage["costUsd"] = round(cost, 6)
 if int(os.environ.get("FAKE_OUT_OF_TIME", "0")):
     usage["unfinishedRequests"] = int(os.environ["FAKE_OUT_OF_TIME"])
+if os.environ.get("FAKE_ESTIMATED"):
+    usage["estimatedRequests"] = int(os.environ["FAKE_ESTIMATED"])
+if os.environ.get("FAKE_ABOUT"):
+    usage["inputEstimatedRequests"] = int(os.environ["FAKE_ABOUT"])
 if os.environ.get("FAKE_NO_ANSWER"):
     stop = "error"
 if os.environ.get("FAKE_NOT_OPENED") or os.environ.get("FAKE_NO_ANSWER"):
@@ -367,6 +372,15 @@ class EvalCap(Fixture):
                                 "--sessions", os.path.join(self.tmp, "w"), "--spend", ledger, env={"FAKE_UNPRICED": "1"})
         self.assertEqual(2, code)
         self.assertEqual(["start", "end"], [e["event"] for e in evalpy.ledger_read(ledger)])
+
+    def test_estimated_requests_are_named_and_no_reserve_is_added(self):
+        self.task("t1")
+        ledger = os.path.join(self.tmp, "spend.jsonl")
+        for more, cost in (({"FAKE_ABOUT": "1"}, "~$0.0200"), ({}, "$0.0200+")):
+            _, text = self.evaluate(self.bin, "--max-cost", "1", "--reserve", "0.1", "--home", self.home(), "--model", "m",
+                                    "--spend", ledger, env=dict(more, FAKE_COST="0.02", FAKE_ESTIMATED="2", FAKE_SOLVE="1"))
+            self.assertEqual(2, text.count("cost=%s (2 estimated) " % cost), text)
+        self.assertEqual(0.02, evalpy.ledger_read(ledger)[1]["countedUsd"])
 
     def test_replay_takes_no_model(self):
         self.task("t1")

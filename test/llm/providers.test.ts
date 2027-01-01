@@ -645,6 +645,12 @@ describe("ModelBodyLogTest", () => {
     expect(typeof body === "string" ? parse(body) : body).toEqual(sent());
     expect(sent().system.map((b: any) => b.text)).toEqual(["one\n", "\ntwo\n", "\nthree\n"]);
   });
+  test("aReplyThatWeEndedSaysClosed", async () => {
+    stub.enqueue(hanging(S.chunk("```js\n1\n```\n\nAnd:\n\n```js\n2"), 60_000), sse(S.OPENAI_OK));
+    for (let i = 0; i < 2; i++) await logged(OPENAI).stream({ ...SECRET, oneBlock: true }, nothing);
+    expect(lines().filter(l => l.kind === "response").map(l => l.end)).toEqual(["closed", "complete"]);
+    noKeyAnywhere();
+  });
   test("anAnthropicExchangeIsLoggedAsSentAndReceived", async () => {
     const all = `event: ping\ndata: {"type":"ping","echo":"${KEY}"}\n\n` + S.ANTHROPIC_OK;
     stub.enqueue(sse(all, { "x-echo": "key " + KEY, "request-id": "req_9" }));

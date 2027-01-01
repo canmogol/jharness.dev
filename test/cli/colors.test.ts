@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ContextUsage } from "../../src/agent/agentloop.ts";
 import { compactsAt, context, field, help, labeled, nearlyFull, profile, restore } from "../../src/cli/commandstyle.ts";
 import { profileLine } from "../../src/cli/commands.ts";
-import { codeLine, lspLine, tierNotice } from "../../src/cli/eventprinter.ts";
+import { codeLine, endedLine, lspLine, tierNotice } from "../../src/cli/eventprinter.ts";
 import { HELP } from "../../src/cli/helptext.ts";
 import * as Highlighter from "../../src/cli/highlighter.ts";
 import { StatusState } from "../../src/cli/statusstate.ts";
@@ -109,12 +109,30 @@ describe("StylerTest", () => {
     s.hideRunCode = true;
     const shown = ["Checking.", "", "```JavaScript", "api.readFile('a');", "```", "", "", "```json", "{}", "```", "Done."].map(l => s.replyLine(l)).filter(l =>
       l !== null)
-      .map(l => l.replace(/\x1b\[[0-9;]*m/g, ""));
+      .flatMap(l => l.split("\n")).map(l => l.replace(/\x1b\[[0-9;]*m/g, ""));
     expect(shown).toEqual(["Checking.", "", "── code 2 · json ".padEnd(39, "─"), "{}", "─".repeat(39), "Done."]);
     expect(s.blocks[0]!.text).toBe("api.readFile('a');\n");
     expect(s.blocks.length).toBe(2);
     s.hideRunCode = false;
-    expect(s.replyLine("```js"), "shown again once turned off").not.toBeNull();
+    s.replyLine("```js");
+    expect(s.replyLine("1"), "shown again once turned off").not.toBeNull();
+  });
+  test("emptyCodeBlocksInARowAreOneLine", () => {
+    const shown = (text: string, color = false): string[] => {
+      const s = wide(20, color), out = text.split("\n").map(l => s.replyLine(l)).filter(l => l !== null);
+      return [...out, ...s.held()].join("\n").split("\n");
+    };
+    const many = "a\n\n" + "```js\n```\n\n".repeat(400) + "b";
+    expect(shown(many)).toEqual(["a", "", "── 400 empty code blocks", "", "b"]);
+    expect(shown(many, true)[2]).toBe("\x1b[2m── 400 empty code blocks\x1b[0m");
+    expect(shown("```\n\n```\n~~~\n~~~"), "at the end, one with a blank line in it").toEqual(["── 2 empty code blocks"]);
+    for (const same of ["```js\n```\nb", "```js\n```\n\n```js\n1\n```", "```js\n```", "```\n\n\n1\n```", "```js", "a\n```\n"]) expect(shown(same), same).toEqual(same.split("\n"));
+    expect(shown("```\n```\n```\n```\n```js\n1\n```\nb")).toEqual(["── 2 empty code blocks", "```js", "1", "```", "b"]);
+  });
+  test("emptyCodeBlocksInARowPushNoneOutOfCopy", () => {
+    const s = wide(40, true), out = ("```js\n1\n```\n" + "```\n```\n".repeat(300) + "```js\n2\n```\n```\n```").split("\n").map(l => s.replyLine(l)).filter(l => l !== null);
+    expect(s.blocks.map(b => [b.number, b.text])).toEqual([[1, "1\n"], [2, "2\n"], [3, ""]]);
+    expect(out.join("\n")).toContain("── code 2 · js ");
   });
 });
 
@@ -530,4 +548,35 @@ describe("PromptCacheTtlLinesTest", () => {
     expect(row("local")).toBe("  local  openai-compatible  q");
     expect([cacheTtl(models.resolve("hour")), cacheTtl(models.resolve("local"))]).toEqual(["1h", null]);
   });
+});
+
+/** Spec 264: what the model wrote after its first block shows nowhere, so a line says that there was more. */
+test("a line says that a reply was ended, and where, in the terminal and the browser", () => {
+  const line = pageFunction("jharnessEndedLine");
+  for (const [endedAt, said] of [["block", "the reply was ended at its second code block"], ["result", "the reply was ended at a result that it made up"], ["sequence", null], [undefined, null]] as const) {
+    expect([endedLine({ endedAt }), line({ endedAt })]).toEqual([said, said]);
+    for (const level of ["none", "steps"] as const) {
+      const u = new Ui({ input: "" });
+      u.tui.events = level;
+      u.event("main", "model.completed", { provider: "p", model: "m", stopReason: "stop", text: "x", endedAt });
+      expect(times(u.screen, "▸ the reply was ended"), `${endedAt}, ${level}`).toBe(said !== null && level === "steps" ? 1 : 0);
+    }
+  }
+  expect(page("app.js")).toContain('if (ended) step(ev, ended, "", "steps");');
+});
+test("a report and an answer that were cut off say so, in the terminal and the browser", async () => {
+  const LINE = "the reply was cut off at maxTokens (4000)";
+  for (const [body, line] of [[{ stopReason: "done", error: LINE }, `▸ done after 2 steps: ${LINE}`], [{ stopReason: "done" }, "▸ done after 2 steps\n"], [{ stopReason: "no_action", error: "x" }, "▸ no_action after 2 steps\n"]] as const) {
+    const u = new Ui({ input: "" });
+    u.tui.following = "sub-1";
+    u.event("sub-1", "subagent.completed", { steps: 2, durationMs: 1, ...body });
+    expect(u.screen.replace(/\x1b\[[0-9;]*m/g, "").replace("[sub-1] ", "")).toContain(line);
+  }
+  for (const level of ["none", "steps", "details", "all"] as const) {
+    const u = new Ui({ input: "go\n/exit\n" });
+    await u.run({ settings: JSON.stringify({ ui: { events: level } }), replies: [{ reply: "It is", stopReason: "max_tokens" }], claims: { maxTokens: 4000 } });
+    expect(times(u.screen, "▸ " + LINE), level).toBe(level === "none" ? 0 : 1);
+  }
+  expect(page("app.js")).toContain('if (ev.cutOff && ev.agent === "main") step(ev, ev.cutOff, "", "steps");');
+  expect(page("app.js")).toContain('(ev.stopReason === "done" && ev.error ? ": " + ev.error : "")');
 });

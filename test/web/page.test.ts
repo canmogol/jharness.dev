@@ -75,7 +75,7 @@ describe("ViewerAgentCardsTest", () => {
   test("everyStatusHasAPill", () => {
     for (const [status, cls, label] of [["running", "running", "running"], ["waiting", "waiting", "waiting"], ["done", "done", "done"],
       ["stopped", "stopped", "stopped"], ["interrupted", "stopped", "interrupted"],
-      ["error", "failed", "failed"], ["max_steps", "failed", "out of steps"], ["no_action", "failed", "code didn't run"], ["odd_one", "stopped", "odd one"]]) {
+      ["error", "failed", "failed"], ["max_steps", "failed", "out of steps"], ["no_action", "failed", "no result"], ["odd_one", "stopped", "odd one"]]) {
       const { pill } = card({ name: "sub-1", status, steps: 0 });
       expect(pill).toMatchObject({ cls, label });
       expect(pill.icon).not.toBe("");
@@ -252,6 +252,11 @@ describe("ViewerMarkdownTest", () => {
       '<p>a <a href="https://graalvm.github.io/graal-js/" rel="noopener noreferrer">GraalJS</a> sandbox</p>'],
     ["see https://example.com/x.", '<p>see <a href="https://example.com/x" rel="noopener noreferrer">https://example.com/x</a>.</p>'],
       ["[click](javascript:alert`1`)", "<p>click</p>"], ["[x](data:text/html,hi)", "<p>x</p>"]));
+  test("emptyCodeBlocksInARowAreOneLine", () => all(["a\n\n```js\n```\n\n```js\n```\n```\n\n```\nb", '<p>a</p><p class="empties">3 empty code blocks</p><p>b</p>'],
+    ["```js\n1\n```" + "\n\n```js\n```".repeat(400), '<pre class="code" lang="js"><code>1</code></pre><p class="empties">400 empty code blocks</p>'],
+    ["```js\n```\nb", '<pre class="code" lang="js"><code></code></pre><p>b</p>'],
+    ["```\n```\n~~~\n~~~\n```js\n1\n```", '<p class="empties">2 empty code blocks</p><pre class="code" lang="js"><code>1</code></pre>'],
+    ["```\n```\n```\n```\n```", '<p class="empties">2 empty code blocks</p><pre class="code"><code></code></pre>']));
   test("markupStaysText", () => all(["<img src=x onerror=alert(1)> **<b>**", "<p>&lt;img src=x onerror=alert(1)&gt; <strong>&lt;b&gt;</strong></p>"]));
 });
 

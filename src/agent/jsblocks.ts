@@ -1,5 +1,5 @@
 // Finds the code to run in a model reply: the first fenced block whose info string is js or javascript, with three or more backticks or tildes. Other blocks
-// (json, ts, unlabelled) are ignored. `find` also counts the later js blocks, which don't run, and finds code that lacks only its opening line.
+// (json, ts, unlabelled) are ignored. `find` also finds code that lacks only its opening line. A reply has no second js block: it ends there (src/llm/replyend.ts).
 //
 // The original's patterns are walked by hand, from fence to fence: a line starts and ends where Java's do, and the time is linear in the reply.
 import { isBlank as nothing, strip } from "../events/paths.ts";
@@ -10,10 +10,10 @@ import { due, LINE_ENDS, lines } from "./javatext.ts";
 /** The code to run. */
 export interface Found {
   readonly code: string;
-  /** How many later js blocks the reply had. */
-  readonly ignored: number;
   /** Whether the code had only its closing fence. */
   readonly fenceMissing?: true;
+  /** The reply ended before the block did. */
+  readonly unclosed?: true;
 }
 
 const isLineEnd = (c: string | undefined): boolean => c === "\n" || c === "\r" || c === "\u0085" || c === "\u2028" || c === "\u2029";
@@ -58,26 +58,24 @@ function* closing(text: string, fence: string, from: number, depth: number): Gen
   return null;
 }
 interface Block { readonly start: number; readonly rest: string; readonly info: string; /** Null when the reply ends in the fence's own line. */ readonly body: string | null;
-  readonly end: number }
+  readonly closed: boolean; readonly end: number }
 /** The fenced block at or after `from`; one that isn't closed runs to the end of the reply (the stream may have stopped at max tokens). */
 function* block(text: string, from: number, depth = DEPTH): Generator<void, Block | null> {
   const o = from < text.length ? yield* opening(text, from, depth) : null;
   if (o === null) return null;
-  if (o.end === text.length) return { start: o.start, rest: o.rest, info: o.info, body: null, end: text.length };
+  if (o.end === text.length) return { start: o.start, rest: o.rest, info: o.info, body: null, closed: false, end: text.length };
   const c = yield* closing(text, o.fence, o.end + 1, depth);
-  return { start: o.start, rest: o.rest, info: o.info, body: text.slice(o.end + 1, c?.start), end: c?.end ?? text.length };
+  return { start: o.start, rest: o.rest, info: o.info, body: text.slice(o.end + 1, c?.start), closed: c !== null, end: c?.end ?? text.length };
 }
 
 export const find = (reply: string | null): Promise<Found | null> => inSlices(finding(reply ?? ""));
 function* finding(reply: string): Generator<void, Found | null> {
-  let code: string | null = null, ignored = 0, i = 0;
+  let i = 0;
   for (let b = yield* block(reply, 0); b; b = yield* block(reply, b.end)) {
     if (due(i++)) yield;
-    if (b.body === null || !runs(b.info)) continue;
-    if (code === null) code = b.body.endsWith("\n") ? b.body.slice(0, -1) : b.body;
-    else ignored++;
+    if (b.body !== null && runs(b.info)) return { code: b.body.endsWith("\n") ? b.body.slice(0, -1) : b.body, ...!b.closed && { unclosed: true } };
   }
-  return code === null ? yield* withoutOpening(reply) : { code, ignored };
+  return yield* withoutOpening(reply);
 }
 const runs = (label: string): boolean => /^(js|javascript)$/i.test(label);
 
@@ -183,7 +181,7 @@ function* withoutOpening(reply: string): Generator<void, Found | null> {
     from = end + 1;
   }
   const code = stripTrailing(above.slice(from));
-  return (yield* calls(code)) ? { code, ignored: 0, fenceMissing: true } : null;
+  return (yield* calls(code)) ? { code, fenceMissing: true } : null;
 }
 
 const OUTSIDE = "code outside a code block", LABEL = new RegExp(`^${whole("[{.]*")}(?<word>${whole("\\w*")})[^${LINE_ENDS}]*$`);

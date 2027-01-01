@@ -78,7 +78,7 @@ public final class Answers {
     static String answer(JsonNode q) throws Exception {
         String t = text(q.get("text"));
         return switch (q.get("kind").asText()) {
-            case "blocks", "replies" -> JsBlocks.find(t).map(f -> f.ignored() + "|" + f.fenceMissing() + "|" + f.code()).orElse("none") + "|" + JsBlocks.unrun(t);
+            case "blocks", "replies" -> JsBlocks.find(t).map(f -> f.fenceMissing() + "|" + f.code()).orElse("none") + "|" + JsBlocks.unrun(t);
             case "trouble" -> ModelTrouble.what(text(q.get("reason")), text(q.get("message"))) + "|" + ModelTrouble.retryLine(q.get("body")) + "|"
                     + ModelTrouble.failed(q.get("body")) + "|" + ModelTrouble.shortCause(q.get("body"));
             case "change" -> {

@@ -183,7 +183,7 @@
   "}",
   "",
   "/** {\"agent\": string, \"status\": Status, \"reply\": string, \"stopReason\": Status, \"steps\": number, \"error\"?: string}",
-  " *   — Status is \"done\" | \"no_action\" (code never ran) | \"max_steps\" | \"error\" | \"interrupted\" | \"stopped\";",
+  " *   — Status is \"done\" | \"no_action\" (code never ran or no text) | \"max_steps\" | \"error\" | \"interrupted\" | \"stopped\";",
   " *   reply is its final message, cut to the last 30,000 characters. With background:",
   " *   {\"agent\": string, \"status\": \"running\"}. */",
   "type SpawnResultJson = string;",

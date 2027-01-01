@@ -3,6 +3,7 @@ import type { Expansion } from "../agent/commandrunner.ts";
 import * as InstructionFiles from "../agent/instructionfiles.ts";
 import * as Mentions from "../agent/mentions.ts";
 import { retryLine } from "../agent/modeltrouble.ts";
+import { endedLine } from "./eventprinter.ts";
 import type { Session } from "../agent/session.ts";
 import { letGoLine } from "../agent/oldresults.ts";
 import { forPrint, KEPT, NOT_ASKED, type TurnResult } from "../agent/turnstop.ts";
@@ -76,7 +77,7 @@ export class HeadlessResult {
     this.#open.delete(agent);
     if (begun || message === "interrupted" || reason !== "" && !COST_NOTHING.test(reason) && !message.includes(TUNNEL_FAILED)) this.#brokenOff++;
   }
-  /** The usage, and how many requests gave no whole answer. One still under way is broken off by the end that follows. */
+  /** The usage, and how many more requests gave no whole answer. One still under way is broken off by the end that follows. */
   #used(): Fields {
     const unfinished = this.#brokenOff + this.#open.size;
     return { ...this.#usage.json(), ...unfinished > 0 && { unfinishedRequests: unfinished } };
@@ -136,6 +137,11 @@ export async function headless(s: Session, { prompt, format, debug, maxCost, tim
     if (e.type === "prompt.attached") notAttached(items(e.body["skipped"]), say);
     // Spec 171 (D-207): each retry in words.
     if (text && !debug && e.type === "model.retry" && e.agent === "main") say(Safe.escape(retryLine(e.body)));
+    // Spec 264: else nothing says that the model wrote more than what is printed.
+    const ended = text && !debug && e.type === "model.completed" && e.agent === "main" ? endedLine(e.body) : null;
+    if (ended !== null) say(ended);
+    // Of each turn, as a background subagent's report starts another one after an answer that was printed too.
+    if (text && e.type === "turn.completed" && e.agent === "main" && "cutOff" in e.body) say(asText(e.body["cutOff"]));
     if (text && !debug && e.type === "context.let_go" && e.agent === "main") say(letGoLine(e.body));
     // The session's close still says things, which its log has; here the result is the last line.
     if (format === "stream-json" && !settled) lines.add(exact(e));
@@ -180,6 +186,7 @@ export async function headless(s: Session, { prompt, format, debug, maxCost, tim
   else if (timeUp && (cut || r.stopReason === "done" && waited)) r = { ...r, stopReason: "max_time", error: time!.error };
   const code = ended() || exitCode(r);
   settled = true;
+  if (r.stopReason === "done" && r.cutOff !== undefined) r = { ...r, error: r.cutOff };
   if (text) out.write("\n"); else lines.add(result.result(r, printed ?? r.reply, code));
   await Promise.all([lines.done(), log.done()]);
   if (r.stopReason === "error") say(r.notice === undefined ? r.error ?? "null" : forPrint(r.notice));
@@ -241,14 +248,15 @@ async function deliver(s: Session, first: TurnResult, onDelta: OnDelta, say: (li
  * already sent still finish and count. Says why the run was stopped, or null; once the run is `over` for another reason, nothing is stopped any more.
  */
 function watchCost(s: Session, limit: number, over: () => boolean): { stopped(): string | null } {
-  let spent = 0, stopped: string | null = null;
+  let spent = 0, about = "", stopped: string | null = null;
   s.gateRequests(() => stopped !== null);
   s.bus.subscribe(({ type, agent, body }) => {
     if (type !== "model.completed") return;
     const priced = "costUsd" in body;
     if (typeof body["costUsd"] === "number") spent += body["costUsd"];
+    if (body["inputEstimated"] === true) about = "about ";
     if (stopped !== null || over() || priced && spent < limit) return;
-    stopped = priced ? `spent ${dollars(spent)} of --max-cost ${dollars(limit)}` : `a request from ${agent} had no price, so --max-cost can't count it`;
+    stopped = priced ? `spent ${about}${dollars(spent)} of --max-cost ${dollars(limit)}` : `a request from ${agent} had no price, so --max-cost can't count it`;
     s.bus.publish({ agent: "main", turn: 0 }, "cost.limit_reached", { limitUsd: limit, costUsd: millionths(spent), reason: priced ? "limit" : "unpriced",
       from: agent });
   });

@@ -12,12 +12,13 @@ import { isBlank } from "../events/paths.ts";
 import { readText } from "../events/readtext.ts";
 import { asBool, asInt, asText, at } from "../net/jsonfields.ts";
 import { completed } from "./modelevents.ts";
+import { ReplyEnd, STOP_SEQUENCES } from "./replyend.ts";
 import { ModelException, ModelProvider, reply, type ChatReply, type ChatRequest, type OnDelta } from "./modelprovider.ts";
 
 /** Spec 133: the longest wait between a reply's streamed lines. */
 export const MAX_DELTA_MS = 1000;
 /** For tests and recordings: what this replay claims, as a profile would. */
-interface Claims { contextWindow: number; summaryTokens: number; price: ModelPrice | null; compactAt: number; compactBelowTier: boolean }
+interface Claims { contextWindow: number; maxTokens: number; summaryTokens: number; price: ModelPrice | null; compactAt: number; compactBelowTier: boolean }
 /** A recording as it is played, by one agent or several. `requests` is null where nobody asks for them: a long session would keep every prompt. */
 interface Recording { readonly lines: readonly unknown[]; next: number; readonly requests: ChatRequest[] | null; readonly turn: Mutex; cut: AbortController; readonly claims: Claims }
 
@@ -37,7 +38,7 @@ export class ReplayProvider extends ModelProvider {
   constructor(lines: readonly unknown[] | Recording, readonly bus: EventBus, readonly origin: () => Origin, claims: Partial<Claims> = {}) {
     super();
     this.#of = "claims" in lines ? lines : { lines: [...lines], next: 0, requests: [], turn: new Mutex(), cut: new AbortController(),
-      claims: { contextWindow: 0, summaryTokens: DEFAULT_SUMMARY_TOKENS, price: null, compactAt: 0, compactBelowTier: true, ...claims } };
+      claims: { contextWindow: 0, maxTokens: 0, summaryTokens: DEFAULT_SUMMARY_TOKENS, price: null, compactAt: 0, compactBelowTier: true, ...claims } };
   }
   /** Replies given as plain text, one for each call. */
   static ofReplies(replies: readonly string[], bus: EventBus, origin: () => Origin, claims: Partial<Claims> = {}): ReplayProvider {
@@ -50,6 +51,7 @@ export class ReplayProvider extends ModelProvider {
     return new ReplayProvider({ ...all, requests: null }, bus, origin);
   }
   override get contextWindow(): number { return this.#of.claims.contextWindow; }
+  override get maxTokens(): number { return this.#of.claims.maxTokens; }
   override get summaryTokens(): number { return this.#of.claims.summaryTokens; }
   override get price(): ModelPrice | null { return this.#of.claims.price; }
   override get compactAt(): number { return this.#of.claims.compactAt; }
@@ -78,16 +80,20 @@ export class ReplayProvider extends ModelProvider {
     for (const t of withEnds(thinking)) publish("model.thinking_delta", { text: t });
     // Line by line, so that who reads it sees more than one delta, as with a real model.
     const pause = Math.min(Math.max(n("deltaMs"), 0), MAX_DELTA_MS);
-    const breath = new Breath();
+    const breath = new Breath(), say = (t: string): void => { publish("model.delta", { text: t }); onDelta(t); }, end = request.oneBlock ? new ReplyEnd(say) : null;
     for (const [i, t] of withEnds(text).entries()) {
       await breath.take();
       if (i > 0) try { await sleep(SYSTEM, pause, o.cut.signal); } catch (e) { fail(e as ModelException); }
-      publish("model.delta", { text: t });
-      onDelta(t);
+      if (end === null) say(t); else if (!end.feed(t)) break;
     }
+    // "stopSequence" in a recording: where the model stopped, as Anthropic names it, if the request asked for it.
+    const named = asText(at(line, "stopSequence")), stopSequence = request.oneBlock && !request.noStops && STOP_SEQUENCES.includes(named) ? named : null;
+    if (stopSequence !== null) end?.met(stopSequence);
+    end?.finish();
     // A recording may give the token counts that the real model reported (spec 039).
     const r = reply({
-      text, thinking, stopReason: asText(at(line, "stopReason"), "replay"), inputTokens: n("inputTokens"), outputTokens: n("outputTokens"),
+      text: end?.text ?? text, thinking, stopSequence, endedAt: end?.ended ?? (stopSequence === null ? null : "sequence"),
+      stopReason: asText(at(line, "stopReason"), "replay"), inputTokens: n("inputTokens"), outputTokens: n("outputTokens"),
       cacheReadTokens: n("cacheReadTokens"), cacheWriteTokens: n("cacheWriteTokens"), cacheWrite1hTokens: n("cacheWrite1hTokens"),
     });
     // Spec 214: "unpriced": true answers as a profile without a price would.
