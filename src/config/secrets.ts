@@ -24,6 +24,8 @@ export class Secrets {
     const v = this.#env(name) ?? "";
     return isBlank(v) ? this.#file.get(name) ?? null : v;
   }
+  /** The file's value when it doesn't count, as the environment has one; else null. */
+  overruled(name: string): string | null { return isBlank(this.#env(name) ?? "") ? null : this.#file.get(name) ?? null; }
   /** The names in the file only, for whatever prints it. */
   toString(): string { return `Secrets[${[...this.#file.keys()].join(", ")}]`; }
   toJSON(): string { return this.toString(); }

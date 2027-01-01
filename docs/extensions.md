@@ -489,6 +489,7 @@ Some kinds pick up a change by themselves; the rest load at start, and a reload 
 | Functions, skills | Used at once (`fn.NAME`, `api.skill`); the list in the system prompt follows after `/extensions reload` |
 | Plugins | `/plugins reload` or `/extensions reload` |
 | Tool definitions | `/extensions reload`, once the main agent's turn and the steps of other agents have ended. A project's tools reload only while each is the one you confirmed; a new or changed one waits for the next start's question |
+| [Model profiles and their keys](user-guide.md#models-and-keys) | `/extensions reload`, after the protected files, once the main agent's turn and the steps of other agents have ended; the next request uses them. Open subagents keep what they started with |
 | MCP servers | `/extensions reload`, once the main agent's turn and the steps of other agents have ended: new servers start, changed ones restart, removed ones stop; the others keep running |
 | Instruction files, `~/.jharness/JHARNESS.md` | `/extensions reload`, once the main agent's turn and the steps of other agents have ended; the next request reads only JHarness's own part and the tools of the system prompt from the prompt cache, once |
 | Status line script | `/extensions reload` |
@@ -496,7 +497,7 @@ Some kinds pick up a change by themselves; the rest load at start, and a reload 
 | Hooks | Only at start: restart JHarness. They guard every call, so none appears or goes mid-session |
 
 - **`/plugins reload`.** Reads both plugin folders again. A new plugin starts (its `init` runs), a changed one (`plugin.json` or `plugin.js`) starts again with fresh state, and a removed or broken one stops; the others keep running with their state. It prints a line for each: `new plugin changes (project), loaded`. The browser's plugins pane has **Reload plugins** for the same; on the control link it shows even with no plugin loaded (`No plugins loaded. …`), so the first plugin loads from the browser too (spec 179).
-- **`/extensions reload`.** Plugins and the status line script reload at once, and changed hooks are named. The lists of protected files, then MCP servers, tool definitions and instruction files reload once the main agent's turn and the steps that other agents run now have ended (`… reload when this turn ends and sub-1 ends its step`); the prompt stays live, and a line says what changed when it's done.
+- **`/extensions reload`.** Plugins and the status line script reload at once, and changed hooks are named. The lists of protected files, then model profiles and their keys, MCP servers, tool definitions and instruction files reload once the main agent's turn and the steps that other agents run now have ended (`… reload when this turn ends and sub-1 ends its step`); the prompt stays live, and a line says what changed when it's done.
 - **Not loaded yet.** `/plugins NAME`, `/plugins`, `/extensions KIND` and `/extensions` say what differs from the files and what picks it up:
 
   ```
@@ -507,4 +508,4 @@ Some kinds pick up a change by themselves; the rest load at start, and a reload 
   ```
 
 - **A plugin added after trust.** In a trusted project it loads at the reload without a new question, and the reload names it. `--no-plugins` and `-p` load none, and say so.
-- **Settings.** Only `mcp` is read again; other settings, `plugins.disabled` among them, take a restart.
+- **Settings.** Only `models`, `instructions` and `mcp` are read again; other settings, `plugins.disabled` among them, take a restart. The reload names the sections that changed.

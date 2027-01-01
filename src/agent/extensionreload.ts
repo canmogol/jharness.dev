@@ -1,6 +1,6 @@
 // Changing extensions while a session runs (spec 175, D-211): what differs between the disk and what runs, and /extensions reload. Plugins reload at once and
-// hooks load only at the start; MCP servers, tools and instruction files are read again when no main turn and no agent's block runs, as a block may be using
-// them.
+// hooks load only at the start; model profiles, MCP servers, tools and instruction files are read again when no main turn and no agent's block runs, as a
+// block may be using them.
 import { isDeepStrictEqual } from "node:util";
 import { join } from "node:path";
 import { ConfigError } from "../config/check.ts";
@@ -16,9 +16,10 @@ import { pending, type ExtensionChange } from "./extensionchange.ts";
 import { entries, open, shown, text, type Scope } from "./extensionfiles.ts";
 import { MAX_FILE_BYTES } from "./hookcode.ts";
 import { capital, sorted } from "./javatext.ts";
+import type { ModelsReloaded } from "./modelchange.ts";
 import * as Plugins from "./pluginlibrary.ts";
 import { instructionsEvent, type PromptParts, type Session } from "./session.ts";
-import { mcpSecrets, tellShortSecrets } from "./sessionnetwork.ts";
+import { mcpEndpoints, mcpSecrets, tellShortSecrets } from "./sessionnetwork.ts";
 import { readMemory } from "./systemprompt.ts";
 
 const change = (kind: string, name: string, scope: string, what: ExtensionChange["what"], detail = ""): ExtensionChange => ({ kind, name, scope, what,
@@ -131,8 +132,14 @@ export interface Reload { readonly now: readonly ExtensionChange[]; readonly wai
 export async function reloadExtensions(s: Session, by: string): Promise<Reload> {
   const now = [...await s.plugins?.reload(by) ?? [], ...await hookChanges(s)];
   const waitsFor = s.reloadWhenIdle(async () => {
-    try { await reloadRest(s, by); }
-    catch (e) { s.publish("extensions.reloaded", { by, prompt: false, error: (e as Error).message, changes: [] }); }
+    let models: { readonly models?: ModelsReloaded } = {};
+    try {
+      // First, as what starts or is read below depends on it.
+      s.protection.reload(by);
+      const said = await s.reloadModels();
+      if (said !== null) models = { models: said };
+      await reloadRest(s, by, models);
+    } catch (e) { s.publish("extensions.reloaded", { by, prompt: false, error: (e as Error).message, changes: [], ...models }); }
   });
   return { now, waitsFor };
 }
@@ -142,12 +149,12 @@ function useTools(s: Session, next: ToolDefinitions, done: ExtensionChange[]): v
   s.tools = used;
   if (used !== next) done.push(...newErrors(next, used));
 }
-async function reloadRest(s: Session, by: string): Promise<void> {
-  // First, as what starts or is read below depends on it.
-  s.protection.reload(by);
+async function reloadRest(s: Session, by: string, models: { readonly models?: ModelsReloaded }): Promise<void> {
   const changes: ExtensionChange[] = [];
   try {
     const next = userMcp(s.home), before = s.mcpSettings;
+    // Says which one has an address that no network rule can name.
+    mcpEndpoints(next);
     if (mcpChanges(s, next).length > 0) {
       // Before the new servers start, the loaded tools are checked against what they may write: one that reads there is dropped, even when a project's tool
       // file waits to be confirmed and so the tools aren't read again.
@@ -165,7 +172,9 @@ async function reloadRest(s: Session, by: string): Promise<void> {
     }
   } catch (e) {
     if (!(e instanceof ConfigError)) throw e;
-    changes.push(change("mcp", "servers", "", "broken", e.message));
+    const why = s.cleaned(e.message);
+    // The same file has the models, whose line says it then.
+    if (why !== models.models?.error) changes.push(change("mcp", "servers", "", "broken", why));
   }
   const tools = await toolChanges(s);
   changes.push(...tools.changes);
@@ -180,7 +189,7 @@ async function reloadRest(s: Session, by: string): Promise<void> {
     if (changed.length > 0) s.publish("instructions.changed", { ...instructionsEvent(parts.instructions), profile: s.profile ?? "", before });
     return rebuilt;
   });
-  s.publish("extensions.reloaded", { by, prompt, changes: changes.map(c => ({ ...c })) });
+  s.publish("extensions.reloaded", { by, prompt, changes: changes.map(c => ({ ...c })), ...models });
 }
 
 // ---- Plugins

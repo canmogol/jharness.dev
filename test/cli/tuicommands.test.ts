@@ -151,7 +151,7 @@ describe("TuiTest", () => {
     all(u.screen, "Hook guard (user) changed since start; hooks load only at start, so restart jharness to use it.", "Changed since start",
       "New instruction file AGENTS.md (project) added after start, not loaded yet; /extensions reload loads it.",
       "▸ hook guard (user) changed; hooks load only at start: restart jharness to use it",
-      "Protected files, MCP servers, tools and instruction files: reloading; a line says what changed.", "▸ new instruction file AGENTS.md (project), loaded",
+      "Protected files, models, MCP servers, tools and instruction files: reloading; a line says what changed.", "▸ new instruction file AGENTS.md (project), loaded",
       "▸ the system prompt was built again; most of the next request is not in the prompt cache",
       "▸ MCP servers, tools and instruction files: nothing changed since they loaded");
   });

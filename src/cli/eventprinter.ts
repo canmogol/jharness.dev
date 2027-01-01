@@ -5,6 +5,7 @@ import { done, type ExtensionChange } from "../agent/extensionchange.ts";
 import { line as refusedLine } from "../agent/instructionfiles.ts";
 import { grouped, oneLine } from "../agent/javatext.ts";
 import { retryLine as retried } from "../agent/modeltrouble.ts";
+import { modelLines, type ModelsReloaded } from "../agent/modelchange.ts";
 import { letGoLine } from "../agent/oldresults.ts";
 import { instructionsLine } from "../agent/session.ts";
 import type { Event } from "../events/bus.ts";
@@ -443,16 +444,20 @@ export class EventPrinter {
   /** Spec 175: what a reload did, a line for each change. */
   reloadedLines(b: Fields): string[] {
     const { styler: s } = this.tui;
-    if (b["error"] != null) return [s.error(escape("▸ reload failed: " + cutLine(asText(b["error"]), 200)))];
+    // Spec 267: absent in a session whose settings came from no file.
+    const models = b["models"] as ModelsReloaded | undefined,
+      told = models ? modelLines(models).map(({ text, bad }) => { const l = escape("▸ " + cutLine(text, 600)); return bad ? s.error(l) : s.step(l); }) : [];
+    if (b["error"] != null) return [...told, s.error(escape("▸ reload failed: " + cutLine(asText(b["error"]), 200)))];
     const out = items(b["changes"]).map(c => {
       const text = (k: string): string => asText(at(c, k)), x = { kind: text("kind"), name: text("name"), scope: text("scope"), what: text("what"),
         detail: text("detail") } as ExtensionChange;
       const l = escape("▸ " + cutLine(done(x), 300));
       return trouble(x) ? s.error(l) : s.step(l);
     });
-    if (out.length === 0) out.push(s.step("▸ MCP servers, tools and instruction files: nothing changed since they loaded"));
+    const same = !models || models.profiles.length === 0 && models.default === undefined && models.error === undefined;
+    if (out.length === 0 && same) out.push(s.step(`▸ ${models ? "Models, " : ""}MCP servers, tools and instruction files: nothing changed since they loaded`));
     if (asBool(b["prompt"])) out.push(s.dim("▸ the system prompt was built again; most of the next request is not in the prompt cache"));
-    return out;
+    return [...told, ...out];
   }
 }
 

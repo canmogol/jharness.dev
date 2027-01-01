@@ -9,6 +9,7 @@ import { openSession, type SessionOptions } from "../agent/sessionopen.ts";
 import { find, type Resume } from "../agent/sessionstate.ts";
 import { ConfigError, fail } from "../config/check.ts";
 import { MODES } from "../config/permissionsettings.ts";
+import { sourceOf, type SettingsSource } from "../agent/sessionmodels.ts";
 import { layered as layers, type Layered, type Settings } from "../config/settings.ts";
 import type { ModelPrice } from "../config/modelprice.ts";
 import { unlisted, type Kind } from "../agent/extensionfiles.ts";
@@ -276,9 +277,9 @@ class Main {
         if (tui.ending) throw new Ended();
         if (projectTools && (changed.length > 0 || !same(hashes, confirmed))) await kept(workspace, store.confirmTools(workspace, hashes));
       }
-      const { agent, layered: { settings, ignored, reason } } = await this.#settings(workspace, trusted), price = priceOf(settings);
+      const { agent, layered: { settings, ignored, reason }, source } = await this.#settings(workspace, trusted), price = priceOf(settings);
       const s = await openSession({
-        home, workspace, settings, trusted, agent, resume, projectTools: trusted && projectTools ? hashes : null, opening: this.#opening,
+        home, workspace, settings, source, trusted, agent, resume, projectTools: trusted && projectTools ? hashes : null, opening: this.#opening,
           prompter: op => tui.prompter.ask(op),
         interactive: true, plugins: !o.noPlugins, ...o.replay !== undefined && { provider: this.#replay(o.replay, price) }, ...p.session,
       });
@@ -314,16 +315,19 @@ class Main {
   /**
    * The user's, the project's and the command line's settings (D-043), and the custom agent, whose model profile counts unless --model names another (D-032).
    */
-  async #settings(workspace: string, trusted: boolean): Promise<{ agent: AgentDefinition | null; layered: Layered }> {
+  async #settings(workspace: string, trusted: boolean): Promise<{ agent: AgentDefinition | null; layered: Layered; source: SettingsSource }> {
     const { o } = this,
       // Its deny list doesn't depend on the command line's layer, which the agent's own model goes into.
       agent = o.agent === undefined ? null : await agentNamed(this.#home, workspace, trusted, o.agent,
         new DefinitionDeny({ ...layers(this.#home, workspace, trusted, {}).settings.files, lines: Protected.linesOf(Protected.load(this.#home, workspace)) })),
       model = o.model ?? agent?.model ?? undefined;
-    const layered = layers(this.#home, workspace, trusted, { ...model !== undefined && { model }, ...o.offline && { offline: true }, ...o.mode !== undefined &&
-      { permissions: { mode: o.mode } } });
-    // Spec 206 (D-235): every profile's requests and responses, and the reviewer's, go to the body log in this run.
-    return { agent, layered: o.logModelBodies ? { ...layered, settings: { ...layered.settings, models: layered.settings.models.logAllBodies() } } : layered };
+    const read = (model?: string): Layered => {
+      const layered = layers(this.#home, workspace, trusted, { ...model !== undefined && { model }, ...o.offline && { offline: true }, ...o.mode !== undefined &&
+        { permissions: { mode: o.mode } } });
+      // Spec 206 (D-235): every profile's requests and responses, and the reviewer's, go to the body log in this run.
+      return o.logModelBodies ? { ...layered, settings: { ...layered.settings, models: layered.settings.models.logAllBodies() } } : layered;
+    }, source = sourceOf(read, model);
+    return { agent, layered: source.first, source };
   }
   /** Spec 214: replies are priced as the default profile when it has a price, so that --max-cost can be tested. */
   #replay(given: string, price: ModelPrice | null): NonNullable<SessionOptions["provider"]> {

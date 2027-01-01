@@ -139,7 +139,7 @@ export class BrowserControl implements Control {
   #panels(): Fields {
     const { tui: { talking }, s } = this, all = s.subagents?.list() ?? [], todos = ["main", ...all.map(a => a.name)].map(a => [a, s.plans.list(a)] as const);
     return {
-      model: s.profile, pluginsOn: s.pluginsOff === null, models: [...s.models.all.keys()], talking, turns: s.loop.turns,
+      model: s.profile, pluginsOn: s.pluginsOff === null, models: [...new Set([...s.models.all.keys(), ...s.profile === null ? [] : [s.profile]])], talking, turns: s.loop.turns,
       commands: [...this.#lists.commands?.commands.values() ?? []].map(({ name, description, args }) =>
         ({ name, description: description ?? "", args: args ?? [] })),
       customAgents: [...this.#lists.agents].map(([name, description]) => ({ name, description })),

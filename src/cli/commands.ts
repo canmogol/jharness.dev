@@ -284,6 +284,8 @@ export class Commands {
     if (name === "") {
       if (all.size === 0) tui.dim("No model profiles in settings.json.");
       for (const [n, p] of all) tui.print(Style.profile(tui.styler, escape(profileLine(n, p, n === s.profile)), n === s.profile));
+      // Spec 267: a reload found it gone.
+      if (s.profile !== null && !all.has(s.profile)) tui.print(Style.profile(tui.styler, escape(`* ${s.profile}  gone from the settings; in use until /model NAME`), true));
       return;
     }
     const said = await tui.modelDuringTurn(s, name), switched = said.startsWith("Model: ") || said.startsWith("Switched to ");
@@ -588,8 +590,8 @@ export class Commands {
     if (now.length === 0 && script === null) tui.say("Plugins, hooks and the status line script: nothing changed since they loaded.");
     const until = [...waitsFor.includes("main") ? ["this turn ends"] : [],
       ...others.length > 0 ? [`${others.join(", ")} ${others.length === 1 ? "ends its step" : "end their steps"}`] : []].join(" and ");
-    this.#one(until === "" ? "Protected files, MCP servers, tools and instruction files: reloading; a line says what changed."
-      : `Protected files, MCP servers, tools and instruction files reload when ${until}; a line says what changed.`);
+    this.#one(until === "" ? "Protected files, models, MCP servers, tools and instruction files: reloading; a line says what changed."
+      : `Protected files, models, MCP servers, tools and instruction files reload when ${until}; a line says what changed.`);
   }
   async #plugins(s: Session, arg: string): Promise<void> {
     const { tui } = this, [first, second, ...more] = words(arg), all = s.plugins?.list() ?? [],
