@@ -42,20 +42,20 @@ What is left out stays as it is. A new plugin needs `manifest` and `code`.
 | Part | What it shows |
 | --- | --- |
 | The diff | Of both files, every line and every character of the changes. More than three blank lines in a row show as one line, `[… 60,000 blank lines added …]`; it can't be imitated, as each line of a file stands behind its sign |
-| Unchanged lines too | When what runs isn't what is on the disk (not loaded, changed since, another scope): a yes starts them as well. And when the change touches what begins or ends a comment, a template or a string over lines (`/*`, `*/`, a backtick, a `\` at the end; a brace where a template goes over lines): it can turn lines around it from text into code. A sentence says which of the two it is |
+| Unchanged lines too | When what runs isn't what is on the disk (not loaded, changed since, another scope): a yes starts them as well. And when the code, old or new, has `/*`, `*/`, a backtick or a line that ends in `\` anywhere and lines would be left out: there a change can turn lines around it from text into code, even by a semicolon (after `let n = 8;` the next line's `/2/*1` begins no comment any more). So most plugins show whole. A sentence says which of the two it is |
 | The summary | New or replaced, where (the user's own: "for every project", and "in place of this project's own plugin of that name"), how many lines come and go, and the rights that are gained: events, at most five by name, then all methods of `api`, right before the question mark. For a plugin that doesn't run, all it has |
 | Characters that nobody sees | Written out: controls, direction marks, zero-width and other invisible ones, and what looks like a space or like nothing and is none, as `\u{200b}` |
 
-Methods and events have to exist in a save: methods of `api` and defined tools; types of the host's events, prefixes of them, `*`, `custom.*`, and events of a plugin. Otherwise the agent could write its own words into the summary, such as `no-new-rights`. Loading takes any well-formed name, as before.
+Methods and events have to exist in a save: methods of `api` and defined tools; types of the host's events, prefixes of them, `*` and `custom.*`. Events of plugins aren't taken: they reach no plugin. Otherwise the agent could write its own words into the summary, such as `no-new-rights`. Loading takes any well-formed name, as before.
 
-Refused instead of shown: a line end that editors don't show as one (a lone `\r`, U+2028, U+2029) in the code, since what looks like a comment could go on as code, and NUL; and a question of more than 1,000 rows at 80 columns. tmux keeps 2,000 lines of what went by unless it is told otherwise, and some terminals 1,000: what is above them is gone before anyone could read it. At 1,000 a window half as wide still fits tmux. The error says how to go on, such as with several smaller changes.
+Refused instead of shown: a line end that editors don't show as one (a lone `\r`, U+2028, U+2029) in the code, since what looks like a comment could go on as code, and NUL; and a question of more than 1,500 rows at 40 columns. tmux keeps 2,000 lines of what went by unless it is told otherwise: what is above them is gone before anyone could read it. 40 columns are half a window, and 1,500 rows leave room for what comes after. The error says how to go on, such as with several smaller changes.
 
 **How every question shows a change**, edits, commands, agents, functions and skills too:
 
 | Where | What |
 | --- | --- |
 | Terminal | JHarness breaks long lines itself. Each next row begins with `>` in the column where a line has its sign, so that no row can pass for a line of its own. Tabs are spaces: a terminal draws what follows a tab at its edge over and over in the last column |
-| Browser | Lines wrap with their spaces, next rows are set in, and the letters stand in the order of the text in any script |
+| Browser | Lines wrap with their spaces and next rows are set in, in a diff and in the text of a command, an agent or a skill. In code the letters stand in the order of the text in any script. Prose (`.md`, `.txt`, a README and the like, by the file's name) reads as it is written, each line by itself; every other file counts as code |
 | Both | A line is colored by its place in the diff: in a hunk `+++x.y;` is an added line, not a file's name |
 
 **After the yes.** What was shown is what is written: both files are read again, and when one has changed, or the question would read differently now, nothing is written and the agent is told to ask again. Both files are written or none: the old ones are renamed aside first and back when something fails, which needs no room on the disk, and a file keeps its mode. Then this one plugin starts, with exactly these texts: when the disk has others by then, nothing starts and the version before goes on. Others that changed on the disk wait for the user. One that the user turned off stays off, also when a version in between didn't load; one that JHarness turned off after failed runs starts.
@@ -69,7 +69,7 @@ Refused instead of shown: a line end that editors don't show as one (a lone `\r`
 | `off` | The user turned it off. With `error`: `init` failed, and `plugins.failuresToDisable` turned it off |
 | `not loaded` | `error` says why: plugins are off in this session, `plugins.disabled` names it, its files changed right after the write, or what the loader found |
 
-**The user's own plugins.** The agent can't read their files, so nothing it reads tells what is in them: an error of a text that it didn't write, and every error of `init`, goes to the user as a notice, and the agent reads only that. Its refusals name neither the size of the change nor the rights.
+**The user's own plugins.** The agent can't read their files, so nothing it reads tells what is in them. First what it gave is looked at alone, and of that it reads each mistake. From then on every refusal is the same, `not saved; the user was told why`, and a notice tells the user; no plugin hears that notice. Where nobody would be asked (`-p`, plan mode, a background subagent whose questions aren't held) the save is refused before the files are looked at, so that nobody guesses unseen. An error of `init` goes to the user too, and a refused question names neither the size of the change nor the rights.
 
 **Who may call it.** The main agent and subagents; a background one's question waits, as its others. Not plugins: `tools` can't name it. Hooks have none of the save calls. An agent with a list of `tools` can't save a plugin with methods that it lacks itself, as with `saveAgent`.
 
@@ -86,8 +86,8 @@ Refused instead of shown: a line end that editors don't show as one (a lone `\r`
 | ID | Criterion |
 | --- | --- |
 | AC-01 | A new plugin, whole files of one that is there, one file alone and a replaced text are saved in the project, and but for the last in the user's folder; what is left out stays byte for byte |
-| AC-02 | The question comes in every mode, with a saved rule too, takes yes or no only, and has the full diff of both files: over 200 lines and over 2,000 characters a line, in the terminal and the browser, whatever `ui.diffs` is. The summary has the number of lines, blank lines are folded, and more than 1,000 rows are refused |
-| AC-03 | The summary names each method that is gained, last, and up to five events, also when one pattern covered only part of another before, and none when nothing is gained; names that don't exist are refused. For a plugin that doesn't run as it is on the disk it names all, and the diff has every line of both files, as it has for a change that touches what begins or ends a text over lines |
+| AC-02 | The question comes in every mode, with a saved rule too, takes yes or no only, and has the full diff of both files: over 200 lines and over 2,000 characters a line, in the terminal and the browser, whatever `ui.diffs` is. The summary has the number of lines, blank lines are folded, and more than 1,500 rows at 40 columns are refused |
+| AC-03 | The summary names each method that is gained, last, and up to five events, also when one pattern covered only part of another before, and none when nothing is gained; names that don't exist are refused. For a plugin that doesn't run as it is on the disk it names all, and the diff has every line of both files, as it has when the code has anything that begins or ends a text over lines |
 | AC-04 | Invisible characters and controls are written out in the question; line ends that aren't seen as such, and a change too long to show, are refused |
 | AC-05 | A file that changed while the question waited, in the diff or elsewhere, a scope that moved, and rights that read differently now: nothing is written |
 | AC-06 | A request that the loader would refuse is refused before the question, with the loader's reason, and nothing is written |
@@ -96,7 +96,7 @@ Refused instead of shown: a line end that editors don't show as one (a lone `\r`
 | AC-09 | When a file can't be put in place, both have their old text and mode, also on a full disk, and a folder made for them is gone; in between nothing loads |
 | AC-10 | File calls below `.jharness/plugins/` name `api.savePlugin`; those of the four other kinds name their own |
 | AC-12 | In every question with a change, next rows of a long line are marked, and lines are colored by their place |
-| AC-13 | No text of a plugin of the user's own reaches the agent, by no error, refusal or number |
+| AC-13 | Nothing that the agent reads tells what is in a plugin of the user's own: no error, refusal or number, nor a plugin that heard the notice |
 | AC-11 | `docs/api.md`, `docs/extensions.md`, the user guide, the agent's guide and the threat model say it |
 
 ## What remains
@@ -105,6 +105,7 @@ Refused instead of shown: a line end that editors don't show as one (a lone `\r`
 | --- | --- |
 | A program that is killed while it renames leaves a plugin without `plugin.json`, which doesn't load; the old files lie beside it as `.plugin.json-….old` and `.plugin.js-….old` | A moment, and better than a new file with an old one |
 | A change can wake code elsewhere in the file by calling it, or by leaving out an `if (false)` | What a line means is for its reader; only what turns text into code is looked for |
+| `saveCommand`, `saveAgent`, `saveFunction` and `saveSkill` have marked rows and the browser's order of letters from here, but not the rest: no number of lines, no folded blank lines, no limit of rows, no written-out blanks, and a project function's diff leaves lines out also where its code has a comment or a template | A spec of its own follows |
 | The next row of a letter that a terminal draws wider than two columns can come unmarked | None is known |
 | Errors after the first run don't reach the agent | Nothing else of a plugin reaches an agent without the user's pick (D-167, which D-321 amends for the first run) |
 | The agent can't read a plugin of the user's own, so it can only write it whole | `~/.jharness` is hidden (D-248) |

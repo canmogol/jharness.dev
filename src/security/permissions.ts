@@ -54,8 +54,8 @@ export type Prompter = (op: Operation) => Promise<Reply>;
 export const NOBODY_REASON =
   "no one could answer, as this run has no prompt (allow it with a saved rule or --mode, or run jharness in a terminal)";
 /** The same for a change that always asks (spec 069), which no rule and no mode answers. */
-const NOBODY_ALWAYS = "no one could answer, as this run has no prompt, and this always asks the user (run jharness in a terminal)";
-const BACKGROUND_ALWAYS = "no one answered while this ran in the background, and this always asks the user (the user can /switch to the subagent to answer, or run the subagent in the foreground)";
+export const NOBODY_ALWAYS = "no one could answer, as this run has no prompt, and this always asks the user (run jharness in a terminal)";
+export const BACKGROUND_ALWAYS = "no one answered while this ran in the background, and this always asks the user (the user can /switch to the subagent to answer, or run the subagent in the foreground)";
 /** What a refusal tells the agent of an operation: its summary, or what stands for it where that has more than the agent may read (`told`). */
 const told = (op: Operation): string => { const t = op.detail?.["told"]; return typeof t === "string" ? t : op.summary; };
 /** No one to ask (headless): every question is denied. */

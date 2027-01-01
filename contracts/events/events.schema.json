@@ -243,7 +243,7 @@
     "statusline.reloaded": {"required": ["from"], "properties": {"from": {"type": "string"}}},
     "session.resumed": {"required": ["from", "fork", "turns", "messages"], "properties": {"fork": {"type": "boolean"}, "from": {"type": "string"}, "messages": {"type": "integer"}, "savedModel": {"type": "string"}, "savedProfile": {"type": "null"}, "turns": {"type": "integer"}}},
     "session.state_failed": {"required": ["error"], "properties": {"error": {"type": "string"}}},
-    "session.log_notice": {"required": ["notice"], "properties": {"notice": {"type": "string"}}},
+    "session.log_notice": {"required": ["notice"], "properties": {"notice": {"type": "string"}, "private": {"type": "boolean"}}},
     "command.ran": {"required": ["name", "from", "kind", "outcome"], "properties": {"durationMs": {"type": "integer"}, "error": {"type": "string"}, "from": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "outcome": {"type": "string"}}},
     "hooks.loaded": {"required": ["hooks"], "properties": {"errors": {"type": "object"}, "hooks": {"type": "array"}}},
     "hook.ran": {"required": ["hook", "event", "outcome"], "properties": {"durationMs": {"type": "integer"}, "event": {"type": "string"}, "hook": {"type": "string"}, "outcome": {"type": "string"}, "reason": {"type": "string"}}},

@@ -75,6 +75,18 @@ What an attacker wants: code of their own that runs at each event with the sessi
 | `+++x` in a hunk was colored as a file's name; right-to-left letters reordered code in the browser; U+2800 and its like showed as spaces | By place; strictly left to right; written out |
 | Putting the old text back needed room on the disk, and lost the mode and the first error | Renames alone |
 
+The second look:
+
+| Found | Now |
+| --- | --- |
+| `plugin.NAME.any-words` was still taken as an event | Refused: such events reach no plugin |
+| A change that touches no comment can wake one, by a semicolon or a brace | The whole code is looked at, old and new |
+| 1,000 rows at 80 columns are 2,000 in half a window | 1,500 rows, counted at 40 columns |
+| The limit, "nothing would change" and the manifest told what is in the user's own files, in `-p` without anyone noticing | One sentence for all, and no look at the files where nobody is asked |
+| A project's plugin that follows `session.*` heard the notice for the user | It is marked as private, and plugins don't get it |
+| Hebrew and Arabic prose read backwards | Strict order for code only |
+| A command's or an agent's text had no set-in rows in the browser | It has |
+
 - Planted again: 39 of the reviewer's faults, those whose lines are still there, and 69 in what is new. What went unnoticed has a test now, but for four that change nothing that anyone can see: the fingerprint without the old texts or without the new ones (each says what the other does), without the sentence that goes with the diff, and a file written again with the text that it has.
 - In a terminal of 80 columns, tmux, the built program: the line before 60,000 blank ones is on the screen; the next row of a padded line begins with `>`; what follows 300 tabs shows.
 - In Chromium: a line with Hebrew letters reads in the order of its text, and 3,000 spaces before a call show as rows that are set in.

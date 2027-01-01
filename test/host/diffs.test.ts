@@ -93,6 +93,8 @@ describe("how a diff is shown (spec 268)", () => {
     const d = await unified("f", null, "a\n\n\n\nb\n[… 9 blank lines added …]\n \t\n\n  \n\n", undefined, UNCUT);
     expect(folded(d)).toBe("--- /dev/null\n+++ b/f\n@@ -0,0 +1,10 @@\n+a\n+\n+\n+\n+b\n+[… 9 blank lines added …]\n[… 4 blank lines added …]\n");
   });
+  test("blank lines that come and blank lines that go are two runs", () =>
+    expect(folded("@@ -1,7 +1,6 @@\n-\n-\n-\n-\n+\n+\n+\n x\n \n \n")).toBe("@@ -1,7 +1,6 @@\n[… 4 blank lines removed …]\n+\n+\n+\n x\n \n \n"));
   test("a diff with every line has the unchanged ones, also of a file without a change", async () => {
     expect(await unified("f", "a\nb\n", "a\nb\n", undefined, EVERY_LINE)).toBe("--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n a\n b\n");
     expect(await unified("f", "", "", undefined, EVERY_LINE)).toBe("");

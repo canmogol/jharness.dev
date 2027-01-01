@@ -18,7 +18,7 @@ type Said = string | Promise<string>;
 export interface Control {
   /**
    * The state the page shows, as JSON: {"busy", "mode", "modes", "queued", "status", "questions": [{"id", "api", "summary", "kind",
-   * "diff", "review", "text", "choices"}]}; `status` is the line the header shows (spec 115).
+   * "diff", "review", "text", "code", "choices"}]}; `status` is the line the header shows (spec 115).
    */
   state(): Said;
   /** A message for the main agent: it starts a turn, or waits for the running one to end. */

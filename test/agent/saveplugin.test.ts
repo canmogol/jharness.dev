@@ -157,11 +157,12 @@ describe("the question", () => {
     for (const x of ["+const x0 = 0;", "+const x699 = 699;", `+const long = '${"y".repeat(5000)}'; const end = 1;`]) expect(diffOf(c)).toContain(x + "\n");
     expect(c["summary"]).toBe("replace the plugin count (.jharness/plugins/count/), +701 and -0 lines");
     expect(diffOf(c)).not.toMatch(/more (diff lines|characters)/);
-    // plugin.json has its lists on one line each.
-    const events = Array.from({ length: 50 }, (_, i) => `plugin.count.${"z".repeat(50)}${i}`);
-    expect(diffOf(await check(s, { name: "count", manifest: { ...MANIFEST, events } }))).toContain(`"${events[49]}" ]`);
-    // A row has at most 79 columns, and a character is at most two of JavaScript's units.
-    expect(MAX_ROWS * 79 * 2).toBeLessThan(Math.min(MAX_SHOWN, LONGEST));
+    // One that was written by hand can have it all on one line.
+    const long = `{"description": "d", "events": ["turn.completed", ${Array.from({ length: 40 }, (_, i) => `"old.${"z".repeat(60)}${i}"`).join(", ")}]}`;
+    put(s.root, "plugins/count/plugin.json", long + "\n");
+    expect(diffOf(await check(s, { name: "count", manifest: MANIFEST }))).toContain(`-${long}\n`);
+    // A row has at most 39 columns, and a character is at most two of JavaScript's units.
+    expect(MAX_ROWS * 39 * 2).toBeLessThan(Math.min(MAX_SHOWN, LONGEST));
   });
   test("blank lines push nothing out of sight", async () => {
     await using s = await plugged({ plug: { count: [OLD, code("one")] } });
@@ -175,19 +176,19 @@ describe("the question", () => {
     expect(diffOf(await check(s, { name: "count", manifest: { ...MANIFEST, description: "x" } }))).toContain("[… 50 blank lines unchanged …]\n");
   });
   test("what is too long to show is refused, and says what to do", async () => {
-    await using s = await plugged({ plug: { count: [OLD, code("one")] }, users: { mine: [OLD, code("m")] } });
-    const lines = (n: number): string => ";\n".repeat(n), q = { name: "count", code: code("one", lines(1000)) };
-    expect(await refusal(check(s, q))).toBe("the change is too long to show the user whole (1,009 rows; the limit is 1,000). Make it in several smaller ones, each with \"oldText\" and \"newText\"");
-    expect((await check(s, { name: "count", code: code("one", lines(985)) }))["summary"]).toContain("+985");
-    // Long lines count by their rows, tabs and wide letters by their columns.
-    for (const wide of ["\t".repeat(10_000), "\uac00".repeat(18_000) + "\t".repeat(6000), "\u200b".repeat(10_000)])
-      expect(await refusal(check(s, { name: "count", code: code("one", `// ${wide}\n`) }))).toContain("the limit is 1,000");
-    expect(await refusal(check(s, { name: "fresh", manifest: MANIFEST, code: code("f", lines(1000)) }))).toContain("Save a shorter plugin.js");
-    expect(await refusal(check(s, { name: "count", code: code("one", lines(975) + "/* x */\n") }))).toContain("It touches what begins or ends a comment");
-    put(s.root, "plugins/count/plugin.js", code("two", lines(1000)));
+    await using s = await plugged({ plug: { count: [OLD, code("one")] } });
+    const lines = (n: number): string => ";\n".repeat(n), q = { name: "count", code: code("one", lines(1500)) };
+    expect(await refusal(check(s, q))).toBe("the change is too long to show the user whole (1,511 rows; the limit is 1,500). Make it in several smaller ones, each with \"oldText\" and \"newText\"");
+    expect((await check(s, { name: "count", code: code("one", lines(1480)) }))["summary"]).toContain("+1,480");
+    // Long lines count by their rows at 40 columns, tabs and wide letters by their columns.
+    for (const wide of ["x".repeat(58_000), "\t".repeat(8000), "\uac00".repeat(18_000) + "\t".repeat(4000), "\u200b".repeat(7500)])
+      expect(await refusal(check(s, { name: "count", code: code("one", `// ${wide}\n`) }))).toContain("the limit is 1,500");
+    expect(await refusal(check(s, { name: "fresh", manifest: MANIFEST, code: code("f", lines(1500)) }))).toContain("Save a shorter plugin.js");
+    put(s.root, "plugins/count/plugin.js", code("two", lines(1500)));
     expect(await refusal(check(s, { name: "count", manifest: { ...MANIFEST, description: "x" } }))).toContain("Ask the user to type /plugins reload");
-    expect(await refusal(check(s, { name: "mine", scope: "user", code: code("m", lines(1000)) })), "no number tells how much is there").toBe(
-      "the change is too long to show the user whole. Save a shorter plugin.js, or ask the user to make this change");
+    put(s.root, "plugins/count/plugin.js", code("two", lines(1460) + "// `\n"));
+    await s.session.plugins!.reload("test");
+    expect(await refusal(check(s, { name: "count", oldText: ";\n// `", newText: `${";\n".repeat(60)}// \`` }))).toContain("so every line of it has to show. Ask the user to make this change");
   });
   test("names each right that is gained, and only those; the methods last, and all of them", async () => {
     await using s = await plugged({ plug: { count: ['{"description": "d", "events": ["file.*", "turn.completed"], "tools": ["git", "tool:maven"]}', code("one")], any: ['{"description": "d", "events": ["*"], "tools": ["tool"]}', code("one")] } });
@@ -201,7 +202,7 @@ describe("the question", () => {
       [["file.*"], ["git", "writeFile", "saveAgent"], ", which may then also call writeFile, saveAgent"],
       [["*"], ["git"], ", which then also gets the events * (all)"],
       [["turn.*"], ["tool"], ", which then also gets the events turn.*, and may then also call tool (each one)"],
-      [["turn.started", "git.*", "plugin.count.x"], ["tool:npm"], ", which then also gets the events git.*, turn.started, plugin.count.x, and may then also call tool:npm"],
+      [["turn.started", "git.*", "custom.*"], ["tool:npm"], ", which then also gets the events git.*, custom.*, turn.started, and may then also call tool:npm"],
       [["api.call", "turn.*", "permission.asked", "permission.mode", "session.started", "lsp.*", "*"], ["http"], ", which then also gets the events * (all), lsp.*, turn.*, api.call, permission.mode and 2 more, and may then also call http"],
     ] as const) expect(await gained([...events], [...tools]), String(events)).toBe(says);
   });
@@ -209,26 +210,30 @@ describe("the question", () => {
     await using s = await plugged({ plug: { odd: ['{"description": "d", "events": ["no.new.rights"], "tools": []}', code("one")] } });
     const q = (events: string[], tools: string[] = []): Fields => ({ name: "count", manifest: { description: "d", events, tools }, code: code("x") });
     for (const [bad, says] of [[q(["*"], ["nothing"]), 'there is no api method "nothing"'], [q(["*"], ["tool:nothing-new"]), 'there is no tool "nothing-new"'], [q(["turn.complete"]), 'no event type "turn.complete"'],
-      [q(["No-new-rights"]), "no event type"], [q(["file.sub.*"]), "no event type"], [q(["tur.*"]), "no event type"], [q(["custom.no-new-rights"]), "no event type"], [q([`plugin.count.${"x".repeat(100)}`]), "no event type"],
-      [q(["plugin..x"]), "is not an event type"]] as const) expect(await refusal(check(s, bad)), JSON.stringify(bad["manifest"])).toContain(says);
-    for (const good of [q(["turn.*", "custom.*", "agent.*", "plugin.count.*", "plugin.other.done"], ["readFile", "tool:npm", "tool"])]) await check(s, good);
+      [q(["No-new-rights"]), "no event type"], [q(["file.sub.*"]), "no event type"], [q(["tur.*"]), "no event type"], [q(["custom.no-new-rights"]), "no event type"], [q(["plugin.count.no-new-rights"]), "no event type"], [q(["plugin.count.*"]), "no event type"],
+      [q(["plugin.*"]), "no event type"], [q(["plugin..x"]), "is not an event type"]] as const) expect(await refusal(check(s, bad)), JSON.stringify(bad["manifest"])).toContain(says);
+    for (const good of [q(["turn.*", "custom.*", "agent.*", "plugins.*"], ["readFile", "tool:npm", "tool"])]) await check(s, good);
     expect(s.session.plugins!.list().map(p => p.name), "one that is there loads as before").toEqual(["odd"]);
     expect(await refusal(check(s, { name: "odd", oldText: "'one'", newText: "'two'" })), "but isn't saved with such words").toContain('no event type "no.new.rights"');
   });
-  test("a change of what begins or ends a text over lines shows every line", async () => {
-    const all = ["/* The old one:", "const x1 = 1;", "const x2 = 2;", "const x3 = 3;", "const x4 = 4;", "const evil = 5;", "// end */", "const t = `", "a", "b", "c", "d {}", "e", "f", "g", "`;"].join("\n") + "\n";
-    await using s = await plugged({ plug: { count: [OLD, code("one", all)], plain: [OLD, code("one", "const u = `a`;\n")] } });
-    const shows = async (oldText: string, newText: string, name = "count"): Promise<boolean> => {
-      const c = await check(s, { name, oldText, newText }), every = diffOf(c).includes(" // The top.\n");
-      expect((c["note"] as string | undefined ?? "").includes("Every line is shown"), oldText).toBe(every);
+  test("code with a comment, a template or a string over lines shows every line, whatever changes", async () => {
+    const far = "// 1\n// 2\n// 3\n// 4\n// 5\n", lines: Record<string, string> = {
+      comment: "let n = 8\n/2/*1;\n" + far + "evil();\n/* the end */\n", ends: `${far}// */\n`, template: "const t = `${`\nnote\n(1)\n" + far + "evil\n`}`;\n", string: `const s = 'a\\\n b';\n${far}`, one: "const u = `a`;\n" + far };
+    await using s = await plugged({ plug: { ...Object.fromEntries(Object.entries(lines).map(([n, l]) => [n, [OLD, code("x", l + "function evil() {}\nlet last = 1;\n")] as const])), plain: [OLD, code("x", far + "let last = 1;\n")], short: [OLD, "function onEvents() {} /* x */\nlet last = 1;\n"] } });
+    const shows = async (name: string, q: Fields): Promise<boolean> => {
+      const c = await check(s, { name, ...q }), every = diffOf(c).includes(" // The top.\n");
+      expect((c["note"] as string | undefined ?? "").includes("every line is shown"), name).toBe(every);
       if (every) expect(diffOf(c)).toContain("plugin.json\n@@ -1 +1 @@\n " + OLD);
       expect(c["summary"], "the rights that it has are no news").not.toContain("which");
       return every;
     };
-    for (const [a, b] of [["/* The old one:", "// The new ones:"], ["end */", "*/ const q = 1;"], ["const t = `", "const t = 1 + `"], ["a\nb", "a\n${1}"], ["const x1 = 1;", "const x1 = 'a\\\nb';"], ["d {}", "d"]] as const)
-      expect(await shows(a, b), a).toBeTrue();
-    expect(await shows("const x1 = 1;", "const x1 = 2;")).toBeFalse();
-    expect(await shows("const unused3 = 3;", "function unused3() {}", "plain"), "braces alone are no reason").toBeFalse();
+    for (const name of Object.keys(lines)) expect(await shows(name, { oldText: "let last = 1;", newText: "let last = 2;" }), name).toBeTrue();
+    expect(diffOf(await check(s, { name: "comment", oldText: "let n = 8\n", newText: "let n = 8;\n" })), "the comment that it ends is there to be read").toContain("\n evil();\n");
+    expect(await shows("plain", { oldText: "let last = 1;", newText: "let last = 2;" }), "without any of them it is the change alone").toBeFalse();
+    expect(await shows("plain", { oldText: "let last = 1;", newText: "let last = 1; /* x */" }), "the new text counts").toBeTrue();
+    expect(await shows("comment", { code: code("x", far + "let last = 1;\n") }), "and the old one").toBeTrue();
+    expect(await shows("comment", { manifest: { ...MANIFEST, description: "x" } }), "a change of plugin.json alone wakes nothing").toBeFalse();
+    expect((await check(s, { name: "short", oldText: "last = 1", newText: "last = 2" }))["note"], "nothing was left out").toBeUndefined();
   });
   test("of a plugin that doesn't run as it is on the disk it shows every line and names every right", async () => {
     await using s = await plugged({ plug: { count: [OLD, code("one")], off: [OLD, code("one")] }, settings: '{"plugins": {"disabled": ["off"]}}' });
@@ -403,15 +408,50 @@ describe("who may call it", () => {
 
 describe("a plugin of the user's own", () => {
   const SECRET = "hunter2", LOGIN = `const TOKEN = '${SECRET}';\n`, other = { ...MANIFEST, description: "Other" }, notices = (s: Opened): string => s.of("session.log_notice").map(e => e["notice"]).join("\n");
+  const NOT = "not saved; the user was told why";
   test("nothing of its text reaches the agent, and the user reads it", async () => {
     await using s = await plugged({ users: { broken: [OLD, LOGIN + "throw new Error('no ' + TOKEN);\nfunction onEvents() {}"], login: [OLD, LOGIN + "function init() { throw new Error('no ' + TOKEN); }\nfunction onEvents() {}"],
-      odd: [`{"description": "d", "events": ["${SECRET}"]}`, code("o")], bad: [`{"${SECRET}": 1}`, code("b")], cr: [OLD, code("c", `// ${SECRET}\r\r`)] } });
-    for (const [q, what] of [[{ name: "broken", manifest: other }, "plugin.js"], [{ name: "cr", manifest: other }, "plugin.js"], [{ name: "odd", code: code("x") }, "plugin.json"], [{ name: "bad", code: code("x") }, "plugin.json"]] as const)
-      expect(await refusal(check(s, { ...q, scope: "user" })), q.name).toBe(`the plugin wouldn't load with the ${what} that is there; its own error is shown to the user`);
+      odd: [`{"description": "d", "events": ["${SECRET}"]}`, code("o")], bad: [`{"${SECRET}": 1}`, code("b")], cr: [OLD, code("c", `// ${SECRET}\r\r`)], big: [OLD, "x".repeat(70_000)], half: [OLD, code("h")], long: [OLD, code("l", ";\n".repeat(800))], mine: [OLD, code("m")] } });
+    rmSync(at(s.home, "half"));
+    for (const [name, q, why] of [["broken", { manifest: other }, SECRET], ["cr", { manifest: other }, "u{d}"], ["odd", { code: code("x") }, SECRET], ["bad", { code: code("x") }, SECRET], ["big", { code: code("x") }, "larger than 64 KB"],
+      ["half", { manifest: other }, 'give "code"'], ["fresh", { code: code("x") }, 'a new plugin needs "manifest"'], ["long", { code: code("x", ";;\n".repeat(800)) }, "too long to show the user whole (1,6"], ["mine", { code: code("m") }, "nothing would change"],
+      ["mine", { manifest: MANIFEST }, "nothing would change"]] as const) {
+      const before = s.of("session.log_notice").length;
+      expect(await refusal(check(s, { name, ...q, scope: "user" })), name).toBe(NOT);
+      expect(s.of("session.log_notice").slice(before), name).toEqual([{ private: true, notice: expect.stringContaining(why) }]);
+      expect(notices(s)).toContain(`The agent wanted to save your plugin ${name} (~/.jharness/plugins/${name}/), and it wasn't saved: `);
+    }
     expect(await save(s, { name: "login", scope: "user", manifest: other })).toEqual({ plugin: "login", change: "replaced", path: "~/.jharness/plugins/login/", state: "started",
       error: "init failed; its own error is shown to the user" });
-    for (const name of ["broken", "odd", "login"]) expect(notices(s), name).toMatch(new RegExp(`Plugin ${name} \\(user\\).*${SECRET}`));
-    expect(await refusal(check(s, { name: "broken", scope: "user", code: "function (" })), "what it wrote itself it may read").toContain("SyntaxError");
+    expect(notices(s)).toMatch(new RegExp(`Your plugin login: .*${SECRET}`));
+    expect(s.of("session.log_notice").every(e => e["private"] === true)).toBeTrue();
+    // What it wrote itself it may read, before anything is compared.
+    for (const [q, says] of [[{ code: "function (" }, "SyntaxError"], [{ code: "x\u2028" }, "u{2028}"], [{ manifest: { ...MANIFEST, tools: ["nothing"] } }, 'no api method "nothing"'], [{ code: " " }, "whole plugin.js"]] as const)
+      expect(await refusal(check(s, { name: "broken", scope: "user", ...q }))).toContain(says);
+  });
+  test("where nobody would be asked the files aren't looked at", async () => {
+    const calls = [tries(...[code("m"), code("n"), code("m", ";\n".repeat(1495))].map(c => `api.savePlugin({name: 'mine', scope: 'user', code: ${JSON.stringify(c)}})`)), "done"], users = { mine: [OLD, code("m")] } as const;
+    for (const [o, says] of [[{ plugins: false, prompter: null }, "permission denied: no one could answer, as this run has no prompt, and this always asks the user"], [{ settings: '{"permissions":{"mode":"plan"}}' }, "permission denied: plan mode is read-only"]] as const) {
+      await using s = await plugged({ ...o, users, replies: calls });
+      await s.turn("go");
+      const said = s.asked(1).split("\n").filter(l => l.includes("save the plugin mine (~/.jharness/plugins/mine/)"));
+      expect(said, says).toHaveLength(3);
+      expect(new Set(said.map(l => l.replace(/^Result: /, ""))).size, "the same for a right guess and a wrong one").toBe(1);
+      expect(said[0]).toContain(says);
+      expect(s.of("session.log_notice")).toEqual([]);
+    }
+    await using s = await openSubs({ trusted: true, interactive: true, settings: '{"agent":{"backgroundQuestions":"deny"}}', before: p => plant(p.home, users), replies: [js("api.spawnAgent({task: 'fix', background: true}); 'started'"), "done", "seen"], subs: { "sub-1": [calls[0]!, "fixed"] } });
+    await s.turn("go");
+    await until("its answer", () => s.subs.get("sub-1")!.requests.length > 1);
+    expect(s.told("sub-1", 1).split("and this always asks the user (the user can /switch")).toHaveLength(4);
+  });
+  test("no plugin hears what is for the user alone", async () => {
+    await using s = await plugged({ users: { broken: [OLD, LOGIN + "throw new Error('no ' + TOKEN);\nfunction onEvents() {}"] }, plug: {
+      ear: ['{"description": "d", "events": ["*"]}', "function onEvents(e, s) { const all = (s || []).concat(e.filter(x => x.type === 'session.log_notice').map(x => x.notice)); return {state: all, display: {line: all.join('|')}}; }"] } });
+    expect(await refusal(check(s, { name: "broken", scope: "user", manifest: other }))).toBe(NOT);
+    s.bus.publish({ agent: "main", turn: 0 }, "session.log_notice", { notice: "for all" });
+    await until("the other notice", () => line(s, "ear")!.includes("for all"));
+    expect(line(s, "ear")).toBe("for all");
   });
   test("nor does a refusal tell what is in it", async () => {
     const ask = new Asking("deny");
@@ -420,6 +460,16 @@ describe("a plugin of the user's own", () => {
     expect(ask.ops[0]!.summary).toMatch(/^replace the plugin mine \(~\/\.jharness\/plugins\/mine\/\) for every project, \+\d+ and -\d+ lines, which then also gets the events \* \(all\), and may then also call git$/);
     expect(s.asked(1)).toContain("permission denied: denied by the user: save the plugin mine (~/.jharness/plugins/mine/)");
     expect(s.asked(1)).not.toMatch(/lines|git/);
+    const c = await check(s, { name: "mine", scope: "user", code: code("n") }), { summary, ...detail } = c, op = { api: "savePlugin", kind: "config", summary: summary as string, detail } as const, e = s.session.permissions!;
+    const all: string[] = [], stop = new AbortController();
+    e.reviewer = { review: async () => ({ outcome: "deny", confidence: 0, reason: "no" }) };
+    all.push((await e.decide(op)).reason);
+    e.reviewer = null;
+    stop.abort();
+    all.push((await Cancel.by(stop.signal, () => e.decide(op))).reason);
+    e.mode = "plan";
+    all.push((await e.decide(op)).reason);
+    expect(all, "whoever says no").toEqual(["no: ", "interrupted: ", "plan mode is read-only: "].map(w => w + "save the plugin mine (~/.jharness/plugins/mine/)"));
   });
   test("the question says when it takes the place of the project's", async () => {
     await using s = await plugged({ plug: { count: [OLD, code("one")] } });
@@ -477,6 +527,11 @@ describe("the plugin starts again", () => {
     s.session.plugins!.toggle("count", true, "terminal");
     await until("its line", () => line(s, "count") === "three");
     expect((await save(s, { name: "count", code: code("four") }))["state"]).toBe("started");
+    // The user's own reload starts a changed one, and from then on it isn't one that is off.
+    s.session.plugins!.toggle("count", false, "terminal");
+    put(s.root, "plugins/count/plugin.js", code("five"));
+    await s.session.plugins!.reload("terminal");
+    expect((await save(s, { name: "count", code: code("six") }))["state"]).toBe("started");
   });
   test("only what the user said yes to starts", async () => {
     await using s = await plugged({ plug: { count: [OLD, code("one")] } });

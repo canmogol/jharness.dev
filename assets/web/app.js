@@ -531,15 +531,29 @@ function jharnessPolls(fetchState, controller, later) {
   return p;
 }
 
-// Spec 268: the class of each line of a diff, by where it stands and not by how it looks, as kinds() in src/host/diffs.ts says it.
+// Spec 268: whether a file is prose, whose right-to-left letters read as they are written. In all others they stand in the order of the text, as they could
+// reorder code.
+function jharnessProse(path) {
+  return /(^|\/)([^/]+\.(md|markdown|txt|text|rst|adoc|asciidoc|org|tex|csv|tsv|po|srt|vtt|log)|(readme|licen[cs]e|changelog|notice|authors|contributing)[^/.]*)$/i.test(path);
+}
+
+// Each line of a diff with its class, by where it stands and not by how it looks, as kinds() in src/host/diffs.ts says it, and whether it is code.
 function jharnessDiffLines(text) {
+  let code = true;
+  return jharnessDiffKinds(text).map(({ line, cls, file }) => {
+    if (file && !line.endsWith(" /dev/null")) code = !jharnessProse(line.slice(4));
+    return { line, cls, code };
+  });
+}
+
+function jharnessDiffKinds(text) {
   let old = 0, fresh = 0;
   return String(text).split("\n").map(line => {
     const head = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line), sign = line[0];
     if (head) { old = Number(head[1] === undefined ? 1 : head[1]); fresh = Number(head[2] === undefined ? 1 : head[2]); return { line, cls: "hunk" }; }
     const fold = /^\[… ([\d,]+) blank lines (added|removed|unchanged) …\]$/.exec(line), many = fold ? Number(fold[1].replace(/,/g, "")) : 1;
     const kind = fold ? fold[2] : sign === "+" ? "added" : sign === "-" ? "removed" : sign === " " ? "unchanged" : "";
-    if (old <= 0 && fresh <= 0 && /^(---|\+\+\+) /.test(line)) return { line, cls: "" };
+    if (old <= 0 && fresh <= 0 && /^(---|\+\+\+) /.test(line)) return { line, cls: "", file: true };
     if (kind) {
       if (kind !== "added") old -= many;
       if (kind !== "removed") fresh -= many;
@@ -756,7 +770,7 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
 
   function diff(text) {
     const pre = el("pre");
-    for (const { line, cls } of jharnessDiffLines(text)) pre.appendChild(el("span", cls, line + "\n"));
+    for (const { line, cls, code } of jharnessDiffLines(text)) pre.appendChild(el("span", (cls + (code ? " code" : "")).trim(), line + "\n"));
     return pre;
   }
 
@@ -1658,7 +1672,10 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
       const card = el("div", "question");
       card.appendChild(el("div", "q-title", (q.agent || q.who ? (q.agent || q.who) + " asks: " : "") + "Allow " + q.api + ": " + q.summary + "?"));
       if (q.review) card.appendChild(el("div", "step ask", "Reviewer: " + q.review));
-      if (q.text) card.appendChild(el("pre", "", q.text));
+      if (q.text) {
+        const pre = card.appendChild(el("pre"));
+        for (const line of q.text.split("\n")) pre.appendChild(el("span", q.code ? "code" : "", line + "\n"));
+      }
       if (q.diff) card.appendChild(diff(q.diff));
       const row = el("div", "row");
       const labels = { y: q.choices.length === 2 ? "Yes" : "Once", a: "Always " + (q.always || "for this project"), n: "No" };

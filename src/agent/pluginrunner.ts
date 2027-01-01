@@ -124,6 +124,8 @@ export class PluginRunner implements SessionPlugins {
       return;
     }
     if (type.startsWith("plugin.") || type.startsWith("plugins.") || type === "model.delta" || type === "model.thinking_delta") return;
+    // What is for the user alone: a plugin could write it where the agent reads it.
+    if (e.body["private"] === true) return;
     let json: string | null = null;
     for (const p of this.#live.values()) if (p.on && wants(p.plugin.manifest, type)) p.offer(json ??= cut(toJson(e)));
   };
@@ -163,7 +165,7 @@ export class PluginRunner implements SessionPlugins {
   /** What the agent reads of an error. A plugin of the user's own may quote in it what the agent can't read, so that goes to the user alone. */
   #told({ name, scope }: Plugin, what: string, error: string): string {
     if (scope === "project") return what === "" ? error : `${what}; the plugin's own words: ${shortened(error, MAX_ERROR)}`;
-    this.s.bus.publish(this.s.turns.origin(), "session.log_notice", { notice: `Plugin ${name} (user): ${shortened(error, MAX_ERROR)}` });
+    this.s.bus.publish(this.s.turns.origin(), "session.log_notice", { private: true, notice: `Your plugin ${name}: ${shortened(error, MAX_ERROR)}` });
     return `${what === "" ? "it doesn't load" : what}; its own error is shown to the user`;
   }
   /** The plugin that runs, or is turned off, as it was loaded. */

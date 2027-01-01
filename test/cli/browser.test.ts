@@ -406,7 +406,7 @@ describe("what the control link refuses", () => {
       api.savePlugin({name: 'count', manifest: {description: 'd', events: ['*'], tools: ['git']}, oldText: '// more\\n', newText: more + "const long = '" + 'y'.repeat(3000) + "'; const end\u200b = 1;\\nconst t = \`a\`;\\n"})`);
     await steered({ plugins: true, settings: '{"permissions": {"mode": "auto"}, "ui": {"diffs": "hide"}}', replies: [fix.replace("end\u200b", "end = '\u200b'; const last"), "Saved."], before: ({ root }) => {
       file(join(root, ".jharness/plugins/count/plugin.json"), '{"description": "d", "events": ["turn.completed"]}');
-      file(at(root), "// more\nfunction onEvents() {}\n");
+      file(at(root), "// more\nfunction onEvents() {}\n// 1\n// 2\n// 3\n// 4\n");
     } }, async (b, u) => {
       await b.post("send", { text: "fix it" });
       const q = await b.question(), says = "replace the plugin count (.jharness/plugins/count/), +407 and -2 lines, which then also gets the events * (all), and may then also call git";
@@ -418,7 +418,7 @@ describe("what the control link refuses", () => {
       expect(wanted.filter(l => !screen.includes(l)), "in the terminal").toEqual([]);
       const from = screen.indexOf(long.slice(0, 199)), to = screen.findIndex((l, i) => i > from && !l.startsWith(">"));
       expect(screen.slice(from, to).map((l, i) => i === 0 ? l : l.slice(1)).join(""), "in rows that say that they go on").toBe(long);
-      for (const [where, said] of [["in the browser", q["text"]], ["in the terminal", u.plain]] as const) expect(said, where).toContain("The change touches what begins or ends a comment, a template or a string");
+      for (const [where, said] of [["in the browser", q["text"]], ["in the terminal", u.plain]] as const) expect(said, where).toContain("plugin.js has a comment, a template or a string that can go over lines");
       expect(u.plain).toContain(`Allow savePlugin: ${says}?`);
       expect((await b.post("answer", { id: q.id, choice: "a" })).ok, "no always").toBe(false);
       await b.post("answer", { id: q.id, choice: "y" });

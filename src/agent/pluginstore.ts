@@ -11,7 +11,7 @@ import * as P from "../events/paths.ts";
 import type { Folder } from "../events/safefs.ts";
 import { inSlices } from "../events/slices.ts";
 import { find } from "../host/api/files.ts";
-import { EVERY_LINE, folded, kinds, rowsIn, UNCUT, unified, type LineKind } from "../host/diffs.ts";
+import { EVERY_LINE, folded, kinds, rowsIn, UNCUT, unified, type Extent, type LineKind } from "../host/diffs.ts";
 import { asText } from "../net/jsonfields.ts";
 import * as UserFiles from "../security/userfiles.ts";
 import { API } from "./agentdefinition.ts";
@@ -23,11 +23,11 @@ import { FILES, load, manifest, MAX_PLUGINS, NAME, path, plain, sameFiles, tooLa
 import type { SessionPlugins, Started } from "./sessionparts.ts";
 
 /**
- * The most rows of a question at 80 columns. tmux keeps 2,000 lines unless it is told otherwise, and the least of the usual terminals 1,000: what is above them is
- * gone before anyone has read it.
+ * The most rows of a question at 40 columns, half a window. tmux keeps 2,000 lines unless it is told otherwise: what is above them is gone before anyone has read
+ * it.
  */
-export const MAX_ROWS = 1000;
-const COLUMNS = 80;
+export const MAX_ROWS = 1500;
+const COLUMNS = 40;
 const FIELDS = ["name", "manifest", "code", "oldText", "newText", "scope"], JSON_FILE = "plugin.json", CODE = "plugin.js";
 
 /** Both files; null for one that isn't there. */
@@ -60,13 +60,11 @@ const visible = (s: string): string =>
   s.replace(/(?![ \n\t])[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Z}\p{Default_Ignorable_Code_Point}\u2800\ufffc\u{1d159}]/gu, c => `\\u{${c.codePointAt(0)!.toString(16)}}`);
 /** Line ends of JavaScript that don't look like one, so that a comment goes on as code; and NUL, which no source has. */
 const MISLEADING = /\r(?!\n)|[\u2028\u2029\0]/;
-/** What begins or ends a comment, a template or a string over lines: a change of it can turn lines that it doesn't touch from text into code. */
-const SPANS = /\/\*|\*\/|`|\\$/;
-/** Whether the change of the code, as a diff, has any of that; in a template over lines a brace does it too. */
-function spans(diff: string, texts: readonly (string | null)[]): boolean {
-  const all = diff.split("\n"), of = kinds(all), changed = all.filter((_, i) => of[i] === "added" || of[i] === "removed");
-  return changed.some(l => SPANS.test(l)) || changed.some(l => /[{}]/.test(l)) && texts.some(t => t?.split("\n").some(l => (l.replace(/\\./g, "").split("`").length & 1) === 0));
-}
+/**
+ * What begins or ends a comment, a template or a string over lines. In code that has one of them a change can turn lines that it doesn't touch from text into code,
+ * also by what it does to a slash or a brace before it: after "let n = 8;" the next line's "/2/*1" begins no comment any more.
+ */
+const SPANS = /\/\*|\*\/|`|\\$/m;
 /** How much the change is: "+12 and -3 lines". */
 function size(diff: string): string {
   const all = kinds(diff.split("\n")), count = (k: LineKind): string => grouped(all.filter(x => x === k).length);
@@ -75,10 +73,9 @@ function size(diff: string): string {
 
 /** The most of an error that is shown. */
 const MAX_ERROR = 500;
-const TYPES = Object.keys(HOST_TYPES), MAX_TYPE = 100, MAX_EVENTS = 5;
-/** Whether a plugin can name these events: types of the host's, prefixes of them, all, those that agents' code sends, and a plugin's own. */
-const isEvent = (e: string): boolean => e === "*" || e === "custom.*" || TYPES.includes(e) || e.endsWith(".*") && TYPES.some(t => t.startsWith(e.slice(0, -1)))
-  || e.length <= MAX_TYPE && /^plugin\.[a-z0-9][a-z0-9-]{0,39}(\.[A-Za-z0-9_-]+)*(\.\*|\.[A-Za-z0-9_-]+)$/.test(e);
+const TYPES = Object.keys(HOST_TYPES), MAX_EVENTS = 5;
+/** Whether a plugin can follow these events: types of the host's, prefixes of them, all, and those that agents' code sends. A plugin's own reach no plugin. */
+const isEvent = (e: string): boolean => e === "*" || e === "custom.*" || TYPES.includes(e) || e.endsWith(".*") && TYPES.some(t => t.startsWith(e.slice(0, -1)));
 
 /** The rights of `now` that `known` doesn't have, in words, or "": the methods last and all of them, as they are what the yes is about. */
 function gains(known: Manifest | null, now: Manifest): string {
@@ -100,6 +97,8 @@ export interface PluginStoreParts {
   readonly off: string | null;
   /** Loads a plugin to see whether it does, and ends it; throws what is wrong. */
   readonly probe: (p: Plugin) => Promise<void>;
+  /** Why nobody would be asked now if this agent saved a plugin, or null. */
+  readonly unasked: (agent: string) => string | null;
   /** The names of the tool definitions that there are. */
   readonly tools: () => Iterable<string>;
   /** The api methods an agent may call; null for all. */
@@ -130,49 +129,61 @@ export class PluginStore {
       base => isFile(P.resolve(folder(base, "plugins"), `${name}/${JSON_FILE}`))))), shown = path({ scope, name });
     if (await denied(scope) !== null) throw new Error(`the plugin ${name} is on the deny list, so JHarness doesn't change it; pick another name`);
 
-    const before = this.#there(scope, name), exists = before.json !== null || before.code !== null, after = await written(q, scope, before);
-    if (after.json === before.json && after.code === before.code)
-      throw new Error("nothing would change: the files are like this already (the user loads them with /plugins reload, if they don't run)");
-    if (scope === "user") {
+    const { other, full } = await this.#others(name), parts = partsOf(q, scope);
+    if (scope === "project" && other?.scope === "user") throw new Error("a plugin of the user's own has this name, so the project's wouldn't be used; pick another name");
+    if (full) throw new Error(`at most ${MAX_PLUGINS} plugins load, and there are as many already`);
+    if (scope === "project") return this.#compared(name, scope, parts, caller, other, run);
+
+    // The agent can't read the user's own plugins. So what it gave is looked at alone, for errors that it may read. From then on each refusal is the same one, as
+    // it may tell what is in the files; and where nobody would be asked, so that nobody would notice a guess, they aren't looked at.
+    if (run) {
+      const read = parts.manifest === null ? null : this.#manifest(parts.manifest, caller);
+      if (parts.code !== null) await this.#runs({ name, scope, json: "", code: parts.code, manifest: read ?? { description: "", events: [], tools: new Set() } });
+      const why = this.p.unasked(caller);
+      if (why !== null) throw new Error(`permission denied: ${why}: save the plugin ${name} (${shown})`);
       const all = P.resolve(at.home, ".jharness/plugins"), dir = P.resolve(all, name);
       try { UserFiles.check([all, dir, ...Object.keys(FILES).map(f => P.resolve(dir, f))]); }
       catch (e) { throw new Error("the plugin wouldn't load: " + (e as Error).message, { cause: e }); }
     }
-    // What is wrong with a text that the agent didn't give may quote it. In a file of the user's own the agent can't read that, so the user gets it.
-    const own = (given: boolean): boolean => scope === "user" && !given, hold = (e: unknown, what: string): Error => {
-      this.p.bus.publish(this.p.origin(), "session.log_notice", { notice: `Plugin ${name} (user), as the agent wanted to save it: ${cut((e as Error).message, MAX_ERROR)}` });
-      return new Error(`the plugin wouldn't load with the ${what} that is there; its own error is shown to the user`);
-    };
-    let read: Manifest;
-    try { read = this.#manifest(after.json, caller); }
-    catch (e) { throw own(q["manifest"] != null) ? hold(e, JSON_FILE) : e; }
-    const plugin: Plugin = { name, scope, ...after, manifest: read }, { other, full } = await this.#others(name);
-    if (scope === "project" && other?.scope === "user") throw new Error("a plugin of the user's own has this name, so the project's wouldn't be used; pick another name");
-    if (full) throw new Error(`at most ${MAX_PLUGINS} plugins load, and there are as many already`);
-    try {
-      checkCode(after.code);
-      if (run) await this.p.probe(plugin);
-    } catch (e) {
+    try { return await this.#compared(name, scope, parts, caller, other, run && parts.code === null); }
+    catch (e) {
       if (e instanceof Interrupted) throw e;
-      throw own(q["code"] != null) ? hold(e, CODE) : new Error("the plugin wouldn't load: " + (e as Error).message, { cause: e });
+      this.p.bus.publish(this.p.origin(), "session.log_notice", { private: true,
+        notice: `The agent wanted to save your plugin ${name} (${shown}), and it wasn't saved: ${cut((e as Error).message, MAX_ERROR)}` });
+      throw new Error("not saved; the user was told why");
     }
+  }
+  /** Runs the code once; throws why it wouldn't load. */
+  async #runs(plugin: Plugin): Promise<void> {
+    checkCode(plugin.code);
+    try { await this.p.probe(plugin); }
+    catch (e) { throw e instanceof Interrupted ? e : new Error("the plugin wouldn't load: " + (e as Error).message, { cause: e }); }
+  }
+  /** The change as the question shows it, with what is there now. */
+  async #compared(name: string, scope: Scope, parts: Parts, caller: string, other: Plugin | undefined, run: boolean): Promise<Change> {
+    const shown = path({ scope, name }), before = this.#there(scope, name), exists = before.json !== null || before.code !== null, after = await written(parts, before);
+    if (after.json === before.json && after.code === before.code)
+      throw new Error("nothing would change: the files are like this already (the user loads them with /plugins reload, if they don't run)");
+    const read = this.#manifest(after.json, caller), plugin: Plugin = { name, scope, ...after, manifest: read };
+    if (run) await this.#runs(plugin); else checkCode(after.code);
 
     // What the user has running already needs no second look. Anything else starts with this yes, so every line of it shows and each right counts as new. And
-    // every line shows where the change may give lines around it another meaning.
+    // every line shows where one that the change leaves as it is may get another meaning.
     const live = this.p.plugins()?.running(name) ?? null, known = live !== null && before.json !== null && before.code !== null
       && sameFiles(live, { ...plugin, json: before.json, code: before.code });
-    const plain = await unified(shown + CODE, before.code, after.code, undefined, UNCUT), wide = known && spans(plain, [before.code, after.code]),
-      extent = known && !wide ? UNCUT : EVERY_LINE;
-    const whole = await unified(shown + JSON_FILE, before.json, after.json, undefined, extent) + await unified(shown + CODE, before.code, after.code, undefined, extent),
+    const diff1 = (file: string, was: string | null, now: string, extent: Extent): Promise<string> => unified(shown + file, was, now, undefined, extent),
+      changed = await diff1(CODE, before.code, after.code, UNCUT), code = await diff1(CODE, before.code, after.code, EVERY_LINE),
+      wide = known && changed !== "" && changed !== code && (SPANS.test(before.code) || SPANS.test(after.code));
+    const whole = known && !wide ? await diff1(JSON_FILE, before.json, after.json, UNCUT) + changed : await diff1(JSON_FILE, before.json, after.json, EVERY_LINE) + code,
       diff = visible(folded(whole));
     const summary = `${exists ? "replace" : "save"} the plugin ${name} (${shown})${scope === "user" ? " for every project" : ""}${
       scope === "user" && other?.scope === "project" ? ", in place of this project's own plugin of that name" : ""}, ${size(whole)}${gains(known ? live.manifest : null, read)}`,
       note = exists && !known ? "These files don't run as they are on the disk now. A yes starts all of them, so every line is shown."
-        : wide ? "The change touches what begins or ends a comment, a template or a string over lines, so lines that stay as they are can mean something else. Every line is shown." : "";
+        : wide ? "plugin.js has a comment, a template or a string that can go over lines. There a change can give lines that it leaves as they are another meaning, so every line is shown." : "";
     const rows = [diff, summary, note].reduce((n, t) => n + rowsIn(t, COLUMNS), 0);
-    if (rows > MAX_ROWS) throw new Error(`the change is too long to show the user whole${scope === "user" ? "" : ` (${grouped(rows)} rows; the limit is ${grouped(MAX_ROWS)})`}. ` +
-      (wide ? "It touches what begins or ends a comment, a template or a string over lines, so every line of the plugin has to show. Leave those as they are, or ask the user to make this change"
-        : known ? scope === "user" ? "Save a shorter plugin.js, or ask the user to make this change" : 'Make it in several smaller ones, each with "oldText" and "newText"'
+    if (rows > MAX_ROWS) throw new Error(`the change is too long to show the user whole (${grouped(rows)} rows; the limit is ${grouped(MAX_ROWS)}). ` +
+      (wide ? "plugin.js has /*, */, a backtick or a line that ends in \\, so every line of it has to show. Ask the user to make this change"
+        : known ? 'Make it in several smaller ones, each with "oldText" and "newText"'
         : exists ? "Ask the user to type /plugins reload, as every line has to show while the files don't run as they are; then make several smaller changes"
         : 'Save a shorter plugin.js, then add to it with "oldText" and "newText"'));
     return { name, scope, path: shown, summary, diff, note, before, after, plugin,
@@ -252,39 +263,45 @@ function texts(dir: Folder | null): Texts {
   };
   return { json: one(JSON_FILE), code: one(CODE) };
 }
-/** Both files after the change; what the request leaves out stays. */
-async function written(q: Fields, scope: Scope, before: Texts): Promise<{ json: string; code: string }> {
+/** What a request gives: whole files, or a place in the code. */
+interface Parts { readonly manifest: string | null; readonly means: Fields | null; readonly code: string | null; readonly place: { readonly old: string; readonly fresh: string } | null }
+/** The request's parts, checked by themselves. */
+function partsOf(q: Fields, scope: Scope): Parts {
   const given = (k: string): string | null => {
     const v = q[k] ?? null;
     if (v !== null && typeof v !== "string") throw new Error(`"${k}" must be a string`);
     return v === null ? null : writable(k, v);
   };
-  const whole = q["manifest"] ?? null, all = given("code"), old = given("oldText"), fresh = given("newText");
-  if (whole === null && all === null && old === null && fresh === null) throw new Error('give "manifest", "code", or "oldText" and "newText"');
-  let { json, code } = before;
-  if (whole !== null) {
-    if (!isObject(whole)) throw new Error('"manifest" is the whole plugin.json, an object such as {description: "…", events: ["turn.completed"], tools: []}');
-    if (json === null || !means(json, whole)) json = writable("manifest", writeIndented(from(whole))) + "\n";
+  const means = q["manifest"] ?? null, all = given("code"), old = given("oldText"), fresh = given("newText");
+  if (means === null && all === null && old === null && fresh === null) throw new Error('give "manifest", "code", or "oldText" and "newText"');
+  if (means !== null && !isObject(means)) throw new Error('"manifest" is the whole plugin.json, an object such as {description: "…", events: ["turn.completed"], tools: []}');
+  const manifest = means === null ? null : writable("manifest", writeIndented(from(means))) + "\n";
+  if (old === null && fresh === null) {
+    if (all !== null && P.isBlank(all)) throw new Error('"code" is the whole plugin.js');
+    return { manifest, means, code: all === null || all.endsWith("\n") ? all : all + "\n", place: null };
   }
-  if (all !== null) {
-    if (old !== null || fresh !== null) throw new Error('give either "code", the whole plugin.js, or "oldText" and "newText"');
-    if (P.isBlank(all)) throw new Error('"code" is the whole plugin.js');
-    code = all.endsWith("\n") ? all : all + "\n";
-  } else if (old !== null || fresh !== null) {
-    if (old === null || old === "" || fresh === null) throw new Error('a replacement needs a non-empty "oldText" and a "newText"');
-    // The agent can't read those, and the answers would tell what is in them.
-    if (scope === "user") throw new Error('"oldText" works for the project\'s plugins; for one of the user\'s own give the whole "code"');
+  if (all !== null) throw new Error('give either "code", the whole plugin.js, or "oldText" and "newText"');
+  if (old === null || old === "" || fresh === null) throw new Error('a replacement needs a non-empty "oldText" and a "newText"');
+  // The agent can't read those, and the answers would tell what is in them.
+  if (scope === "user") throw new Error('"oldText" works for the project\'s plugins; for one of the user\'s own give the whole "code"');
+  return { manifest, means, code: null, place: { old, fresh } };
+}
+/** Both files after the change; what the request leaves out stays. */
+async function written({ manifest, means, code: all, place }: Parts, before: Texts): Promise<{ json: string; code: string }> {
+  const json = manifest !== null && (before.json === null || !says(before.json, means!)) ? manifest : before.json;
+  let code = all ?? before.code;
+  if (place !== null) {
     if (code === null) throw new Error("there is no plugin.js to replace text in; give \"code\"");
-    const { first, count } = await inSlices(find(code, old));
+    const { old, fresh } = place, { first, count } = await inSlices(find(code, old));
     if (count !== 1) throw new Error(count === 0 ? "oldText was not found in plugin.js" : `oldText occurs ${count} times in plugin.js; include more context so it occurs once`);
     code = code.slice(0, first) + fresh + code.slice(first + old.length);
   }
-  if (json === null || code === null) throw new Error(json === null && code === null || before.json === null && before.code === null
+  if (json === null || code === null) throw new Error(before.json === null && before.code === null
     ? 'a new plugin needs "manifest" and "code"' : `the plugin has no ${json === null ? 'plugin.json; give "manifest"' : 'plugin.js; give "code"'} too`);
   return { json, code };
 }
 /** Whether plugin.json says the same already, however it is laid out. */
-function means(json: string, manifest: Fields): boolean {
+function says(json: string, manifest: Fields): boolean {
   try { return write(parse(json)) === write(manifest); }
   catch { return false; }
 }
