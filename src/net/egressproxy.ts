@@ -123,8 +123,12 @@ export const systemResolver: Resolver = async host => {
 };
 
 class Unresolved extends Error {}
-/** What the addresses of a host say: the one to connect to, and whether to ask; or why it is refused. */
-type Found = { readonly ip: A.Address; readonly ask: boolean; readonly reason: string | null } | { readonly no: string; readonly ip: A.Address | null };
+/** What the addresses of a host say: the one to connect to, whether to ask, and whether any of them is internal; or why it is refused. */
+interface Checked { readonly ip: A.Address; readonly ask: boolean; readonly inside: boolean; readonly reason: string | null }
+type Found = Checked | { readonly no: string; readonly ip: A.Address | null };
+/** Why an "always" counts for this session only, if it does. A line for a name opens every internal address to it, so none is saved once it leads to one. */
+const unsaved = (f: Checked): string | null => f.inside ? "the name leads to an internal address, and a rule for it would open every other one too"
+  : f.ask ? null : "the rules already allow where it leads";
 /** An answer, and what the question said that an "always" counts for. */
 interface Given { readonly answer: Answer; readonly offered: Always; /** Whether it was another question's. */ readonly before?: true }
 const BEFORE = "allowed for this session";
@@ -401,7 +405,7 @@ export class EgressProxy {
     if (d !== "look up" && !this.#sessionAllows.has(keyOf(host, port))) return this.#askFirst(host, port, caller);
     const f = await this.#find(host, port);
     if ("no" in f) return this.#blocked(caller, host, port, f.ip, f.no);
-    const reason = f.ask ? await this.#ask(host, port, f.ip, caller) : f.reason;
+    const reason = f.ask ? await this.#ask(host, port, f, caller) : f.reason;
     if (reason === null) return null;
     this.#publish(caller, "network.allowed", about(host, port, f.ip, reason));
     return f.ip;
@@ -422,7 +426,7 @@ export class EgressProxy {
       if (d.action === "ask") ask = true;
       else reason ??= d.reason;
     }
-    return { ip: pinned, ask, reason };
+    return { ip: pinned, ask, inside: ips.some(isInternal), reason };
   }
   /** As `check`; a host without an address is logged and answered here, and gives undefined. */
   async #address(client: Conn, to: ProxyAddress, caller: string): Promise<A.Address | null | undefined> {
@@ -435,11 +439,11 @@ export class EgressProxy {
     }
   }
   /** The reason for an allow, or null when the user (or no one) said no. */
-  async #ask(host: string, port: number, ip: A.Address, caller: string): Promise<string | null> {
+  async #ask(host: string, port: number, f: Checked, caller: string): Promise<string | null> {
     if (this.#sessionAllows.has(keyOf(host, port))) return BEFORE;
     return this.#inTurn(caller, async () => {
-      const a = await this.#question(host, port, ip, caller);
-      return a.before ? BEFORE : this.#answered(a, caller, host, port, ip);
+      const a = await this.#question(host, port, f.ip, caller);
+      return a.before ? BEFORE : this.#answered(a, caller, host, port, f.ip, unsaved(f));
     });
   }
   /**
@@ -459,9 +463,7 @@ export class EgressProxy {
         if (!a.before) this.#publish(caller, "session.log_notice", { notice: this.#inVain(host, port, f) });
         return this.#blocked(caller, host, port, f.ip, f.no);
       }
-      // Such as JHarness's own rule for a local model's address. A line for the name would open every other internal address to it as well.
-      const unsaved = f.ask ? null : "the rules already allow where it leads";
-      const reason = a.before ? BEFORE : await this.#answered(a, caller, host, port, f.ip, unsaved);
+      const reason = a.before ? BEFORE : await this.#answered(a, caller, host, port, f.ip, unsaved(f));
       this.#publish(caller, "network.allowed", about(host, port, f.ip, reason!));
       return f.ip;
     } finally {
@@ -500,10 +502,10 @@ export class EgressProxy {
    * Keeps a yes, or says why there is none.
    *
    * @param ip one that was checked, for a yes
-   * @param unsaved why an "always" counts for this session only, if it does
+   * @param session why an "always" counts for this session only, if it does
    */
   async #answered(
-    { answer, offered }: Given, caller: string, host: string, port: number, ip: A.Address | null, unsaved: string | null = null,
+    { answer, offered }: Given, caller: string, host: string, port: number, ip: A.Address | null, session: string | null = null,
   ): Promise<string | null> {
     const key = keyOf(host, port), file = this.#o.projectRules, no = (why: string): null => this.#blocked(caller, host, port, ip, why);
     const notice = (text: string): void => this.#publish(caller, "session.log_notice", { notice: text });
@@ -514,7 +516,7 @@ export class EgressProxy {
       case "always":
         this.#sessionAllows.add(key);
         try {
-          if (unsaved !== null) throw new Error(unsaved);
+          if (session !== null) throw new Error(session);
           refuseLink(file);
           // The files may have changed while the question waited, and the save keeps to what it said.
           if (this.#always() !== offered) throw new Error(file + " changed while the question waited");

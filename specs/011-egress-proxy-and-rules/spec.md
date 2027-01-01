@@ -48,7 +48,8 @@ Start the host egress proxy of D-025: a small HTTP forward proxy on `127.0.0.1` 
 
 - **The order, from 0.0.8 on.** The rules are asked about the name before it is looked up, as D-025 says, and a question comes before the lookup too: the lookup tells the name to the name server of its domain. A refusal by name has the rule as its reason and no IP (AC-05), and so has the question. After a yes every address is checked, and only then is the yes kept: a line that allows a name opens internal addresses to it as well.
 - **What is still looked up first.** Where the user's file or a trusted project's allows an address or a range for the port, a name that only the default decides. Where a trusted project's file does, also a name that a `deny` line of the general file names, as the project's file goes first (D-025). Automatic allows don't count for that.
-- **What is decided** is the same as before, for every name and address, but for JHarness's own address rules: a name that leads to a local model's address is asked about now, and an "always" for it counts for the session only. Else only the order is another.
+- **What is decided** is the same as before, for every name and address, but for JHarness's own address rules: a name that leads to a local model's address is asked about now. Else only the order is another.
+- **What is saved.** An "always" for a name counts for the session only when any of its addresses is internal, also when rules allow that address: a saved line would open every other internal address to the name. A notice says so.
 
 ## Open questions
 

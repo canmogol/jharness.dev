@@ -105,14 +105,18 @@ describe("a name that no rule knows is looked up after a yes", () => {
       expect(s.of("session.log_notice").map(e => e.body["notice"])).toEqual(says === null ? [] : ["evil.test:443 stays blocked, and your yes wasn't kept: " + says]);
     }
   });
-  // JHarness allows a local model's address by itself. A line for a name that leads there would open every internal address to it.
+  // A line for a name that leads to one would open every other internal address to it. JHarness allows a local model's address by itself.
   test("a yes to a name that leads to an allowed internal address holds for the session alone", async () => {
-    const n = names({ "evil.test": ["127.0.0.1"] }), o = rulesOf("", "", { automatic: [rule("allow", "127.0.0.1:11434", "model")] });
-    const local = await start("", { ...o, resolve: n.resolve, prompter: always("always") });
-    expect(await ends(local, "evil.test", 11434)).toBe("127.0.0.1");
-    expect([[...local.proxy.sessionAllows], existsSync(local.project)]).toEqual([["evil.test:11434"], false]);
-    expect(local.of("session.log_notice").map(e => e.body["notice"])).toEqual(["The rule for evil.test:11434 wasn't saved, so it counts for this session only:"
-      + " the rules already allow where it leads"]);
+    const model = { automatic: [rule("allow", "127.0.0.1:11434", "model")] };
+    // With a line of the user's for an address, the name is looked up before the question.
+    for (const [general, ips, o] of [["", ["127.0.0.1"], model], ["", [PUBLIC, "127.0.0.1"], model], ["", ["127.0.0.1", PUBLIC], model],
+      ["allow 10.0.0.0/8", [PUBLIC, "10.0.0.5"], {}]] as const) {
+      const n = names({ "evil.test": [...ips] }), local = await start("", { ...rulesOf(general, "", o), resolve: n.resolve, prompter: always("always") });
+      expect(await ends(local, "evil.test", 11434)).toBe(ips[0]);
+      expect([[...local.proxy.sessionAllows], existsSync(local.project)]).toEqual([["evil.test:11434"], false]);
+      expect(local.of("session.log_notice").map(e => e.body["notice"])).toEqual(["The rule for evil.test:11434 wasn't saved, so it counts for this session only:"
+        + " the name leads to an internal address, and a rule for it would open every other one too"]);
+    }
     // Nor is one that a rule allows by the time it was looked up.
     let general = "";
     const s = await start("", { rules: () => ({ general: parse(general, "general"), project: parse("", "project"), trusted: true }),
