@@ -81,12 +81,13 @@ describe("UpdateCommandTest", () => {
   });
   test("aNamedReleaseIsInstalledAlsoAnOlderOne", async () => {
     using c = new Update();
-    for (const [args, version] of [[["--version", "0.0.8"], "0.0.8"], [["--version=v0.0.9"], "0.0.9"]] as const) {
+    // Neither may ever be the version that is being released: 0.0.8 never was, and 7.0.2 is far off.
+    for (const [args, version] of [[["--version", "0.0.8"], "0.0.8"], [["--version=v7.0.2"], "7.0.2"]] as const) {
       c.releases.publish(version, packed(version));
       expect(await c.update(args), c.err).toBe(0);
       expect(c.versions[0]).toBe(version);
     }
-    expect(c.releases.asked.every(a => /^download\/v0\.0\.[89]\//.test(a))).toBe(true);
+    expect(c.releases.asked.every(a => /^download\/v(0\.0\.8|7\.0\.2)\//.test(a))).toBe(true);
     expect(await c.update(["--version", "0.0.7"])).toBe(1);
     expect(c.err).toBe(`jharness update: JHarness ${VERSION} stays: there is no release 0.0.7, or it isn't signed: it has no release.json (0.0.7 and earlier have none)\n`);
   });
