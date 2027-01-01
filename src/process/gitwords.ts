@@ -13,10 +13,15 @@ import { FULL_OUTPUT_CHARS, type Separate } from "./runner.ts";
 export type HidesPath = (path: string) => boolean;
 /** Runs git with these arguments after the executable. */
 export interface Git {
-  /** @param literal keeps --literal-pathspecs */
-  run(literal: boolean, args: readonly string[]): Promise<Separate>;
+  /**
+   * @param literal keeps --literal-pathspecs
+   * @param work whether the call returns what this prints: no lookup of JHarness's own
+   */
+  run(literal: boolean, args: readonly string[], work?: boolean): Promise<Separate>;
   /** When the time these runs share ends, as performance.now(). */
   readonly deadline: number;
+  /** The repository's top folder, when it is sure without asking to be the workspace (GitRuns.top). */
+  readonly top?: string | null;
 }
 
 /** What stands for a file, and for a line of git's, that the agent may not see. */
@@ -115,7 +120,7 @@ export class GitWords {
   }
 
   async #top(): Promise<string | null> {
-    if (this.top !== null) return this.top;
+    if ((this.top ??= this.#git.top ?? null) !== null) return this.top;
     try {
       const r = await this.#git.run(true, ["rev-parse", "--show-toplevel"]), at = r.stdout.toString().split("\n", 1)[0]!;
       if (r.timedOut) return null;

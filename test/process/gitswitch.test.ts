@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, linkSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import type { Event } from "../../src/events/bus.ts";
 import type { Fields } from "../../src/events/json.ts";
 import { isFile } from "../../src/events/files.ts";
@@ -10,7 +10,7 @@ import { MAX } from "../../src/process/nestedrepositories.ts";
 import { OperationException } from "../../src/process/operationexception.ts";
 import type { ProcessResult } from "../../src/process/runner.ts";
 import * as Spelling from "../../src/security/spelling.ts";
-import { argvs, boxOf, commitFile, gitIn, identity, ok, policyFor, refusal, repository, sh, stub, tryGit, type Setup } from "../support/git.ts";
+import { argvs, boxOf, commitFile, gitIn, holds, identity, ok, policyFor, refusal, repository, sh, stub, tryGit, type Setup } from "../support/git.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
 import { failure } from "../support/sandbox.ts";
 
@@ -362,8 +362,10 @@ describe("GitSwitchChecksTest", () => {
     here("branch", "plain");
     for (const command of ["ls-files", "rev-parse --show-toplevel", "diff --cached"])
       for (const instead of ["kill -9 $$", "echo broken >&2; exit 1", "printf 'half a name'; exit 0", "exec sleep 60"]) {
-        const what = `${command} ${instead}`;
-        expect(await refusal(await stubbed(command, instead, instead.includes("sleep") ? 3000 : 60_000), PLAIN), what).toContain(UNCHECKED);
+        const what = `${command} ${instead}`, timeoutMs = instead.includes("sleep") ? 3000 : 60_000;
+        // In the repository's own folder JHarness knows where that is; below it git is asked.
+        const g = command.includes("toplevel") ? await gitIn(dir(ws, "low"), { sandbox: sandbox!, exe: stub(ws, command, instead), timeoutMs }) : await stubbed(command, instead, timeoutMs);
+        expect(await refusal(g, PLAIN), what).toContain(UNCHECKED);
         kept(s, what);
         expect(here("symbolic-ref", "HEAD"), what).toBe("refs/heads/main");
       }
@@ -479,7 +481,7 @@ describe("GitSwitchChecksTest", () => {
     here("branch", "behind");
     follows("behind", "plain");
     const behind = update("behind");
-    for (const [req, command] of [[PLAIN, "rev-parse --verify"], [SWITCH, "rev-parse --show-toplevel"], [RESTORE, "rev-parse --git-dir"], [PLAIN, "config --show-scope"], [GUESS, "remote"],
+    for (const [req, command] of [[PLAIN, "rev-parse --verify"], [SWITCH, "ls-files -s"], [RESTORE, "rev-parse --git-dir"], [PLAIN, "config --show-scope"], [GUESS, "remote"],
       [behind, "for-each-ref"], [behind, "rev-list --count"], [behind, "symbolic-ref --quiet HEAD"], [behind, "worktree list --porcelain"], [behind, "update-ref"], [behind, "config --show-scope"],
       [{ op: "log" }, "log"], [{ op: "branch" }, "for-each-ref"], [{ op: "status" }, "rev-parse --show-toplevel"], [{ op: "prList" }, "remote get-url"]] as const)
       for (const f of [".git/../vault/gitconfig", ws + "/vault/gitconfig", ".git/modules/vault/repo/config"]) {
@@ -953,6 +955,23 @@ describe("OtherSpellingsTest", () => {
       expect(await refusal(await asHere({ exe: stub(ws, command, instead) }), SWITCH), command).toContain("couldn't check");
       expect(read("sub/s.txt")).toBe("mine\n");
     }
+  });
+
+  // Spec 262: the lookup of what changed on disk reads the files.
+  test("aFilterThatComesBeforeTheLookupDoesNotRun", async () => {
+    commitFile(ws, ".gitattributes", "* filter=late\n");
+    other(FILE, "SUB");
+    mine("sub/s.txt");
+    const program = file(ws + "/.git/late.sh", `#!/bin/sh\ntouch '${ws}/.git/ran'\ncat\n`), events: Event[] = [];
+    chmodSync(program, 0o755);
+    let came = false;
+    const g = await asHere({ events, runner: r => { r.beforeStart = () => {
+      if (came || !holds(argvs(events).at(-1)!, "diff --name-only -z --no-renames")) return;
+      came = true;
+      here("config", "filter.late.clean", program);
+    }; } });
+    expect(await refusal(g, SWITCH)).toStartWith("the repository's settings changed while JHarness looked at it");
+    expect([came, existsSync(ws + "/.git/ran"), read("sub/s.txt")]).toEqual([true, false, "mine\n"]);
   });
 
   // A restore leaves a file out when a folder stands at its place under another spelling.

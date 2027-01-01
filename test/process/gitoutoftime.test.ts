@@ -182,7 +182,8 @@ describe("GitOutOfTimeTest", () => {
     here("branch", "-q", "-f", "up", "origin/up");
     let made = false;
     for (let n = 1; !made; n++) {
-      const stop = new AbortController(), events: Event[] = [], left: Left[] = [], g = await git({ events, runner: r => {
+      // Below the repository's own folder, where git is asked for that again once the switch is made.
+      const stop = new AbortController(), events: Event[] = [], left: Left[] = [], g = await gitIn(dir(ws, "low"), { sandbox, events, runner: r => {
         const real = r.run.bind(r), apart = r.runSeparate.bind(r);
         let ended = 0;
         const counted = <T>(p: Promise<T>): Promise<T> => p.then(x => { if (++ended === n) stop.abort(); return x; });
@@ -321,16 +322,17 @@ describe("GitOutOfTimeTest", () => {
     const head = here("rev-parse", "HEAD"), up = here("rev-parse", "up"), SETTINGS = "--name-only --list", paths = ["a.txt"];
     file(ws + "/a.txt", "mine\n");
     here("rm", "-q", "--cached", "z.slow");
+    file(ws + "/low/n.txt");
     const index = here("ls-files", "-s");
     for (const [command, req] of [
       ["rev-list --count", UPDATE],
       // A repository's filter program could run if this were read as "none".
       [SETTINGS, PLAIN], [SETTINGS, COMMIT], [SETTINGS, { op: "add", paths }], [SETTINGS, { op: "restore", paths }], [SETTINGS, { op: "status" }],
-      ["rev-parse --verify --quiet HEAD", { op: "restore", staged: true, paths: ["z.slow"] }], ["rev-parse --show-prefix", { op: "add", paths }],
+      ["rev-parse --verify --quiet HEAD", { op: "restore", staged: true, paths: ["z.slow"] }], ["rev-parse --show-prefix", { op: "add", paths: ["n.txt"] }],
       ["symbolic-ref -q HEAD", { op: "branch" }], ["rev-parse --verify --quiet", { op: "show", rev: "HEAD" }], ["cat-file -t", { op: "show", rev: "HEAD" }],
       ["rev-parse --verify --quiet", { op: "diff", rev: "HEAD" }], ["cat-file -t", { op: "show", rev: "HEAD:a.txt" }],
     ] as const) {
-      const what = `${command} ${JSON.stringify(req)}`, g = await git({ waiting: noTimeFor(command) });
+      const what = `${command} ${JSON.stringify(req)}`, at = command.includes("prefix") ? dir(ws, "low") : ws, g = await gitIn(at, { sandbox, waiting: noTimeFor(command) });
       await ranOutOfTime(what, () => run(g, req));
       expect([here("ls-files", "-s"), here("rev-parse", "work"), here("rev-parse", "up"), HEAD(), read("a.txt")],
         what).toEqual([index, head, up, "ref: refs/heads/work\n", "mine\n"]);

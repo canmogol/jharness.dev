@@ -22,7 +22,7 @@ import { COMMITTED, GitOutputFilter, onlyCommits, STAGED } from "./gitoutputfilt
 import { GitWords, HIDDEN, hidesAddress, namesHidden, SOMEWHERE_HIDDEN, type HidesPath } from "./gitwords.ts";
 import * as Request from "./gitrequest.ts";
 import { HARDENING, KEEP_IGNORED, NETWORK, STATUS } from "./gitrequest.ts";
-import { answered, ENV, GitRuns, LOCAL, saidNo } from "./gitruns.ts";
+import { answered, ENV, GitRuns, LOCAL, saidNo, WORK } from "./gitruns.ts";
 import { changedProjectFile, configMessage, FAST_FORWARD, GitSwitch, type FastForward, prefixed, type SamePlace } from "./gitswitch.ts";
 import { clean, count, GitWorkFiles, groups, leftOut, names, refusedWith, shownArguments, Unlisted, type RestoreLimits,
   type Selection } from "./gitworkfiles.ts";
@@ -117,6 +117,10 @@ export interface Question {
   /** What it stands for in full, such as the commit a push sends. */
   readonly terms: string;
 }
+/** What a question says of the files, beside the request's own words. */
+const NO_FILES: Question = { text: "", terms: "" };
+/** Refuses a call that would do something else than the user said yes to; it gets what the call is about to act on. */
+type Agrees = (acts: Question, ff?: FastForward | null) => Promise<void>;
 /** A network operation, checked and resolved. */
 interface Plan extends Question {
   readonly op: string;
@@ -177,7 +181,9 @@ const DONE = refusedWith(0, "", { timedOut: false, durationMs: 0 });
 /** What is left of a call's time for checking its output: a second at least, so that a call that used it all can say why. */
 const left = (timeoutMs: number, t0: number): number => Math.max(1000, Math.floor(timeoutMs - (performance.now() - t0)));
 const onNewLine = (text: string, lines: string): string => text + (lines === "" || text === "" || text.endsWith("\n") ? "" : "\n") + lines;
-const suffixed = (r: ProcessResult, lines: string): ProcessResult => ({ ...r, output: onNewLine(r.output, lines), full: onNewLine(r.full, lines) });
+const suffixed = (r: ProcessResult, lines: string, exitCode = r.exitCode): ProcessResult =>
+  ({ ...r, exitCode, output: onNewLine(r.output, lines), full: onNewLine(r.full, lines) });
+const firstWere = (n: number, done: string): string => `The first ${n === 1 ? "file was" : count(n, "file") + " were"} ${done}.\n`;
 const isHttps = (url: string): boolean => /^https:\/\//i.test(url);
 /** A URL fit to show: any user:password@ before the host is dropped. */
 export function withoutUserInfo(url: string): string {
@@ -216,7 +222,9 @@ export class GitOperations {
   }
 
   /** @param most the most time that a lookup may take */
-  #runs(most = Infinity): GitRuns { return new GitRuns(this.#runner, this.#git, this.#workspace, Math.min(this.#o.timeoutMs, this.#max, most)); }
+  #runs(op: string, most = Infinity): GitRuns {
+    return new GitRuns(this.#runner, this.#git, this.#workspace, op, Math.min(this.#o.timeoutMs, this.#max, most));
+  }
   /** How what a call left is read. */
   #reading(g: GitRuns): Repository {
     return {
@@ -232,11 +240,11 @@ export class GitOperations {
   cloneTarget(req: Fields): string { return Request.cloneDir(req, Request.cloneUrl(req), this.#workspace); }
   #switcher(g: GitRuns, hidden: HidesPath | null): GitSwitch { return new GitSwitch(g, this.#workspace, hidden, this.#o.samePlace ?? samePlace); }
   /** Spec 216: a filter whose git runs share the time `t`, with these filter-driver overrides. */
-  #filter(g: GitRuns, op: string, hidden: HidesPath, t: number, filters: readonly string[] = [], given: readonly string[] = []): GitOutputFilter {
-    return new GitOutputFilter(g.apart(op, t, filters), hidden, this.#workspace.root, this.#runner.outputChars, given);
+  #filter(g: GitRuns, op: string, hidden: HidesPath, t: number, filters?: readonly string[], given: readonly string[] = []): GitOutputFilter {
+    return new GitOutputFilter(g.apart(op, t, filters ?? [], filters !== undefined), hidden, this.#workspace.root, this.#runner.outputChars, given);
   }
   async #workFiles(g: GitRuns, op: string, hidden: HidesPath | null, t: number): Promise<GitWorkFiles> {
-    return new GitWorkFiles(g.apart(op, t, await g.filtersOff(t)), hidden ?? NOTHING_HIDDEN, this.#workspace.root, () => g.nested(null));
+    return new GitWorkFiles(g.apart(op, t, await g.filtersOff(t), true), hidden ?? NOTHING_HIDDEN, this.#workspace.root, () => g.nested(null));
   }
   /** Every public call that asks git something goes through here, so that no refusal names a file or folder `hidden` hides. */
   async #telling<T>(req: Fields, hidden: HidesPath | null, call: () => Promise<T>): Promise<T> {
@@ -245,7 +253,7 @@ export class GitOperations {
       if (e instanceof SaysWhere)
         throw e.shown(at => hidden !== null && hidesAddress(at, this.#workspace.root, hidden) ? SOMEWHERE_HIDDEN : withoutUserInfo(at));
       if (!(e instanceof GitSaid)) throw e;
-      const g = this.#runs(), said = new GitWords(g.apart("check", g.checkTime, []), hidden ?? NOTHING_HIDDEN, this.#workspace.root, named(req));
+      const g = this.#runs(Request.op(req)), said = new GitWords(g.apart("check", g.checkTime, []), hidden ?? NOTHING_HIDDEN, this.#workspace.root, named(req));
       throw await e.shown((words, cutStart, cutEnd) => said.message(words, cutStart, cutEnd));
     }
   }
@@ -262,7 +270,7 @@ export class GitOperations {
   async run(
     req: Fields, hidden: HidesPath | null = null, undo: Undo | null = null, agreed: Question | null = null, left: (l: Left) => void = () => {},
   ): Promise<ProcessResult> {
-    const closing = new GitClosing(Request.op(req), this.timeout(req), this.#reading(this.#runs()),
+    const closing = new GitClosing(Request.op(req), this.timeout(req), this.#reading(this.#runs(Request.op(req))),
       p => hidden !== null && namesHidden(p, this.#workspace.root, hidden));
     let own: Ended | null = null;
     try {
@@ -276,7 +284,7 @@ export class GitOperations {
         throw e;
       }
       // Its lookups are the only git that still runs then, but for one that can't be ended, and they change nothing.
-      left(await Cancel.aside(() => closing.stopped(this.#reading(this.#runs(AFTER_A_STOP)), endAfter(e) === null)));
+      left(await Cancel.aside(() => closing.stopped(this.#reading(this.#runs(Request.op(req), AFTER_A_STOP)), endAfter(e) === null)));
       throw e instanceof Interrupted ? e : new Interrupted("interrupted while running git", { cause: e });
     }
   }
@@ -284,16 +292,16 @@ export class GitOperations {
   async #ran(
     req: Fields, hidden: HidesPath | null, undo: Undo | null, agreed: Question | null, closing: GitClosing, git: (r: Ended) => void,
   ): Promise<ProcessResult> {
-    const t0 = performance.now(), op = Request.op(req), g = this.#runs(), given = named(req);
+    const t0 = performance.now(), op = Request.op(req), g = this.#runs(op), given = named(req);
     let r: ProcessResult;
-    try { r = await this.#telling(req, hidden, () => this.#run(req, hidden, undo, agreed, closing, given)); }
-    catch (e) { if (e instanceof OperationException && LACKS.test(e.message)) throw new OperationException(e.message + await this.#howToFill()); throw e; }
+    try { r = await this.#telling(req, hidden, () => this.#run(req, hidden, undo, agreed, closing, given, g)); }
+    catch (e) { if (e instanceof OperationException && LACKS.test(e.message)) throw new OperationException(e.message + await this.#howToFill(op)); throw e; }
     const own = r;
     git(own);
-    if (r.exitCode !== 0 && LACKS.test(r.full)) r = suffixed(r, (await this.#howToFill()).trimStart() + "\n");
+    if (r.exitCode !== 0 && LACKS.test(r.full)) r = suffixed(r, (await this.#howToFill(op)).trimStart() + "\n");
     // Spec 216: what commit, switch and pull print about the files they changed, and why a listing failed. And what a server says, who may name any file.
     if (hidden !== null && !P.isBlank(r.full) && (NAMING.includes(op) || REMOTE.includes(op) || r.exitCode !== 0 && LISTING.includes(op)))
-      r = await this.#filter(g, op, hidden, left(closing.ms, t0), [], given)
+      r = await this.#filter(g, op, hidden, left(closing.ms, t0), undefined, given)
         .withoutHiddenNames(r, op === "switch" && !Request.bool(req, "create") && typeof req["branch"] === "string" ? req["branch"] : null, closing.folder);
     // Last, as a call without time left has none to check these lines, which name no file.
     return suffixed(r, await closing.lines(own));
@@ -302,15 +310,19 @@ export class GitOperations {
    * What the user does in a partial clone, where git would fetch what it lacks in the middle of any operation, by a program or from a host that the repository
    * names.
    */
-  async #howToFill(): Promise<string> {
-    const all = await this.#runs().values(this.#max), remote = all.findLast(s => s.section === "remote" && s.name === "promisor")?.sub ?? "origin";
+  async #howToFill(op: string): Promise<string> {
+    const all = await this.#runs(op).values(this.#max), remote = all.findLast(s => s.section === "remote" && s.name === "promisor")?.sub ?? "origin";
     const name = Request.REMOTE.test(remote) ? remote : "origin";
     return ` This is a partial clone, which lacks files that JHarness doesn't let git fetch on its way. The user (not the agent) gets them all, once, with:`
       + ` git config --unset remote.${name}.partialclonefilter; git fetch --refetch ${name}`;
   }
-  /** @param given gets what else git may repeat of the call: the remote's URL */
+  /**
+   * After the user's yes everything is asked anew, once: what comes of it is compared with the question, and that same list is what git gets.
+   *
+   * @param given gets what else git may repeat of the call: the remote's URL
+   */
   async #run(
-    req: Fields, hidden: HidesPath | null, undo: Undo | null, agreed: Question | null, closing: GitClosing, given: string[],
+    req: Fields, hidden: HidesPath | null, undo: Undo | null, agreed: Question | null, closing: GitClosing, given: string[], g: GitRuns,
   ): Promise<ProcessResult> {
     const op = Request.op(req);
     if (op === "pr") no("git pr opens a pull request through GitHub, not git");
@@ -318,23 +330,29 @@ export class GitOperations {
     const args = await this.#args(req), t = this.timeout(req);
     const plan = Request.network(req) ? await this.#plan(req, args, t, hidden) : null;
     if (plan) given.push(...op === "clone" ? [args.at(-1)!] : op === "push" ? [plan.args.at(-1)!.split(":")[0]!.replace(/^refs\/[a-z]+\//, "")] : [], ...urls(plan.url));
-    if (agreed) sameAsAsked(agreed, plan ?? await this.#asks(req, hidden, undo));
+    const agrees: Agrees = async (acts, ff = null) => { if (agreed) sameAsAsked(agreed, await this.#whole(g, req, args, acts, ff)); };
+    if (agreed && plan) sameAsAsked(agreed, plan);
     if (op === "pull") return this.#pull(plan!, hidden, t, closing);
     if (op === "clone") closing.clones(P.resolve(this.#workspace.root, args.at(-1)!), args.at(-1)!);
     if (plan) return this.#network(plan, t, () => closing.begins(), req, hidden);
-    const g = this.#runs();
-    if (WRITES.includes(op)) await g.checkFolder(hidden);
+    if (WRITES.includes(op)) {
+      const none = await g.checkFolder(hidden);
+      if (none) return this.#withoutRepository(g, req, none, hidden, t);
+    } else await agrees(NO_FILES);
     const staged = Request.bool(req, "staged"), rev = typeof req["rev"] === "string" ? req["rev"] : null;
     switch (op) {
-      case "add": return this.#stage(g, Request.pathsOf(args), hidden, t, closing);
+      case "add": return this.#stage(g, Request.pathsOf(args), hidden, t, closing, agrees);
       case "restore":
         if (!staged) await this.#refuseConfigRestore(g, Request.pathsOf(args), hidden);
-        return this.#restore(g, Request.pathsOf(args), staged, hidden, undo, t, closing);
-      case "commit": return this.#commit(g, args, req["message"] as string, hidden, t, closing);
+        return this.#restore(g, Request.pathsOf(args), staged, hidden, undo, t, closing, agrees);
+      case "commit": return this.#commit(g, args, req["message"] as string, hidden, t, closing, agreed && agrees);
       case "branch": return this.#branches(g, args, t);
-      case "switch":
-        if (Request.bool(req, "create")) return this.#switcher(g, hidden).create(args.at(-1)!, t, closing);
-        return this.#switcher(g, hidden)[Request.bool(req, "update") ? "update" : "plain"](args.at(-1)!, t, closing);
+      case "switch": {
+        const to = this.#switcher(g, hidden), branch = args.at(-1)!, update = Request.bool(req, "update"), ff = update ? await to.fastForward(branch) : null;
+        await agrees(NO_FILES, ff);
+        if (Request.bool(req, "create")) return to.create(branch, t, closing);
+        return update ? to.update(branch, ff, t, closing) : to.plain(branch, t, closing);
+      }
       case "status": case "diff": case "show": {
         if (hidden === null) break;
         // Every git run of it has the repository's filter drivers off, all within the call's time.
@@ -350,9 +368,20 @@ export class GitOperations {
     return g.local(args, t);
   }
 
+  /** How a write ends where git found no repository: with git's answer. */
+  async #withoutRepository(g: GitRuns, req: Fields, none: ProcessResult, hidden: HidesPath | null, t: number): Promise<ProcessResult> {
+    const op = Request.op(req);
+    // Its own checks come first, and the settings may say more, such as where a .git file leads.
+    if (op === "switch" && !Request.bool(req, "create")) return answered(none);
+    await g.filtersOff(t);
+    if (op === "commit" || op === "switch") return none;
+    const said = hidden === null ? none : await this.#filter(g, op, hidden, t).withoutHiddenNames(none);
+    return suffixed(said, `Nothing was ${op === "add" ? "staged" : "restored"}.\n`);
+  }
+
   /** A detached HEAD gets a first line "* (HEAD detached at <short sha>)" from two typed queries; git itself may name a ref there. */
   async #branches(g: GitRuns, args: readonly string[], t: number): Promise<ProcessResult> {
-    const r = await g.query(t, ...args);
+    const r = await g.run([...HARDENING, ...args], t, WORK);
     if (r.exitCode !== 0 || inTime(await g.query(t, "symbolic-ref", "-q", "HEAD"), LOOKING_AT_HEAD).exitCode !== 1) return r;
     const h = inTime(await g.query(t, "rev-parse", "--short", "HEAD"), LOOKING_AT_HEAD), sha = P.strip(h.full);
     return h.exitCode !== 0 || !/^[0-9a-f]{4,64}$/.test(sha) ? r : prefixed(r, `* (HEAD detached at ${sha})\n`);
@@ -364,11 +393,12 @@ export class GitOperations {
    * Spec 227: stages the files an add covers, except hidden ones, each by its own name with update-index, which takes files only: a folder that
    * appears at a checked name is an error, never walked. git add --dry-run runs first for git's own answers about paths it doesn't know or ignores.
    */
-  async #stage(g: GitRuns, paths: readonly string[], hidden: HidesPath | null, t: number, closing: GitClosing): Promise<ProcessResult> {
+  async #stage(g: GitRuns, paths: readonly string[], hidden: HidesPath | null, t: number, closing: GitClosing, agrees: Agrees): Promise<ProcessResult> {
     closing.locksIndex();
     const add = await (await this.#workFiles(g, "add", hidden, t)).toAdd(paths);
     if (add.refused) return add.refused;
     const s = add.files, gone = new Set(s.gone);
+    await agrees(await this.#files(true, s, null));
     // What leaves the index goes first, by name alone: its folder may be a file or a link by now.
     return this.#changed(g, s, [
       [["update-index", "--force-remove", "--"], s.gone],
@@ -382,7 +412,6 @@ export class GitOperations {
    */
   async #refuseConfigRestore(g: GitRuns, paths: readonly string[], hidden: HidesPath | null): Promise<void> {
     if (!paths.some(p => p === "" || p === "." || Spelling.inAnyProjectFolder(p))) return;
-    if (!await g.inRepository()) return;
     const changed = await changedProjectFile(g, [], hidden);
     if (changed !== null)
       no(`restoring ${paths.join(" ")} would change .jharness/ (${changed}), JHarness project configuration, which the agent can't change; name the files to restore, or ask the user`);
@@ -401,7 +430,7 @@ export class GitOperations {
   }
   /** Spec 227: restores or unstages the files the request covers, except hidden ones, each by its own name. Before files on disk change, `undo` saves them. */
   async #restore(
-    g: GitRuns, paths: readonly string[], staged: boolean, hidden: HidesPath | null, undo: Undo | null, t: number, closing: GitClosing,
+    g: GitRuns, paths: readonly string[], staged: boolean, hidden: HidesPath | null, undo: Undo | null, t: number, closing: GitClosing, agrees: Agrees,
   ): Promise<ProcessResult> {
     const w = await this.#workFiles(g, "restore", hidden, t);
     // A file whose deletion is staged is known too.
@@ -412,9 +441,12 @@ export class GitOperations {
       // git reset of paths is restore --staged without its check that each path is still there, which fails where a file and a folder of one name take
       // each other's place. It moves no branch and touches no file on disk.
       const u = await w.toUnstage(paths);
+      await agrees(await this.#files(true, u, null));
       return this.#changed(g, u, [[["reset", "-q", "--"], u.files]], DONE, "unstaged", "unstage", t, closing, hidden, await g.gitOnly());
     }
-    const s = await this.#toRestore(w, paths, undo), links = new Set(s.links), kept = s.files.filter(f => !links.has(f));
+    const s = await this.#toRestore(w, paths, undo);
+    await agrees(await this.#files(false, s, undo));
+    const links = new Set(s.links), kept = s.files.filter(f => !links.has(f));
     const saved = undo !== null && kept.length > 0;
     const settle = async (end: Promise<void> | null): Promise<void> => {
       if (saved) closing.restored(await undo.settle?.(end) ?? -1, kept.length, s.links.length + s.tooBig.length);
@@ -456,13 +488,16 @@ export class GitOperations {
       let r: ProcessResult;
       try { r = await ran([...NAMES_AS_LISTED, ...command, ...group]); }
       catch (e) {
-        if (!(e instanceof OutOfTime) || before === 0) throw e;
-        r = refusedWith(-1, "", { timedOut: true, durationMs: 0 }); // the groups before this one are done
+        if (before === 0 || !(e instanceof OperationException)) throw e;
+        // The groups before this one are done. In JHarness's own words, as when the settings changed since, nothing has to be left out.
+        if (e.constructor === OperationException) return suffixed(all, `${e.message}.\n${firstWere(before, done)}`, 1);
+        if (!(e instanceof OutOfTime)) throw e;
+        r = refusedWith(-1, "", { timedOut: true, durationMs: 0 });
       }
       // Its files were shown; why it failed can name another.
       if (hidden !== null && r.exitCode !== 0 && !P.isBlank(r.full)) r = await this.#filter(g, done === "staged" ? "add" : "restore", hidden, left(step, t0)).withoutHiddenNames(r);
       all = prefixed(r, all.full);
-      if (r.exitCode !== 0) return before === 0 || r.timedOut || killed(r) ? all : suffixed(all, `The first ${count(before, "file")} were ${done}.\n`);
+      if (r.exitCode !== 0) return before === 0 || r.timedOut || killed(r) ? all : suffixed(all, firstWere(before, done));
       before += group.length;
       closing.did(group.length);
     }
@@ -474,14 +509,17 @@ export class GitOperations {
 
   /** Spec 227: a commit takes what is staged, the user's own hidden files too, and then says how many of those it holds. */
   async #commit(
-    g: GitRuns, args: readonly string[], message: string, hidden: HidesPath | null, t: number, closing: GitClosing,
+    g: GitRuns, args: readonly string[], message: string, hidden: HidesPath | null, t: number, closing: GitClosing, agrees: Agrees | null,
   ): Promise<ProcessResult> {
     // Only what HEAD was before tells whether a commit that ran out of time was made.
     closing.commitsOn(await this.#headBefore(g), message);
-    const t0 = performance.now(), nested = (await g.nested(null)).length > 0;
+    const t0 = performance.now(), all = agrees && await this.#staged(g, hidden), index = await g.index();
+    // The index last, as git takes it as it is when it starts.
+    await agrees?.({ text: stagedText(all), terms: index.digest });
+    const nested = (await g.here(index.links)).length > 0;
     // Without anything staged git prints a status, for which it looks into other repositories; it isn't asked then. A merge may be committed as it is.
-    const none = nested && await g.objectOf("MERGE_HEAD") === null && (await this.#filter(g, "commit", NOTHING_HIDDEN, t).count(STAGED))?.all === 0;
-    const r = none ? refusedWith(1, "", { timedOut: false, durationMs: 0 }) : await g.local(args, t, await g.gitOnly(), t, closing);
+    const none = nested && await g.objectOf("MERGE_HEAD") === null && (all ?? await this.#filter(g, "commit", NOTHING_HIDDEN, t).count(STAGED))?.all === 0;
+    const r = none ? refusedWith(1, "", { timedOut: false, durationMs: 0 }) : await g.local(args, t, await g.gitOnly(), t, closing, true);
     if (hidden === null && !none) return r;
     const made = r.exitCode === 0 || (r.timedOut || killed(r)) && await closing.committed();
     if (!made && r.exitCode !== 1) return r;
@@ -518,7 +556,7 @@ export class GitOperations {
   async #pull(plan: Plan, hidden: HidesPath | null, t: number, closing: GitClosing): Promise<ProcessResult> {
     const f = await this.#network(plan, t, () => closing.fetches());
     if (f.exitCode !== 0) return f;
-    const g = this.#runs(), to = await this.#fetchedToMerge(g);
+    const g = this.#runs(plan.op), to = await this.#fetchedToMerge(g);
     await this.#switcher(g, hidden).refuseConfigChange(to, "pulling from " + plan.remote!, "pull");
     const empty = await g.commitOf("HEAD") === null ? await g.headRef() : null;
     closing.movesTo(to);
@@ -545,8 +583,9 @@ export class GitOperations {
    * The remote's URL as git will use it (after insteadOf), whatever it is. One that only an old .git/remotes or .git/branches file names is refused, as what
    * that says shows in no listing.
    */
-  async #urlOf(remote: string, push: boolean, t: number): Promise<string> {
-    const g = this.#runs(), r = inTime(await g.query(t, "remote", "get-url", ...push ? ["--push", "--all"] : [], remote), `looking up the remote "${remote}"`);
+  async #urlOf(remote: string, push: boolean, t: number, op: string): Promise<string> {
+    const g = this.#runs(op);
+    const r = inTime(await g.query(t, "remote", "get-url", ...push ? ["--push", "--all"] : [], remote), `looking up the remote "${remote}"`);
     if (r.exitCode !== 0) throw new GitSaid(`no remote named "${remote}" (`, r.exitCode, r.output, r.truncated, ")");
     if (ofRemote(await g.settings(t), remote,
       "url").length === 0) no(`remote "${remote}" has no URL in git's configuration; the user sets it with git remote add ${remote} URL`);
@@ -557,8 +596,8 @@ export class GitOperations {
       + ` The user leaves one remote.${remote}.pushurl (or url) in .git/config, and adds a remote for each other`);
   }
   /** The remote's URL, which must be HTTPS (AC-03). */
-  async remoteUrl(remote: string, push: boolean, t: number): Promise<string> {
-    const url = await this.#urlOf(remote, push, t);
+  async remoteUrl(remote: string, push: boolean, t: number, op = push ? "push" : "fetch"): Promise<string> {
+    const url = await this.#urlOf(remote, push, t, op);
     if (!isHttps(url)) throw new SaysWhere(`remote "${remote}" is `, [url], "; git network operations use https:// remotes only");
     // Spec 134: a user name or password in the URL is a credential JHarness neither knows nor redacts; tokens come from git.credentials.
     const at = url.indexOf("@"), slash = url.indexOf("/", 8);
@@ -621,13 +660,14 @@ export class GitOperations {
       const url = args.at(-2)!, text = `git clone ${url} into ${args.at(-1)}`;
       return { op, remote: null, url, args, text, terms: text, ownVerify: true, alias: "", settings: [], track: null };
     }
-    const g = this.#runs(), remote = Request.remote(req), all = await g.settings(t);
-    const bad = refused(all, await this.#known()), ownVerify = all.some(s => !s.own && s.section === "http" && s.name === "sslverify");
+    const g = this.#runs(op), remote = Request.remote(req), all = await g.settings(t);
+    const bad = refused(all, await this.#known(op)), ownVerify = all.some(s => !s.own && s.section === "http" && s.name === "sslverify");
     if (bad.length > 0) no(`the repository's own config sets ${bad.join(", ")}, which git network operations don't allow; remove it from .git/config`);
-    const url = await this.remoteUrl(remote, op === "push", t);
+    const url = await this.remoteUrl(remote, op === "push", t, op);
     const values = await g.values(t);
     checkRemote(values, remote);
-    await g.checkFolder(hidden);
+    const none = await g.checkFolder(hidden);
+    if (none) answered(none);
     await g.refuseLinkedBranches(remote);
     /**
      * git reads the configuration again, which may be another by then. So it gets a remote that only this run knows, by a name nobody can have written settings
@@ -650,13 +690,13 @@ export class GitOperations {
     };
     if (op !== "push") {
       const text = `git ${op} ${remote}${given === null ? "" : " " + given} → ${url}`, prune = Request.bool(req, "prune") ? ["--prune"] : [];
-      return { ...planned, text, terms: text, args: ["fetch", "--no-recurse-submodules", "--no-prune-tags", ...prune, alias, ...given === null ? []
-        : [given]] };
+      const args = ["fetch", "--no-recurse-submodules", "--no-prune-tags", ...prune, alias, ...given === null ? [] : [given]];
+      return { ...planned, text, terms: `${text} ${g.where}`, args };
     }
     const ref = await this.#pushed(g, given),
       text = `git push ${remote} ${ref.startsWith(TAGS) ? "tag " + ref.slice(TAGS.length) : ref.slice(HEADS.length)} → ${url}`;
     return {
-      ...planned, text, terms: `${text} ${ref} ${await g.objectOf(ref)}`, track: Request.bool(req, "setUpstream") && ref.startsWith(HEADS)
+      ...planned, text, terms: `${text} ${ref} ${await g.objectOf(ref)} ${g.where}`, track: Request.bool(req, "setUpstream") && ref.startsWith(HEADS)
         ? ref.slice(HEADS.length) : null,
       // A whole refspec made here: neither remote.NAME.push nor push.default chooses, and only a '+' in it would force.
       args: ["push", "--no-verify", "--no-follow-tags", "--recurse-submodules=no", alias, `${ref}:${ref}`],
@@ -686,9 +726,9 @@ export class GitOperations {
     return no(`there is no branch or tag ${given} here to push`);
   }
   /** Without an answer the list in gitconfig.ts stands alone, for this call. */
-  async #known(): Promise<ReadonlySet<string>> {
+  async #known(op: string): Promise<ReadonlySet<string>> {
     if (this.#reads !== null) return this.#reads;
-    const r = await this.#runs().asked("help", "-c");
+    const r = await this.#runs(op).asked("help", "-c");
     return r.exitCode === 0 && !r.timedOut ? this.#reads = known(r.full) : known("");
   }
 
@@ -696,7 +736,7 @@ export class GitOperations {
   async #network(plan: Plan, t: number, begins: () => void, req: Fields = {}, hidden: HidesPath | null = null): Promise<ProcessResult> {
     const { op, url, remote, alias } = plan;
     this.#runner.sandbox.mustRun("git");
-    const route = this.#runner.sandbox.route() ?? no(`git ${op} needs the egress proxy, and this session has none`), g = this.#runs();
+    const route = this.#runner.sandbox.route() ?? no(`git ${op} needs the egress proxy, and this session has none`), g = this.#runs(op);
     const filters = op === "clone" ? [] : await g.filtersOff(t),
       config = [...this.networkConfig(route, url, { remote: remote && alias, ownVerify: plan.ownVerify }), ...plan.settings], auth = this.#authorization(url);
     const env = {
@@ -712,7 +752,7 @@ export class GitOperations {
     // A clone makes a folder in the workspace; the others write in git's own alone.
     const may = { ...remote === null ? LOCAL : await g.gitOnly(), network: true };
     const r = await this.#runner.retryingProxyRefusals(this.#git.name, t, r => r.full.includes(refused) || proxyRefused(r.full, route.port),
-      left => g.run([...HARDENING, ...NETWORK, ...filters, ...plan.args], left, { env, grants: may, secrets, onStart: begins }));
+      left => g.run([...HARDENING, ...NETWORK, ...filters, ...plan.args], left, { ...WORK, env, grants: may, secrets, onStart: begins }));
     if (remote === null) return r;
     const named = (x: string): string => x.replaceAll(alias + "://url", url).replaceAll(alias, remote),
       done = { ...r, output: named(r.output), full: named(r.full) };
@@ -738,10 +778,20 @@ export class GitOperations {
   async #asks(req: Fields, hidden: HidesPath | null, undo: Undo | null): Promise<Question> {
     const a = await this.#args(req);
     if (Request.network(req)) { const { text, terms } = await this.#plan(req, a, this.timeout(req), hidden); return { text, terms }; }
-    if (WRITES.includes(Request.op(req))) await this.#runs().checkFolder(hidden);
-    const ff = Request.op(req) === "switch" && Request.bool(req, "update") ? await this.#switcher(this.#runs(), hidden).fastForward(a.at(-1)!) : null;
-    const acts = await this.#acts(req, a, hidden, undo), text = await this.#question(req, a, ff, acts.text);
-    return { text, terms: `${text} ${acts.terms}${ff === null ? "" : ` ${ff.from} ${ff.to}`}` };
+    const op = Request.op(req), g = this.#runs(op);
+    const none = WRITES.includes(op) ? await g.checkFolder(hidden) : null;
+    if (none) {
+      if (op === "switch" && Request.bool(req, "update")) answered(none);
+      if (op === "add" || op === "restore") await g.filtersOff(g.checkTime);
+      return this.#whole(g, req, a, NO_FILES, null);
+    }
+    const ff = op === "switch" && Request.bool(req, "update") ? await this.#switcher(g, hidden).fastForward(a.at(-1)!) : null;
+    return this.#whole(g, req, a, await this.#acts(g, req, a, hidden, undo), ff);
+  }
+  /** @param g its look at git's folder says which repository the question is about */
+  async #whole(g: GitRuns, req: Fields, a: readonly string[], acts: Question, ff: FastForward | null): Promise<Question> {
+    const text = await this.#question(req, a, ff, acts.text);
+    return { text, terms: `${text} ${acts.terms}${ff === null ? "" : ` ${ff.from} ${ff.to}`} ${g.where}` };
   }
   async #question(req: Fields, a: readonly string[], ff: FastForward | null, acts: string): Promise<string> {
     const op = Request.op(req);
@@ -759,33 +809,37 @@ export class GitOperations {
     }
   }
   /** Spec 227: what an add, restore or commit acts on, in brackets; empty when git can't list it (the run then says why). */
-  async #acts(req: Fields, a: readonly string[], hidden: HidesPath | null, undo: Undo | null): Promise<Question> {
-    const nothing = { text: "", terms: "" };
-    if (!["add", "restore", "commit"].includes(Request.op(req))) return nothing;
-    // What the user is asked doesn't get shorter with the call's own timeoutMs.
-    const g = this.#runs(), t = g.checkTime, op = Request.op(req), paths = Request.pathsOf(a);
+  async #acts(g: GitRuns, req: Fields, a: readonly string[], hidden: HidesPath | null, undo: Undo | null): Promise<Question> {
+    const op = Request.op(req), paths = Request.pathsOf(a), staged = Request.bool(req, "staged");
+    if (!["add", "restore", "commit"].includes(op)) return NO_FILES;
     try {
       if (op === "commit") {
-        const n = await this.#filter(g, "commit", hidden ?? NOTHING_HIDDEN, t).count(STAGED);
-        const text = n === null || n.all === 0 ? "" : ` (${count(n.all, "file")}${n.hidden === 0 ? "" : `, ${n.hidden} of them ${HIDDEN}`})`;
-        return { text, terms: await g.inRepository() ? await g.indexDigest() : "" };
+        const text = stagedText(await this.#staged(g, hidden));
+        return { text, terms: (await g.index()).digest };
       }
-      const w = await this.#workFiles(g, op, hidden, t), staged = Request.bool(req, "staged");
-      let s: Selection;
+      // What the user is asked doesn't get shorter with the call's own timeoutMs.
+      const w = await this.#workFiles(g, op, hidden, g.checkTime);
       if (op === "add") {
         const add = await w.toAdd(paths);
-        if (add.refused) return nothing;
-        s = add.files;
-      } else s = staged ? await w.toUnstage(paths) : await this.#toRestore(w, paths, undo);
-      const n = s.files.length, h = s.hidden.size, c = s.changed.length;
-      // Every name, as the text has some; and of what is thrown away, which state of it.
-      const list = await inSlices(digest(s.files, op === "restore" && !staged ? this.#workspace.root : null));
-      const text = " (" + (op === "add" || staged ? count(n, "file") : n === 0 ? "no changes to discard" : `discards the changes in ${count(n, "file")}: ${names(s.files)}`)
-        + (h === 0 ? "" : `; ${h}${h === 1 ? " hidden file is left out" : " hidden files are left out"}`)
-        + (c === 0 ? "" : `; ${count(c, "file")} also changed by someone else in this turn ${c === 1 ? "is left as it is" : "are left as they are"}`)
-        + (s.tooBig.length === 0 ? "" : `; /undo can't bring back ${names(s.tooBig)}: over ${Math.floor(undo!.maxBytes / 2 ** 20)} MB`) + ")";
-      return { text, terms: list };
-    } catch (e) { if (e instanceof Unlisted) return nothing; throw e; }
+        return add.refused ? NO_FILES : await this.#files(true, add.files, null);
+      }
+      return await this.#files(staged, staged ? await w.toUnstage(paths) : await this.#toRestore(w, paths, undo), undo);
+    } catch (e) { if (e instanceof Unlisted) return NO_FILES; throw e; }
+  }
+  /** The files the next commit changes, in as much time as a check gets. */
+  #staged(g: GitRuns, hidden: HidesPath | null): ReturnType<GitOutputFilter["count"]> {
+    return this.#filter(g, "commit", hidden ?? NOTHING_HIDDEN, g.checkTime).count(STAGED);
+  }
+  /** @param index whether only the index changes, and no file on disk */
+  async #files(index: boolean, s: Selection, undo: Undo | null): Promise<Question> {
+    const n = s.files.length, h = s.hidden.size, c = s.changed.length;
+    // Every name, as the text has some; and of what is thrown away, which state of it.
+    const terms = await inSlices(digest(s.files, index ? null : this.#workspace.root));
+    const text = " (" + (index ? count(n, "file") : n === 0 ? "no changes to discard" : `discards the changes in ${count(n, "file")}: ${names(s.files)}`)
+      + (h === 0 ? "" : `; ${h}${h === 1 ? " hidden file is left out" : " hidden files are left out"}`)
+      + (c === 0 ? "" : `; ${count(c, "file")} also changed by someone else in this turn ${c === 1 ? "is left as it is" : "are left as they are"}`)
+      + (s.tooBig.length === 0 ? "" : `; /undo can't bring back ${names(s.tooBig)}: over ${Math.floor(undo!.maxBytes / 2 ** 20)} MB`) + ")";
+    return { text, terms };
   }
 
   // ---- Pull requests ----
@@ -794,8 +848,8 @@ export class GitOperations {
    * Spec 172: the adapter and repository of a remote's push URL. An https remote is checked as for push; an ssh or scp-like one is read too, as no git runs
    * over it here: only the host and path are used.
    */
-  async #repository(remote: string, t: number): Promise<{ forge: Forge; repo: ForgeRepo }> {
-    const url = await this.#urlOf(remote, true, t), raw = isHttps(url) ? await this.remoteUrl(remote, true, t) : url;
+  async #repository(remote: string, t: number, op: string): Promise<{ forge: Forge; repo: ForgeRepo }> {
+    const url = await this.#urlOf(remote, true, t, op), raw = isHttps(url) ? await this.remoteUrl(remote, true, t, op) : url;
     try { return find(this.#o.forges, parseRemote(raw)); }
     catch (e) { throw e instanceof RangeError ? new SaysWhere(`remote "${remote}" is `, [raw], "; " + e.message) : e; }
   }
@@ -807,7 +861,8 @@ export class GitOperations {
     this.args(req);
     this.#refuseOffline(op);
     const list = op === "prList";
-    return { op, ...await this.#repository(Request.remote(req), this.timeout(req)), max: list ? Request.listMax(req) : 0, number: list ? 0 : Request.number(req) };
+    const at = await this.#repository(Request.remote(req), this.timeout(req), op);
+    return { op, ...at, max: list ? Request.listMax(req) : 0, number: list ? 0 : Request.number(req) };
   }
   /** Spec 114: checks a pr request and finds its repository and head branch, by default the current one. */
   pullRequest(req: Fields, hidden: HidesPath | null = null): Promise<PullRequest> { return this.#telling(req, hidden, () => this.#pullRequest(req)); }
@@ -815,13 +870,13 @@ export class GitOperations {
     if (Request.op(req) !== "pr") throw new RangeError("not a pr request");
     this.args(req);
     this.#refuseOffline("pr");
-    const t = this.timeout(req), { forge, repo } = await this.#repository(Request.remote(req), t), draft = Request.bool(req, "draft");
+    const t = this.timeout(req), { forge, repo } = await this.#repository(Request.remote(req), t, "pr"), draft = Request.bool(req, "draft");
     if (draft && forge.noDrafts !== null) no(forge.noDrafts);
     // Spec 172: always the git host's key, whatever host the adapter's API is on.
     if (this.token(repo) === null) no(setup(`opening a ${forge.noun} on ${fullName(repo)} needs a ${forge.product} token`, target(repo), forge.tokenNeeds));
     let head = Request.branch(req, "head");
     if (head === null) {
-      const r = inTime(await this.#runs().query(t, "rev-parse", "--abbrev-ref", "HEAD"), "looking up the current branch");
+      const r = inTime(await this.#runs("pr").query(t, "rev-parse", "--abbrev-ref", "HEAD"), "looking up the current branch");
       head = P.strip(r.full);
       if (r.exitCode !== 0 || head === "HEAD" || !Request.REF.test(head)) no("no current branch to open a pull request from; pass \"head\" or switch to a branch");
     }
@@ -852,7 +907,10 @@ export class GitOperations {
     const op = Request.op(req);
     if (!Request.network(req) || r.exitCode === 0 || r.timedOut || !AUTH_FAILED.test(r.full)) return null;
     let t: Target;
-    try { t = this.gitTarget(op === "clone" ? Uri.text(Request.cloneUrl(req)) : await this.remoteUrl(Request.remote(req), op === "push", this.timeout(req))); }
+    try {
+      const url = op === "clone" ? Uri.text(Request.cloneUrl(req)) : await this.remoteUrl(Request.remote(req), op === "push", this.timeout(req), op);
+      t = this.gitTarget(url);
+    }
     catch { return null; }
     const permissions = op === "push" ? "Contents: read and write" : "Contents: read", to = `git ${op} to ${keyText(t)}`;
     // Spec 173: a host with another product's adapter says what that product's token needs.
@@ -876,6 +934,9 @@ export class GitOperations {
     };
   }
 }
+
+const stagedText = (n: Awaited<ReturnType<GitOutputFilter["count"]>>): string =>
+  n === null || n.all === 0 ? "" : ` (${count(n.all, "file")}${n.hidden === 0 ? "" : `, ${n.hidden} of them ${HIDDEN}`})`;
 
 /** One text for a list of files, with each one's size, time and number on the disk below `root` when that counts. */
 function* digest(files: readonly string[], root: string | null): Generator<void, string> {

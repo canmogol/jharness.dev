@@ -14,6 +14,7 @@ import { isBlank, strip } from "../events/paths.ts";
 import { asBool, asCount, asInt, asText, at, items } from "../net/jsonfields.ts";
 import { url } from "../process/buildoperations.ts";
 import { changeLine } from "./changeline.ts";
+import { GitLookups } from "./gitlookups.ts";
 import { Unseen, type Styler } from "./styler.ts";
 import { ALL, nameIn, nameOf } from "./talking.ts";
 import { escape, text as safe } from "./terminalsafe.ts";
@@ -103,6 +104,7 @@ export class EventPrinter {
   /** The name of each agent's run that isn't over. */
   readonly #started = new Map<string, string>();
   #tierNoticed = false;
+  readonly #lookups = new GitLookups();
   /** The last line said that a reply was ended; its step's line follows without a gap. */
   #ended = false;
   /** The reply that each subagent writes now. */
@@ -118,8 +120,10 @@ export class EventPrinter {
     screen.statusLine?.onEvent(e);
     screen.follow(e);
     if (screen.plugins?.onEvent(e)) screen.statusLine?.request();
+    if (this.#lookups.took(e)) return;
+    const line = this.#lookups.ended(e), checks = line && tui.styler.dim(escape(`▸ ${agent === "main" ? "" : this.tag(agent) + " "}${line}`));
     // Spec 128: a plugin's own steps stay out of the conversation; /plugins shows them.
-    if (agent.startsWith("plugin-")) { this.#plugin(e); return; }
+    if (agent.startsWith("plugin-")) { this.#aside(checks); this.#plugin(e); return; }
     if (type === "extensions.reloaded") { for (const l of this.reloadedLines(b)) tui.line(l); return; }
     if (agent === "dictation") { this.#beside(e, null); return; }
     // The subagent that is followed shows as main does: its reply streams, then its steps. The main view shows only main's own (spec 141), and what the user
@@ -131,7 +135,7 @@ export class EventPrinter {
     }
     if (followed && sub && type === "subagent.completed") { this.background.delete(agent); this.userStarted.delete(agent); }
     if (sub) this.#keep(e);
-    if (sub && !followed) { this.#onMain(e); return; }
+    if (sub && !followed) { this.#aside(checks); this.#onMain(e); return; }
     const tagged = all && sub;
     if (sub && type === "model.delta") {
       if (tagged) tui.followAll.stream(agent, asText(b["text"]));
@@ -157,6 +161,7 @@ export class EventPrinter {
     if (beside) tui.endOpenLine();
     // Step lines start on a line of their own.
     else if (tui.events !== "none") tui.lineOpen = false;
+    if (checks !== null) tui.ownLine(checks);
     this.#print(e, sub ? this.tag(agent) + " " : "", flushed);
     if (tui.events === "all") tui.ownLine(this.#asLine(e));
   }
@@ -428,6 +433,8 @@ export class EventPrinter {
     else if (type === "plugins.limited") l = s.dim(escape(`▸ plugin ${name} reached plugins.${asText(b["limit"])}`));
     this.#beside(e, l);
   }
+  /** The lookups of an agent whose steps don't show: only /events all has them. */
+  #aside(checks: string | null): void { if (checks !== null && this.tui.events === "all") this.tui.line(checks); }
   /** Lines from beside the conversation; with /events all, each event is one too. */
   #beside(e: Event, l: string | null): void {
     if (l !== null) this.tui.line(l);

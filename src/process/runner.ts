@@ -581,6 +581,10 @@ export interface RunOptions {
    * killed at once, with all it started. For git's own runs only.
    */
   readonly askFirst?: boolean;
+  /** What JHarness asks this for, such as "git add": its events say so, and the views show a call's lookups as one line. Not for the call's own work. */
+  readonly lookup?: string;
+  /** For what was checked and any process in the workspace could swap: called right before the start, with no wait in between; what it throws stops the run. */
+  readonly beforeStart?: () => void;
   /** For `run`: called once the program has started. */
   readonly onStart?: () => void;
 }
@@ -592,9 +596,10 @@ export interface OutputFilter {
   /** The exit code that goes with what is left, when the program's own tells of the rest. */
   exitCode(own: number): number;
 }
+const forLookup = (lookup: string | undefined): Fields => lookup === undefined ? {} : { lookup };
 /** What the event holds; nothing when that can't be told. */
 const forEvent = (r: ProcessResult, shown: RunOptions["shown"]): Promise<string> | string => shown ? shown(r).catch(() => "") : r.full;
-export interface BackgroundOptions extends Omit<RunOptions, "secrets" | "askFirst" | "onStart" | "filter" | "shown" | "shownArgs"> {
+export interface BackgroundOptions extends Omit<RunOptions, "secrets" | "askFirst" | "lookup" | "beforeStart" | "onStart" | "filter" | "shown" | "shownArgs"> {
   /** Characters of output kept, the latest. */
   readonly keepChars: number;
   /** Runs once when it ended, by itself or stopped. */
@@ -660,7 +665,7 @@ export class ProcessRunner {
 
   /** Everything before the start: the checks, the sandbox's argv and descriptors, and process.started. */
   async #prepare(
-    exe: Executable, args: readonly string[], cwd: string, { env = {}, grants = NO_GRANTS, askFirst = false }: RunOptions, more: Fields = {}, by?: Origin,
+    exe: Executable, args: readonly string[], cwd: string, { env = {}, grants = NO_GRANTS, askFirst = false, lookup, beforeStart }: RunOptions, more: Fields = {}, by?: Origin,
     quiet = false,
   ): Promise<Prepared> {
     if (askFirst && exe.name !== "git") throw new RangeError("only git is asked to end before it is killed, not " + exe.name);
@@ -689,11 +694,18 @@ export class ProcessRunner {
       launch.receipt?.[Symbol.dispose]();
       throw interrupted(exe.name);
     }
+    // Here nobody has heard of a process yet; it is asked again right before the start.
+    try { beforeStart?.(); }
+    catch (e) {
+      launch[Symbol.dispose]();
+      launch.receipt?.[Symbol.dispose]();
+      throw e;
+    }
     this.#publish("process.started", {
       executable: exe.name, path: exe.path, cwd: this.cwdShown(cwd), sandbox: sandbox.mechanism, network: grants.network, loopback: grants.loopback,
-      ...more, args: more["args"] ?? [...args],
+      ...more, args: more["args"] ?? [...args], ...forLookup(lookup),
     }, by);
-    return { exe, argv, cwd, env: childEnv, grants, launch, askFirst };
+    return { exe, argv, cwd, env: childEnv, grants, launch, askFirst, lookup, beforeStart };
   }
 
   /** Starts a prepared run, which `end` then finds; JHarness's copies of the descriptors are closed once the child has started. */
@@ -705,6 +717,7 @@ export class ProcessRunner {
       if (Cancel.cancelled()) throw interrupted(run.exe.name);
       // Again, as the sandbox took a while, and every process in the workspace goes on meanwhile. No wait from here to the start.
       if (run.grants.checked) stillChecked(run.grants.checked);
+      run.beforeStart?.();
       run.exe.verify();
       const c = new Child(launch.argv, { cwd: run.cwd, env: run.env, pipeStdin, merge, descriptors: launch.descriptors,
         ownGroup: run.askFirst && !this.#wraps });
@@ -726,7 +739,7 @@ export class ProcessRunner {
       const stopped = e instanceof Interrupted, why = stopped ? e.message : `cannot start ${run.exe.name}: ${(e as Error).message}`;
       this.#publish("process.completed", {
         ...background === undefined ? {} : { process: background }, executable: run.exe.name, exitCode: -1, durationMs: 0, timedOut: false,
-        ...stopped && { cancelled: true }, output: "", outputTruncated: false, error: why,
+        ...stopped && { cancelled: true }, output: "", outputTruncated: false, error: why, ...forLookup(run.lookup),
       });
       throw stopped ? e : new Error(why, { cause: e });
     }
@@ -796,7 +809,7 @@ export class ProcessRunner {
       await c.stdin?.end();
       this.#publish("process.completed", {
         ...background === undefined ? {} : { process: background }, executable: run.exe.name, exitCode: -1, durationMs: Math.floor(performance.now() - t0), timedOut: false,
-        output, outputTruncated: false, error: "the program didn't start",
+        output, outputTruncated: false, error: "the program didn't start", ...forLookup(run.lookup),
       });
       const lost = lostCover(covers, output);
       if (!lost || i >= STARTS) throw new OperationException(`cannot run ${run.exe.name}: ${lost ? CHURN : output}`);
@@ -818,6 +831,7 @@ export class ProcessRunner {
       const r = capture.result(-1, false, ms()), output = await forEvent(r, shown);
       this.#publish("process.completed", {
         executable: exe.name, exitCode: -1, durationMs: r.durationMs, timedOut: false, cancelled: true, output, outputTruncated: r.fullTruncated,
+        ...forLookup(o.lookup),
       });
     });
     await finished(reader);
@@ -826,6 +840,7 @@ export class ProcessRunner {
     const r = capture.result(timedOut ? -1 : why !== null ? 137 : filter?.exitCode(c.exitCode) ?? c.exitCode, timedOut, ms()), output = await forEvent(r, shown);
     this.#publish("process.completed", {
       executable: exe.name, exitCode: r.exitCode, durationMs: r.durationMs, timedOut, output, outputTruncated: r.fullTruncated, ...why !== null && { reason: why },
+      ...forLookup(o.lookup),
     });
     if (goesOn) throw new StillRunning(exe.name, goesOn);
     if (why !== null) return { ...r, endedFor: why };
@@ -862,7 +877,9 @@ export class ProcessRunner {
     const { timedOut, goesOn } = await this.#wait(begun, timeoutMs, () => {
       out.stop();
       err.stop();
-      this.#publish("process.completed", { executable: exe.name, exitCode: -1, durationMs: ms(), timedOut: false, cancelled: true, output: "", outputTruncated: false });
+      this.#publish("process.completed", {
+        executable: exe.name, exitCode: -1, durationMs: ms(), timedOut: false, cancelled: true, output: "", outputTruncated: false, ...forLookup(o.lookup),
+      });
     });
     const [whole] = await Promise.all([finished(out), finished(err)]);
     const why = c.endedFor;
@@ -871,7 +888,7 @@ export class ProcessRunner {
     const shown = stderr + stdout.toString();
     this.#publish("process.completed", {
       executable: exe.name, exitCode, durationMs, timedOut, output: shown.slice(0, FULL_OUTPUT_CHARS), outputTruncated: cut || shown.length > FULL_OUTPUT_CHARS,
-      ...why !== null && { reason: why },
+      ...why !== null && { reason: why }, ...forLookup(o.lookup),
     });
     if (goesOn) throw new StillRunning(exe.name, goesOn);
     return { exitCode, stdout, stdoutCut: each ? !whole || failed : cut, stderr, timedOut, durationMs, ...why !== null && { endedFor: why } };
@@ -890,7 +907,7 @@ export class ProcessRunner {
   }
 
   /** Starts a program in the OS sandbox with pipes, for a process that keeps running, such as a stdio MCP server (spec 037). */
-  async start(exe: Executable, args: readonly string[], cwd: string, o: Omit<RunOptions, "askFirst" | "onStart" | "filter" | "shown" | "shownArgs"> = {}): Promise<Live> {
+  async start(exe: Executable, args: readonly string[], cwd: string, o: Omit<RunOptions, "askFirst" | "lookup" | "beforeStart" | "onStart" | "filter" | "shown" | "shownArgs"> = {}): Promise<Live> {
     const { grants, secrets } = o;
     const { run, c } = await this.#begin(() => this.#prepare(exe, args, cwd, o, grants?.userTemp ? { userTemp: true } : {}, undefined, true), true, false);
     return new Live(c, exe.name, this.#wraps, this.#hidden(secrets), {
@@ -968,6 +985,8 @@ interface Prepared {
   readonly grants: Grants;
   readonly launch: Launch;
   readonly askFirst: boolean;
+  readonly lookup: string | undefined;
+  readonly beforeStart: (() => void) | undefined;
 }
 
 interface LiveEvents {

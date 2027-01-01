@@ -480,8 +480,9 @@ describe("a repository's names", () => {
       Bun.sleepSync(4100); }
       seen ||= JSON.stringify(e.body).includes("--show-toplevel"); } return 0; } } as unknown as Event[];
     let seen = false, slept = false;
-    for (const o of [{ exe: stub(ws, "diff-tree", "sleep 9") }, { events: late }]) {
-      const said = await ends(await gitIn(ws, { ...o, timeoutMs: 4000 }), { op: "commit", message: "c" });
+    // Only below the repository's own folder git is asked where that is, before the listing.
+    for (const [at, o] of [[ws, { exe: stub(ws, "diff-tree", "sleep 9") }], [dir(ws, "low"), { events: late, sandbox: await boxOf(ws) }]] as const) {
+      const said = await ends(await gitIn(at, { ...o, timeoutMs: 4000 }), { op: "commit", message: "c" });
       expect(said).toStartWith("ok ");
       expect(said).toContain("This commit's files couldn't all be listed, so it may hold files ");
       file(ws + "/c.txt");

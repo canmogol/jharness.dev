@@ -68,11 +68,11 @@ function* hidesNameIn(entry: string, hidden: HidesPath): Generator<void, boolean
 export async function changedProjectFile(g: GitRuns, between: readonly string[], hidden: HidesPath | null): Promise<string | null> {
   // Patterns, so without --literal-pathspecs; they are fixed, and nothing of the request is among the paths.
   // Filters are off, and git doesn't look into the folders of other repositories, whose own configuration names programs too.
-  const r = answered(await g.run([...HARDENING_MAGIC, ...await g.filtersOff(g.checkTime), "diff", "--name-only", "-z", "--relative", "--no-renames",
+  const r = answered(await g.readsFiles([...HARDENING_MAGIC, ...await g.filtersOff(g.checkTime), "diff", "--name-only", "-z", "--relative", "--no-renames",
     "--no-ext-diff", "--no-textconv",
     ...between.length === 0 ? ["--ignore-submodules=dirty"] : [], ...between,
     "--",
-    ...PROJECT_CANDIDATES], g.checkTime));
+    ...PROJECT_CANDIDATES]));
   const f = await inSlices(projectFile(r.full, hidden));
   if (f === null && r.fullTruncated) throw new OperationException("too many changed files to check that .jharness/ stays as it is; ask the user to do it");
   return f;
@@ -178,7 +178,7 @@ export class GitSwitch {
     if (names.isEmpty) return null;
     await g.eachName(b => names.entry(b), "ls-files", "-v", "-z", "--full-name", "--", ":/");
     if (!names.meets) return null;
-    await g.eachName(b => names.changed(b), ...await g.filtersOff(g.checkTime), "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv",
+    await g.eachChanged(b => names.changed(b), "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv",
       "--ignore-submodules=all", await this.#headOrEmpty(), "--");
     if (names.tooMany)
       throw new OperationException(`too many files (over ${MAX_AT_RISK}) would meet another spelling of their name to check that none is lost; ask the user to do it`);
@@ -290,9 +290,11 @@ export class GitSwitch {
    * Spec 136: switch with update. Every check runs before anything changes: the fast-forward, the .jharness/ check against the final commit, and
    * other worktrees. The branch ref then moves with the old value checked (never forced); if git then refuses the switch (local changes), it moves
    * back. Not when HEAD turns out to be on it, or can't be read: a branch that moves under HEAD shows the upstream's change as one the user staged.
+   *
+   * @param ff what `fastForward` has just said, which the user agreed to
    */
-  async update(branch: string, timeoutMs: number, closing: GitClosing): Promise<ProcessResult> {
-    const g = this.#g, ff = await this.fastForward(branch);
+  async update(branch: string, ff: FastForward | null, timeoutMs: number, closing: GitClosing): Promise<ProcessResult> {
+    const g = this.#g;
     if (!ff?.moves) return this.plain(branch, timeoutMs, closing);
     const { from, to, upstream } = ff, local = "refs/heads/" + branch;
     await this.refuseConfigChange(to, `switching to ${branch} at ${upstream}`, "switch");
@@ -307,7 +309,7 @@ export class GitSwitch {
     if (answered(await g.asked("worktree", "list", "--porcelain")).full.split("\n").includes("branch " + local))
       throw new OperationException(branch + " is checked out in another worktree; \"update\" won't move it there. Ask the user");
     closing.standsAs(async now => standing(ff, await now.branch(branch)));
-    const u = await g.asked("update-ref", "-m", "jharness: switch --update to " + upstream, local, to, from);
+    const u = await g.movesRef("-m", "jharness: switch --update to " + upstream, local, to, from);
     // It may have moved the branch all the same.
     if (u.timedOut || killed(u))
       throw new OperationException(`git ${u.timedOut ? "ran out of time" : "was stopped"} while moving ${branch}, so there was no switch. `
@@ -336,7 +338,7 @@ export class GitSwitch {
   async #goesBack(ff: FastForward, closing: GitClosing): Promise<string> {
     const { branch, from, to } = ff, head = await closing.head();
     if (head !== null && !onBranch(head, branch)) {
-      try { await this.#g.asked("update-ref", "-m", "jharness: switch --update failed", "refs/heads/" + branch, from, to); }
+      try { await this.#g.movesRef("-m", "jharness: switch --update failed", "refs/heads/" + branch, from, to); }
       catch (e) {
         if (e instanceof Interrupted) throw e;
         if (e instanceof StillRunning) return `Whether ${branch} went back to ${brief(from)} isn't known.`;

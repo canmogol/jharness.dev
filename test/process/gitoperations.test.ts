@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, readFileSync } from "node:fs";
 import type { Event } from "../../src/events/bus.ts";
+import type { Fields } from "../../src/events/json.ts";
 import { unmapped, suggestedSecret } from "../../src/process/forge.ts";
 import { kind, network, pullRead, withoutUserInfo, type GitOperations } from "../../src/process/gitoperations.ts";
 import { HARDENING, operations, TITLE_MAX } from "../../src/process/gitrequest.ts";
@@ -33,6 +34,13 @@ beforeEach(async () => {
 const read = (p: string): string => readFileSync(`${ws}/${p}`, "utf8");
 const result = (exitCode: number, full: string): ProcessResult =>
   ({ exitCode, output: full, full, truncated: false, fullTruncated: false, timedOut: false, durationMs: 1, unlisted: [] });
+const NONE_HIDDEN = (): boolean => false;
+/** The git command after the settings and options before it. */
+const commandOf = (args: readonly string[]): string => {
+  let i = 0;
+  while (args[i]!.startsWith("-")) i += args[i] === "-c" ? 2 : 1;
+  return args[i]!;
+};
 const executable = (path: string, body: string): string => { chmodSync(file(path, `#!/bin/sh\n${body}\n`), 0o700); return path; };
 
 describe("GitOperationsTest", () => {
@@ -60,6 +68,52 @@ describe("GitOperationsTest", () => {
     expect(git.args({ op: "show", rev: "HEAD", stat: true })).toContain("--stat=4096,4096");
   });
 
+  // Spec 262, AC-01: what isn't the call's own work says what it was for, at its start and its end.
+  test("lookupsSayWhichCallTheyAreFor", async () => {
+    commitFile(ws, "A.txt");
+    sh(ws, "branch", "behind");
+    commitFile(ws, "B.txt");
+    sh(ws, "config", "remote.origin.url", "https://example.invalid/x.git");
+    sh(ws, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*");
+    sh(ws, "update-ref", "refs/remotes/origin/behind", "main");
+    sh(ws, "config", "branch.behind.remote", "origin");
+    sh(ws, "config", "branch.behind.merge", "refs/heads/behind");
+    file(ws + "/A.txt", "changed\n");
+    const all: readonly (readonly [req: Fields, work: readonly string[]])[] = [
+      [{ op: "status" }, ["status"]], [{ op: "diff" }, ["diff"]], [{ op: "log" }, ["log"]], [{ op: "show", rev: "HEAD" }, ["show"]], [{ op: "show", rev: "HEAD:A.txt" }, ["show"]],
+      [{ op: "show", rev: "HEAD:" }, ["ls-tree"]], [{ op: "branch" }, ["for-each-ref"]], [{ op: "add", paths: ["A.txt"] }, ["update-index"]],
+      [{ op: "restore", staged: true, paths: ["A.txt"] }, ["reset"]], [{ op: "restore", paths: ["A.txt"] }, ["restore"]],
+      [{ op: "switch", branch: "behind", update: true }, ["update-ref", "switch"]], [{ op: "switch", branch: "x", create: true }, ["switch"]],
+    ];
+    for (const [req, work] of all) {
+      events.length = 0;
+      const asked = await git.question(req, NONE_HIDDEN);
+      expect(events.filter(e => e.type === "process.started" && e.body["lookup"] === undefined), "nothing is done before the answer").toEqual([]);
+      await git.run(req, NONE_HIDDEN, null, asked);
+      const what = JSON.stringify(req), at = (type: string): Fields[] => events.filter(e => e.type === type).map(e => e.body), started = at("process.started");
+      expect(started.filter(b => b["lookup"] === undefined).map(b => commandOf(b["args"] as string[])), what).toEqual([...work]);
+      for (const b of started) expect(b["lookup"] ?? "git " + req["op"], what).toBe("git " + req["op"]);
+      expect(at("process.completed").map(b => b["lookup"]), what).toEqual(started.map(b => b["lookup"]));
+    }
+  });
+
+  // Spec 262, AC-04: what each call starts, its question included. Each process is about 15 ms.
+  test("howManyProcessesACallStarts", async () => {
+    commitFile(ws, "A.txt");
+    commitFile(ws, "B.txt");
+    sh(ws, "branch", "other");
+    const all: readonly (readonly [req: Fields, processes: number])[] = [
+      [{ op: "status" }, 3], [{ op: "diff" }, 5], [{ op: "log" }, 2], [{ op: "show", rev: "HEAD" }, 6], [{ op: "branch" }, 2], [{ op: "add", paths: ["A.txt"] }, 16],
+      [{ op: "restore", staged: true, paths: ["A.txt"] }, 10], [{ op: "restore", paths: ["A.txt"] }, 9], [{ op: "add", paths: ["."] }, 16], [{ op: "commit", message: "m" }, 10],
+      [{ op: "switch", branch: "x", create: true }, 5], [{ op: "switch", branch: "other" }, 12],
+    ];
+    for (const [i, [req, processes]] of all.entries()) {
+      if (req["op"] === "add") file(ws + "/A.txt", `changed ${i}\n`);
+      events.length = 0;
+      const r = await git.run(req, NONE_HIDDEN, null, await git.question(req, NONE_HIDDEN));
+      expect([JSON.stringify(req), r.exitCode, argvs(events).length]).toEqual([JSON.stringify(req), 0, processes]);
+    }
+  });
   test("hooksAndFsmonitorDoNotRun", async () => {
     // Inside .git: the sandbox lets git write there, so a hook that ran would leave the marker.
     const marker = ws + "/.git/ran";

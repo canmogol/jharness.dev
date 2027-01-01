@@ -209,6 +209,7 @@ export class GitWorkFiles {
   }
   /** The workspace's place in the repository, such as sub/, as git's bytes; empty at the top. */
   async #prefix(): Promise<string> {
+    if (this.#git.top) return "";
     const r = await this.#git.run(true, ["rev-parse", "--show-prefix"]), p = r.stdout.toString("latin1");
     if (r.timedOut) throw late("git rev-parse");
     if (r.exitCode !== 0 || !p.endsWith("\n")) throw unreadable("git rev-parse");

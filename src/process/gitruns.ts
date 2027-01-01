@@ -9,7 +9,7 @@ import { Cancel, Interrupted } from "./cancel.ts";
 import type { Executable } from "./executables.ts";
 import { filterOverrides, LIST, settings, VALUES, type Setting } from "./gitconfig.ts";
 import { type Clone, type GitClosing, type Head, type Made } from "./gitclosing.ts";
-import { checkGitFolder, type GitFolders } from "./gitfolder.ts";
+import { asksWorktree, checkGitFolder, isStillOne, placeOf, SharedIndex, type GitFolders } from "./gitfolder.ts";
 import { HASH } from "./gitoutputfilter.ts";
 import { namesHidden, type Git, type HidesPath } from "./gitwords.ts";
 import { HARDENING, HARDENING_MAGIC } from "./gitrequest.ts";
@@ -40,8 +40,15 @@ export function answered<T extends ProcessResult | Separate>(r: T): T {
   if (r.exitCode !== 0) throw "stderr" in r ? new GitSaid(UNCHECKED, r.exitCode, r.stderr) : new GitSaid(UNCHECKED, r.exitCode, r.output, r.truncated);
   return r;
 }
+const MOVED = "git's own folder isn't the one that was checked any more, so git didn't start; the user looks at .git";
+const changed = (what: string): string => `the repository's ${what} changed while JHarness looked at it, so git didn't start; run it again`;
+const CAME = "another repository came into this one while JHarness looked at it, so git didn't start; run it again";
+const noRepository = (r: ProcessResult): boolean => !r.timedOut && r.exitCode === 128 && r.output.includes("not a git repository");
 /** Whether git answered a --quiet question with no: exit code 1 without a word. */
 export const saidNo = (r: ProcessResult): boolean => !r.timedOut && r.exitCode === 1 && P.isBlank(r.output);
+
+/** For a run that does the call's work: it shows by itself, and not among the lookups. */
+export const WORK: { readonly lookup: undefined } = { lookup: undefined };
 
 /** What `ask` gives, or `none` when git can't answer or start. A cancelled call ends all the same, as no more git may run then. */
 export async function orElse<T>(ask: () => Promise<T>, none: T): Promise<T> {
@@ -57,7 +64,12 @@ function* within(work: Generator<void, void>, deadline: number): Generator<void,
   }
 }
 
-/** One call's runs of git. */
+/** The commits of other repositories that the index records, by their paths' bytes; the path is null for one that isn't UTF-8. */
+type Links = Map<string, string | null>;
+const LINK = Buffer.from("160000 ");
+const taken = (links: Links, name: Uint8Array): void => { links.set(Buffer.from(name).toString("latin1"), utf8(name)); };
+
+/** One call's runs of git: lookups of JHarness's own, but for those that do the call's work or print what it returns. */
 export class GitRuns {
   /** With GIT_WORK_TREE when the workspace is the repository's root, so that its core.worktree can't lead elsewhere (AC-03). */
   readonly env: Env;
@@ -66,52 +78,129 @@ export class GitRuns {
   readonly #runner: ProcessRunner;
   readonly #git: Executable;
   readonly #cwd: string;
+  readonly #lookup: string;
   /**
    * The time each of JHarness's own checks may take. Not the call's timeoutMs: the agent chooses that one, and a check it could cut short would
    * say nothing.
    */
   readonly checkTime: number;
+  /** What `checkFolder` found, for the rest of this call. */
+  #checked: { readonly folders: GitFolders; readonly paths: readonly string[]; readonly place: string } | null = null;
+  /** The repository's settings files as they were before the last look at its filter drivers, and its index before the last look at that. */
+  #settings: string | null = null;
+  /** Where a repository inside this one is recorded and wasn't there at the last look: each .git, which would bring filter drivers of its own. */
+  #absent: readonly string[] = [];
+  #index: string | null = null;
+  #digest: string | null = null;
+  readonly #shared = new SharedIndex();
 
-  constructor(runner: ProcessRunner, git: Executable, workspace: Workspace, checkTime: number) {
+  /** @param op the call's operation, for its lookups' events */
+  constructor(runner: ProcessRunner, git: Executable, workspace: Workspace, op: string, checkTime: number) {
     this.#runner = runner;
     this.#git = git;
     this.#cwd = workspace.root;
+    this.#lookup = "git " + op;
     this.checkTime = checkTime;
     this.env = F.isThere(P.resolve(workspace.root, ".git")) ? { ...ENV, GIT_WORK_TREE: workspace.root } : ENV;
   }
 
+  /** Runs git as a lookup, unless `o` is WORK. */
   run(argv: readonly string[], timeoutMs: number, o: RunOptions = {}): Promise<ProcessResult> {
     return this.#runner.run(this.#git, argv, this.#cwd, timeoutMs, { ...this.#own, ...o });
   }
   /** What every run gets. One that is stopped removes its locks first, or later git commands fail (spec 232). */
-  get #own(): RunOptions { return { env: this.env, grants: LOCAL, askFirst: true }; }
+  get #own(): RunOptions { return { env: this.env, grants: LOCAL, askFirst: true, lookup: this.#lookup }; }
   /** Runs a read-only git query; the result is checked by the caller. */
   query(timeoutMs: number, ...args: readonly string[]): Promise<ProcessResult> { return this.run([...HARDENING, ...args], timeoutMs); }
   /** Where the repository keeps its things, as real paths; null where there is no repository. */
   async folders(): Promise<GitFolders | null> {
-    if (!await this.inRepository()) return null;
-    const lines = answered(await this.asked("rev-parse", "--git-dir", "--git-common-dir")).full.split("\n");
+    const f = await this.#found();
+    return "dir" in f ? f : null;
+  }
+  /** The same, or git's answer that there is no repository. */
+  async #found(): Promise<GitFolders | ProcessResult> {
+    const r = await this.asked("rev-parse", "--git-dir", "--git-common-dir");
+    if (noRepository(r)) return r;
+    const lines = answered(r).full.split("\n");
     if (lines.length !== 3) throw unchecked("it can't tell the repository's folder");
     const [dir, common] = lines.slice(0, 2).map(l => RealPath.of(P.resolve(this.#cwd, l)));
     return { dir: dir!, common: common! };
   }
-  /** Refuses the call when git's own folder would lead its writes elsewhere (gitfolder.ts). The message names no file that `hidden` hides. */
-  async checkFolder(hidden: HidesPath | null): Promise<void> {
-    const f = await this.folders();
-    if (f === null) return;
-    const own = inTime(await this.asked("config", "--local", "--get", "core.worktree"), SETTINGS), worktree = own.exitCode === 0 ? P.strip(own.full) : null;
+  /**
+   * Refuses the call when git's own folder would lead its writes elsewhere (gitfolder.ts). The message names no file that `hidden` hides. The local writes
+   * after it start only while that folder is in its place.
+   *
+   * @returns null, or git's answer when there is no repository: a write has to end with that, as one that is there a moment later was never checked
+   */
+  async checkFolder(hidden: HidesPath | null): Promise<ProcessResult | null> {
+    const git = P.resolve(this.#cwd, ".git"), before = placeOf(git), f = await this.#found();
+    if (!("dir" in f)) return f;
+    const paths = [git, f.dir, f.common], place = placeOf(...paths);
+    if (placeOf(git) !== before) throw new OperationException(MOVED);
+    let worktree: string | null = null;
+    // When .git becomes such a one only now, the check refuses for want of this.
+    if (asksWorktree(f, this.#cwd)) {
+      const own = inTime(await this.asked("config", "--local", "--get", "core.worktree"), SETTINGS);
+      if (own.exitCode === 0) worktree = P.strip(own.full);
+    }
     await inSlices(within(checkGitFolder(f, this.#cwd, worktree, hidden === null ? undefined : p => namesHidden(p, this.#cwd, hidden)), performance.now() + this.checkTime), Cancel.current());
+    this.#checked = { folders: f, paths, place };
+    this.#samePlace();
+    return null;
+  }
+  /** What was checked is where git goes. */
+  #samePlace(): void {
+    const c = this.#checked;
+    if (c !== null && (placeOf(...c.paths) !== c.place || !isStillOne(c.folders))) throw new OperationException(MOVED);
   }
   /**
+   * For a run that writes or may start a filter, right before it starts: what was checked is where git goes, and the filters are those that were turned off.
+   * Files that the settings include aren't compared.
+   */
+  #stillThere(): void {
+    this.#samePlace();
+    if (this.#settings !== null && this.#settings !== this.#settingsNow()) throw new OperationException(changed("settings"));
+    if (this.#absent.some(F.isThere)) throw new OperationException(CAME);
+  }
+  #settingsNow(): string | null {
+    const f = this.#checked?.folders;
+    return f ? placeOf(P.resolve(f.common, "config"), P.resolve(f.dir, "config.worktree")) : null;
+  }
+  #indexNow(): string | null {
+    const f = this.#checked?.folders;
+    return f ? `${placeOf(P.resolve(f.dir, "index"))}\n${this.#shared.sums(f.dir)}` : null;
+  }
+  /** Which repository was checked; empty without one, or without a check. */
+  get where(): string { const f = this.#checked?.folders; return f ? `${f.dir}\n${f.common}` : ""; }
+  /**
+   * The repository's top folder where that is sure without asking: JHarness gave git the working tree, so it is that one in every run, whatever the settings
+   * say, and the workspace has no prefix in it. Null where git has to be asked, as it is where nobody checked that there is a repository.
+   */
+  get top(): string | null { return this.#checked ? this.env["GIT_WORK_TREE"] ?? null : null; }
+  /**
    * What an operation gets that writes in git's folder alone, such as a fetch or a commit: the workspace is read-only then, but for that folder. So a link that
-   * comes after the check still leads to nothing of the user's outside it. A folder outside the workspace wasn't writable before either.
+   * comes after the check still leads to nothing of the user's outside it. A folder outside the workspace wasn't writable before either. After a check
+   * it is the folder that was checked, not one that has come since.
    */
   async gitOnly(): Promise<Grants> {
-    const f = await this.folders(), { workspace } = this.#runner.sandbox.policy;
+    const f = this.#checked === null ? await this.folders() : this.#checked.folders, { workspace } = this.#runner.sandbox.policy;
     return { ...LOCAL, noWorkspace: true, writable: f === null ? [] : [...new Set([f.common, f.dir])].filter(d => P.startsWith(d, workspace)) };
   }
   /** A query for a check. */
   asked(...args: readonly string[]): Promise<ProcessResult> { return this.query(this.checkTime, ...args); }
+  /** What a look right before the start said, without the runner's words around it. */
+  async #looking<T>(run: Promise<T>): Promise<T> {
+    try { return await run; }
+    catch (e) { throw (e as Error).cause instanceof OperationException ? (e as Error).cause : e; }
+  }
+  /** Runs git for a check that reads files in the working tree, for which it may start a filter: none that `argv` doesn't turn off. */
+  readsFiles(argv: readonly string[]): Promise<ProcessResult> {
+    return this.#looking(this.run(argv, this.checkTime, { beforeStart: () => this.#stillThere() }));
+  }
+  /** Runs git update-ref, which changes the repository but starts no filter, so other settings don't stop it: it may have to move a branch back. */
+  movesRef(...args: readonly string[]): Promise<ProcessResult> {
+    return this.run([...HARDENING, "update-ref", ...args], this.checkTime, { ...WORK, beforeStart: () => this.#samePlace() });
+  }
   /** The names of all settings git has here, the user's and the repository's. */
   settings(timeoutMs: number): Promise<Setting[]> { return this.#listed(LIST, timeoutMs); }
   /** The settings of remotes and branches that a network operation goes by, with their values. */
@@ -121,16 +210,36 @@ export class GitRuns {
     return query === VALUES && !r.timedOut && r.exitCode === 1 && r.stdout.length === 0 ? [] : settings(r);
   }
   /** What turns the repository's own filter drivers off. */
-  async filtersOff(timeoutMs: number): Promise<string[]> { return filterOverrides(await this.settings(timeoutMs)); }
+  async filtersOff(timeoutMs: number): Promise<string[]> {
+    this.#settings = this.#settingsNow();
+    return filterOverrides(await this.settings(timeoutMs));
+  }
   /**
    * A local git write with the repository's filter drivers turned off.
    *
    * @param lookup the time to find them, when it isn't the write's own
    * @param closing hears when the write begins
+   * @param sameIndex whether it takes what `index` read first, or doesn't start
    */
-  async local(args: readonly string[], timeoutMs: number, given: Grants = LOCAL, lookup = timeoutMs, closing?: GitClosing): Promise<ProcessResult> {
+  async local(
+    args: readonly string[], timeoutMs: number, given: Grants = LOCAL, lookup = timeoutMs, closing?: GitClosing, sameIndex = false,
+  ): Promise<ProcessResult> {
     const filters = await this.filtersOff(lookup);
-    return this.run([...HARDENING, ...filters, ...args], timeoutMs, { grants: given, ...closing && { onStart: () => closing.begins() } });
+    for (let again = 0; ;) {
+      const other = (): boolean => sameIndex && this.#index !== this.#indexNow();
+      // Somebody's git status writes the file again with the same entries, so they are read again, and count: twice, and no more.
+      if (other() && (++again > 2 || await this.#otherIndex())) throw new OperationException(changed("index"));
+      let late = false;
+      const beforeStart = (): void => {
+        this.#stillThere();
+        late = other();
+        if (late) throw new OperationException(changed("index"));
+      };
+      try {
+        return await this.#looking(this.run([...HARDENING, ...filters, ...args], timeoutMs,
+          { ...WORK, grants: given, beforeStart, ...closing && { onStart: () => closing.begins() } }));
+      } catch (e) { if (!late) throw e; }
+    }
   }
   /**
    * The time a step gets that changes files in the working tree: a switch, a merge or a restore. Cut short it leaves them half changed, so a call that asks for
@@ -144,15 +253,22 @@ export class GitRuns {
     return this.local(args, step, LOCAL, timeoutMs, closing);
   }
 
-  /** Runs that read standard output apart and share this time, for the call `op`. */
-  apart(op: string, timeoutMs: number, filters: readonly string[]): Git {
-    const deadline = performance.now() + timeoutMs;
+  /**
+   * Runs that read standard output apart and share this time, for the call `op`.
+   *
+   * @param filters what turns the filter drivers off
+   * @param guarded for runs that may start a filter: none does once `stillThere` says no
+   */
+  apart(op: string, timeoutMs: number, filters: readonly string[], guarded = false): Git {
+    const deadline = performance.now() + timeoutMs, same = guarded ? { beforeStart: () => this.#stillThere() } : {};
     return {
       deadline,
-      run: async (literal, args) => {
+      top: this.top,
+      run: async (literal, args, work = false) => {
         const left = deadline - performance.now();
         if (left <= 0) throw new OperationException(`git ${op} ran out of time (${timeoutMs} ms)`);
-        return this.#runner.runSeparate(this.#git, [...literal ? HARDENING : HARDENING_MAGIC, ...filters, ...args], this.#cwd, left, this.#own);
+        return this.#looking(this.#runner.runSeparate(this.#git, [...literal ? HARDENING : HARDENING_MAGIC, ...filters, ...args], this.#cwd, left,
+          { ...this.#own, ...work && WORK, ...same }));
       },
     };
   }
@@ -160,7 +276,12 @@ export class GitRuns {
    * Gives `each` every name of a git listing for a check, of any length; one not read to its end refuses the call. Names come from whoever made the commit, so
    * they are worked through in slices while git goes on writing, within the check's time.
    */
-  async eachName(each: (name: Buffer) => Generator<void, void> | void, ...args: readonly string[]): Promise<void> {
+  eachName(each: (name: Buffer) => Generator<void, void> | void, ...args: readonly string[]): Promise<void> { return this.#eachName(each, args); }
+  /** The same for a listing that reads files in the working tree, for which git may start a filter. */
+  async eachChanged(each: (name: Buffer) => Generator<void, void> | void, ...args: readonly string[]): Promise<void> {
+    return this.#eachName(each, [...await this.filtersOff(this.checkTime), ...args], { beforeStart: () => this.#stillThere() });
+  }
+  async #eachName(each: (name: Buffer) => Generator<void, void> | void, args: readonly string[], o: RunOptions = {}): Promise<void> {
     const names = new Tokens(each), deadline = performance.now() + this.checkTime, queue: Buffer[] = [], bell = new Bell();
     let waiting = 0, ended = false, wrong: Error | null = null;
     const work = async (): Promise<void> => {
@@ -178,13 +299,13 @@ export class GitRuns {
     const working = work().catch(e => { wrong = e as Error; queue.length = 0; });
     let r: Separate;
     try {
-      r = await this.#runner.runSeparate(this.#git, [...HARDENING_MAGIC, ...args], this.#cwd, this.checkTime, this.#own, b => {
+      r = await this.#looking(this.#runner.runSeparate(this.#git, [...HARDENING_MAGIC, ...args], this.#cwd, this.checkTime, { ...this.#own, ...o }, b => {
         if (wrong !== null) return;
         waiting += b.length;
         if (waiting > GitRuns.maxWaiting) { wrong = unchecked("git lists too many names"); queue.length = 0; return; }
         queue.push(b);
         bell.ring();
-      });
+      }));
     } finally {
       ended = true;
       bell.ring();
@@ -202,34 +323,50 @@ export class GitRuns {
    */
   async nested(rev: string | null): Promise<(string | null)[]> {
     if (!await this.inRepository()) return [];
-    const found = new Map<string, string | null>(), link = Buffer.from("160000 ");
-    const take = (name: Uint8Array): void => { found.set(Buffer.from(name).toString("latin1"), utf8(name)); };
-    await this.eachName(b => { if (b.subarray(0, link.length).equals(link)) take(b.subarray(b.indexOf(9) + 1)); }, "ls-files", "-s", "-z", "--full-name", "--",
-      ":/");
+    const found = (await this.index()).links;
     // ":MODE MODE HASH HASH STATUS", the second mode being that of the commit, then the path.
     let next = false;
     if (rev !== null) await this.eachName(b => {
-      if (next) take(b);
-      next = !next && b[0] === 0x3a && b.subarray(8, 8 + link.length).equals(link);
+      if (next) taken(found, b);
+      next = !next && b[0] === 0x3a && b.subarray(8, 8 + LINK.length).equals(LINK);
     }, "diff-index", "--cached", "-R", "--raw", "-z", "--no-renames", "--ignore-submodules=none", rev, "--", ":/");
-    if (found.size === 0) return [];
-    const top = await this.topFolder();
-    return [...found.values()].filter(n => n === null || F.isThere(P.resolve(top, n + "/.git")));
+    return this.here(found);
+  }
+  /** Those of the links with a .git on the disk. */
+  async here(found: Links): Promise<(string | null)[]> {
+    const absent: string[] = [], top = found.size === 0 ? "" : await this.topFolder();
+    const here = [...found.values()].filter(n => {
+      const git = n === null ? null : P.resolve(top, n + "/.git");
+      if (git === null || F.isThere(git)) return true;
+      absent.push(git);
+      return false;
+    });
+    this.#absent = absent;
+    return here;
   }
 
-  /** Whether there is a repository; where there is none, the operation gives git's own message. */
+  /** Whether there is a repository. One that a check has seen isn't looked for again; where there is none, the operation gives git's own message. */
   async inRepository(): Promise<boolean> {
+    if (this.#checked) return true;
     const r = await this.asked("rev-parse", "--git-dir");
-    if (!r.timedOut && r.exitCode === 128 && r.output.includes("not a git repository")) return false;
+    if (noRepository(r)) return false;
     answered(r);
     return true;
   }
-  /** One text for all that the index holds, which is what a commit would take. */
-  async indexDigest(): Promise<string> {
-    const h = new Bun.CryptoHasher("sha256");
-    await this.eachName(b => { h.update(b).update("\0"); }, "ls-files", "-s", "-z", "--full-name", "--", ":/");
-    return h.digest("hex");
+  /** All that the index holds, which is what a commit would take: one text for it, and the commits of other repositories. */
+  async index(): Promise<{ readonly digest: string; readonly links: Links }> {
+    this.#index = this.#indexNow();
+    const h = new Bun.CryptoHasher("sha256"), links: Links = new Map();
+    await this.eachName(b => {
+      h.update(b).update("\0");
+      if (b.subarray(0, LINK.length).equals(LINK)) taken(links, b.subarray(b.indexOf(9) + 1));
+    }, "ls-files", "-s", "-z", "--full-name", "--", ":/");
+    const digest = h.digest("hex");
+    this.#digest ??= digest;
+    return { digest, links };
   }
+  /** Reads the index again: whether it holds something else than at first. */
+  async #otherIndex(): Promise<boolean> { return (await this.index()).digest !== this.#digest; }
   /** The commit a full ref name points at, or null when git says there is no such ref; any other answer throws. */
   async commitOf(ref: string): Promise<string | null> {
     const r = await this.asked("rev-parse", "--verify", "--quiet", ref + "^{commit}");
@@ -299,6 +436,7 @@ export class GitRuns {
     }
   }
   async topFolder(): Promise<string> {
+    if (this.top !== null) return this.top;
     const r = answered(await this.apart("rev-parse", this.checkTime, []).run(true, ["rev-parse", "--show-toplevel"]));
     const top = utf8(r.stdout);
     if (r.stdoutCut || top === null || !top.startsWith("/") || !top.endsWith("\n") || top.includes("\0"))

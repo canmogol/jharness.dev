@@ -42,6 +42,8 @@ pre .add { color: var(--add); }
 pre .del { color: var(--del); }
 pre .hunk { color: var(--accent); }
 details { margin: 6px 0; }
+details.lookups { margin: 4px 0; }
+details.lookups > div { margin-left: 1.4em; }
 summary { cursor: pointer; color: var(--dim); font-size: calc(13rem / 15); }
 .thinking { color: var(--dim); white-space: pre-wrap; font-size: calc(13rem / 15); }
 .raw { color: var(--dim); font-family: ui-monospace, monospace; font-size: calc(12rem / 15); line-height: normal; white-space: pre-wrap; overflow-wrap: anywhere; margin: 2px 0; }
