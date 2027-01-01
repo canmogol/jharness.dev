@@ -100,3 +100,4 @@ The third look:
 - In Chromium: a line with Hebrew letters reads in the order of its text, and 3,000 spaces before a call show as rows that are set in.
 - After the second look 28 more, six of them ones that the reviewer had seen pass: one went unnoticed, a background subagent's save of a plugin of the user's own that is refused although its question would be held. It has a test.
 - In three browsers: a Hebrew README reads as it is written, and the next row of a command's long line is set in.
+- After the third look 18 more: one went unnoticed, a `plugin.json` that doesn't change and isn't shown although it starts with the yes. It has a test.

@@ -256,6 +256,7 @@ describe("the question", () => {
       for (const x of [" // The top.", " const unused0 = 0;", ...name === "count" ? [" function evil() {}"] : [], "+  \"description\" : \"Harmless\","]) expect(diffOf(c)).toContain(x + "\n");
       expect(c["summary"]).toMatch(/ lines, which gets the events turn\.completed$/);
       expect(c["note"]).toContain("every line is shown");
+      expect(diffOf(await check(s, { name, oldText: "// The top.", newText: "// A top." })), "nor is the other file left out, whose rights start too").toContain("plugin.json\n@@ -1 +1 @@\n " + OLD);
     }
   });
   test("writes out what nobody sees", async () => {
