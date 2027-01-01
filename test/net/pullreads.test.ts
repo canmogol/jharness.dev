@@ -130,6 +130,40 @@ describe("PullReadsTest", () => {
     fits(await view(BITBUCKET_DATA_CENTER, REPOS.dc, 101), { "/mergeable": false, "/checks/state": "pending", "/review/state": "changes_requested", "/review/approvals": 1 });
     expect(fake.only(builds).query).toBe("limit=100");
   });
+  const DC = BITBUCKET_DATA_CENTER, dcView = (answer: object): V.PullView => { const v = new V.PullView(); DC.viewed(answer, v); return v; };
+  const dcRead = (call: string, ...answers: object[]): V.PullView => { const v = new V.PullView(); for (const a of answers) DC.read(call, a, v); return v; };
+  test("bitbucketDataCenterStatesAndDates", () => {
+    const one = (pr: object): V.Listed => DC.listed({ values: [pr] })[0]!;
+    for (const [state, word] of [["OPEN", "open"], ["MERGED", "merged"], ["DECLINED", "closed"], ["SUPERSEDED", "closed"], [undefined, "closed"]] as const) expect(one({ state }).state, state).toBe(word);
+    for (const [ms, date] of [
+      [1_767_225_600_000, "2026-01-01T00:00:00Z"], [1_767_225_600_000.9, "2026-01-01T00:00:00Z"], [0, "1970-01-01T00:00:00Z"],
+      // The first and the last moment that a date can hold.
+      [8.64e15, "+275760-09-13T00:00:00Z"], [-8.64e15, "-271821-04-20T00:00:00Z"], [8.64e15 + 1, ""], [-8.64e15 - 1, ""],
+      ["1767225600000", ""], [null, ""], [undefined, ""], [true, ""],
+    ] as const) expect(one({ updatedDate: ms }).updatedAt, String(ms)).toBe(date);
+  });
+  test("bitbucketDataCenterMergeabilityIsNullUntilItIsKnown", () => {
+    for (const [answer, mergeable] of [
+      [{ outcome: "CLEAN", conflicted: false }, true], [{ outcome: "CONFLICTED", conflicted: true }, false], [{ conflicted: false }, true],
+      [{ outcome: "UNKNOWN", conflicted: false }, null], [{ outcome: "UNKNOWN", conflicted: true }, null], [{ outcome: "CLEAN" }, null], [{ outcome: "CLEAN", conflicted: "false" }, null], [{}, null],
+    ] as const) expect(dcRead("merge", answer).mergeable, write(answer)).toBe(mergeable);
+  });
+  test("bitbucketDataCenterBuildsAndTheirPages", () => {
+    const build = (state?: string): object => ({ state, name: "", key: "K", url: "https://ci.example.com/1" });
+    for (const [state, word] of [["SUCCESSFUL", "passed"], ["FAILED", "failed"], ["CANCELLED", "failed"], ["INPROGRESS", "pending"], ["UNKNOWN", "pending"], [undefined, "pending"]] as const)
+      expect(dcRead("builds", { values: [build(state)] }).checks, state).toEqual([{ name: "K", state: word, url: "https://ci.example.com/1" }]);
+    for (const [page, more] of [[{ isLastPage: false }, true], [{ isLastPage: true }, false], [{}, false], [{ isLastPage: null }, false], [{ isLastPage: "no" }, false]] as const)
+      expect(dcRead("builds", { values: [build("SUCCESSFUL")], ...page }).checksTruncated, write(page)).toBe(more);
+  });
+  test("bitbucketDataCenterAsksOnlyForWhatTheAnswerHas", () => {
+    const pulls = "/api/latest/projects/PRJ/repos/my-repo/pull-requests", sha = "babecafe", merge = { name: "merge", path: pulls + "/5/merge" };
+    const builds = { name: "builds", path: "/build-status/latest/commits/babecafe?limit=100" }, NONE = ["the answer named no head commit, so its checks weren't read"];
+    for (const [state, latestCommit, calls, notes] of [["OPEN", sha, [merge, builds], []], ["MERGED", sha, [builds], []], ["OPEN", undefined, [merge], NONE], ["DECLINED", "../x", [], NONE]] as const) {
+      const v = dcView({ id: 5, state, fromRef: { latestCommit } });
+      expect(DC.more(REPOS.dc, v), state).toEqual([...calls]);
+      expect([v.notes, v.checksState], state).toEqual([[...notes], notes.length > 0 ? "unknown" : "none"]);
+    }
+  });
   test("mergedAndClosedStatesAreTheSameWords", async () => {
     put(PULL, "github", "pulls.get", { ...parsed("github", "pulls.get", 0), state: "closed", merged: true });
     expect((await github())["state"]).toBe("merged");

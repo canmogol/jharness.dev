@@ -378,7 +378,7 @@ describe("BitbucketDataCenterForgeTest", () => {
     expect(port.repo, "a personal repository, web port kept").toEqual({ host: "git.acme.corp:8443", path: ["~jane.doe", "notes"] });
     expect(port.forge.api(port.repo)).toBe("https://git.acme.corp:8443/rest/api/latest");
     for (const bad of [
-      "https://bitbucket.acme.corp/PLAT/api.git", "https://bitbucket.acme.corp/scm/PLAT", "https://bitbucket.acme.corp/bitbucket/scm/PLAT/api.git", "https://bitbucket.acme.corp/projects/PLAT/repos/api",
+      "https://bitbucket.acme.corp/PLAT/api.git", "https://bitbucket.acme.corp/scm/PLAT", "https://bitbucket.acme.corp/git/PLAT/api.git", "https://bitbucket.acme.corp/bitbucket/scm/PLAT/api.git", "https://bitbucket.acme.corp/projects/PLAT/repos/api",
       "ssh://git@bitbucket.acme.corp:7999/scm/PLAT/api.git", "git@bitbucket.acme.corp:PLAT/sub/api.git", "https://bitbucket.acme.corp/scm/-PLAT/api.git", "https://bitbucket.acme.corp/scm/~/api.git",
     ]) expect(() => of(bad, HOSTS), bad).toThrow(/\/scm\/PROJECT\/REPO\.git.*:7999\/PROJECT\/REPO\.git/);
   });
@@ -403,6 +403,9 @@ describe("BitbucketDataCenterForgeTest", () => {
     expect(r["draft"]).toBe(false);
     expect(r["output"]).toEndWith("(docs-move → main)\n(Bitbucket Data Center opened it ready for review: draft pull requests need version 8.18 or later)\n");
     has(await refused(400, '{"errors": [{"context": "draft", "message": "Unrecognized field draft", "exceptionName": null}]}', draft), "need Bitbucket Data Center 8.18 or later; open it without draft");
+    // Neither a draft refused for something else nor words about one that nobody asked for.
+    for (const [words, p] of [["The title is too long", draft], ["No branch draft-docs", proposal()]] as const)
+      expect((await refused(400, write({ errors: [{ context: null, message: words, exceptionName: null }] }), p)).message).toEndWith("(HTTP 400): " + words);
   });
   test("refusalsSayWhy", async () => {
     const error = (message: string, kind: string | null = null, ...more: object[]): string => write({ errors: [{ context: null, message, exceptionName: kind }, ...more] });
@@ -411,6 +414,11 @@ describe("BitbucketDataCenterForgeTest", () => {
     expect(dup.message).toEndWith("(a pull request from docs-move to main is already open)");
     expect((await refused(409, error("main is already up-to-date with docs-move", "com.atlassian.bitbucket.pull.EmptyPullRequestException"))).message).toEndWith("(main already has every commit of docs-move)");
     expect((await refused(409, error("The repository is archived", null, { message: "read only" }))).message).toEndWith("The repository is archived; read only (PLAT/api is archived)");
+    // Either the kind or the words are enough.
+    for (const [words, kind, hint] of [["No changes", "com.atlassian.bitbucket.pull.EmptyPullRequestException", "main already has every commit of docs-move"], ["Already up-to-date", null, "main already has every commit of docs-move"],
+      ["Only one", "com.atlassian.bitbucket.pull.DuplicatePullRequestException", "a pull request from docs-move to main is already open"], ["It already exists", null, "a pull request from docs-move to main is already open"]] as const)
+      expect((await refused(409, error(words, kind))).message, words).toEndWith(`(HTTP 409): ${words} (${hint})`);
+    expect((await refused(409, error("Something else"))).message).toEndWith("(HTTP 409): Something else");
     has(await refused(404, error("Repository ref 'refs/heads/docs-move' does not exist.")), "push docs-move first");
     has(await refused(404, error("Repository PLAT/api does not exist.")), "no repository PLAT/api the token can see on bitbucket.acme.corp");
     expect((await refused(500, "oops")).message).toEndWith("(HTTP 500): oops");
