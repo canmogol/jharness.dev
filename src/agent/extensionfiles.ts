@@ -267,6 +267,8 @@ export function put(dir: Folder, name: string, content: string, permissions = 0o
   try { dir.rename(tmp, name); }
   catch (e) { gone(dir, tmp); throw e; }
 }
+/** The permissions that a file had, but that others may write it: then it wouldn't load. */
+const kept = (a: Attributes | null): number => (a?.permissions ?? 0o644) & ~0o002;
 /**
  * Writes all of the files or none, each with the permissions that it had; null removes one. The new texts are written first. Then the old files are renamed aside,
  * and back when a new one can't take its place, which needs no room on the disk. Whoever looks in between finds the first file missing, and never one old and one
@@ -274,7 +276,7 @@ export function put(dir: Folder, name: string, content: string, permissions = 0o
  */
 export function putAll(dir: Folder, files: ReadonlyMap<string, string | null>): void {
   if (files.size === 1) for (const [name, content] of files) {
-    if (content !== null) return put(dir, name, content, notOther(dir, name)?.permissions);
+    if (content !== null) return put(dir, name, content, kept(notOther(dir, name)));
     if (notOther(dir, name)) dir.deleteFile(name);
     return;
   }
@@ -282,7 +284,7 @@ export function putAll(dir: Folder, files: ReadonlyMap<string, string | null>): 
   try {
     for (const [name, content] of files) {
       const a = notOther(dir, name);
-      if (content !== null) fresh.set(name, beside(dir, name, content, a?.permissions ?? 0o644));
+      if (content !== null) fresh.set(name, beside(dir, name, content, kept(a)));
     }
     for (const name of files.keys()) if (look(dir, name) !== null) {
       const old = `.${name}-${randomBytes(8).toString("hex")}.old`;

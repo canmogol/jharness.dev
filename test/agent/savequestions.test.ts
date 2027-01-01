@@ -189,8 +189,10 @@ describe("what was shown is what is written", () => {
       try { expect(await refusal(apply(s, kind, next, c)), kind).toBe("no room"); } finally { broken.mockRestore(); }
       expect(all(), kind).toEqual(before);
       chmod(join(at, main), 0o600);
+      chmod(join(at, kind === "agent" ? "agent.json" : "SKILL.md"), kind === "agent" ? 0o666 : 0o600);
       await apply(s, kind, next, c);
       expect([existsSync(join(at, "helpers.js")), readFileSync(join(at, main), "utf8").includes("new"), statSync(join(at, main)).mode & 0o777, readdirSync(at).length], kind).toEqual([false, true, 0o600, kind === "agent" ? 2 : 1]);
+      if (kind === "agent") expect(statSync(join(at, "agent.json")).mode & 0o777, "others can't write it any more, as it wouldn't load").toBe(0o664);
     }
   });
 });
