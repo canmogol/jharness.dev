@@ -491,6 +491,7 @@ export class GitOperations {
         if (before === 0 || !(e instanceof OperationException)) throw e;
         // The groups before this one are done. In JHarness's own words, as when the settings changed since, nothing has to be left out.
         if (e.constructor === OperationException) return suffixed(all, `${e.message}.\n${firstWere(before, done)}`, 1);
+        if (e instanceof GitSaid) throw e.followedBy(`. ${firstWere(before, done).trimEnd()}`);
         if (!(e instanceof OutOfTime)) throw e;
         r = refusedWith(-1, "", { timedOut: true, durationMs: 0 });
       }

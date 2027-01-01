@@ -365,6 +365,55 @@
     "reason": "An empty path gives no part instead of an empty one, and neither is a test's"
   },
   {
+    "file": "src/process/gitoperations.ts",
+    "in": "GitOperations.#ran",
+    "within": ".withoutHiddenNames(r, «op === \"switch\" && !Request.bool(req, \"create\")» && typeof req[\"branch\"] === \"string\" ? req[\"branch\"] : null, closing.folder);",
+    "fault": "((op === \"switch\") || (!Request.bool(req, \"create\")))",
+    "reason": "Of these calls only a switch has a branch, and the files of the branch count where git lists files that stand in the way, which it never does when it makes one"
+  },
+  {
+    "file": "src/process/gitoperations.ts",
+    "in": "GitOperations.#commit",
+    "within": "const r = none ? refusedWith(1, \"\", { timedOut: «false», durationMs: 0 }) : await g.local(args, t, await g.gitOnly(), t, closing, true);",
+    "fault": "true",
+    "reason": "It only makes JHarness look whether the commit was made, which it never was without git, and the result says itself that no time ran out"
+  },
+  {
+    "file": "src/process/gitoperations.ts",
+    "in": "GitOperations.remoteUrl",
+    "within": "if («at >= 0» && (slash < 0 || at < slash))",
+    "fault": "((at) > (0))",
+    "reason": "The URL starts with https://, so an @ is never its first character"
+  },
+  {
+    "file": "src/process/gitoperations.ts",
+    "in": "GitOperations.remoteUrl",
+    "within": "if (at >= 0 && («slash < 0» || at < slash))",
+    "fault": "((slash) <= (0))",
+    "reason": "The slash is looked for behind https://, so it is never the first character"
+  },
+  {
+    "file": "src/process/gitoperations.ts",
+    "in": "GitOperations.remoteUrl",
+    "within": "if (at >= 0 && (slash < 0 || «at < slash»))",
+    "fault": "((at) <= (slash))",
+    "reason": "An @ and a slash are never the same character"
+  },
+  {
+    "file": "src/process/gitoperations.ts",
+    "in": "GitOperations.gitTarget",
+    "within": "catch (e) { if («e instanceof Uri.UriError») return no(`the remote's URL isn't a valid URL (${e.message})`); throw e; }",
+    "fault": "((e instanceof Uri.UriError), true)",
+    "reason": "Reading a URL throws nothing else"
+  },
+  {
+    "file": "src/process/gitoperations.ts",
+    "in": "GitOperations.gitTarget",
+    "within": "if (f === undefined || t.owner === null && !(«f.kind === \"bitbucket-datacenter\" && u.path.startsWith(\"/scm/~\")»",
+    "fault": "((f.kind === \"bitbucket-datacenter\") || (u.path.startsWith(\"/scm/~\")))",
+    "reason": "No other product's adapter takes a name with a ~, and without /scm/~ the second look at the URL is the same as the first"
+  },
+  {
     "file": "src/process/walksearch.ts",
     "in": "WalkSearch.#within",
     "within": "if («performance.now() > end») throw new OperationException(`the search timed out after ${Math.floor(this.#timeoutMs / 1000)} s`);",
