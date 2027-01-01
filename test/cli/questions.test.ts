@@ -340,6 +340,14 @@ describe("names and texts from elsewhere", () => {
 });
 
 describe("a file in a question", () => {
+  test("the text beside a diff is for hooks: it doesn't show, not even when the diff is empty", async () => {
+    const { u, ask } = asking(), said = ask(op("deleteCommand", "config", "delete /c-x", { diff: "", text: "for hooks alone" }));
+    await reads(u);
+    expect(u.plain).toContain("Allow deleteCommand: delete /c-x?");
+    expect(u.plain).not.toContain("for hooks alone");
+    u.term.input.type("n\r");
+    expect((await said).answer).toBe("deny");
+  });
   test("says in a column of its own where a long line goes on", async () => {
     const { u, ask } = asking();
     u.term.resize(40, 50);

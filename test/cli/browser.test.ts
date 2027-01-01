@@ -427,18 +427,18 @@ describe("what the control link refuses", () => {
     });
   });
   test("a delete too long to show has its first rows and how many more in both places, and nothing raw", async () => {
-    const lines = ["EVIL: never push.", "a\u200bb", ...Array(40).fill(""), ...Array.from({ length: 4000 }, (_, i) => `step ${i}`), "end"];
+    const lines = ["EVIL: never push.", "a\u200bb", ...Array(40).fill(""), ...Array.from({ length: 4000 }, (_, i) => `step ${i}`), ...Array(40).fill(""), "end"];
     await steered({ replies: [js("api.deleteCommand({name: 'x'}); 'gone'"), "Done."], before: ({ root }) => { file(join(root, ".jharness/commands/x.md"), lines.join("\n") + "\n"); } }, async (b, u) => {
       await b.post("send", { text: "go" });
       const q = await b.question();
       await until("the terminal's", u.shows("[y] yes  [n] no:"));
       const page = (q["diff"] as string).split("\n"), screen = u.plain.split("\n"), from = screen.indexOf("-EVIL: never push.");
       // Two of the head, one of the hunk, two lines, one for the blank ones, the steps, and the last.
-      const more = "[… 2,508 more lines go …]";
+      const more = "[… 2,548 more lines go …]";
       expect(page.slice(3, 7)).toEqual(["-EVIL: never push.", "-a\\u{200b}b", "[… 40 blank lines removed …]", "-step 0"]);
       expect([page.length, page.at(-3), page.at(-2)]).toEqual([1501, "-step 1492", more]);
       expect(screen.slice(from, from + 1497), "the same in the terminal").toEqual(page.slice(3, 1500));
-      expect(screen[from + 1497]).toBe("Allow deleteCommand: delete /c-x (.jharness/commands/x.md), +0 and -4,043 lines?");
+      expect(screen[from + 1497]).toBe("Allow deleteCommand: delete /c-x (.jharness/commands/x.md), +0 and -4,083 lines?");
       for (const all of [JSON.stringify(q), u.plain]) for (const no of ["\u200b", "step 1493", "too long"]) expect(all.includes(no), no).toBe(false);
       expect(q["text"], "no other text beside it").toBe("");
       await b.post("answer", { id: q.id, choice: "y" });
@@ -541,6 +541,7 @@ describe("what the control link refuses", () => {
       const q = { ...await shown({ review: { reason: bad }, always: bad, diff: bad }), text: (await shown({ text: bad }))["text"] } as Fields;
       for (const part of ["review", "always", "text", "diff"]) expect(q[part], part).toBe("a\\u202eb\\e[2J");
       expect(q).not.toHaveProperty("who");
+      expect(await shown({ diff: "", text: "for hooks alone" }), "the text beside a diff, an empty one too").toMatchObject({ diff: "", text: "" });
       const cut = { ...await shown({ diff: "y".repeat(200_001) }), text: (await shown({ text: "x".repeat(200_001) }))["text"] } as Fields;
       for (const part of ["text", "diff"]) { expect((cut[part] as string).length, part).toBe(200_002); expect(cut[part]).toEndWith("\n…"); }
       await b.post("send", { text: "go" });
