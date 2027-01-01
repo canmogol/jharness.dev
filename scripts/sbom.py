@@ -16,6 +16,7 @@ import os
 import re
 import sys
 import urllib.parse
+import uuid
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUN = {"linux-amd64": "bun-linux-x64", "linux-aarch64": "bun-linux-aarch64", "macos-aarch64": "bun-darwin-aarch64"}
@@ -62,9 +63,11 @@ def image(target, packages):
                         "properties": [{"name": "debian:source", "value": f"{source} {source_version}"}]}
     if len(debian) < 50:
         raise SystemExit(f"sbom: only {len(debian)} packages in the list")
-    return {**s, "metadata": {"component": {"type": "container", "bom-ref": of_image, "name": "jharness", "version": program["version"], "purl": of_image}},
+    bill = {**s, "metadata": {"component": {"type": "container", "bom-ref": of_image, "name": "jharness", "version": program["version"], "purl": of_image}},
             "components": [program, {"type": "operating-system", "bom-ref": "debian-13", "name": "debian", "version": "13"}, *(debian[k] for k in sorted(debian))],
             "dependencies": [{"ref": of_image, "dependsOn": [program["bom-ref"], *sorted(debian)]}, *s["dependencies"]]}
+    # actions/attest takes no CycloneDX file without a serial number. It is made of the content, so that the same image has the same one.
+    return {**bill, "serialNumber": uuid.uuid5(uuid.NAMESPACE_URL, json.dumps([target, bill], sort_keys=True)).urn}
 
 
 def main(argv):
