@@ -2,6 +2,7 @@
 // it is given safe to print first, so that what it returns can go to the terminal as it is; without colors that is all it does.
 import { DEFAULT, type Role, type Theme } from "../config/theme.ts";
 import { isBlank, strip } from "../events/paths.ts";
+import { broken, kinds } from "../host/diffs.ts";
 import * as Highlighter from "./highlighter.ts";
 import { text as safe } from "./terminalsafe.ts";
 import { RESET } from "./width.ts";
@@ -250,15 +251,19 @@ export class Styler {
   plain(s: string): string { return safe(s); }
   /** Spec 121: the color of a table's first column, or null without colors. */
   get tableColor(): string | null { return this.codes?.code ?? null; }
-  /** A unified diff: additions green, removals red, hunk headers cyan. */
-  diff(diff: string): string {
-    const t = safe(diff), c = this.#codes;
-    if (!this.color) return t;
-    return t.replace(/[^\n]+/g, l => {
-      const code = l.startsWith("+++") || l.startsWith("---") ? BOLD : l[0] === "+" ? c.added : l[0] === "-" ? c.removed : l.startsWith("@@") ? c.step : null;
-      return code === null ? l : code + l + RESET;
-    });
+  /**
+   * A unified diff: additions green, removals red, hunk headers cyan. With `columns`, as a question shows it, long lines are broken here, and each next row of
+   * one begins with a mark that no line has.
+   */
+  diff(diff: string, columns: number | null = null): string {
+    const lines = safe(diff).split("\n"), c = this.#codes, colors = { file: BOLD, hunk: c.step, added: c.added, removed: c.removed, "": null }, all = kinds(lines);
+    return lines.flatMap((l, i) => {
+      const code = this.color && l !== "" ? colors[all[i]!] : null;
+      return (columns === null ? [l] : broken(l, columns)).map(r => code === null ? r : code + r + RESET);
+    }).join("\n");
   }
+  /** A file's text in a question: a column of its own says where a line begins, with a space, and where one goes on. */
+  file(text: string, columns: number): string { return safe(text).split("\n").flatMap(l => broken(" " + l, columns)).join("\n"); }
 }
 /** Inline code and bold text; after each the color of the reply's text again. */
 const inline = (s: string, c: Codes): string => s.replace(INLINE, (_, code: string | undefined,

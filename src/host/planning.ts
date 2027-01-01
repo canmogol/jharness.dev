@@ -56,7 +56,7 @@ export interface Planning {
   skillChange(json: string | null): Later<Fields>;
   applySkillChange(json: string | null, asked: Fields): Later<string>;
   /**
-   * From the agent `caller`; `plugin.js` is run once to check it, with every api call refused. The detail: `path`, `name`, `scope`, `diff`, `text` when there is
+   * From the agent `caller`; `plugin.js` is run once to check it, with every api call refused. The detail: `path`, `name`, `scope`, `diff`, `note` when there is
    * more to say, and `fingerprint` of all that was shown and of both files. The change is made only while that is the same.
    */
   pluginChange(json: string | null, caller: string): Later<Fields>;

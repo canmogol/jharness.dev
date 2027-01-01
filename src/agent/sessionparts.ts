@@ -165,8 +165,8 @@ export interface SessionPlugins extends Holding {
   /** Spec 175: folders on disk that differ from what runs. */
   pending(): Promise<ExtensionChange[]>;
   reload(by: string): Promise<ExtensionChange[]>;
-  /** The same for one plugin alone. */
-  reloadOne(name: string, by: string): Promise<Started>;
+  /** The same for one plugin alone, and only when its files are these. */
+  reloadOne(plugin: Plugin, by: string): Promise<Started>;
   /** The files of a plugin that is loaded, as they were then. */
   running(name: string): Plugin | null;
   /** The user picks an action: the text to put in the input for a `send` action, null for one that runs. */

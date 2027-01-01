@@ -409,13 +409,15 @@ describe("what the control link refuses", () => {
       file(at(root), "// more\nfunction onEvents() {}\n");
     } }, async (b, u) => {
       await b.post("send", { text: "fix it" });
-      const q = await b.question(), says = "replace the plugin count (.jharness/plugins/count/), which may then also call git, and then also gets the events * (all)";
+      const q = await b.question(), says = "replace the plugin count (.jharness/plugins/count/), +406 and -2 lines, which then also gets the events * (all), and may then also call git";
       expect(q).toMatchObject({ api: "savePlugin", kind: "config", choices: ["y", "n"], summary: says });
       await until("the question", u.shows("[y] yes  [n] no:"));
-      const wanted = ["-// more", ...Array.from({ length: 400 }, (_, i) => `+const x${i} = ${i};`), `+const long = '${"y".repeat(3000)}'; const end = '\\u{200b}'; const last = 1;`];
+      const wanted = ["-// more", ...Array.from({ length: 400 }, (_, i) => `+const x${i} = ${i};`)], long = `+const long = '${"y".repeat(3000)}'; const end = '\\u{200b}'; const last = 1;`;
       const shown = (q["diff"] as string).split("\n"), screen = u.plain.split("\n");
-      expect(wanted.filter(l => !shown.includes(l)), "in the browser").toEqual([]);
+      expect([...wanted, long].filter(l => !shown.includes(l)), "in the browser").toEqual([]);
       expect(wanted.filter(l => !screen.includes(l)), "in the terminal").toEqual([]);
+      const from = screen.indexOf(long.slice(0, 199)), to = screen.findIndex((l, i) => i > from && !l.startsWith(">"));
+      expect(screen.slice(from, to).map((l, i) => i === 0 ? l : l.slice(1)).join(""), "in rows that say that they go on").toBe(long);
       expect(u.plain).toContain(`Allow savePlugin: ${says}?`);
       expect((await b.post("answer", { id: q.id, choice: "a" })).ok, "no always").toBe(false);
       await b.post("answer", { id: q.id, choice: "y" });

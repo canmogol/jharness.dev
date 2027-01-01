@@ -125,8 +125,6 @@ export class LivePlugin implements Budget {
   get #settings(): SessionParts["settings"]["plugins"] { return this.s.settings.plugins; }
   get #name(): string { return this.plugin.name; }
   get on(): boolean { return this.#on; }
-  /** Whether it was turned off by the user, not by its failures. */
-  get turnedOff(): boolean { return !this.#on && this.#status === "off"; }
   readonly #publish = (type: HostType, body: Fields): void => { this.s.bus.publish(this.#turns.origin(), type, body); };
   readonly #planMode = (): boolean => this.s.permissions?.mode === "plan";
 
@@ -198,7 +196,7 @@ export class LivePlugin implements Budget {
       const ended = Promise.withResolvers<void>(), run = this.#run = { cut: false, ended: ended.promise };
       void this.#go(work, run).catch((e: unknown) => this.#fail(work.entry, "error", (e as Error).message)).finally(() => {
         this.#run = null;
-        this.#first.resolve(this.#error === "" ? null : this.#error);
+        this.#first.resolve(null);
         ended.resolve();
         this.#soon();
         // What failed there is a listener; the plugin goes on.
@@ -290,6 +288,8 @@ export class LivePlugin implements Budget {
   #fail(entry: Entry, reason: "error" | "limit" | "result", why: string): void {
     const error = this.#error = cut(why, 2000);
     this.#publish("plugins.failed", { plugin: this.#name, entry, reason, error });
+    // Before this failure may turn it off.
+    this.#first.resolve(error);
     if (++this.#failures >= this.#settings.failuresToDisable && this.#on) {
       this.toggle(false, "host", `${this.#failures} failed runs in a row: ${error}`);
       this.#status = "failed";

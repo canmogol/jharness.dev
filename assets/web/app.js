@@ -531,6 +531,26 @@ function jharnessPolls(fetchState, controller, later) {
   return p;
 }
 
+// Spec 268: the class of each line of a diff, by where it stands and not by how it looks, as kinds() in src/host/diffs.ts says it.
+function jharnessDiffLines(text) {
+  let old = 0, fresh = 0;
+  return String(text).split("\n").map(line => {
+    const head = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line), sign = line[0];
+    if (head) { old = Number(head[1] === undefined ? 1 : head[1]); fresh = Number(head[2] === undefined ? 1 : head[2]); return { line, cls: "hunk" }; }
+    const fold = /^\[… ([\d,]+) blank lines (added|removed|unchanged) …\]$/.exec(line), many = fold ? Number(fold[1].replace(/,/g, "")) : 1;
+    const kind = fold ? fold[2] : sign === "+" ? "added" : sign === "-" ? "removed" : sign === " " ? "unchanged" : "";
+    if (old <= 0 && fresh <= 0 && /^(---|\+\+\+) /.test(line)) return { line, cls: "" };
+    if (kind) {
+      if (kind !== "added") old -= many;
+      if (kind !== "removed") fresh -= many;
+      return { line, cls: kind === "added" ? "add" : kind === "removed" ? "del" : "" };
+    }
+    if (/^\[\d+ more diff lines\]$/.test(line)) old = fresh = 0;
+    else if (sign === "[") old = fresh = Infinity;
+    return { line, cls: "" };
+  });
+}
+
 // Spec 128: the plugins pane's data, kept from events. plugins maps a name to {line, badge, rows, actions, status, error};
 // returns true when the pane must be drawn again. Only plugins.* events change it.
 function jharnessPluginApply(plugins, ev) {
@@ -736,11 +756,7 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
 
   function diff(text) {
     const pre = el("pre");
-    for (const line of String(text).split("\n")) {
-      const cls = line.startsWith("+++") || line.startsWith("---") ? "" : line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : line.startsWith("@@") ? "hunk" : "";
-      const span = el("span", cls, line + "\n");
-      pre.appendChild(span);
-    }
+    for (const { line, cls } of jharnessDiffLines(text)) pre.appendChild(el("span", cls, line + "\n"));
     return pre;
   }
 

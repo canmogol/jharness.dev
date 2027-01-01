@@ -8,6 +8,7 @@ import { lookupsLine, programFailed } from "../../src/cli/gitlookups.ts";
 import { MainWaits, waitsRow, type MainNow } from "../../src/cli/mainwaits.ts";
 import { nameOf } from "../../src/cli/talking.ts";
 import { GROUPED } from "../../src/cli/width.ts";
+import { kinds } from "../../src/host/diffs.ts";
 import type { Fields } from "../../src/events/json.ts";
 import { letGoLine } from "../../src/agent/oldresults.ts";
 import { LEVELS, levelOf, shows } from "../../src/events/eventlevel.ts";
@@ -34,8 +35,17 @@ const onlyText = (): void => hasNot(app, "innerHTML", "insertAdjacentHTML", "out
 const COLOR = /#[0-9a-fA-F]{3,8}\b|rgb\(/;
 
 /** Spec 263: what main waits for, in the words of the terminal's row, and the filter of the menu's cards. */
-test("a question's long lines wrap, so that no end of one lies beyond the card", () => {
-  expect(css).toMatch(/\.question pre \{[^}]*white-space: pre-wrap;[^}]*overflow-wrap: anywhere;/);
+test("a question's long lines wrap with their spaces, and read from left to right in any script", () => {
+  expect(css).toMatch(/\.question pre \{[^}]*white-space: break-spaces;[^}]*overflow-wrap: anywhere;/);
+  expect(css).toMatch(/\.question pre span \{[^}]*text-indent: -3ch;[^}]*direction: ltr; unicode-bidi: bidi-override;/);
+});
+test("the page knows a diff's lines by their place, as the terminal does", () => {
+  const names: Record<string, string> = { file: "", hunk: "hunk", added: "add", removed: "del", "": "" };
+  for (const diff of ["--- a/f\n+++ b/f\n@@ -1,2 +1,5 @@\n a\n--- old\n+++x.y, evil(); // b/g\n+-- z\n+@@ -1 +1 @@\n+[3 more diff lines]\n--- /dev/null\n+++ b/g\n@@ -0,0 +1 @@\n+q\n",
+    "@@ -1,42 +1,46 @@\n a\n[… 40 blank lines unchanged …]\n-b\n[… 1,004 blank lines added …]\n+++ c\n", "@@ -0,0 +1,300 @@\n+a\n[103 more diff lines]\n--- a/g\n+++ b/g\n", "@@ -1,9 +1,9 @@\n a\n[… 70 characters not shown …]\n--- a/f\n", "+a\n-b\n", "", "x"]) {
+    const all = diff.split("\n");
+    expect(page["jharnessDiffLines"]!(diff)).toEqual(kinds(all).map((k, i) => ({ line: all[i], cls: names[k] })));
+  }
 });
 
 describe("the row and the filter of subagents", () => {

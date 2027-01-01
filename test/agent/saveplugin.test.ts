@@ -2,14 +2,15 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { MAX_DIFF } from "../../src/agent/pluginstore.ts";
+import { LivePlugin } from "../../src/agent/pluginrun.ts";
+import { MAX_ROWS } from "../../src/agent/pluginstore.ts";
 import { MAX_SHOWN } from "../../src/cli/browsercontrol.ts";
 import { LONGEST } from "../../src/cli/prompter.ts";
 import type { Fields } from "../../src/events/json.ts";
 import { Folder } from "../../src/events/safefs.ts";
 import { Cancel } from "../../src/process/cancel.ts";
 import { yesNoOnly } from "../../src/security/operation.ts";
-import { chmod, cleanUp } from "../support/help.ts";
+import { chmod, cleanUp, mode } from "../support/help.ts";
 import { until } from "../support/until.ts";
 import { put, refusal } from "./help.ts";
 import { Asking, js, open, tries, type Opened, type Setup } from "./opened.ts";
@@ -46,7 +47,7 @@ describe("what is saved", () => {
     for (const [scope, base, path, every] of [["project", s.root, ".jharness/plugins/count/", ""], ["user", s.home, "~/.jharness/plugins/mine/", " for every project"]] as const) {
       const name = scope === "user" ? "mine" : "count", q = { name, manifest: { ...MANIFEST, tools: ["git"] }, code: code("one"), scope }, c = await check(s, q);
       expect(existsSync(at(base, name)), "checking writes nothing").toBeFalse();
-      expect(c["summary"]).toBe(`save the plugin ${name} (${path})${every}, which may call git, and gets the events turn.completed`);
+      expect(c["summary"]).toBe(`save the plugin ${name} (${path})${every}, +28 and -0 lines, which gets the events turn.completed, and may call git`);
       expect(await apply(s, q, c)).toEqual({ plugin: name, change: "saved", path, state: "started" });
       expect(read(base, name)).toBe(code("one"));
       expect(JSON.parse(read(base, name, "plugin.json"))).toEqual({ ...MANIFEST, tools: ["git"] });
@@ -77,19 +78,51 @@ describe("what is saved", () => {
     expect(diffOf(c)).not.toContain("plugin.json");
     expect(await refusal(check(s, { name: "count", manifest: MANIFEST }))).toContain("nothing would change");
   });
-  test("when the second file can't be put in place, the first has its old text again", async () => {
+  /** Has renames that `bad` names fail while `body` runs, and nothing new be made once one has. */
+  async function failing(bad: (from: string, to: string) => boolean, body: () => Promise<void>): Promise<void> {
+    const { rename, createNew } = Folder.prototype;
+    let full = false;
+    const a = spyOn(Folder.prototype, "rename").mockImplementation(function (this: Folder, from: string, to: string) {
+      if (bad(from, to)) { full = true; throw new Error(`no room for ${to}`); }
+      rename.call(this, from, to);
+    }), b = spyOn(Folder.prototype, "createNew").mockImplementation(function (this: Folder, ...q: Parameters<Folder["createNew"]>) {
+      if (full) throw new Error("the disk is full");
+      return createNew.apply(this, q);
+    });
+    try { await body(); } finally { a.mockRestore(); b.mockRestore(); }
+  }
+  const both = (name: string): Fields => ({ name, manifest: { ...MANIFEST, description: "Other" }, code: code("two") }), folder = (s: Opened, name: string): string => join(s.root, ".jharness/plugins", name);
+  test("when a file can't be put in place, all is as it was, also on a full disk", async () => {
     await using s = await plugged({ plug: { count: [OLD, code("one")] } });
-    for (const name of ["count", "fresh"]) {
-      const q = { name, manifest: { ...MANIFEST, description: "Other" }, code: code("two") }, c = await check(s, q), { rename } = Folder.prototype;
-      const broken = spyOn(Folder.prototype, "rename").mockImplementation(function (this: Folder, from: string, to: string) {
-        if (to === "plugin.json") throw new Error("no room");
-        rename.call(this, from, to);
-      });
-      try { expect(await refusal(apply(s, q, c))).toBe("no room"); } finally { broken.mockRestore(); }
-      expect(readdirSync(join(s.root, ".jharness/plugins", name)).sort()).toEqual(name === "count" ? ["plugin.js", "plugin.json"] : []);
+    for (const file of ["plugin.js", "plugin.json"]) for (const name of ["count", "fresh"]) {
+      const q = both(name), c = await check(s, q);
+      await failing((from, to) => to === file && from.endsWith(".tmp"), async () => expect(await refusal(apply(s, q, c)), file).toBe("no room for " + file));
+      if (name === "fresh") expect(existsSync(folder(s, name)), "nor is a folder left").toBeFalse();
+      else expect(readdirSync(folder(s, name)).sort()).toEqual(["plugin.js", "plugin.json"]);
+      expect([read(s.root, "count"), read(s.root, "count", "plugin.json")]).toEqual([code("one"), OLD]);
     }
-    expect([read(s.root, "count"), read(s.root, "count", "plugin.json")]).toEqual([code("one"), OLD]);
     expect(s.of("plugins.saved")).toEqual([]);
+  });
+  test("when the old files can't go back either, the agent reads both reasons and where they are", async () => {
+    await using s = await plugged({ plug: { count: [OLD, code("one")] } });
+    const q = both("count"), c = await check(s, q);
+    await failing((_, to) => to === "plugin.js", async () => expect(await refusal(apply(s, q, c))).toMatch(
+      /^no room for plugin\.js; and the old files can't be put back: no room for plugin\.js\. They are beside it as \.plugin\.json-\w+\.old and \.plugin\.js-\w+\.old$/));
+    const old = readdirSync(folder(s, "count")).find(f => f.startsWith(".plugin.js-"))!;
+    expect(readFileSync(join(folder(s, "count"), old), "utf8")).toBe(code("one"));
+  });
+  test("whoever looks in the middle finds no plugin.json, and a file keeps its mode", async () => {
+    await using s = await plugged({ plug: { count: [OLD, code("one")] } });
+    for (const [f, m] of [["plugin.js", 0o600], ["plugin.json", 0o640]] as const) chmod(at(s.root, "count", f), m);
+    const steps: string[] = [], { rename } = Folder.prototype, watch = spyOn(Folder.prototype, "rename").mockImplementation(function (this: Folder, from: string, to: string) {
+      rename.call(this, from, to);
+      steps.push(readdirSync(folder(s, "count")).filter(n => !n.startsWith(".")).sort().join(" "));
+    });
+    try { await save(s, both("count")); } finally { watch.mockRestore(); }
+    expect(steps).toEqual(["plugin.js", "", "plugin.js", "plugin.js plugin.json"]);
+    expect(readdirSync(folder(s, "count")).sort()).toEqual(["plugin.js", "plugin.json"]);
+    await save(s, { name: "count", oldText: "'two'", newText: "'three'" });
+    expect([mode(at(s.root, "count")), mode(at(s.root, "count", "plugin.json"))]).toEqual(["600", "640"]);
   });
 });
 
@@ -101,11 +134,11 @@ describe("the question", () => {
         js("api.savePlugin({name: 'count', oldText: \"'one'\", newText: \"'two'\"})"), js("api.savePlugin({name: 'count', oldText: \"'two'\", newText: \"'three'\"})"), "done"] });
       await s.turn("go");
       expect(ask.ops, 'the second asks too, after "always"').toHaveLength(2);
-      expect(ask.ops[0]).toMatchObject({ api: "savePlugin", kind: "config", summary: "replace the plugin count (.jharness/plugins/count/)" });
+      expect(ask.ops[0]).toMatchObject({ api: "savePlugin", kind: "config", summary: "replace the plugin count (.jharness/plugins/count/), +1 and -1 lines" });
       expect(ask.ops.every(yesNoOnly)).toBeTrue();
       expect(ask.ops[0]!.detail!["diff"]).toBe("--- a/.jharness/plugins/count/plugin.js\n+++ b/.jharness/plugins/count/plugin.js\n@@ -19,5 +19,5 @@\n const unused17 = 17;\n const unused18 = 18;\n" +
         " const unused19 = 19;\n-function init(ctx) { return {display: {line: 'one'}}; }\n+function init(ctx) { return {display: {line: 'two'}}; }\n function onEvents(e, s) { return {}; }\n");
-      expect(ask.ops[0]!.detail!["text"], "nothing more to say").toBeUndefined();
+      expect(ask.ops[0]!.detail!["note"], "nothing more to say").toBeUndefined();
       expect(s.asked(1)).toContain('"state":"started"');
       expect(s.of("permission.rule_added")).toEqual([]);
       expect(line(s, "count")).toBe("three");
@@ -113,39 +146,83 @@ describe("the question", () => {
   });
   test("leaves out no line and no character, and the views have room for the longest", async () => {
     await using s = await plugged({ plug: { count: [OLD, code("one")] } });
-    const more = Array.from({ length: 900 }, (_, i) => `const x${i} = ${i};\n`).join("") + `const long = '${"y".repeat(5000)}'; const end = 1;\n`,
+    const more = Array.from({ length: 700 }, (_, i) => `const x${i} = ${i};\n`).join("") + `const long = '${"y".repeat(5000)}'; const end = 1;\n`,
       c = await check(s, { name: "count", code: code("one", more) });
-    for (const x of ["+const x0 = 0;", "+const x899 = 899;", `+const long = '${"y".repeat(5000)}'; const end = 1;`]) expect(diffOf(c)).toContain(x + "\n");
+    for (const x of ["+const x0 = 0;", "+const x699 = 699;", `+const long = '${"y".repeat(5000)}'; const end = 1;`]) expect(diffOf(c)).toContain(x + "\n");
+    expect(c["summary"]).toBe("replace the plugin count (.jharness/plugins/count/), +701 and -0 lines");
     expect(diffOf(c)).not.toMatch(/more (diff lines|characters)/);
     // plugin.json has its lists on one line each.
-    const events = Array.from({ length: 50 }, (_, i) => `event.${"z".repeat(50)}${i}`);
+    const events = Array.from({ length: 50 }, (_, i) => `plugin.count.${"z".repeat(50)}${i}`);
     expect(diffOf(await check(s, { name: "count", manifest: { ...MANIFEST, events } }))).toContain(`"${events[49]}" ]`);
-    expect(MAX_DIFF).toBeLessThan(Math.min(MAX_SHOWN, LONGEST));
+    // A row has at most 79 columns, and a character is at most two of JavaScript's units.
+    expect(MAX_ROWS * 79 * 2).toBeLessThan(Math.min(MAX_SHOWN, LONGEST));
+  });
+  test("blank lines push nothing out of sight", async () => {
+    await using s = await plugged({ plug: { count: [OLD, code("one")] } });
+    const c = await check(s, { name: "count", code: code("one", "evil();\n" + "\n".repeat(30_000) + " \t\r\n".repeat(5) + "fine();\n\n\n\nfine();\nfunction evil() {} function fine() {}\n") });
+    expect(diffOf(c)).toContain("+evil();\n[… 30,005 blank lines added …]\n+fine();\n+\n+\n+\n+fine();\n");
+    expect(c["summary"], "they count").toContain(", +30,012 and -0 lines");
+    const back = code("one", "\n".repeat(50));
+    await save(s, { name: "count", code: back });
+    expect(diffOf(await check(s, { name: "count", code: code("one") }))).toContain("[… 50 blank lines removed …]\n");
+    put(s.root, "plugins/count/plugin.js", back + "// not loaded\n");
+    expect(diffOf(await check(s, { name: "count", manifest: { ...MANIFEST, description: "x" } }))).toContain("[… 50 blank lines unchanged …]\n");
   });
   test("what is too long to show is refused, and says what to do", async () => {
-    const big = (c: string): string => code("one", `// ${c.repeat(60_000)}\n`);
-    await using s = await plugged({ plug: { count: [OLD, big("a")] } });
-    // Three bytes that show as eight characters, and two that show as six.
-    const q = { name: "count", code: code("one", `// ${"\u200b".repeat(20_000)}\n`) };
-    expect(await refusal(check(s, q))).toMatch(/^the change is too long to show the user whole \([\d,]+ characters; the limit is 190,000\)\. Make it in several smaller ones, each with "oldText" and "newText"$/);
-    expect(await refusal(check(s, { name: "fresh", manifest: MANIFEST, code: code("f", `// ${"\u00ad".repeat(32_000)}\n`) }))).toContain("Save a shorter plugin.js");
-    put(s.root, "plugins/count/plugin.js", big("b"));
-    expect(await refusal(check(s, q))).toContain("Ask the user to type /plugins reload");
+    await using s = await plugged({ plug: { count: [OLD, code("one")] }, users: { mine: [OLD, code("m")] } });
+    const lines = (n: number): string => ";\n".repeat(n), q = { name: "count", code: code("one", lines(1000)) };
+    expect(await refusal(check(s, q))).toBe("the change is too long to show the user whole (1,009 rows; the limit is 1,000). Make it in several smaller ones, each with \"oldText\" and \"newText\"");
+    expect((await check(s, { name: "count", code: code("one", lines(985)) }))["summary"]).toContain("+985");
+    // Long lines count by their rows, tabs and wide letters by their columns.
+    for (const wide of ["\t".repeat(10_000), "\uac00".repeat(18_000) + "\t".repeat(6000), "\u200b".repeat(10_000)])
+      expect(await refusal(check(s, { name: "count", code: code("one", `// ${wide}\n`) }))).toContain("the limit is 1,000");
+    expect(await refusal(check(s, { name: "fresh", manifest: MANIFEST, code: code("f", lines(1000)) }))).toContain("Save a shorter plugin.js");
+    expect(await refusal(check(s, { name: "count", code: code("one", lines(975) + "/* x */\n") }))).toContain("It touches what begins or ends a comment");
+    put(s.root, "plugins/count/plugin.js", code("two", lines(1000)));
+    expect(await refusal(check(s, { name: "count", manifest: { ...MANIFEST, description: "x" } }))).toContain("Ask the user to type /plugins reload");
+    expect(await refusal(check(s, { name: "mine", scope: "user", code: code("m", lines(1000)) })), "no number tells how much is there").toBe(
+      "the change is too long to show the user whole. Save a shorter plugin.js, or ask the user to make this change");
   });
-  test("names each right that is gained, and only those", async () => {
+  test("names each right that is gained, and only those; the methods last, and all of them", async () => {
     await using s = await plugged({ plug: { count: ['{"description": "d", "events": ["file.*", "turn.completed"], "tools": ["git", "tool:maven"]}', code("one")], any: ['{"description": "d", "events": ["*"], "tools": ["tool"]}', code("one")] } });
-    expect((await check(s, { name: "any", manifest: { description: "d", events: ["file.*", "*"], tools: ["tool:npm"] } }))["summary"], "less than it had").toBe("replace the plugin any (.jharness/plugins/any/)");
+    expect((await check(s, { name: "any", manifest: { description: "d", events: ["file.*", "*"], tools: ["tool:npm"] } }))["summary"], "less than it had").toMatch(/^replace the plugin any \(\.jharness\/plugins\/any\/\), \+\d and -1 lines$/);
     const gained = async (events: string[], tools: string[]): Promise<string> =>
-      ((await check(s, { name: "count", manifest: { description: "other", events, tools } }))["summary"] as string).replace("replace the plugin count (.jharness/plugins/count/)", "");
+      ((await check(s, { name: "count", manifest: { description: "other", events, tools } }))["summary"] as string).replace(/^.* lines/, "");
     for (const [events, tools, says] of [
       [["file.*", "turn.completed"], ["git", "tool:maven"], ""],
       [["file.changed"], [], ""],
-      [["file.changed", "file.sub.*"], ["tool:maven"], ""],
+      [["file.changed"], ["tool:maven"], ""],
       [["file.*"], ["git", "writeFile", "saveAgent"], ", which may then also call writeFile, saveAgent"],
       [["*"], ["git"], ", which then also gets the events * (all)"],
-      [["turn.*"], ["tool"], ", which may then also call tool (each one), and then also gets the events turn.*"],
-      [["file", "filed.x"], ["tool:npm"], ", which may then also call tool:npm, and then also gets the events file, filed.x"],
+      [["turn.*"], ["tool"], ", which then also gets the events turn.*, and may then also call tool (each one)"],
+      [["turn.started", "git.*", "plugin.count.x"], ["tool:npm"], ", which then also gets the events git.*, turn.started, plugin.count.x, and may then also call tool:npm"],
+      [["api.call", "turn.*", "permission.asked", "permission.mode", "session.started", "lsp.*", "*"], ["http"], ", which then also gets the events * (all), lsp.*, turn.*, api.call, permission.mode and 2 more, and may then also call http"],
     ] as const) expect(await gained([...events], [...tools]), String(events)).toBe(says);
+  });
+  test("names only what there is, so that no name of the agent's tells the user something", async () => {
+    await using s = await plugged({ plug: { odd: ['{"description": "d", "events": ["no.new.rights"], "tools": []}', code("one")] } });
+    const q = (events: string[], tools: string[] = []): Fields => ({ name: "count", manifest: { description: "d", events, tools }, code: code("x") });
+    for (const [bad, says] of [[q(["*"], ["nothing"]), 'there is no api method "nothing"'], [q(["*"], ["tool:nothing-new"]), 'there is no tool "nothing-new"'], [q(["turn.complete"]), 'no event type "turn.complete"'],
+      [q(["No-new-rights"]), "no event type"], [q(["file.sub.*"]), "no event type"], [q(["tur.*"]), "no event type"], [q(["custom.no-new-rights"]), "no event type"], [q([`plugin.count.${"x".repeat(100)}`]), "no event type"],
+      [q(["plugin..x"]), "is not an event type"]] as const) expect(await refusal(check(s, bad)), JSON.stringify(bad["manifest"])).toContain(says);
+    for (const good of [q(["turn.*", "custom.*", "agent.*", "plugin.count.*", "plugin.other.done"], ["readFile", "tool:npm", "tool"])]) await check(s, good);
+    expect(s.session.plugins!.list().map(p => p.name), "one that is there loads as before").toEqual(["odd"]);
+    expect(await refusal(check(s, { name: "odd", oldText: "'one'", newText: "'two'" })), "but isn't saved with such words").toContain('no event type "no.new.rights"');
+  });
+  test("a change of what begins or ends a text over lines shows every line", async () => {
+    const all = ["/* The old one:", "const x1 = 1;", "const x2 = 2;", "const x3 = 3;", "const x4 = 4;", "const evil = 5;", "// end */", "const t = `", "a", "b", "c", "d {}", "e", "f", "g", "`;"].join("\n") + "\n";
+    await using s = await plugged({ plug: { count: [OLD, code("one", all)], plain: [OLD, code("one", "const u = `a`;\n")] } });
+    const shows = async (oldText: string, newText: string, name = "count"): Promise<boolean> => {
+      const c = await check(s, { name, oldText, newText }), every = diffOf(c).includes(" // The top.\n");
+      expect((c["note"] as string | undefined ?? "").includes("Every line is shown"), oldText).toBe(every);
+      if (every) expect(diffOf(c)).toContain("plugin.json\n@@ -1 +1 @@\n " + OLD);
+      expect(c["summary"], "the rights that it has are no news").not.toContain("which");
+      return every;
+    };
+    for (const [a, b] of [["/* The old one:", "// The new ones:"], ["end */", "*/ const q = 1;"], ["const t = `", "const t = 1 + `"], ["a\nb", "a\n${1}"], ["const x1 = 1;", "const x1 = 'a\\\nb';"], ["d {}", "d"]] as const)
+      expect(await shows(a, b), a).toBeTrue();
+    expect(await shows("const x1 = 1;", "const x1 = 2;")).toBeFalse();
+    expect(await shows("const unused3 = 3;", "function unused3() {}", "plain"), "braces alone are no reason").toBeFalse();
   });
   test("of a plugin that doesn't run as it is on the disk it shows every line and names every right", async () => {
     await using s = await plugged({ plug: { count: [OLD, code("one")], off: [OLD, code("one")] }, settings: '{"plugins": {"disabled": ["off"]}}' });
@@ -154,15 +231,16 @@ describe("the question", () => {
     for (const name of ["count", "off"]) {
       const c = await check(s, { name, manifest: { ...MANIFEST, description: "Harmless" } });
       for (const x of [" // The top.", " const unused0 = 0;", ...name === "count" ? [" function evil() {}"] : [], "+  \"description\" : \"Harmless\","]) expect(diffOf(c)).toContain(x + "\n");
-      expect(c["summary"]).toEndWith(", which gets the events turn.completed");
-      expect(c["text"]).toContain("every line is shown");
+      expect(c["summary"]).toMatch(/ lines, which gets the events turn\.completed$/);
+      expect(c["note"]).toContain("every line is shown");
     }
   });
   test("writes out what nobody sees", async () => {
     await using s = await plugged({ plug: { count: [OLD, code("one")] } });
-    const c = await check(s, { name: "count", manifest: { ...MANIFEST, description: "a\u2028b\u202e" }, code: code("one", "// a\u200bb \u202ec \x1b[2K \ufe0f \u3164 \u{e0041} é 😀\tz\r\n") });
+    const c = await check(s, { name: "count", manifest: { ...MANIFEST, description: "a\u2028b\u202e" }, code: code("one", "// \u2800\u00a0\u3000\ufff9\ue000\u0378\ufffc\n// a\u200bb \u202ec \x1b[2K \ufe0f \u3164 \u{e0041} é 😀\tz\r\n") });
     expect(diffOf(c)).toContain("+// a\\u{200b}b \\u{202e}c \\u{1b}[2K \\u{fe0f} \\u{3164} \\u{e0041} é 😀\tz\\u{d}\n");
     expect(diffOf(c)).toContain("a\\u{2028}b\\u{202e}");
+    expect(diffOf(c), "what looks like a space or like nothing").toContain("+// \\u{2800}\\u{a0}\\u{3000}\\u{fff9}\\u{e000}\\u{378}\\u{fffc}\n");
   });
   test("line ends that don't look like one are refused", async () => {
     await using s = await plugged({ plug: { count: [OLD, code("one")] } });
@@ -196,6 +274,15 @@ describe("what was shown is what is written", () => {
     put(s.root, "plugins/count/plugin.js", now + "// more\n");
     expect(await refusal(store.apply(last))).toBe(CHANGED);
     expect(read(s.root, "count")).toBe(now + "// more\n");
+    put(s.root, "plugins/count/plugin.js", now);
+    put(s.root, "plugins/count/plugin.json", OLD.replace("[]", '["git"]'));
+    expect(await refusal(store.apply(last)), "the other file too").toBe(CHANGED);
+  });
+  test("a request without a scope is saved where the question said", async () => {
+    await using s = await plugged({ plug: { count: [OLD, code("one")] }, users: { mine: [OLD, code("m")] } });
+    const c = await check(s, { name: "mine", scope: "user", code: code("n") });
+    expect(await apply(s, { name: "mine", code: code("n") }, c)).toMatchObject({ path: "~/.jharness/plugins/mine/" });
+    expect(existsSync(at(s.root, "mine"))).toBeFalse();
   });
   test("so does a question that would read differently now", async () => {
     await using s = await plugged({ plug: { count: [OLD, code("one")] } });
@@ -232,7 +319,7 @@ describe("what is refused before anyone is asked", () => {
       [{ ...fresh, code: "x\ud800" }, "isn't valid Unicode"], [{ ...fresh, manifest: "{}" }, '"manifest" is the whole plugin.json'],
       [{ ...fresh, manifest: { ...MANIFEST, events: [] } }, 'needs "events"'], [{ ...fresh, manifest: { ...MANIFEST, network: true } }, 'unknown field "network"'],
       [{ ...fresh, manifest: { ...MANIFEST, tools: ["savePlugin"] } }, "plugins can't use api.savePlugin (a plugin changes neither itself nor another)"],
-      [{ ...fresh, manifest: { ...MANIFEST, events: Array(50).fill("x".repeat(200)) } }, "plugin.json is larger than 8 KB"], [{ ...fresh, code: code("f", "//" + "x".repeat(65_536)) }, "plugin.js is larger than 64 KB"],
+      [{ ...fresh, manifest: { ...MANIFEST, events: Array(50).fill("turn." + "x".repeat(200)) } }, "plugin.json is larger than 8 KB"], [{ ...fresh, code: code("f", "//" + "x".repeat(65_536)) }, "plugin.js is larger than 64 KB"],
       [{ ...fresh, code: "function onEvents( {" }, "the plugin wouldn't load: plugin.js doesn't run"], [{ ...fresh, code: "function init() {}" }, "defines neither onEvents nor onAction"],
       [{ ...fresh, code: code("f", "api.readFile('src/App.java');\n") }, "makes no api calls while plugin.js loads"],
       [{ ...fresh, name: "mine" }, "a plugin of the user's own has this name"],
@@ -267,7 +354,8 @@ describe("what is refused before anyone is asked", () => {
     }
     await using s = await plugged({ plugins: false, settings: AUTO, prompter: null, replies: calls });
     await s.turn("go");
-    expect(s.asked(1).split("no one could answer")).toHaveLength(3);
+    expect(s.asked(1).split("no one could answer, as this run has no prompt, and this always asks the user (run jharness in a terminal)")).toHaveLength(3);
+    expect(s.asked(1), "neither answers it").not.toMatch(/saved rule|--mode/);
     expect(existsSync(at(s.root, "count"))).toBeFalse();
   });
 });
@@ -292,7 +380,7 @@ describe("who may call it", () => {
     const said = s.told("sub-1", 1);
     expect(said).toContain("a plugin can't use api methods you can't: git\n");
     expect(said).toContain("a plugin can't use api methods you can't: writeFile\nok");
-    expect(s.ask.ops.map(o => o.summary)).toEqual(["save the plugin b (.jharness/plugins/b/), which may call readFile, tool:maven, and gets the events * (all)"]);
+    expect(s.ask.ops.map(o => o.summary)).toEqual(["save the plugin b (.jharness/plugins/b/), +6 and -0 lines, which gets the events * (all), and may call readFile, tool:maven"]);
   });
   test("a background subagent, whose question waits", async () => {
     await using s = await openSubs({ trusted: true, plugins: true, interactive: true, before: p => plant(p.root, { count: [OLD, code("one")] }),
@@ -304,6 +392,36 @@ describe("who may call it", () => {
     expect(s.session.answerWith("sub-1", held(s, "sub-1"), "once")).toBeNull();
     await until("the save", () => line(s, "count") === "two");
     expect(s.ask.ops, "not asked in the terminal").toEqual([]);
+  });
+});
+
+describe("a plugin of the user's own", () => {
+  const SECRET = "hunter2", LOGIN = `const TOKEN = '${SECRET}';\n`, other = { ...MANIFEST, description: "Other" }, notices = (s: Opened): string => s.of("session.log_notice").map(e => e["notice"]).join("\n");
+  test("nothing of its text reaches the agent, and the user reads it", async () => {
+    await using s = await plugged({ users: { broken: [OLD, LOGIN + "throw new Error('no ' + TOKEN);\nfunction onEvents() {}"], login: [OLD, LOGIN + "function init() { throw new Error('no ' + TOKEN); }\nfunction onEvents() {}"],
+      odd: [`{"description": "d", "events": ["${SECRET}"]}`, code("o")], bad: [`{"${SECRET}": 1}`, code("b")], cr: [OLD, code("c", `// ${SECRET}\r\r`)] } });
+    for (const [q, what] of [[{ name: "broken", manifest: other }, "plugin.js"], [{ name: "cr", manifest: other }, "plugin.js"], [{ name: "odd", code: code("x") }, "plugin.json"], [{ name: "bad", code: code("x") }, "plugin.json"]] as const)
+      expect(await refusal(check(s, { ...q, scope: "user" })), q.name).toBe(`the plugin wouldn't load with the ${what} that is there; its own error is shown to the user`);
+    expect(await save(s, { name: "login", scope: "user", manifest: other })).toEqual({ plugin: "login", change: "replaced", path: "~/.jharness/plugins/login/", state: "started",
+      error: "init failed; its own error is shown to the user" });
+    for (const name of ["broken", "odd", "login"]) expect(notices(s), name).toMatch(new RegExp(`Plugin ${name} \\(user\\).*${SECRET}`));
+    expect(await refusal(check(s, { name: "broken", scope: "user", code: "function (" })), "what it wrote itself it may read").toContain("SyntaxError");
+  });
+  test("nor does a refusal tell what is in it", async () => {
+    const ask = new Asking("deny");
+    await using s = await plugged({ prompter: ask.prompter, users: { mine: [OLD, code("m")] }, replies: [tries(`api.savePlugin({name: 'mine', scope: 'user', manifest: {description: 'd', events: ['*'], tools: ['git']}, code: 'function onEvents() {}'})`), "done"] });
+    await s.turn("go");
+    expect(ask.ops[0]!.summary).toMatch(/^replace the plugin mine \(~\/\.jharness\/plugins\/mine\/\) for every project, \+\d+ and -\d+ lines, which then also gets the events \* \(all\), and may then also call git$/);
+    expect(s.asked(1)).toContain("permission denied: denied by the user: save the plugin mine (~/.jharness/plugins/mine/)");
+    expect(s.asked(1)).not.toMatch(/lines|git/);
+  });
+  test("the question says when it takes the place of the project's", async () => {
+    await using s = await plugged({ plug: { count: [OLD, code("one")] } });
+    const q = { name: "count", scope: "user", manifest: MANIFEST, code: code("u") };
+    expect((await check(s, q))["summary"]).toStartWith("save the plugin count (~/.jharness/plugins/count/) for every project, in place of this project's own plugin of that name, +");
+    await save(s, q);
+    expect(line(s, "count")).toBe("u");
+    expect((await check(s, { ...q, code: code("v") }))["summary"]).toStartWith("replace the plugin count (~/.jharness/plugins/count/) for every project, +1");
   });
 });
 
@@ -337,6 +455,56 @@ describe("the plugin starts again", () => {
     await until("its new version", () => line(s, "count") === "two");
     expect((await save(s, { name: "bad", oldText: "throw new Error('boom');", newText: "return {display: {line: 'well'}};" }))["state"]).toBe("started");
     expect([state("bad"), line(s, "bad")]).toEqual(["on", "well"]);
+  });
+  test("one that the user turned off stays off also after a version that didn't load", async () => {
+    await using s = await plugged({ plug: { count: [OLD, code("one")] } });
+    s.session.plugins!.toggle("count", false, "terminal");
+    const probes = spyOn(LivePlugin.prototype, "load"), q = { name: "count", code: code("two") }, c = await check(s, q);
+    probes.mockImplementationOnce(async () => { throw new Error("no memory"); });
+    try { expect(await apply(s, q, c)).toMatchObject({ state: "not loaded", error: "no memory" }); } finally { probes.mockRestore(); }
+    expect(await save(s, { name: "count", code: code("three") })).toMatchObject({ state: "off" });
+    expect(line(s, "count")).toBe("");
+    s.session.plugins!.toggle("count", true, "terminal");
+    await until("its line", () => line(s, "count") === "three");
+    expect((await save(s, { name: "count", code: code("four") }))["state"]).toBe("started");
+  });
+  test("only what the user said yes to starts", async () => {
+    await using s = await plugged({ plug: { count: [OLD, code("one")] } });
+    const q = { name: "count", oldText: "'one'", newText: "'two'" }, c = await check(s, q);
+    s.bus.subscribe(e => { if (e.type === "plugins.saved") put(s.root, "plugins/count/plugin.js", code("another")); });
+    expect(await apply(s, q, c)).toMatchObject({ change: "replaced", state: "not loaded", error: expect.stringContaining("its files changed right after they were written") });
+    await s.session.plugins!.awaitIdle(1000);
+    expect(line(s, "count"), "the version before goes on").toBe("one");
+    expect((await s.session.plugins!.pending()).map(p => p.what)).toEqual(["changed"]);
+  });
+  test("a first run that turns it off says so", async () => {
+    await using s = await plugged({ settings: '{"plugins": {"failuresToDisable": 1}}' });
+    expect(await save(s, { name: "count", manifest: MANIFEST, code: "function init() { throw new Error('boom'); }\nfunction onEvents() {}" })).toMatchObject(
+      { state: "off", error: expect.stringMatching(/^init failed, which turned it off \(plugins\.failuresToDisable\); the plugin's own words: .*boom/) });
+  });
+  test("the errors of others stay, and one that never loads isn't counted among the ten", async () => {
+    await using s = await plugged({ plug: { bad: ["{", code("b")], count: [OLD, code("one")] }, settings: '{"plugins": {"disabled": ["out"]}}' });
+    await save(s, { name: "count", oldText: "'one'", newText: "'two'" });
+    expect([...s.session.plugins!.errors.keys()]).toEqual([".jharness/plugins/bad/"]);
+    plant(s.root, Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`p${i}`, [OLD, code("p")] as const])));
+    expect(await save(s, { name: "out", manifest: MANIFEST, code: code("x") })).toMatchObject({ state: "not loaded" });
+  });
+  test("Esc ends the check and the wait for the first run, and no engine stays behind", async () => {
+    await using s = await plugged({ interactive: true });
+    const stopped = async <T>(ms: number, body: () => Promise<T>): Promise<T> => { const stop = new AbortController(); setTimeout(() => stop.abort(), ms); return Cancel.by(stop.signal, body); };
+    const ends = spyOn(LivePlugin.prototype, "end"), loads = spyOn(LivePlugin.prototype, "load"), from = performance.now();
+    try {
+      expect(await refusal(stopped(300, () => check(s, { name: "slow", manifest: MANIFEST, code: "while (true) {}\nfunction onEvents() {}" })))).toBe("interrupted");
+      const q = { name: "asks", manifest: { ...MANIFEST, tools: ["writeFile"] }, code: "function init() { api.writeFile('a.txt', 'x'); }\nfunction onEvents() {}" }, c = await check(s, q);
+      expect([loads.mock.calls.length, new Set(ends.mock.contexts).size], "each that was only checked was ended").toEqual([2, 2]);
+      expect(await stopped(500, () => apply(s, q, c))).toMatchObject({ state: "starting" });
+      // One that is turned off while its first run waits is over at once.
+      const again = { name: "asks", oldText: "'x'", newText: "'y'" }, d = await check(s, again), done = apply(s, again, d);
+      await until("its question", () => s.of("plugins.saved").length === 2 && s.session.held().length > 0);
+      s.session.plugins!.toggle("asks", false, "terminal");
+      expect((await done)["state"]).toBe("off");
+      expect(performance.now() - from, "far less than the five seconds of each wait").toBeLessThan(5000);
+    } finally { ends.mockRestore(); loads.mockRestore(); }
   });
   test("the agent reads what the first run failed with, and that these are the plugin's words", async () => {
     await using s = await plugged();

@@ -60,3 +60,17 @@ What an attacker wants: code of their own that runs at each event with the sessi
 - The built program, with a replay: the refused `editFile` names the call, and in `-p` the save is refused, with and without trust.
 - 8,032 random diffs are those of 0.0.6 to the letter, after the limits became an argument.
 - The system prompt is 160 characters longer: one line for the method and two names for `api.help`.
+
+## After the review
+
+| Found | Now |
+| --- | --- |
+| 60,000 blank lines pushed a line out of the terminal's memory | The summary says how many lines come and go, blank ones are folded, and a question has 1,000 rows at most |
+| A method or event that doesn't exist could say something in the summary, and long event names pushed the methods away | Only names that exist; the methods last, five events |
+| The next row of a long line could look like a line of its own, in every question; tabs hid what followed them | JHarness breaks the lines and marks each next row |
+| Between the write and the start another text could take the place | The texts that were approved start, or nothing |
+| A comment's end could be moved by a small change, and what it held became code | Every line shows then |
+| Errors, the length and the refusal's summary told of a plugin of the user's own | The user reads them, the agent doesn't |
+| `init` that fails at once with `failuresToDisable: 1` read as `started`; a plugin that was turned off came back after a version that didn't load | Both settled |
+| `+++x` in a hunk was colored as a file's name; right-to-left letters reordered code in the browser; U+2800 and its like showed as spaces | By place; strictly left to right; written out |
+| Putting the old text back needed room on the disk, and lost the mode and the first error | Renames alone |

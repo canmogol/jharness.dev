@@ -427,7 +427,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
     agents: new AgentStore(definitions, m => models.profiles.all.has(m), toolsOf, bus, origin),
     mounts: s.mounts, functions: new FunctionStore(definitions, functions, s.checkFunction, bus, origin),
     skills, skillStore: new SkillStore(definitions, bus, origin),
-    plugins: new PluginStore({ at: definitions, disabled: settings.plugins.disabled, plugins: () => s.plugins, off: s.pluginsOff, probe: p => probe(p, s), toolsOf,
+    plugins: new PluginStore({ at: definitions, disabled: settings.plugins.disabled, plugins: () => s.plugins, off: s.pluginsOff, probe: p => probe(p, s), tools: () => s.tools.tools.keys(), toolsOf,
       bus, origin }),
   } satisfies PlanState["stores"]);
   return s;

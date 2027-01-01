@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_LINE_CHARS, MAX_LINES, unified, unifying } from "../../src/host/diffs.ts";
+import { broken, EVERY_LINE, folded, kinds, MAX_LINE_CHARS, MAX_LINES, rowsIn, UNCUT, unified, unifying } from "../../src/host/diffs.ts";
 import { atOnce } from "../../src/events/slices.ts";
 import { fair, longestWait } from "../support/holds.ts";
 
@@ -72,5 +72,39 @@ describe("unified", () => {
   }, 60_000);
   test("in slices or at once, the text is the same", async () => {
     for (const [, a, b] of worst.slice(0, 2)) expect(await unified("f", a, b)).toBe(atOnce(unifying("f", a, b)));
+  });
+});
+
+describe("how a diff is shown (spec 268)", () => {
+  const of = (diff: string): string[] => { const all = diff.split("\n"), k = kinds(all); return all.slice(0, -1).map((l, i) => `${k[i]}|${l}`); };
+  test("a line is known by its place, however it looks", async () => {
+    const code = "a\n++x.y, evil(); // b/other.js\n-- z\n@@ -1 +1 @@\n[3 more diff lines]\n", one = await unified("f", "a\n-- old\n", code), two = await unified("g", null, "q\n");
+    expect(of(one + two)).toEqual(["file|--- a/f", "file|+++ b/f", "hunk|@@ -1,2 +1,5 @@", "| a", "removed|--- old", "added|+++x.y, evil(); // b/other.js", "added|+-- z", "added|+@@ -1 +1 @@",
+      "added|+[3 more diff lines]", "file|--- /dev/null", "file|+++ b/g", "hunk|@@ -0,0 +1 @@", "added|+q"]);
+  });
+  test("also after blank lines that were folded, and after a part that was cut", async () => {
+    const blank = "\n".repeat(40), d = folded(await unified("f", `a\n${blank}b\n`, `a\n${blank}\n\n\n\n++ c\n`, undefined, EVERY_LINE) + await unified("g", "x\n", "y\n"));
+    expect(of(d)).toEqual(["file|--- a/f", "file|+++ b/f", "hunk|@@ -1,42 +1,46 @@", "| a", "|[… 40 blank lines unchanged …]", "removed|-b", "added|[… 4 blank lines added …]", "added|+++ c", "file|--- a/g", "file|+++ b/g", "hunk|@@ -1 +1 @@", "removed|-x", "added|+y"]);
+    const cut = await unified("f", null, lines(300, i => "-- " + i)) + await unified("g", "x\n", "y\n");
+    expect(of(cut).slice(-7)).toEqual(["added|+-- 196", "|[103 more diff lines]", "file|--- a/g", "file|+++ b/g", "hunk|@@ -1 +1 @@", "removed|-x", "added|+y"]);
+    expect(of("@@ -1,9 +1,9 @@\n a\n[… 70 characters not shown …]\n--- a/f\n"), "nobody knows how many lines were left out").toEqual(["hunk|@@ -1,9 +1,9 @@", "| a", "|[… 70 characters not shown …]", "removed|--- a/f"]);
+  });
+  test("three blank lines stay, and a file's own line never looks like one for more", async () => {
+    const d = await unified("f", null, "a\n\n\n\nb\n[… 9 blank lines added …]\n \t\n\n  \n\n", undefined, UNCUT);
+    expect(folded(d)).toBe("--- /dev/null\n+++ b/f\n@@ -0,0 +1,10 @@\n+a\n+\n+\n+\n+b\n+[… 9 blank lines added …]\n[… 4 blank lines added …]\n");
+  });
+  test("a diff with every line has the unchanged ones, also of a file without a change", async () => {
+    expect(await unified("f", "a\nb\n", "a\nb\n", undefined, EVERY_LINE)).toBe("--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n a\n b\n");
+    expect(await unified("f", "", "", undefined, EVERY_LINE)).toBe("");
+  });
+  test("a long line is broken into rows that say so", () => {
+    expect(broken("+" + "x".repeat(25), 11)).toEqual(["+xxxxxxxxx", ">xxxxxxxxx", ">xxxxxxx"]);
+    expect(broken("+12345678", 11)).toEqual(["+12345678"]);
+    expect(broken("+\ta\tb", 21), "tabs as spaces up to the next stop").toEqual(["+       a       b"]);
+    expect(broken("+1234567\t\tx", 13), "one that doesn't fit goes on in the next row").toEqual(["+1234567", ">       ", ">       x"]);
+    expect(broken("+가가가가가", 11)).toEqual(["+가가가가", ">가"]);
+    for (const c of ["x", "\t", "가", "é", "😀", " "]) for (const wide of [11, 80, 81]) for (const r of broken("+" + c.repeat(500), wide))
+      expect([...r].reduce((n, x) => n + (x.codePointAt(0)! < 0x1100 ? 1 : 2), 0)).toBeLessThan(wide);
+    expect(rowsIn(`+a\n+${"x".repeat(100)}\n`, 80)).toBe(3);
   });
 });

@@ -51,8 +51,10 @@ summary { cursor: pointer; color: var(--dim); font-size: calc(13rem / 15); }
 .hidden { display: none; }
 #questions { max-height: 50vh; overflow-y: auto; }
 .question { border: 1px solid var(--warn); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; }
-/* Spec 268: nothing of a change that is asked about lies beyond the card's edge. */
-.question pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Spec 268: nothing of a change that is asked about lies beyond the card's edge or is swallowed there, a line that goes on is set in, and letters stand in the
+   order of the text, from left to right, whatever their script. */
+.question pre { white-space: break-spaces; overflow-wrap: anywhere; direction: ltr; unicode-bidi: bidi-override; }
+.question pre span { display: block; padding-left: 3ch; text-indent: -3ch; direction: ltr; unicode-bidi: bidi-override; }
 .q-title { font-weight: 600; overflow-wrap: anywhere; }
 .status.bad { color: var(--del); }
 .item { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0; overflow-wrap: anywhere; }

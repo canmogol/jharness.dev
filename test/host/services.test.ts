@@ -495,6 +495,10 @@ describe("one call", () => {
       "saveAgent", "deleteAgent", "saveSkill", "savePlugin"].map(m => `api.${m}({})`);
     for (const r of await fx.each(calls, fx.services(gate, { planning }))) expect(r.error).toBe("permission denied: plugin x can't use it");
     expect(checked).toBe(0);
+    // A plugin's check and its first run take their time outside the block's.
+    const paused: boolean[] = [], clock = new Clock(), look = async (): Promise<Fields> => { paused.push(clock.isPaused); return { summary: "save it", fingerprint: "f" }; };
+    await hostApi(fx.services(new Asked(() => true), { planning: { pluginChange: look, applyPluginChange: async () => { await look(); return "{}"; } } as unknown as Planning }))("savePlugin", ["{}"], clock, new AbortController().signal);
+    expect(paused).toEqual([true, true]);
     const all = new Asked(() => true);
     await fx.ok("api.saveFunction({})", fx.services(all, { planning }));
     // A project's function is decided like a write, and the question shows neither the summary twice nor what decides that.

@@ -5529,10 +5529,11 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 | Part | Choice |
 | --- | --- |
 | What | `plugin.json` and `plugin.js` of one plugin, new or there already, whole or by one replaced text; the project's or the user's own |
-| The question | A `config` change: in every mode, yes or no only. Every line and character of both files that changes, invisible characters written out, and in words each `api` method and event that is gained. When what runs isn't what is on the disk, both files whole and all rights. What can't be shown honestly is refused |
-| The write | What was shown, both files or none; refused when anything changed since |
+| The question | A `config` change: in every mode, yes or no only. Every line and character of both files that changes, invisible characters written out, blank lines folded, the number of lines, and in words the events and each `api` method that are gained, of names that exist. When what runs isn't what is on the disk, both files whole and all rights; also whole when the change can turn text into code. What can't be shown honestly is refused, as is a question of more than 1,000 rows |
+| Every question with a change | Long lines are broken by JHarness, each next row marked; lines are colored by their place in the diff |
+| The write | What was shown, both files or none; refused when anything changed since. Only these texts start |
 | After it | This plugin alone starts. Turned off by the user it stays off; after failures it starts |
-| The agent reads | Whether it runs, and the error of `init`, cut to 500 characters and named as the plugin's own words |
+| The agent reads | Whether it runs, and the error of `init`, cut to 500 characters and named as the plugin's own words. Of a plugin of the user's own nothing that tells what is in it |
 | Refused | Plan mode, an untrusted project for both scopes, `-p`, links, deny-listed names, every plugin's call, methods that the saving agent lacks |
 | Closed as before | Settings, network rules, hooks, tool definitions |
 

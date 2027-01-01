@@ -74,6 +74,75 @@ export function* unifying(path: string, before: string | null, after: string | n
 /** Where a side of a hunk starts and how many lines it has; git writes a range of one line as "+1", and of none from the line before. */
 const range = (start: number, count: number): string => count === 1 ? String(start) : `${count === 0 ? start - 1 : start},${count}`;
 
+// ---- How a diff is shown
+
+/** Blank lines in a row that show each by itself; more show as one line that says how many there are. */
+const MAX_BLANK = 3;
+const MORE = /^\[\d+ more diff lines\]$/, FOLDED = /^\[… ([\d,]+) blank lines (added|removed|unchanged) …\]$/, HUNK = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/;
+const SIGNS: Readonly<Record<string, string>> = { "+": "added", "-": "removed", " ": "unchanged" };
+/** The diff with long runs of blank lines folded, so that they push nothing out of sight. No line of a file looks like the line for them: each begins with its sign. */
+export function folded(diff: string): string {
+  const out: string[] = [], all = diff.split("\n");
+  for (let i = 0; i < all.length;) {
+    const line = all[i]!, sign = SIGNS[line[0] ?? ""], blank = (l: string | undefined): boolean => l !== undefined && l[0] === line[0] && /^.[ \t\r]*$/.test(l);
+    let end = i;
+    if (sign !== undefined) while (blank(all[end])) end++;
+    if (end - i > MAX_BLANK) out.push(`[… ${(end - i).toLocaleString("en-US")} blank lines ${sign} …]`);
+    else out.push(...end > i ? all.slice(i, end) : [line]);
+    i = Math.max(end, i + 1);
+  }
+  return out.join("\n");
+}
+/** What a line of a diff is: the name of a file, the head of a hunk, or a line of the file. */
+export type LineKind = "file" | "hunk" | "added" | "removed" | "";
+/**
+ * Each line's kind, by where it stands and not by how it looks: in a hunk "+++x.y;" is an added line of code. A hunk's head says how many lines follow. After a
+ * part that was left out nobody knows, so each line is taken for the file's own until the next head.
+ */
+export function kinds(lines: readonly string[]): LineKind[] {
+  let old = 0, fresh = 0;
+  return lines.map(l => {
+    const head = HUNK.exec(l), sign = l[0];
+    if (head) { old = Number(head[1] ?? 1); fresh = Number(head[2] ?? 1); return "hunk"; }
+    const fold = FOLDED.exec(l), many = fold ? Number(fold[1]!.replaceAll(",", "")) : 1, kind = fold ? fold[2] : SIGNS[sign ?? ""];
+    if (old <= 0 && fresh <= 0 && /^(---|\+\+\+) /.test(l)) return "file";
+    if (kind !== undefined) {
+      if (kind !== "added") old -= many;
+      if (kind !== "removed") fresh -= many;
+      return kind === "unchanged" ? "" : kind as "added" | "removed";
+    }
+    if (MORE.test(l)) old = fresh = 0;
+    else if (sign === "[") old = fresh = Infinity;
+    return "";
+  });
+}
+/** What stands before the next rows of a line that is broken. No line of a file begins there: its own sign, or a space, does. */
+const GOES_ON = ">";
+/**
+ * A line as rows of fewer than `columns` columns, so that no terminal breaks it where its next row could pass for another line. Tabs are spaces, as the last
+ * column would swallow them. What may take two columns counts as two: a row is rather too short than broken once more.
+ */
+export function broken(line: string, columns: number): string[] {
+  const most = Math.max(10, columns - 1), out: string[] = [];
+  let row = "", used = 0;
+  const room = (w: number): boolean => {
+    if (used + w <= most) return true;
+    out.push(row);
+    row = GOES_ON;
+    used = 1;
+    return false;
+  };
+  for (const c of line) {
+    let w = c === "\t" ? 8 - used % 8 : c.codePointAt(0)! < 0x1100 ? 1 : 2;
+    if (!room(w) && c === "\t") w = 8 - used % 8;
+    row += c === "\t" ? " ".repeat(w) : c;
+    used += w;
+  }
+  return [...out, row];
+}
+/** How many rows a text takes in a question on a terminal that wide. */
+export const rowsIn = (text: string, columns: number): number => text.replace(/\n$/, "").split("\n").reduce((n, l) => n + broken(l, columns).length, 0);
+
 /** A diff line cut after its sign and `chars` characters, saying how many more there were. */
 function cut(line: string, chars: number): string {
   const keep = chars + 1;
