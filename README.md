@@ -27,6 +27,7 @@ or `brew install canmogol/jharness/jharness`. `install.sh` checks the SHA-256, t
 | [docs/user-guide.md](docs/user-guide.md) | Installing, models and keys, the terminal UI, permissions, build tools, the network, subagents, sessions, headless runs, troubleshooting and every setting |
 | [docs/extensions.md](docs/extensions.md) | Writing custom agents, slash commands, hooks, tool definitions, MCP server entries and a status line script |
 | [docs/api.md](docs/api.md) | Every `api` method agent code can call, generated from `api.d.ts` |
+| [docs/how-its-made.md](docs/how-its-made.md) | Who does what, how a change gets in, and what keeps it honest |
 | [docs/testing/README.md](docs/testing/README.md) | Every kind of test and check: what it catches, where it runs, the local command; what isn't done and why |
 
 ## Build
@@ -108,6 +109,10 @@ This repository is planned with spec-driven development: product docs first, the
 3. Write `plan.md`: design, contracts and the constitution check.
 4. Write `tasks.md`: ordered tasks, each tied to an acceptance criterion.
 5. Implement, then confirm every acceptance criterion has a passing test.
+
+## How JHarness is made
+
+Most of the code, tests and documents in this repository were written by Claude, Anthropic's AI model, working in Claude Code. I decide what gets built, settle the design questions and approve each release. Every feature starts from a written spec, and code changes are reviewed by a separate Claude session and checked by CI before they are merged. The specs, decisions and test findings are all in this repository; [docs/how-its-made.md](docs/how-its-made.md) says how it works.
 
 ## License
 
