@@ -90,7 +90,7 @@ button.icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 1p
 .layout { display: flex; align-items: flex-start; overflow-y: clip; }
 aside, .resizer { margin-bottom: -2px; }
 aside { position: sticky; top: var(--header, 57px); flex: 0 0 var(--pane-width, 280px); width: var(--pane-width, 280px); height: calc(100vh - var(--header, 57px));
-  overflow-y: auto; border-right: 1px solid var(--line); padding: 12px 14px 24px; font-size: calc(13rem / 15); background: var(--bg); }
+  overflow-y: auto; overscroll-behavior: contain; border-right: 1px solid var(--line); padding: 12px 14px 24px; font-size: calc(13rem / 15); background: var(--bg); }
 body.menu-closed #menu { display: none; }
 /* Spec 130: a pane's inner edge, dragged (or moved with the arrow keys) to change its width; app.js adds it next to the pane
    and sets --pane-width. It overlaps the page beside the pane by a few pixels, so the pane's scroll bar stays usable. */
