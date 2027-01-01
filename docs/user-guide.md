@@ -1012,18 +1012,26 @@ jharness -p "explain src/"                                     # print the reply
 jharness -p "fix the test" --output json --mode accept-edits   # for scripts and CI
 jharness -p "/c-review src"                                    # your own commands work too
 jharness -p "fix the build" --max-cost 2                       # stop once it has cost $2
+jharness -p "fix the build" --max-time 10m                     # end within ten minutes
 ```
 
 - **`--output text`** (the default) prints what the agent says during the whole turn, as it comes: its last reply, and before it the text and the code of each step. For the last reply alone, take `reply` from `--output json`.
-- **`--output json`** prints one object when the run ends. It has `type` (`result`), `session`, `stopReason`, `reply`, `steps`, `error`, `exitCode` and `durationMs`. `usage` has the requests and tokens, and `costUsd` with a price. `filesChanged`, `denied` (what was refused, since no one can approve) and `subagents` follow. `gitMayHaveChangedFiles` is `true` when git may have changed files that `filesChanged` doesn't list (a `switch`, `pull` or `clone`), and a stopped run has the `notice` that says what is left.
-- **`--output stream-json`** prints every event as a JSON line as it happens, then the same result object.
+- **`--output json`** prints one object when the run ends. It has `type` (`result`), `session`, `stopReason`, `reply`, `steps`, `error`, `exitCode` and `durationMs`. `usage` has the requests and tokens, and `costUsd` with a price; `usage.unfinishedRequests`, when there are any, counts the requests that gave no whole answer though the server may have worked on them, as they were broken off, never answered or still under way when the run ended: their cost isn't in `costUsd`, though the provider may bill it. `filesChanged`, `denied` (what was refused, since no one can approve) and `subagents` follow. `gitMayHaveChangedFiles` is `true` when git may have changed files that `filesChanged` doesn't list (a `switch`, `pull` or `clone`), and a stopped run has the `notice` that says what is left.
+- **`--output stream-json`** prints every event as a JSON line as it happens, then the same result object, which is the last line. What the session's close still does after it, such as ending a background process, is in the session's log only (`jharness log`).
 - **Exit codes.**
   - 0: the turn finished.
   - 1: it failed, stopped early (such as at `agent.maxSteps`), or its last reply's code never ran (`stopReason` `no_action`; `error` says why). A plain answer is 0.
   - 2: bad flags or settings, or a system on which no agent code can run; then no model is asked.
   - 3: JHarness crashed.
 - **Permissions.** `--mode` sets the mode; anything still left to ask is denied.
-- **Spend limit.** `--max-cost USD` adds up what each model request costs, subagents' too, and once the total reaches the limit no agent sends another request: the run ends with `stopReason` `max_cost`, exit code 1, and a `cost.limit_reached` event. Requests already under way finish and count, so the total can pass the limit by those. The profile needs a `price` (see Cost under [Models and keys](#models-and-keys)); without one the run doesn't start (exit 2), and a request that comes back without a price, such as from a subagent's unpriced profile, ends the run too. A reply that is stopped or breaks off isn't counted, though the provider may bill it.
+- **Spend limit.** `--max-cost USD` adds up what each model request costs, subagents' too, and once the total reaches the limit no agent sends another request: the run ends with `stopReason` `max_cost`, exit code 1, and a `cost.limit_reached` event. Requests already under way finish and count, so the total can pass the limit by those. The profile needs a `price` (see Cost under [Models and keys](#models-and-keys)); without one the run doesn't start (exit 2), and a request that comes back without a price, such as from a subagent's unpriced profile, ends the run too. A reply that is stopped or breaks off isn't counted, though the provider may bill it (`usage.unfinishedRequests`).
+- **Time limit.** `--max-time TIME` ends the run by itself within a number of seconds (`90` or `90s`), minutes (`10m`) or hours (`1.5h`), counted from the program's start.
+  - It stops up to 3 seconds before the limit, a quarter of the limit when that is less, so that the result is out and every process gone in time.
+  - Whatever runs then is broken off as with Ctrl-C: requests, builds, subagents. File changes stay, and `notice` says what is left.
+  - The result has `stopReason` `max_time`, exit code 1 and an `error` that names the limit; the log has a `time.limit_reached` event. A turn that had just ended keeps its own `stopReason`, and with `--max-cost` too, the limit that came first is named. When the session was still opening, `session` is `null`.
+  - When a Stop hook is cut off, the work isn't approved, and the run counts as stopped.
+  - Normally the program is gone before the limit, with all it started; on a very busy machine a process that was stopped can take a moment longer to go. When something holds it up, such as a reader that doesn't take its output, it ends as it is 12 seconds after the stop, so at the latest about 9 seconds after the limit (12 for a very short one), with exit code 1 and perhaps a part of its output unread.
+  - `--resume` goes on with such a session; the agent reads that the time limit stopped its code.
 
 ## Troubleshooting
 

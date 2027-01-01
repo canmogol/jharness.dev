@@ -61,6 +61,7 @@ Command line:
 | `--no-plugins` | Don't load plugins this session |
 | `--log-model-bodies` | Write each model request and response, keys redacted, beside the session log (for debugging) |
 | `--max-cost USD` | With `-p`, stop once the run's model requests, subagents' too, cost this much; the profile needs a price |
+| `--max-time TIME` | With `-p`, end the run within this time (`90`, `90s`, `10m`, `1.5h`); it stops up to 3 seconds before, and its result says what it did and cost |
 | `jharness log` | List this folder's sessions, or show one's events (`--bodies` with the logged model bodies) |
 | `jharness models` | List, download or remove the local reviewer's model (`jharness models pull laya`) |
 | `jharness tools` | List, show, check, reset or update the tool definitions |

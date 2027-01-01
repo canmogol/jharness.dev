@@ -25,6 +25,7 @@ export interface Options {
   readonly output?: string;
   readonly mode?: string;
   readonly maxCost?: number;
+  readonly maxTime?: string;
   readonly debug: boolean;
   /** For tests: a file of recorded replies, and a folder instead of the home. */
   readonly replay?: string;
@@ -53,7 +54,7 @@ const COMMANDS: Readonly<Record<Name, { readonly options: readonly Option[]; rea
       { key: "prompt", names: ["-p", "--print"], param: "PROMPT" },
     { ...flag("resume"), param: "ID", optional: "last" }, { ...flag("fork"), param: "ID", optional: "last" }, { ...flag("output"), param: "FORMAT" },
       { ...flag("mode"), param: "MODE" },
-    { key: "maxCost", names: ["--max-cost"], param: "USD", number: "a double" }, flag("debug"), { ...flag("replay"), param: "FILE", hidden: true }, HOME] },
+    { key: "maxCost", names: ["--max-cost"], param: "USD", number: "a double" }, { key: "maxTime", names: ["--max-time"], param: "TIME" }, flag("debug"), { ...flag("replay"), param: "FILE", hidden: true }, HOME] },
   log: { takes: ["session"], help: LOG, options: [...HELP_AND_VERSION, CWD, HOME, flag("all"), int("limit", "N"),
     { ...flag("type"), param: "PREFIX", list: true },
     { ...flag("agent"), param: "NAME", list: true }, { ...flag("source"), param: "SOURCE" }, flag("full"), flag("json"), flag("bodies")] },

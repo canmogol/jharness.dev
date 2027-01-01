@@ -498,8 +498,9 @@ export class Session implements SessionParts {
 
   // ---- The end
 
-  /** Stops the main agent's turn and every subagent for good: the program is ending. */
-  async stopWork(): Promise<void> {
+  /** Stops the main agent's turn and every subagent for good: the program is ending, as its time is up or for another reason. */
+  async stopWork(outOfTime = false): Promise<void> {
+    if (outOfTime) this.loop.outOfTime = true;
     this.loop.cancel();
     await this.subagents?.stopAll();
   }

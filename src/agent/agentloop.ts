@@ -206,6 +206,8 @@ export class AgentLoop {
   stepNotes: () => string = () => "";
   /** Spec 214 (D-252): asked before each model request; true ends the turn as `stopped`. */
   requestGate: () => boolean = () => false;
+  /** Spec 223: what stops this loop is the run's --max-time, not the user: a resumed session's model reads which. */
+  outOfTime = false;
   stopHook: StopHook | null = null;
   /** Spec 164: the `checks` setting; null for none. */
   checks: Checks | null = null;
@@ -703,7 +705,10 @@ export class AgentLoop {
           checks.stillFailing(this.turnCounter.origin, failing, checkTries);
         } else if (ran) checksFailed = false;
       }
+      if (this.stopHook && continued < MAX_CONTINUES) this.#stops?.hooks();
       const more = continued < MAX_CONTINUES ? await this.stopHook?.onStop(this.agent, this.turnCounter.current, last, this.#steps, continued) ?? null : null;
+      // Nobody has approved the work then.
+      if (this.#interrupted && this.outOfTime) return end("interrupted");
       if (more === null || this.#interrupted) return unstarted === null ? end("done") : end("no_action", unstarted);
       continued++;
       this.#conversation.push(user("A stop hook asks you to go on before you finish:\n" + more));
@@ -724,15 +729,18 @@ export class AgentLoop {
       ...r.status !== "ok" && { error: cut(r.error ?? said, ERROR_CHARS), line: r.line } });
     if (this.#interrupted) {
       const git = this.gitSteps?.ofStoppedStep(agent) ?? "";
-      this.#tell(`${RESULT_PREFIX}The user stopped this code with Esc.${git}${folders}${this.#hookNotes()}`, 0);
+      this.#tell(`${RESULT_PREFIX}${this.#whoStopped("code")}${git}${folders}${this.#hookNotes()}`, 0);
       return r;
     }
     // The folder files, the checks and diagnostics, and what the hooks said come after the cap, so that it cuts none of them.
     const found = await feedback?.afterStep(this.turnCounter.origin(), step, () => this.#interrupted) ?? "";
     const printed = capped(said, this.#old.room(this.resultChars));
     this.#tell(RESULT_PREFIX + printed + ignoredNote(ignored) + folders + found + this.#hookNotes() +
-      (this.#interrupted ? "\n\nThe user stopped this turn with Esc." : ""), printed.length);
+      (this.#interrupted ? "\n\n" + this.#whoStopped("turn") : ""), printed.length);
     return r;
+  }
+  #whoStopped(what: "code" | "turn"): string {
+    return this.outOfTime ? `The run's time limit (--max-time) stopped this ${what}.` : `The user stopped this ${what} with Esc.`;
   }
   /**
    * A message from the host in the middle of a turn, with the user's notes.

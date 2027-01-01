@@ -3,7 +3,7 @@
 Decision log for JHarness. Each entry records what was decided, why, and what was rejected.
 Status values: **Accepted** (settled), **Proposed** (recommended, not yet confirmed), **Open** (needs an answer before the related work starts).
 
-Last updated: 2026-12-30
+Last updated: 2026-12-31
 
 ---
 
@@ -5242,6 +5242,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q297 | What does `/reviewer off` silence, for how long, and who can type it? | The model's scores only: the rule checks still ask. For this session; the settings file isn't touched. Only the user, in the terminal | The user, 2026-12-30, spec 257 | D-031, D-110 |
 | Q298 | May the user change the built-in deny list, which keeps the agent from `.env.example`? | Yes: it moves to `~/.jharness/protected-files`, with a second file for each project and `!` for exceptions; `.git`, body logs, `~/.jharness` and the home's credential files stay fixed, and a repository only adds | The user, 2026-12-30, spec 258 | D-318 |
 | Q299 | How can the user hide the diffs of changed files, which show at every `/events` level? | `/diffs show\|short\|hide` and `ui.diffs`: the diff (default), one line, or nothing, whatever `/events` says. A question about an edit always shows the full diff; `/diff` and the session log keep everything. A project's settings can't choose it | The user, 2026-12-30, spec 260 | D-147, D-212 |
+| Q300 | What does an eval task that runs out of time take of a run's budget? | What it cost, plus the reserve when requests were broken off: `jharness --max-time` ends the run by itself and says so. Only one that had to be killed still counts at its full limit | The user, 2026-12-22, spec 223 | D-252 |
 
 ---
 

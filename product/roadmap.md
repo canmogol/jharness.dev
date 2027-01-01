@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-12-30
+Last updated: 2026-12-31
 
 ---
 
@@ -304,7 +304,7 @@ The local-model run is recorded in `../docs/testing/p1-gate.md`; the live Claude
 - [x] The two paths macOS shows a folder at are one to JHarness, for the workspace, mounts, the home's hidden files and what processes can't read; `switch` and `pull` are refused when a name they add is, on this disk, the name of something with a `.jharness` or uncommitted changes (F-M31, F-M32; spec 230, before 0.0.4)
 - [x] A canary leak test: plant secret files the deny list and the home rules hide, run every api call, child process and git operation against them, and search all output, events and logs for their names and contents, so leaks show up without a reviewer thinking of them; first step of the file-hiding redesign (user, 2026-12-21, assessment proposal 3; spec 220, after spec 217)
 - [x] A model reply whose JavaScript lacks the opening ```js line no longer ends the turn as done with nothing run: a reply that ends with a closing ``` and reads as JavaScript runs as code (with an event saying so); the model gets up to two reminders; a turn whose last reply still holds code that never ran ends with stop reason `no_action` and headless exit 1; a plain answer stays `done` (user, 2026-12-21 and 2026-12-25, from a live Sonnet 5.5 eval run where rename-function ended done after 0 steps; spec 221, after spec 220)
-- [ ] A `--max-time` option: jharness ends its run shortly before the limit and reports what it really spent, so one eval task that times out no longer counts as most of a run's budget; with it, the live eval's packing survives a named pipe or an unreadable folder an agent left (that model's run at worst), and a damaged results file on `eval-results` is an error, not skipped (user, 2026-12-22; spec 223, after 0.0.4)
+- [x] A `--max-time` option: jharness ends its run shortly before the limit and reports what it really spent, so one eval task that times out no longer counts as most of a run's budget; with it, the live eval's packing survives a named pipe or an unreadable folder an agent left (that model's run at worst), and a damaged results file on `eval-results` is an error, not skipped (user, 2026-12-22; spec 223, after 0.0.4)
 - [x] Release test 4's findings outside the language servers, git and file safety: Stop in the browser sends the queued messages as Esc does; the user's own `~/.jharness` never counts as the project's, for every kind of file in it; a notice printed while a reply streams leaves the reply whole and in order; `--offline` says that offline mode refused the model and what it allows; start-up notices wrap at words, and the one about an old bubblewrap shows; a refused API key is said at once, without retries; a headless denial says no one could answer (spec 226)
 - [x] `/undo` and `/rewind` name a file the user changed before the agent moved it, or between two turns that both changed it, instead of replacing the user's text (left by spec 227's review; first after 0.0.4) (spec 231)
 - [x] A git call that runs out of time says so and what state it left, and leaves no lock file behind (F-A31, F-L31, F-L32, F-L33) (spec 232)
