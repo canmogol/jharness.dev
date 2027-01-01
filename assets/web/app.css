@@ -140,6 +140,14 @@ main { flex: 1 0 auto; padding-top: 8px; padding-bottom: 24px; }
 .control .composer-buttons button.send:not(:disabled) { color: var(--bg); background: var(--accent); border-color: var(--accent); }
 .control .composer-buttons button.stop:not(:disabled) { color: var(--del); border-color: var(--line); }
 .control .hidden, aside .hidden { display: none; }
+/* Spec 263: what the main agent waits for, on one line above the message box; what to do next is never cut. */
+.waits { display: flex; align-items: center; gap: 6px; margin: 4px 0; font-size: calc(13rem / 15); }
+.waits-sign { flex: none; color: var(--accent); }
+.waits.warn .waits-sign { color: var(--warn); }
+#waitsText { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+#waitsNext { flex: none; color: var(--dim); }
+#waitsNext:not(:empty)::before { content: "· "; }
+.control .waits button { flex: none; margin-left: auto; padding: 2px 8px; }
 /* Spec 145: dictation. The strip above the message box: final text in the text color, the draft tail dimmed (it may still
    change); the microphone button turns red with the elapsed time while it records. */
 .dictation { margin: 4px 0 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card);
@@ -280,6 +288,11 @@ aside button.link:hover { text-decoration: underline; }
 .card-reply::before { content: "↳ "; }
 .card-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .card-buttons button { background: var(--bg); }
+/* Spec 263: the filter above the cards. */
+.filter { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+aside .filter button { padding: 1px 8px; border-radius: 999px; font-size: calc(12rem / 15); }
+aside .filter button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+#agentSearch { width: 100%; margin-top: 8px; }
 /* Spec 133: "Jump to latest", over the conversation's bottom edge (above the message box) while the reader is scrolled up
    and new content arrives. app.js sets --footer to the message box's height. */
 .jump { position: sticky; bottom: var(--footer, 0px); height: 0; display: flex; justify-content: center; align-items: flex-start; z-index: 1; pointer-events: none; }

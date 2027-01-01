@@ -155,6 +155,62 @@ function jharnessAgentOrder(agents) {
   return newest.filter(jharnessAgentLive).concat(newest.filter(a => !jharnessAgentLive(a)));
 }
 
+// Spec 263: the menu's filter. A subagent is active (running, or waiting for an answer), done, or failed: all that ended otherwise.
+function jharnessAgentGroup(a) {
+  return jharnessAgentLive(a) ? "active" : a.status === "done" ? "done" : "failed";
+}
+
+// Spec 263: the filter's buttons and what shows of the subagents. A button shows when it has any, and the chosen one also with
+// none, so that the list doesn't jump back to all when the last one of a group ends. The buttons come with the 4th subagent, the
+// search field, which looks in name, task and model, with the 10th. One that waits for an answer always shows. `none` says that
+// nothing is in the chosen group, or was found.
+function jharnessAgentFilter(agents, chosen, search) {
+  const row = agents.length >= 4, find = agents.length >= 10, words = find ? String(search || "").trim().toLowerCase() : "";
+  const groups = [["all", "All"], ["active", "Active"], ["done", "Done"], ["failed", "Failed"]];
+  const choice = row && groups.some(g => g[0] === chosen) ? chosen : "all";
+  const inGroup = agents.filter(a => choice === "all" || jharnessAgentGroup(a) === choice);
+  const found = inGroup.filter(a => !words || [jharnessAgentLabel(a), a.task, a.model, a.modelId].some(t => String(t || "").toLowerCase().includes(words)));
+  return {
+    row, find,
+    buttons: groups.map(([id, label]) => {
+      const n = id === "all" ? agents.length : agents.filter(a => jharnessAgentGroup(a) === id).length;
+      return { id, text: label + " " + n, on: id === choice, shown: n > 0 || id === choice };
+    }),
+    agents: agents.filter(a => found.includes(a) || a.status === "waiting"),
+    none: found.length || !agents.length ? "" : inGroup.length ? "No subagent found" : "No " + choice + " subagents",
+  };
+}
+
+// Spec 263: seconds as the terminal's rows write them: "4s", "1m 05s", "1h 01m".
+function jharnessSeconds(ms) {
+  const s = Math.max(0, Math.floor((Number(ms) || 0) / 1000)), two = n => String(n).padStart(2, "0");
+  return s < 60 ? s + "s" : s < 3600 ? Math.floor(s / 60) + "m " + two(s % 60) + "s" : Math.floor(s / 3600) + "h " + two(Math.floor(s / 60) % 60) + "m";
+}
+
+// Spec 263: the row that says what the main agent waits for, in the terminal's words: `text`, which the page cuts to its width,
+// `next`, what to do when main won't go on by itself, and the subagent that Show shows, when it is one. `later` is how many
+// milliseconds went by since the host said it.
+function jharnessWaitsRow(w, later) {
+  if (!w || !Array.isArray(w.agents) || !w.agents.length) return null;
+  const waits = w.how === "waits", one = w.agents.length === 1, a = w.agents[0], n = w.agents.length + " subagents";
+  const time = x => jharnessSeconds((Number(x.ms) || 0) + (Number(later) || 0));
+  const next = waits ? "" : w.how === "user" ? (one ? "its reply shows here" : "their replies show here") : "write to main to go on";
+  if (!one) {
+    const list = w.agents.map(x => x.label + " (" + time(x) + (x.held ? ", waits for you" : "") + ")").join(" · ");
+    return { text: (waits ? "main waits for " + n : n + " are still working") + ": " + list, next, show: "" };
+  }
+  const text = waits ? ["main waits for " + a.label, time(a)].concat(a.held ? ["it waits for you"] : [a.steps ? "step " + a.steps : "", a.task])
+    : [a.label + (a.held ? " waits for you" : " is still working"), time(a)];
+  return { text: text.filter(Boolean).join(" · "), next, show: a.name };
+}
+
+// Spec 263: what the header says of the main agent: it works, it is idle, or it waits for subagents and goes on by itself.
+function jharnessMainState(busy, queued, w) {
+  if (busy) return "working" + (queued ? ", " + queued + " queued" : "");
+  const n = w && w.how === "waits" && Array.isArray(w.agents) ? w.agents.length : 0;
+  return n ? "waiting for " + n + " subagent" + (n === 1 ? "" : "s") : "idle";
+}
+
 // Spec 140: the model a subagent runs, resolved at its start, named as the header names main's: the profile, and
 // "profile (model-id)" when they differ. The card shows the label (cut to 24 characters), the tooltip the whole name.
 // Logs from before spec 140 have no model id; their "session" (a replay's shared provider) names nothing.
@@ -318,7 +374,8 @@ function jharnessClock(seconds) {
 }
 
 // Spec 146: what the Settings panel's reset buttons clear. "prefs" is the panel's own settings (theme, font, size, line
-// spacing, and since spec 174 the dictation key) and the menu's open sections (spec 174): the localStorage keys to remove
+// spacing, and since spec 174 the dictation key), the menu's open sections (spec 174) and the filter of its subagents
+// (spec 263): the localStorage keys to remove
 // and the value each select goes back to (the theme's "" is "terminal's"; the rest are jharnessTextStyle's defaults; the
 // dictation key's default is the platform's, and no section is open). "widths" is the menu's and the plugins pane's widths
 // (spec 130). Nothing else is touched: the menu's filters, whether the menu is shown and whether the plugins pane is are
@@ -326,7 +383,7 @@ function jharnessClock(seconds) {
 function jharnessResetKeys(what) {
   if (what === "widths") return { remove: ["jharness.menuWidth", "jharness.pluginsWidth"], values: {} };
   if (what !== "prefs") return { remove: [], values: {} };
-  return { remove: ["jharness.theme", "jharness.font", "jharness.size", "jharness.spacing", "jharness.width", "jharness.dictationKey", "jharness.sections"],
+  return { remove: ["jharness.theme", "jharness.font", "jharness.size", "jharness.spacing", "jharness.width", "jharness.dictationKey", "jharness.sections", "jharness.agents"],
     values: { theme: "", font: "system", size: "medium", spacing: "normal", width: "normal" } };
 }
 
@@ -389,6 +446,23 @@ function jharnessPaneWidth(wanted, fallback, min, max) {
   let w = typeof wanted === "number" ? wanted : parseFloat(wanted);
   if (!isFinite(w)) w = fallback;
   return Math.round(Math.max(min, Math.min(max, w)));
+}
+
+// Spec 263: how long each agent has run: the host's last word, and for one that runs the time since. Once the session is lost it
+// stands still, as nobody knows any more; the next word lets it go on.
+function jharnessClocks(now) {
+  const times = new Map();
+  let end = null;
+  return {
+    took(agents) { end = null; times.clear(); for (const a of agents) times.set(a.name, { ms: Number(a.durationMs) || 0, at: now() }); },
+    lost() { if (end === null) end = now(); },
+    ms(name, live) { const t = times.get(name); return t ? t.ms + (live ? (end === null ? now() : end) - t.at : 0) : 0; },
+  };
+}
+
+// Spec 263: one poll's answer: `good` gets the state, and `lost` hears that none came, but not when the page itself ended the poll.
+function jharnessState(answer, signal, good, lost) {
+  return answer.then(r => (r.ok ? r.json() : null)).catch(() => null).then(st => { if (st) good(st); else if (!signal.aborted) lost(); });
 }
 
 // The control link's state polls (spec 128). A navigation may cut off a poll before pagehide (WebKit on macOS cancels its
@@ -1042,7 +1116,7 @@ function jharnessFollowing(following, y, lastY, gap) {
     applyText();
     closeSections();
     onReset.forEach(f => f());
-    resetMsg.textContent = "Theme, font, size, line spacing, text width and the dictation key are back to their defaults, and the menu's sections are closed.";
+    resetMsg.textContent = "Theme, font, size, line spacing, text width and the dictation key are back to their defaults, all subagents show, and the menu's sections are closed.";
   });
   document.getElementById("resetWidths").addEventListener("click", () => {
     for (const k of resetPrefs("widths").remove) if (widthResets[k]) widthResets[k]();
@@ -1362,6 +1436,7 @@ function jharnessFollowing(following, y, lastY, gap) {
   // Every request carries the control token in a header; the page never builds markup from the answers either.
   const control = document.body.dataset.control === "1";
   let refreshSoon = null;
+  let streamLost = null;
   if (control) {
     document.getElementById("note").textContent = "Control link: this page can message the agent and answer its questions. Share the watch link instead.";
     const panel = document.getElementById("control");
@@ -1384,6 +1459,20 @@ function jharnessFollowing(following, y, lastY, gap) {
     sendBtn.ariaLabel = "Send (" + keys + ")";
     stopBtn.title = "Stop the turn (Esc in the terminal)";
     let shown = "";
+    // Spec 263: what main waits for, as the host said it last; its seconds go on between two polls.
+    let waits = { of: null, at: 0 };
+    const waitsRow = document.getElementById("waits"), waitsText = document.getElementById("waitsText"), waitsNext = document.getElementById("waitsNext");
+    const waitsShow = document.getElementById("waitsShow");
+    function drawWaits() {
+      const r = jharnessWaitsRow(waits.of, Date.now() - waits.at);
+      waitsRow.classList.toggle("hidden", !r);
+      if (!r) return;
+      if (waitsText.textContent !== r.text) waitsText.textContent = waitsText.title = r.text;
+      waitsNext.textContent = r.next;
+      waitsRow.classList.toggle("warn", r.next === "write to main to go on");
+      waitsShow.classList.toggle("hidden", !r.show);
+      waitsShow.onclick = () => showAgent(r.show);
+    }
 
     const say = (text, bad) => { ctlMsg.textContent = text || ""; ctlMsg.className = "status" + (bad ? " bad" : ""); };
 
@@ -1416,8 +1505,14 @@ function jharnessFollowing(following, y, lastY, gap) {
       return card;
     }
 
+    // Spec 263: without an answer nobody knows what main does or how long the subagents run; the next good poll says it again.
+    function lost() {
+      waits.of = null;
+      busyEl.textContent = "";
+      clocks.lost();
+      tick();
+    }
     function render(st) {
-      if (!st) return;
       panels(st);
       const key = JSON.stringify(st.questions.map(q => q.id));
       if (key !== shown) {
@@ -1430,7 +1525,9 @@ function jharnessFollowing(following, y, lastY, gap) {
         placed.branch = st.branch;
         if (placed.workspace) where.textContent = jharnessWhere(placed);
       }
-      busyEl.textContent = st.busy ? "working" + (st.queued ? ", " + st.queued + " queued" : "") : "idle";
+      busyEl.textContent = jharnessMainState(st.busy, st.queued, st.waits);
+      waits = { of: st.waits, at: Date.now() };
+      drawWaits();
       const modes = st.modes.includes(st.mode) ? st.modes : st.modes.concat([st.mode]);
       if (modeSel.options.length !== modes.length || modeSel.value !== st.mode) {
         modeSel.replaceChildren(...modes.map(m => {
@@ -1468,8 +1565,10 @@ function jharnessFollowing(following, y, lastY, gap) {
     }
     const opened = new Set();
 
+    function showAgent(name) { agentSel.value = name; agentSel.dispatchEvent(new Event("change")); }
     // Spec 131: one card per subagent. Its elapsed time ticks between polls while it runs; "more" shows a long task whole.
-    const clocks = new Map(); // name -> { span, ms, at, live }
+    const clocks = jharnessClocks(Date.now);
+    const cardTimes = new Map(); // name -> { span, live }
     const expanded = new Set();
     function agentCard(a) {
       const c = jharnessAgentCard(a);
@@ -1512,7 +1611,7 @@ function jharnessFollowing(following, y, lastY, gap) {
         card.appendChild(line);
       }
       const row = el("div", "card-buttons");
-      row.appendChild(button("Show", () => { agentSel.value = a.name; agentSel.dispatchEvent(new Event("change")); }));
+      row.appendChild(button("Show", () => showAgent(a.name)));
       if (c.live) row.appendChild(button("Stop", () => act("agent.stop", { name: a.name }), "deny"));
       if (c.closable) {
         const close = button("Close", () => act("agent.close", { name: a.name }));
@@ -1520,20 +1619,37 @@ function jharnessFollowing(following, y, lastY, gap) {
         row.appendChild(close);
       }
       card.appendChild(row);
-      clocks.set(c.name, { span: time, ms: Number(a.durationMs) || 0, at: Date.now(), live: c.live });
+      cardTimes.set(c.name, { span: time, live: c.live });
       return card;
     }
     // Each poll brings the host's elapsed time; between polls a running agent's clock counts on.
-    function agentClock(list) {
-      for (const a of list) {
-        const k = clocks.get(a.name);
-        if (k) Object.assign(k, { ms: Number(a.durationMs) || 0, at: Date.now() });
-      }
-      tick();
-    }
     function tick() {
-      const now = Date.now();
-      clocks.forEach(k => { const t = jharnessElapsed(k.ms + (k.live ? now - k.at : 0)); if (k.span.textContent !== t) k.span.textContent = t; });
+      cardTimes.forEach((k, name) => { const t = jharnessElapsed(clocks.ms(name, k.live)); if (k.span.textContent !== t) k.span.textContent = t; });
+      drawWaits();
+    }
+    // Spec 263: the cards that the filter lets through; the choice is this browser's, the search only this page's.
+    let listed = [], agentChoice = stored("jharness.agents");
+    const agentFilter = document.getElementById("agentFilter"), agentSearch = document.getElementById("agentSearch");
+    const filterButtons = ["all", "active", "done", "failed"].map(id => button("", () => { agentChoice = id; store("jharness.agents", id); drawAgents(); }));
+    agentFilter.append(...filterButtons);
+    agentSearch.addEventListener("input", () => drawAgents());
+    onReset.push(() => { agentChoice = null; agentSearch.value = ""; drawAgents(); });
+    function drawAgents() {
+      const f = jharnessAgentFilter(listed, agentChoice, agentSearch.value);
+      agentFilter.classList.toggle("hidden", !f.row);
+      agentSearch.classList.toggle("hidden", !f.find);
+      f.buttons.forEach((b, i) => {
+        const at = filterButtons[i];
+        at.textContent = b.text;
+        at.ariaPressed = String(b.on);
+        at.classList.toggle("hidden", !b.shown);
+      });
+      cardTimes.clear();
+      const none = listed.length ? f.none : "No subagents yet.";
+      document.getElementById("agents").replaceChildren(...(none ? [el("div", "dim", none)] : []), ...jharnessAgentOrder(f.agents).map(agentCard));
+      // The cards were made with the times of the last change, which may be long ago.
+      tick();
+      fitTasks();
     }
     setInterval(tick, 1000);
     // "more" only where the task is longer than its two lines, or is open; measured again when the panel opens or resizes.
@@ -1580,18 +1696,16 @@ function jharnessFollowing(following, y, lastY, gap) {
         options(modelSel, st.models, st.model);
         document.getElementById("modelLabel").classList.toggle("hidden", st.models.length < 2);
       }
-      agentClock(st.agents);
+      clocks.took(st.agents);
+      tick();
       if (changed("agents", st.agents.map(a => Object.assign({}, a, { durationMs: 0 })))) {
         const running = st.agents.filter(jharnessAgentLive).length;
         const waiting = st.agents.filter(a => a.status === "waiting").length;
         const nAgents = document.getElementById("nAgents");
         nAgents.textContent = st.agents.length ? st.agents.length + (running ? ", " + running + " running" : "") + (waiting ? ", " + waiting + " waiting" : "") : "";
         nAgents.classList.toggle("warn", waiting > 0); // spec 174: seen on the closed title
-        const none = el("div", "dim", "No subagents yet.");
-        clocks.clear();
-        document.getElementById("agents").replaceChildren(...(st.agents.length ? [] : [none]), ...jharnessAgentOrder(st.agents).map(agentCard));
-        agentClock(st.agents);
-        fitTasks();
+        listed = st.agents;
+        drawAgents();
         options(document.getElementById("todoAgent"), ["main"].concat(st.agents.map(a => a.name)));
       }
       if (changed("customAgents", st.customAgents)) {
@@ -1704,13 +1818,14 @@ function jharnessFollowing(following, y, lastY, gap) {
     // Leaving or reloading the page ends the polls first (jharnessPolls): WebKit reports a poll a navigation cuts off as an
     // access-control error, though nothing was refused.
     const polls = jharnessPolls(signal => {
-      fetch("control/state", { cache: "no-store", credentials: "omit", headers: { "X-JHarness-Token": token }, signal })
-        .then(r => (r.ok ? r.json() : null)).then(render).catch(() => {});
+      void jharnessState(fetch("control/state", { cache: "no-store", credentials: "omit", headers: { "X-JHarness-Token": token }, signal }), signal, render, lost);
     }, () => new AbortController(), (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); });
     window.addEventListener("beforeunload", polls.leaving);
     window.addEventListener("pagehide", polls.gone);
     window.addEventListener("pageshow", e => { if (e.persisted) polls.restored(); });
     const refresh = polls.refresh;
+    // Where only the stream broke, a poll tells the state at once.
+    streamLost = () => { lost(); refresh(); };
     refreshSoon = () => { if (!refreshSoon.t) refreshSoon.t = setTimeout(() => { refreshSoon.t = null; refresh(); }, 150); };
 
     function send() {
@@ -2067,7 +2182,7 @@ function jharnessFollowing(following, y, lastY, gap) {
     status.textContent = dropped ? "live (reconnected; caught up from the backlog)" : "live";
     status.className = "status live";
   };
-  source.onerror = () => { dropped = true; status.textContent = "disconnected (the session may have ended)"; status.className = "status"; };
+  source.onerror = () => { dropped = true; status.textContent = "disconnected (the session may have ended)"; status.className = "status"; if (streamLost) streamLost(); };
   source.onmessage = (m) => {
     let ev;
     try { ev = JSON.parse(m.data); } catch (e) { return; }

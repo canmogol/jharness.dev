@@ -4,6 +4,7 @@
 export const HELP = `\
 Commands:
   /agents         list this session's subagents
+  /agents active|done|failed  list only those that work, are done, or ended otherwise
   /agents NAME    show a subagent's last 20 events
   /answer [NAME]  answer a held question (main, or a background subagent's) and stay in the main chat
   /checks [on|off]  show the checks the settings run after edits and before done, with their last results; or turn them off or on for this session

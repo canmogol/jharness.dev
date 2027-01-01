@@ -55,7 +55,7 @@ export async function argChoices(cmd: string, before: readonly string[], here: P
     case "/diffs": return once(...DIFFS);
     case "/theme": return n > 0 ? [] : s === null ? [...THEMES] : Themes.list(s.home).themes.map(t => t.name);
     case "/model": return s === null ? [] : once(...s.models.all.keys());
-    case "/agents": return once(...agents());
+    case "/agents": return once(...new Set([...agents(), ...AGENT_GROUPS.filter(g => s?.subagents?.list().some(a => groupOf(a) === g))]));
     case "/follow": return once("main", ...agents(), "all");
     case "/switch": return once("main", ...agents());
     case "/stop": return once(...agents(), "all");
@@ -111,6 +111,9 @@ export function offered(all: readonly SubagentInfo[], names: readonly string[]):
   const choices = subagentChoices(all);
   return names.map(n => choices[all.findIndex(a => a.name === n)] ?? n);
 }
+/** Spec 263: the groups that /agents lists alone, as the filter in the browser's menu; what isn't active or done failed, also one that was stopped. */
+export const AGENT_GROUPS = ["active", "done", "failed"] as const;
+export const groupOf = (a: SubagentInfo): typeof AGENT_GROUPS[number] => a.status === "running" || a.status === "waiting" ? "active" : a.status === "done" ? "done" : "failed";
 export const ownName = (agent: string): boolean => !["default", "main", "all"].includes(agent) && !/^sub-[0-9]+$/.test(agent);
 /**
  * Spec 072: the subagent that a name means: a custom agent's is the one that runs as it, else the last that did. With several running it says which they are,

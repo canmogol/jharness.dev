@@ -35,8 +35,8 @@ import { cut, notDuringTurn, STOPPED_ALREADY, type Tui } from "./tui.ts";
 export const MAX_MESSAGE = 100_000, MAX_SHOWN = 200_000;
 /** How much of a background process's output the panel shows. */
 const PANEL_OUTPUT = 4_000;
-/** Spec 115: the status items of the page's header; the workspace is there already. */
-const STATUS = ["model", "context", "agent", "mode", "agents", "cache", "cost", "turn"];
+/** Spec 115: the status items of the page's header; the workspace is there already, and what main waits for has a place of its own (spec 263). */
+const STATUS = ["model", "context", "agent", "mode", "otherAgents", "cache", "cost", "turn"];
 /** How long the state waits for commands and agents that are being read, before it goes with those read last. */
 const READ_MS = 300;
 const { bad, notNow } = Refused;
@@ -109,11 +109,18 @@ export class BrowserControl implements Control {
     await this.#readLists();
     const held = [...s.heldQuestions()].map(([agent, op]) => ({ agent, asking: false, id: op.id, ...question(op) }));
     return write({
-      busy: tui.busy, queued: tui.queued.length, mode: s.mode, status: this.#status(), branch: s.branch.head?.name ?? null, modes: MODES, ...this.#panels(),
+      busy: tui.busy, queued: tui.queued.length, mode: s.mode, status: this.#status(), branch: s.branch.head?.name ?? null, modes: MODES, waits: this.#waits(), ...this.#panels(),
       // `who` is the subagent that works inside main's step and asks; one in the background has its question held, and `agent`.
       questions: [...tui.prompter.waiting().map(({ id, op, asking, who }) => ({ id, asking, ...who !== "main" && { who }, ...question(op) })), ...held],
     });
   });
+  /** Spec 263: what the main agent waits for, as the terminal's row says it; the page writes its own, and lets the seconds go on. */
+  #waits(): Fields | null {
+    const { subagents, waits: w } = this.tui.screen, now = subagents.clock();
+    // A message from the page reaches main whoever the terminal's prompt talks to.
+    return w && { how: w.how === "switch" ? "written" : w.how, agents: w.agents.map(a => ({ name: a.name, label: a.label, task: cut(a.task, 300), steps: a.steps,
+      ms: Math.max(0, now - a.since), held: a.held })) };
+  }
   #status(): string {
     const { tui: { screen: { statusLine } }, s } = this, { model } = s.loop.provider, { profile } = s;
     return statusLine ? statusLine.plain(STATUS) : `${profile === null || profile === model ? model : `${profile} (${model})`} · ${s.mode}`;

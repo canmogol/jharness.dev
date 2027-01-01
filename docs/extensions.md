@@ -470,7 +470,7 @@ function status(s) {
 - `profile`, `provider` and `model`;
 - `context`: `tokens`, `window`, `percent`, `estimated`, `compactAt` and `priceTier` (the profile's first price tier's `above`, or null);
 - `mode`, `plan`, and `agent`, the agent the prompt talks to (`main` or a subagent's name);
-- `agents`: `running`, `held` and `names`;
+- `agents`: `running`, `held` and `names` of the background subagents, and `waitedFor`, how many subagents the main agent waits for while no turn of its own runs (0 when it won't go on by itself);
 - `cache`: `readTokens`, `writeTokens`, `inputTokens` and `readTotal`;
 - `costUsd` (or null), `turn`, `busy`, `waiting` (a main-turn request is out with no reply yet), `busySeconds` (since the turn began; 0 when idle) and `workspace`;
 - `branch`, the workspace's git branch (the short commit id when HEAD is detached; null outside git), and `detached`;

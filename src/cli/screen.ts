@@ -1,11 +1,12 @@
-// The rows at the bottom of the screen (specs 042, 068, 110, 111, 128): the plugins' rows, dictation, the waiting line, the waiting questions, and the status
-// line; the start of the screen; and what a new window size does.
+// The rows at the bottom of the screen (specs 042, 068, 110, 111, 128, 263): the plugins' rows, dictation, the waiting line, the waiting questions, what the main
+// agent waits for, and the status line; the start of the screen; and what a new window size does.
 import type { Session } from "../agent/session.ts";
 import type { ExtensionChange } from "../agent/extensionchange.ts";
 import { main, type Event } from "../events/bus.ts";
 import * as F from "../events/files.ts";
 import { readText } from "../events/readtext.ts";
 import { answer } from "./terminal.ts";
+import { MainWaits, waitsRow, type Waits } from "./mainwaits.ts";
 import { PluginRows } from "./pluginrows.ts";
 import { StatusLine } from "./statusline.ts";
 import * as Script from "./statusscript.ts";
@@ -20,6 +21,12 @@ export class Screen {
   /** Whether its row is on the screen. */
   #waits = false;
   plugins: PluginRows | null = null;
+  /** Spec 263: the subagents that work, and the row that says what the main agent waits for; the row as it was made last, and for what and which second. */
+  readonly subagents = new MainWaits();
+  #mainRow: { readonly key: string; readonly second: number; readonly text: string } | null = null;
+  /** Whether a dumb terminal was told that main waits, since its last turn. */
+  #told = false;
+  #asking = 0;
   /** Why the user's status script isn't used, told with the other lines of the start. */
   problem: string | null = null;
   /** Whether there are rows at the bottom at all: not on a dumb terminal, nor before the session shows. */
@@ -34,6 +41,7 @@ export class Screen {
 
   async start(session: Session): Promise<void> {
     const { tui } = this, { ui, sandbox } = session.settings;
+    this.subagents.clock = () => session.clock.millis();
     if (!tui.live) return;
     let script: StatusScript | null = null;
     // With ui.statusLine off its row is empty, but the questions' row still shows.
@@ -47,6 +55,10 @@ export class Screen {
     const s = this.statusLine = new StatusLine(session, ui.statusLine, script, line => { this.#text = line; this.redraw(); }, text => this.notice(text)),
       { clock } = session;
     s.state.clock = () => clock.millis();
+    s.state.waitedFor = () => {
+      const w = this.tui.busy ? null : this.waits, agents = w?.how === "waits" ? w.agents : [];
+      return { all: agents.length, held: agents.filter(a => a.held).length };
+    };
     await s.readCost();
     if (ui.waitingLine) {
       this.waiting = new WaitingLine(ui.thinking === "show");
@@ -97,6 +109,7 @@ export class Screen {
     const s = this.statusLine;
     if (s === null) return;
     this.waiting?.follow(s.state.agent);
+    if (this.#mainRow !== null && this.#second() !== this.#mainRow.second) this.redraw();
     const moves = (this.waiting?.active ?? false) || (this.tui.dictation?.active ?? false);
     if (!moves && !this.#moved) return;
     this.#moved = moves;
@@ -111,7 +124,16 @@ export class Screen {
     const { waiting } = this;
     waiting?.onEvent(e);
     const ends = e.type === "model.delta" || e.type === "turn.completed" || e.type === "loop.result";
-    if (ends && this.#waits && !waiting?.active) this.redraw();
+    const others = this.subagents.onEvent(e);
+    if (e.type === "turn.started" && e.agent === "main") this.#told = false;
+    if (ends && this.#waits && !waiting?.active || others) this.redraw();
+  }
+  /** The terminal asks something now, or that was answered: the user is the one waited for meanwhile. */
+  asking(now: boolean): void {
+    this.#asking = Math.max(0, this.#asking + (now ? 1 : -1));
+    this.waiting?.asking(now);
+    this.plugins?.asking(now);
+    this.redraw();
   }
   redraw(): void { if (this.on) this.tui.reader.display.status(this.#rows()); }
   #rows(): string[] {
@@ -126,8 +148,31 @@ export class Screen {
     this.#waits = wait !== null;
     if (wait !== null) { const line = escape(wait), space = line.indexOf(" "); out.push(s.bold("step", line.slice(0, space)) + line.slice(space)); }
     if (asks !== null) out.push(s.bold("warning", escape(asks)));
+    const main = this.#mainWaits();
+    if (main !== null) out.push(s.bold(main.how === "written" || main.how === "switch" ? "warning" : "step", main.text.slice(0, 1)) + main.text.slice(1));
     if (this.#text !== "") out.push(s.dim(this.#text));
     return out;
+  }
+
+  // ---- What the main agent waits for (spec 263)
+
+  get waits(): Waits | null { return this.subagents.waits(this.tui.mainNow, this.tui.talking ?? "main"); }
+  #second(): number { return Math.trunc(this.subagents.clock() / 1000); }
+  /** The row, made anew once a second, or when it is about others or for another window. */
+  #mainWaits(): { how: Waits["how"]; text: string } | null {
+    const { tui: { terminal: { rows, columns, unicode, grouping }, following } } = this, w = rows < 10 || this.#asking > 0 ? null : this.waits;
+    if (w === null) { this.#mainRow = null; return null; }
+    const second = this.#second(), key = JSON.stringify([w.how, following, columns, w.agents.map(a => [a.name, a.label, a.since, a.held])]);
+    if (this.#mainRow?.key !== key || this.#mainRow.second !== second)
+      this.#mainRow = { key, second, text: waitsRow(w, { now: this.subagents.clock(), columns, unicode, grouping, following }) };
+    return { how: w.how, text: this.#mainRow.text };
+  }
+  /** On a dumb terminal one line says it, before the prompt that comes after main's turn. */
+  tellWaits(): void {
+    const { tui } = this, { columns, unicode, grouping } = tui.terminal, w = tui.live || this.#told ? null : this.waits;
+    if (w?.how !== "waits") return;
+    this.#told = true;
+    tui.print(waitsRow(w, { now: 0, columns: columns > 1 ? columns : 80, unicode, grouping, printed: true }));
   }
 
   // ---- Lines above the prompt

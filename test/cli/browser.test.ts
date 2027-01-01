@@ -508,6 +508,40 @@ const c = new BrowserControl(u.tui, session);
       expect(await b.post("stop")).toEqual(no(409, "No turn is running."));
     });
   }, 30_000);
+  test("spec 263: the state says what main waits for, and the header's items leave it out", async () => {
+    let model: GatedModel | undefined;
+    const asks = (...a: string[]): Promise<void> => until(`calls of ${a}`, () => a.every(x => model?.waiting.includes(x)));
+    await steered({ provider: (bus, origin) => model ??= new GatedModel(bus, origin) }, async (b, u) => {
+      expect((await b.state())["waits"]).toBeNull();
+      let now = 1_000_000;
+      u.tui.screen.subagents.clock = () => now;
+      await b.post("send", { text: "go" });
+      await asks("main");
+      model!.reply("main", js("api.spawnAgent({task: 'one\\n<b>two</b>', background: true});\napi.spawnAgent({task: 'three', background: true});\n'started'"));
+      await asks("main", "sub-1", "sub-2");
+      const busy = await b.state();
+      expect([busy["waits"], busy.busy], "main works").toEqual([null, true]);
+      expect(busy["status"]).toContain("2 running");
+      model!.reply("main", "Started.");
+      const s = await b.until("the wait", s => s["waits"] !== null);
+      expect(s["waits"]).toMatchObject({ how: "waits", agents: [{ name: "sub-1", label: "sub-1", task: "one <b>two</b>", steps: 0, held: false }, { name: "sub-2" }] });
+      const ms = (s: State): number[] => (s["waits"] as { agents: { ms: number }[] }).agents.map(a => a.ms);
+      now += 65_250;
+      expect(ms(await b.state()), "how long they work, by the host's clock").toEqual([65_250, 65_250]);
+      expect(s["status"], "it is said once").not.toMatch(/running|waiting for/);
+      model!.reply("sub-2", "Three.");
+      await asks("main");
+      await until("the turn", u.shows("the main agent goes on"));
+      await b.post("stop");
+      expect(await b.until("the stop", s => !s.busy)).toMatchObject({ waits: { how: "written", agents: [{ name: "sub-1" }] }, status: expect.stringContaining("1 running") });
+      u.term.input.type("/switch sub-2\r");
+      await until("the switch", () => u.tui.talking === "sub-2");
+      expect((await b.state())["waits"], "a message from the page reaches main all the same").toMatchObject({ how: "written" });
+      await b.act("agent.stop", { name: "all" });
+      expect((await b.until("no wait", s => s["waits"] === null)).agents.map(a => a["status"])).toEqual(["stopped", "done"]);
+    });
+    expect(model!.faults).toEqual([]);
+  });
   test("the page is gone with the session, and a page left open gets nothing", async () => {
     let url = "", port = 0;
     await steered({}, async (b, u) => {
