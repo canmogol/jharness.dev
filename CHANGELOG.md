@@ -1,6 +1,39 @@
 # Changelog
 
-<!-- last-commit: 72522e363ae61f4077397ed8d72c37383b118270 -->
+<!-- last-commit: d5bdee5f1d6fd41d3c71f750323142223a298a31 -->
+
+## 2027-01-01 · Git's own lookups, fewer and quieter
+
+- The checks that JHarness makes around one git call of the agent show as one line at its end, `▸ git add: 15 checks, 190 ms`, in place of a `git exited` line each. In the browser view it opens to the single ones; the log keeps every process.
+- There are far fewer of them: an `add` starts 16 git processes and no longer 37, a `commit` 10 and no longer 27.
+- Right before git writes, JHarness looks once more whether it is still the repository, with the settings, that it checked. Some older gaps are closed with that, such as a file staged between the check and the commit.
+
+## 2027-01-01 · The browser view: following a reply, and its link line
+
+- Fix: scrolling up while a reply comes in no longer jumps back to the newest line. It happened in Safari above all. **Jump to latest** and End follow again at once, and a page that was just opened follows by itself. 0.0.9 and earlier have the fault.
+- The line that says what the control link or the watch link can do has an ×. The browser remembers it for each of the two links; **Reset to defaults** brings it back. The header says `Control link` or `Read-only` at all times.
+- In narrow windows the header no longer grows with a long path; the branch and `trusted` always show.
+
+## 2027-01-01 · See that the main agent waits
+
+- While subagents work, a row under the input says for whom the main agent waits, for how long and on what: `⧗ main waits for sub-5 · 1m 36s · step 9 · …`. When it won't go on by itself, such as after Esc, the row says that, and what to do. The browser's control link has it above the message box.
+- The browser's menu filters the agents: all, active, done, failed, and by text from ten on. `/agents active`, `/agents done` and `/agents failed` do the same in the terminal.
+
+## 2027-01-01 · A reply ends when a second code block begins
+
+- Only the first `js` block of a reply runs, but some models write on: more blocks, empty ones, even made-up results. JHarness ends the reply there now. What came after was paid for and misled the model later. With Claude Sonnet 5.6, a long job of one subagent got 14 and 13 of 14 tasks done for the money that did 5 and 9 before (two runs each); the 25 eval tasks are solved as before.
+- A reply that is all thinking up to `maxTokens` ends the turn as `no_action` and says so. **With `-p` this is exit code 1; it was 0.** An answer that is cut off there says so too.
+- A cost shows with `+` when it is at least that, and with `~` when it is about that, as a reply that JHarness ends itself has no exact count.
+
+## 2027-01-01 · A time limit for a run
+
+- `jharness -p --max-time 10m` ends the run shortly before the limit, with what it did and spent, and exit code 1. Evals use it, so that one slow task no longer counts at its full limit.
+
+## 2027-01-01 · The website and the evals
+
+- jharness.dev has two more pages: [JHarness message flow](https://jharness.dev/message-flow), every message of recorded runs, and [How JHarness is built](https://jharness.dev/how-its-built).
+- A 26th eval task: one subagent does six tasks in a row, so that its conversation gets long. That is where replies ran on.
+- The guide says what to do when a Mac can't ask Apple about a browser's download at its first start.
 
 ## 2027-01-01 · v0.0.9
 
