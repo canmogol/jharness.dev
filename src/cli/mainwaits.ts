@@ -37,7 +37,7 @@ export interface RowOptions {
   /** For a line that stays as it is printed: no times and steps. */
   readonly printed?: boolean;
 }
-type Run = Omit<Worker, "label"> & { readonly custom: string; readonly background: boolean; readonly byUser: boolean };
+type Run = Omit<Worker, "label"> & { readonly background: boolean; readonly byUser: boolean };
 /** The least of a task that is worth its room. */
 const TASK_MIN = 12;
 const NEXT = { written: "write to main to go on", switch: "/switch main to go on" };
@@ -51,7 +51,7 @@ export class MainWaits {
   /** Takes an event in; true when others work than before, or one waits for the user. */
   onEvent({ type, agent, body: b }: Event): boolean {
     const was = this.#runs.get(agent), begins = (task: string): true => {
-      this.#runs.set(agent, { name: agent, task, custom: this.#custom.get(agent) ?? "", background: asBool(b["background"]), byUser: b["by"] === "user",
+      this.#runs.set(agent, { name: agent, task, background: asBool(b["background"]), byUser: b["by"] === "user",
         since: this.clock(), steps: 0, held: false });
       return true;
     };
@@ -74,9 +74,11 @@ export class MainWaits {
     if (main === "works") return say("waits", all.filter(r => !r.background));
     return say(main === "itself" ? "waits" : main, behind.filter(r => !r.byUser)) ?? say("user", behind);
   }
-  #worker({ name, task, since, steps, custom, held }: Run): Worker {
-    const own = nameOf(custom), same = [...this.#runs.values()].filter(r => nameOf(r.custom) === own).length;
-    return { name, task, since, steps, held, label: own === null || same > 1 ? name : own };
+  #worker({ name, task, since, steps, held }: Run): Worker { return { name, task, since, steps, held, label: this.labels([name])[0]! }; }
+  /** What these go by, next to each other and to those that work: a custom agent's name, or sub-N where it has none or two have the same. */
+  labels(names: readonly string[]): string[] {
+    const own = (n: string): string | null => nameOf(this.#custom.get(n) ?? ""), all = [...new Set([...this.#runs.keys(), ...names])].map(own);
+    return names.map(n => { const o = own(n); return o === null || all.filter(x => x === o).length > 1 ? n : o; });
   }
 }
 

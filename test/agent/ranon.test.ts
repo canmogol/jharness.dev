@@ -12,6 +12,7 @@ import { cleanUp, exists, file } from "../support/help.ts";
 import { anthropic, openAi } from "../support/ranon.ts";
 import { chunk } from "../support/streams.ts";
 import { hanging, json, sse, StubModel, type Reply } from "../support/stubmodel.ts";
+import { objects } from "../support/holds.ts";
 import { js, open, type Opened } from "./opened.ts";
 
 afterEach(cleanUp);
@@ -229,4 +230,20 @@ describe("with a provider and its server", () => {
     expect(await s.turn("go")).toMatchObject({ stopReason: "error" });
     expect(s.of("turn.completed")[0]).toMatchObject({ contextEstimated: true });
   });
+});
+test("the loop keeps no chain of a reply's parts", async () => {
+  let held = 0;
+  class Small extends ModelProvider {
+    readonly provider = "p";
+    readonly model = "m";
+    async stream(_: ChatRequest, onDelta: OnDelta): Promise<ChatReply> {
+      const before = objects();
+      for (let i = 0; i < 100_000; i++) onDelta("w" + i);
+      held = objects() - before;
+      return whole({ text: "done", stopReason: "end_turn" });
+    }
+  }
+  await using s = await open({ provider: () => new Small() });
+  expect(await s.turn("go")).toMatchObject({ stopReason: "done" });
+  expect(held).toBeLessThan(10_000);
 });

@@ -396,3 +396,127 @@ describe("the row on the screen", () => {
     expect(logged(u.opened, "subagent.completed").length).toBe(2);
   });
 });
+
+/** Spec 269: whose replies main got, beside what its request holds. */
+describe("the line that names the finished", () => {
+  const LINE = /▸ (.+?) finished; the main agent (goes on|reads)/g;
+  const named = (w: Waiting): string[] => [...w.u.plain.matchAll(LINE)].map(m => `${m[2]}: ${m[1]}`);
+  /** The subagents whose replies are in main's request. */
+  const handed = (w: Waiting): string[] => [...w.model.request("main")!.messages.at(-1)!.content.matchAll(/^(sub-\d+) \((\w+) after/gm)].map(m => `${m[1]} (${m[2]})`);
+  test("two that end at once are each named once, with the turn that has their reply", async () => {
+    const w = new Waiting(), got: string[][] = [];
+    await w.run(async () => {
+      await w.spawns("one", "two");
+      await w.asks("sub-2");
+      w.model.reply("sub-1", "One.");
+      w.model.reply("sub-2", "Two.");
+      for (let n = 0; n < 2; n++) {
+        await w.asks("main");
+        got.push(handed(w));
+        w.model.reply("main", `Read ${n}.`);
+        await w.idle();
+        if (got.flat().length === 2) break;
+      }
+      expect(got.flat()).toEqual(["sub-1 (done)", "sub-2 (done)"]);
+      expect(named(w)).toEqual(got.map(g => "goes on: " + g.join(" and ")));
+    });
+  }, 30_000);
+  test("one that ends after the turn was decided on is named too", async () => {
+    const w = new Waiting();
+    await w.run(async () => {
+      await w.spawns("one", "two");
+      await w.asks("sub-2");
+      // Main's turn waits for the loop, as behind a /compact, until the second one has ended.
+      const free = Promise.withResolvers<void>(), { session } = w.u, turn = session.deliveryTurn.bind(session);
+      session.deliveryTurn = async d => { await free.promise; return turn(d); };
+      w.model.reply("sub-1", "One.");
+      await until("main's turn", () => w.u.tui.busy);
+      expect(named(w), "nothing is said before").toEqual([]);
+      w.model.reply("sub-2", "Two.");
+      await until("its end", () => session.subagents!.running().length === 0);
+      free.resolve();
+      await w.asks("main");
+      expect(handed(w)).toEqual(["sub-1 (done)", "sub-2 (done)"]);
+      expect(named(w)).toEqual(["goes on: sub-1 (done) and sub-2 (done)"]);
+      w.model.reply("main", "Both.");
+      await w.idle();
+    });
+  }, 30_000);
+  test("after Esc, a stopped one and a failed one come with the message", async () => {
+    const w = new Waiting();
+    await w.run(async () => {
+      await w.spawns("one", "two", "three");
+      await w.asks("sub-2", "sub-3");
+      w.model.reply("sub-1", "One.");
+      await w.asks("main");
+      w.type("\x1b");
+      await w.idle();
+      w.type("/stop sub-2\r");
+      await until("its stop", w.u.shows("Stopped sub-2."));
+      w.model.fail("sub-3", "no luck");
+      await until("its end", () => w.u.session.subagents!.running().length === 0);
+      await w.idle();
+      expect(named(w), "no turn starts, so nothing says that main goes on").toEqual(["goes on: sub-1 (done)"]);
+      w.type("well?\r");
+      await w.asks("main");
+      expect(handed(w)).toEqual(["sub-2 (stopped)", "sub-3 (error)"]);
+      expect(named(w)).toEqual(["goes on: sub-1 (done)", "reads: sub-2 (stopped) and sub-3 (failed)"]);
+      expect(w.u.term.text, "the failed one alone is red").toContain("\x1b[31msub-3 (failed)\x1b[0m");
+      w.model.reply("main", "I see.");
+      await w.idle();
+      w.type("and?\r");
+      await w.asks("main");
+      w.model.reply("main", "Nothing.");
+      await w.idle();
+      expect(named(w).length, "a message with no reply beside it").toBe(2);
+    });
+  }, 30_000);
+  test("a follow-up tells its own steps, and is named again", async () => {
+    const w = new Waiting();
+    /** Answers this agent's n-th call. */
+    const nth = async (agent: string, n: number, text: string): Promise<void> => {
+      await until(() => `call ${n} of ${agent}; now ${w.model.calls(agent)}`, () => w.model.calls(agent) === n && w.model.waiting.includes(agent));
+      w.model.reply(agent, text);
+    };
+    await w.run(async () => {
+      await w.spawns("one");
+      for (const [i, text] of [js("1"), js("2"), "One."].entries()) await nth("sub-1", i + 1, text);
+      for (const [i, text] of [js("api.messageAgent({agent: 'sub-1', message: 'more'})"), "Asked."].entries()) await nth("main", i + 3, text);
+      for (const [i, text] of [js("3"), "More."].entries()) await nth("sub-1", i + 4, text);
+      await nth("main", 5, "Thanks.");
+      await w.idle();
+      expect(named(w)).toEqual(["goes on: sub-1 (done, 2 steps)", "goes on: sub-1 (done, 1 step)"]);
+    });
+  }, 30_000);
+  test("/follow all: the end line first, then the name alone", async () => {
+    const w = new Waiting();
+    await w.run(async () => {
+      await w.spawns("one");
+      w.type("/follow all\r");
+      await until("the watch", () => w.u.tui.following === "all");
+      w.model.reply("sub-1", "One.");
+      await w.asks("main");
+      expect(named(w)).toEqual(["goes on: sub-1"]);
+      expect(w.u.plain.indexOf("▸ sub-1 finished;")).toBeGreaterThan(w.u.plain.indexOf("▸ [sub-1] done after 0 steps"));
+      w.model.reply("main", "Fine.");
+      await w.idle();
+    });
+  }, 30_000);
+  for (const events of ["none", "steps"]) test(`/follow sub-1 at /events ${events}: it starts on a line of its own, right under the reply`, async () => {
+    const w = new Waiting();
+    await w.run(async () => {
+      await w.spawns("one");
+      w.type(`/events ${events}\r`);
+      await until("the choice", () => w.u.tui.events === events);
+      await w.idle();
+      w.type("/follow sub-1\r");
+      await until("the watch", () => w.u.tui.following === "sub-1");
+      w.model.reply("sub-1", "Report of a");
+      await w.asks("main");
+      const { lines } = w.u.vt, at = lines.findIndex(l => l.startsWith("Report of a"));
+      expect(lines.slice(at, at + 3).filter(l => !l.startsWith("▸ [sub-1] done")).slice(0, 2)).toEqual(["Report of a", expect.stringMatching(/^▸ sub-1( \(done\))? finished; /)]);
+      w.model.reply("main", "Fine.");
+      await w.idle();
+    });
+  }, 30_000);
+});

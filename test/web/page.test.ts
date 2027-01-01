@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createContext, runInContext } from "node:vm";
+import { finishedLine } from "../../src/cli/finishedline.ts";
 import { lookupsLine, programFailed } from "../../src/cli/gitlookups.ts";
 import { MainWaits, waitsRow, type MainNow } from "../../src/cli/mainwaits.ts";
 import { nameOf } from "../../src/cli/talking.ts";
@@ -12,7 +13,8 @@ import { kinds } from "../../src/host/diffs.ts";
 import type { Fields } from "../../src/events/json.ts";
 import { letGoLine } from "../../src/agent/oldresults.ts";
 import { LEVELS, levelOf, shows } from "../../src/events/eventlevel.ts";
-import { event } from "../cli/ui.ts";
+import { words } from "../../src/events/pieces.ts";
+import { event, Ui } from "../cli/ui.ts";
 
 const asset = (name: string): string => readFileSync(join(import.meta.dir, "../../assets/web", name), "utf8");
 const app = asset("app.js"), css = asset("app.css"), html = asset("index.html"), worklet = asset("dictation-worklet.js");
@@ -30,9 +32,107 @@ function between(text: string, from: string, to: string): string {
 }
 const after = (text: string, from: string): string => { has(text, from); return text.slice(text.indexOf(from)); };
 const count = (text: string, part: string): number => text.split(part).length - 1;
+/** The page's whole script on a stand-in for a browser, which gets events as from the stream. */
+function loaded(): { run: (code: string) => unknown; tell: (agent: string, type: string, b?: Fields) => void } {
+  const js = createContext({ console: { log() {}, error() {}, warn() {} } }), run = (code: string): unknown => runInContext(code, js);
+  run(readFileSync(join(import.meta.dir, "../cli/golden/viewer-dom.js"), "utf8"));
+  js["html"] = html.replace("__TOKEN__", "test").replace("__CONTROL__", "");
+  run("jharnessTestLoad(html)");
+  for (const n of ["highlight.js", "markdown.js", "app.js"]) run(asset(n));
+  return { run, tell: (agent, type, b = {}) => {
+    const { body, ...envelope } = event(agent, type, b);
+    js["line"] = JSON.stringify({ ...envelope, ...body });
+    run("jharnessTestFeed(line)");
+  } };
+}
 /** Text never becomes markup or an attribute, and colors come from the theme. */
 const onlyText = (): void => hasNot(app, "innerHTML", "insertAdjacentHTML", "outerHTML", "setAttribute", ".style.cssText");
 const COLOR = /#[0-9a-fA-F]{3,8}\b|rgb\(/;
+
+/** Spec 269: whose replies main got, in the words of the terminal's line. */
+describe("the line that names the finished", () => {
+  const line = page["jharnessFinishedLine"]!, text = (parts: { text: string }[]): string => "▸ " + parts.map(p => p.text).join("");
+  const one = (label: string, status: string, steps: number): { label: string; status: string; steps: number } => ({ label, status, steps });
+  const all = ["done", "error", "max_steps", "no_action", "stopped", "interrupted", "odd_end", ""].map((s, i) => one(`sub-${i + 1}`, s, i));
+  test("the page says what the terminal says, but for what only the terminal has", () => {
+    for (const auto of [true, false]) for (let from = 0; from < all.length; from++) for (let to = from + 1; to <= all.length; to++) {
+      const some = all.slice(from, to), theirs = finishedLine(some, auto), parts = line(some, auto);
+      expect(text(parts)).toBe(words(theirs).replace(" (Esc stops it)", "").replace(" (/agents)", ""));
+      expect(parts.filter((p: any) => p.bad).map((p: any) => p.text), "what is red").toEqual(theirs.flatMap(p => typeof p !== "string" && p[0] === "error" ? [p[1]] : []));
+    }
+    expect(text(line([one("sub-2", "done", 14), one("jack", "error", 0)], true))).toBe("▸ sub-2 (done, 14 steps) and jack (failed) finished; the main agent goes on with their replies");
+  });
+  test("an agent goes by the terminal's name", () => {
+    const s = new MainWaits(), labels = page["jharnessFinishedLabels"]!, working = new Set<string>(), tags = new Map<string, string>();
+    const same = (names: string[], want: string[]): void => { expect(s.labels(names)).toEqual(want); expect(labels(names, working, tags)).toEqual(want); };
+    const start = (n: number, customAgent: string): void => {
+      s.onEvent(event(`sub-${n}`, "subagent.started", { task: "t", customAgent, background: true }));
+      working.add(`sub-${n}`);
+      if (customAgent !== "default") tags.set(`sub-${n}`, customAgent);
+    };
+    const ends = (n: number): void => { s.onEvent(event(`sub-${n}`, "subagent.completed")); working.delete(`sub-${n}`); };
+    start(1, "jack");
+    start(2, "default");
+    ends(1);
+    ends(2);
+    same(["sub-1", "sub-2"], ["jack", "sub-2"]);
+    start(3, "jack");
+    same(["sub-1"], ["sub-1"]);
+    ends(3);
+    same(["sub-3"], ["jack"]);
+    same(["sub-1", "sub-3"], ["sub-1", "sub-3"]);
+  });
+  test("the page makes it from the events, as the terminal does", () => {
+    const { run, tell } = loaded(), u = new Ui({ input: "" }), ends = new Map<string, Fields>();
+    const on = (agent: string, type: string, b: Fields = {}): void => { tell(agent, type, b); u.event(agent, type, b); };
+    const start = (n: number, customAgent: string): void => on(`sub-${n}`, "subagent.started", { task: "t", customAgent, maxSteps: 9, background: true });
+    const end = (n: number, status = "done", steps = 2): void => {
+      on(`sub-${n}`, "subagent.completed", { stopReason: status, steps, durationMs: 5 });
+      ends.set(`sub-${n}`, { agent: `sub-${n}`, status, steps });
+    };
+    /** Main's turn with these replies: the page's line, after both said the same. */
+    const handed = (auto: boolean, ...agents: string[]): string => {
+      on("main", "turn.started", { prompt: "p", ...auto && { auto } });
+      // A subagent's turn that begins meanwhile isn't main's.
+      on("sub-9", "turn.started", { prompt: "p", ...!auto && { auto: true } });
+      const from = u.screen.length;
+      on("main", "subagent.delivered", { agents, ended: agents.map(a => ends.get(a)!) });
+      const line = lines().at(-1)!;
+      expect(line.text).toBe(u.screen.slice(from).trimEnd().replace(" (Esc stops it)", ""));
+      expect(line.level).toBe("none");
+      return line.text.replace(/ finished; .*/, "") + (line.red.length === 0 ? "" : " red: " + line.red.join());
+    };
+    const lines = (): { level: string; text: string; red: string[] }[] => JSON.parse(run(`(() => {
+      const found = [], walk = e => { if (/^step/.test(e.className || "") && e.textContent.includes(" finished; the main agent ")) found.push(e); else (e.children || []).forEach(walk); };
+      walk(document.getElementById("log"));
+      return JSON.stringify(found.map(e => ({ level: e.dataset.level, text: e.textContent, red: e.children.filter(c => c.className === "bad").map(c => c.textContent) })));
+    })()`) as string);
+    start(1, "jack");
+    start(2, "default");
+    end(1, "error", 0);
+    end(2);
+    expect(handed(true, "sub-1", "sub-2")).toBe("▸ jack (failed) and sub-2 (done, 2 steps) red: jack (failed)");
+    start(3, "jack");
+    end(3);
+    expect(handed(false, "sub-3"), "the first jack doesn't work any more").toBe("▸ jack (done, 2 steps)");
+    on("sub-1", "subagent.continued", { message: "more", background: true });
+    start(4, "jack");
+    end(4);
+    expect(handed(true, "sub-4"), "the first jack works again").toBe("▸ sub-4 (done, 2 steps)");
+    end(1, "done", 1);
+    expect(handed(true, "sub-1"), "and is the only one again").toBe("▸ jack (done, 1 step)");
+    start(5, "jack");
+    start(6, "jack");
+    end(6);
+    expect(handed(true, "sub-6"), "one that has only begun works too").toBe("▸ sub-6 (done, 2 steps)");
+    expect(lines().map(l => /main agent (goes on|reads)/.exec(l.text)![1])).toEqual(["goes on", "reads", "goes on", "goes on", "goes on"]);
+    end(5);
+    tell("main", "turn.started", { prompt: "p" });
+    tell("main", "subagent.delivered", { agents: ["sub-1"], level: "all" });
+    expect(lines().at(-1), "a log of 0.0.9").toEqual({ level: "none", text: "▸ jack finished; the main agent reads its reply with your message", red: [] });
+    has(css, ".step .bad { color: var(--del); }");
+  });
+});
 
 /** Spec 263: what main waits for, in the words of the terminal's row, and the filter of the menu's cards. */
 test("a question's long lines wrap with their spaces, and read from left to right in any script", () => {
@@ -275,16 +375,7 @@ describe("ViewerEventsTest", () => {
     for (const b of [{ exitCode: 0 }, { exitCode: 1, output: " \n" }, { exitCode: 1, output: "x" }, { exitCode: 128, output: "" }, { exitCode: -1, timedOut: true }, { exitCode: -1, cancelled: true }])
       expect(page["jharnessProgramFailed"]!(b), JSON.stringify(b)).toBe(programFailed(b));
 
-    const js = createContext({ console: { log() {}, error() {}, warn() {} } }), run = (code: string): unknown => runInContext(code, js);
-    run(readFileSync(join(import.meta.dir, "../cli/golden/viewer-dom.js"), "utf8"));
-    js["html"] = html.replace("__TOKEN__", "test").replace("__CONTROL__", "");
-    run("jharnessTestLoad(html)");
-    for (const n of ["highlight.js", "markdown.js", "app.js"]) run(asset(n));
-    const tell = (agent: string, type: string, b: Fields): void => {
-      const { body, ...envelope } = event(agent, type, b);
-      js["line"] = JSON.stringify({ ...envelope, ...body });
-      run("jharnessTestFeed(line)");
-    };
+    const { run, tell } = loaded();
     const git = (agent: string, args: string[], b: Fields = {}): void => {
       const about = b["lookup"] === undefined ? {} : { lookup: b["lookup"] };
       tell(agent, "process.started", { executable: "git", args: ["-c", "core.x=y", "--no-pager", ...args], ...about });

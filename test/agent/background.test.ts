@@ -90,7 +90,7 @@ describe("BackgroundSubagentTest", () => {
     await s.turn("three");
     expect(s.asked(2)).toBe("[Background subagents that finished since your last turn]\n\nsub-1 (done after 0 steps): finished quickly\n\ntwo");
     expect(s.asked(3), "delivered once").toBe("three");
-    expect(s.of("subagent.delivered")).toEqual([{ agents: ["sub-1"] }]);
+    expect(s.of("subagent.delivered")).toEqual([{ agents: ["sub-1"], ended: [{ agent: "sub-1", status: "done", steps: 0 }] }]);
   });
 
   test("escLeavesBackgroundSubagentsRunningAndCloseStopsThem", async () => {

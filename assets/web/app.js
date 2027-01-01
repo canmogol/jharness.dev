@@ -228,6 +228,28 @@ function jharnessWaitsRow(w, later) {
   return { text: text.filter(Boolean).join(" · "), next, show: a.name };
 }
 
+// Spec 269: what subagents go by that have just ended, by the terminal's rule: a custom agent's name, or sub-N where it has none, or where another one that works
+// or ended with it has the same.
+function jharnessFinishedLabels(names, working, tagNames) {
+  const all = [...new Set([...working, ...names])].map(n => tagNames.get(n));
+  return names.map(n => { const own = tagNames.get(n); return own && all.filter(x => x === own).length === 1 ? own : n; });
+}
+
+// Spec 269: whose replies the main agent got and how each ended, in the terminal's words without its key and its command: parts of a line, `bad` for one that
+// failed. `auto`: the turn started by itself, and not with the user's message.
+function jharnessFinishedLine(all, auto) {
+  const failures = { error: "failed", max_steps: "out of steps", no_action: "no result" }, failed = a => Object.hasOwn(failures, a.status), most = 4;
+  const named = all.length > most ? all.filter(failed).concat(all.filter(a => !failed(a))).slice(0, most) : all;
+  const parts = named.map(a => {
+    const how = failed(a) ? failures[a.status] : a.status.replace(/_/g, " ");
+    return { text: a.label + (how && " (" + how + (a.steps > 0 ? ", " + a.steps + " step" + (a.steps === 1 ? "" : "s") : "") + ")"), bad: failed(a) };
+  });
+  if (all.length > most) parts.push({ text: all.length - most + " more", bad: false });
+  const replies = all.length === 1 ? "its reply" : "their replies";
+  return parts.flatMap((p, i) => i === 0 ? [p] : [{ text: i === parts.length - 1 ? " and " : ", ", bad: false }, p])
+    .concat({ text: " finished; the main agent " + (auto ? "goes on with " + replies : "reads " + replies + " with your message"), bad: false });
+}
+
 // Spec 263: what the header says of the main agent: it works, it is idle, or it waits for subagents and goes on by itself.
 function jharnessMainState(busy, queued, w) {
   if (busy) return "working" + (queued ? ", " + queued + " queued" : "");
@@ -676,6 +698,8 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
   const eventsSel = document.getElementById("events");
   const agents = new Map(); // subagent -> its custom agent, from subagent.started
   const tagNames = new Map(); // subagent -> the name its lines are tagged with, as in the terminal
+  const working = new Set(); // the subagents whose turn isn't over
+  let autoTurn = false; // whether the main agent's turn started by itself
   let turnBox = null;
   let turnNo = -1;
   const replies = new Map(); // agent -> element streaming its reply
@@ -1387,7 +1411,7 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
         step(ev, (ev.fork ? "forked from " : "resumed ") + ev.from + ": " + ev.turns + " turns, " + ev.messages + " messages");
         break;
       case "turn.started":
-        if ((ev.agent || "main") === "main") { watched.turn = ev.turn; watchStatus(); }
+        if ((ev.agent || "main") === "main") { watched.turn = ev.turn; autoTurn = ev.auto === true; watchStatus(); }
         replies.delete(ev.agent);
         add(ev, el("div", "prompt", ev.prompt));
         break;
@@ -1460,18 +1484,33 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
           jharnessProgramFailed(ev) ? "bad" : "");
         break;
       case "subagent.started": {
+        working.add(ev.agent);
         // Spec 140: the watch link names the model it runs, from the event's resolved profile and model id.
         const m = jharnessModelName(ev.model, ev.modelId).title;
         onMain(step(ev, "started" + (ev.background ? " in the background" : "") + (m ? " on " + m : "") + ": " + cut(ev.task, 200) + " (Agent: " + ev.agent + " shows its steps)"));
         break;
       }
       case "subagent.continued":
+        working.add(ev.agent);
         onMain(step(ev, "continued" + (ev.background ? " in the background" : "") + ": " + cut(ev.message, 200) + " (Agent: " + ev.agent + " shows its steps)"));
         break;
       case "subagent.closed":
         step(ev, "closed by " + (ev.by === "user" ? "the user" : ev.by === "agent" ? "the agent" : "JHarness") + (ev.reason ? " (" + cut(ev.reason, 100) + ")" : ""));
         break;
+      case "subagent.delivered": {
+        // Spec 269. Its level is given here, as logs from before it have another one; they don't say how each ended either.
+        const names = Array.isArray(ev.agents) ? ev.agents : [], ended = Array.isArray(ev.ended) ? ev.ended : [];
+        const all = jharnessFinishedLabels(names, working, tagNames).map((label, i) => {
+          const a = ended.find(x => x.agent === names[i]) || {};
+          return { label, status: String(a.status || ""), steps: Number(a.steps) || 0 };
+        });
+        const node = el("div", "step", "▸ ");
+        node.append(...jharnessFinishedLine(all, autoTurn).map(p => el("span", p.bad ? "bad" : "", p.text)));
+        add(ev, node, "none");
+        break;
+      }
       case "subagent.completed":
+        working.delete(ev.agent);
         step(ev, ev.stopReason + " after " + count(ev.steps, "step") + (ev.stopReason === "done" && ev.error ? ": " + ev.error : ""), ev.stopReason === "done" ? "" : "bad");
         break;
       case "context.compacted":

@@ -23,7 +23,7 @@ const either = (yes: Level, no: Level, when: (b: Fields) => boolean): Rule => b 
 const RULES = new Map<string, Rule>(Object.entries({
   // Spec 180: a refused api.code edit needs the user to see it. Spec 164: so do checks still failing when the turn ends.
   none: ["model.delta", "model.thinking_delta", "model.completed", "model.error", "model.retry", "cost.limit_reached", "time.limit_reached", "turn.started",
-    "question.waiting", "permission.asked", "subagent.waiting", "file.changed", "folder.deleted", "todo.updated", "plan.proposed", "plan.mode",
+    "question.waiting", "permission.asked", "subagent.waiting", "subagent.delivered", "file.changed", "folder.deleted", "todo.updated", "plan.proposed", "plan.mode",
     "permission.mode", "instructions.changed", "prompt.attached", "git.credentials_needed", "review.failed", "review.check", "reviewer.toggled",
     "context.compact_failed", "context.let_go", "session.log_notice", "session.state_failed", "session.crashed", "secrets.short", "process.unlisted", "result",
     "code.refused", "checks.still_failing"],
