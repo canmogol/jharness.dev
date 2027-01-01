@@ -1,11 +1,14 @@
 // Which of git's answers JHarness believes, and what it does with the others: cut, odd, late, failed without a word, or given while .git became another one.
 // git runs without the sandbox here (test/support/baregit.ts), and where a test needs an answer that no git gives on demand, it puts one in its place.
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, renameSync, symlinkSync, utimesSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync, utimesSync } from "node:fs";
 import type { Fields } from "../../src/events/json.ts";
 import { Interrupted } from "../../src/process/cancel.ts";
+import type { Left } from "../../src/process/gitclosing.ts";
+import type { GitOperations } from "../../src/process/gitoperations.ts";
 import { GitRuns } from "../../src/process/gitruns.ts";
 import { OperationException } from "../../src/process/operationexception.ts";
+import type { ProcessResult } from "../../src/process/runner.ts";
 import { bareGit, type Instead, type Said } from "../support/baregit.ts";
 import { commitFile, holds, identity, ok, repository, sh, tryGit } from "../support/git.ts";
 import { GitServer } from "../support/gitserver.ts";
@@ -231,7 +234,7 @@ describe("repositories inside this one", () => {
       await ok(await s.ops(other), { op: "push", ref: "main" });
       const r = await ok(await s.ops(none), { op: "pull", ref: "main" }, NONE);
       expect([existsSync(mark), existsSync(none + "/README.md")]).toEqual([false, true]);
-      expect(r.output).toEndWith("Switched to a new branch 'main'\n");
+      expect(r.output).toBe("Already on 'main'\n");
       expect(sh(none, "status", "--porcelain"), "git itself looks inside").not.toBe("");
       expect(existsSync(mark)).toBeTrue();
     } finally { s.close(); }
@@ -245,6 +248,80 @@ describe("repositories inside this one", () => {
     const g = bareGit(ws).runs();
     await g.checkFolder(null);
     expect(await g.nested("up")).toEqual([]);
+  });
+});
+
+describe("a call that goes to the remote first", () => {
+  const MOVED = "git's own folder isn't the one that was checked any more, so git didn't start; the user looks at .git";
+  let srv: GitServer, mine: string, other: string;
+  /** Two clones, and a commit that the remote has and they don't. */
+  async function clones(): Promise<void> {
+    srv = await GitServer.open();
+    const g = await srv.ops();
+    for (const name of ["theirs", "mine", "other"]) { await ok(g, { op: "clone", url: srv.url(), dir: name }); identity(`${srv.ws}/${name}`); }
+    [mine, other] = [srv.ws + "/mine", srv.ws + "/other"];
+    commitFile(srv.ws + "/theirs", "new.txt");
+    await ok(await srv.ops(srv.ws + "/theirs"), { op: "push", ref: "main" });
+  }
+  const at = (repo: string): string[] => [sh(repo, "rev-parse", "HEAD"), sh(repo, "for-each-ref")];
+  /** Git in the sandbox, where `then` happens each time that a git with these words has ended. */
+  const after = (words: string, then: () => void): Promise<GitOperations> => srv.ops(mine, { runner: r => {
+    const real = r.run.bind(r), apart = r.runSeparate.bind(r);
+    r.run = async (...a) => { const x = await real(...a); if (holds(a[1], words)) then(); return x; };
+    r.runSeparate = async (...a) => { const x = await apart(...a); if (holds(a[1], words)) then(); return x; };
+  } });
+  const swap = (): void => {
+    if (existsSync(srv.ws + "/own")) return;
+    renameSync(mine + "/.git", srv.ws + "/own");
+    file(mine + "/.git", `gitdir: ${other}/.git\n`);
+  };
+  const back = (): void => { if (!existsSync(srv.ws + "/own")) return; rmSync(mine + "/.git"); renameSync(srv.ws + "/own", mine + "/.git"); };
+
+  test("a pull merges nothing with other settings than were looked at", async () => {
+    await clones();
+    try {
+      let n = 0;
+      const head = at(mine)[0], g = await after("--name-only --list", () => {
+        if (!existsSync(mine + "/.git/FETCH_HEAD")) return;
+        sh(mine, "config", `filter.f${++n}.smudge`, `touch '${mine}/ran'; cat`);
+        file(mine + "/.git/info/attributes", `* filter=f${n}\n`);
+      });
+      expect(await refused(() => g.run({ op: "pull", ref: "main" }, NONE))).toBe("the repository's settings changed while JHarness looked at it, so git didn't start; run it again");
+      expect([n > 0, existsSync(mine + "/ran"), existsSync(mine + "/new.txt"), at(mine)[0]]).toEqual([true, false, false, head]);
+    } finally { srv.close(); }
+  });
+  test("each goes on only in the repository that it began in", async () => {
+    await clones();
+    try {
+      const before = at(other), head = at(mine)[0];
+      // While the remote is asked, and after the last look at the settings; and for a fetch and a push before git goes to the remote.
+      let lists = 0;
+      for (const [req, words, when] of [[{ op: "pull", ref: "main" }, "--no-prune-tags", () => true], [{ op: "pull", ref: "main" }, "--name-only --list", () => existsSync(mine + "/.git/FETCH_HEAD") && ++lists > 2],
+        [FETCH, "symbolic-ref --quiet HEAD", () => true], [FETCH, "--name-only --list", () => ++lists > 2], [{ op: "push", ref: "main" }, "symbolic-ref --quiet HEAD", () => true]] as const) {
+        lists = 0;
+        const what = `${req.op} ${words}`, g = await after(words, () => { if (when()) swap(); });
+        expect(await refused(() => g.run(req, NONE)), what).toBe(MOVED);
+        expect(existsSync(srv.ws + "/own"), what).toBeTrue();
+        back();
+        expect([at(other), existsSync(other + "/.git/FETCH_HEAD"), at(mine)[0], existsSync(mine + "/new.txt")], what).toEqual([before, false, head, false]);
+      }
+      // Nothing of it stays: the next pull does all.
+      await ok(await srv.ops(mine), { op: "pull", ref: "main" }, NONE);
+      expect(existsSync(mine + "/new.txt")).toBeTrue();
+    } finally { srv.close(); }
+  });
+  test("a pull into a branch without a commit says that files changed, with and without a repository inside", async () => {
+    const URL = "https://git.test/x.git";
+    sh(tmp, "clone", "-q", "--bare", ws, tmp + "/x.git");
+    for (const [name, lib] of [["plain", false], ["inside", true]] as const) {
+      const none = repository(`${tmp}/${name}`), left: Left[] = [], pull = (): Promise<ProcessResult> => bareGit(none, { far: tmp }).git.run({ op: "pull", ref: "main" }, NONE, null, null, l => { left.push(l); });
+      sh(none, "config", "remote.origin.url", URL);
+      if (lib) { const at = repository(none + "/lib"); commitFile(at, "f"); sh(none, "-c", "advice.addEmbeddedRepo=false", "add", "lib"); }
+      expect(await pull(), name).toMatchObject({ exitCode: 0, output: lib ? expect.stringContaining("Already on 'main'\n") : "Already on 'main'\n" });
+      expect(existsSync(none + "/a.txt"), name).toBeTrue();
+      await pull();
+      expect(left.map(l => l.files), `${name}: the second has nothing to do`).toEqual([true, false]);
+    }
   });
 });
 

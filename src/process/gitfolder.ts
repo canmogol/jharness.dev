@@ -107,7 +107,8 @@ export const asksWorktree = (f: GitFolders, workspace: string): boolean =>
  */
 export function placeOf(...paths: readonly string[]): string {
   const at = (p: string): string => {
-    const s = lstatSync(p, { bigint: true, throwIfNoEntry: false });
+    // Nothing is there either when a folder above it is a file by now.
+    const s = look(p) === null ? undefined : lstatSync(p, { bigint: true, throwIfNoEntry: false });
     return s === undefined ? "none" : `${s.dev} ${s.ino} ${s.mode & 0o170000n}${s.isDirectory() ? "" : ` ${s.size} ${s.mtimeNs} ${s.ctimeNs}`}`;
   };
   return paths.map(p => `${at(p)} ${RealPath.orAbsolute(p)}`).join("\n");
