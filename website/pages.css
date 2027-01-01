@@ -647,15 +647,20 @@ h3 + .text {
 /* How JHarness is built: the way of a change */
 
 .way-of {
+  --step: 36px;
+  --back: calc(300% + 3 * var(--step));
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--step);
   margin: 0;
   padding: 0;
   list-style: none;
+  counter-reset: way;
 }
 
 .way-of li {
+  position: relative;
+  counter-increment: way;
   border: 1px solid var(--line);
   border-top: 4px solid var(--who);
   border-radius: 8px;
@@ -663,9 +668,62 @@ h3 + .text {
 }
 
 .way-of .by {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 13px;
   color: var(--who);
+}
+
+.way-of .by::before {
+  content: counter(way);
+  flex: none;
+  width: 24px;
+  border-radius: 50%;
+  background: var(--who);
+  color: var(--bg);
+  font-weight: 700;
+  line-height: 24px;
+  text-align: center;
+}
+
+/* The arrow to the next station, beside this one. */
+.way-of li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 5px);
+  left: calc(100% + 6px);
+  width: calc(var(--step) - 12px);
+  height: 10px;
+  background: var(--fg);
+  clip-path: polygon(0 4px, calc(100% - 9px) 4px, calc(100% - 9px) 0, 100% 50%, calc(100% - 9px) 100%, calc(100% - 9px) 6px, 0 6px);
+}
+
+/* From the end of a row to the start of the next: down, back to the left, and down into the station. */
+.way-of li:nth-child(4)::after {
+  display: none;
+}
+
+.way-of li:nth-child(5)::before {
+  content: "";
+  position: absolute;
+  top: calc(0px - var(--step) + 2px);
+  left: calc(50% - 1px);
+  width: var(--back);
+  height: calc(var(--step) / 2 - 6px);
+  border: solid var(--fg);
+  border-width: 0 2px 2px 0;
+}
+
+.way-of li:nth-child(5) h3::after {
+  content: "";
+  position: absolute;
+  top: calc(0px - var(--step) / 2 - 4px);
+  left: calc(50% - 5px);
+  width: 10px;
+  height: calc(var(--step) / 2 - 4px);
+  background: var(--fg);
+  clip-path: polygon(4px 0, 6px 0, 6px calc(100% - 9px), 100% calc(100% - 9px), 50% 100%, 0 calc(100% - 9px), 4px calc(100% - 9px));
 }
 
 .way-of h3 {
@@ -675,11 +733,6 @@ h3 + .text {
 .way-of p {
   font-size: 14px;
   color: var(--mute);
-}
-
-.way-of .now {
-  border-color: var(--who);
-  box-shadow: 0 0 0 2px var(--who);
 }
 
 .num-list {
@@ -819,9 +872,36 @@ h3 + .text {
   color: var(--who);
 }
 
-@media (max-width: 1023px) {
+@media (min-width: 900px) and (max-width: 1023px) {
   .way-of {
+    --back: calc(100% + var(--step));
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .way-of li:nth-child(even)::after {
+    display: none;
+  }
+
+  .way-of li:nth-child(odd):not(:first-child)::before {
+    content: "";
+    position: absolute;
+    top: calc(0px - var(--step) + 2px);
+    left: calc(50% - 1px);
+    width: var(--back);
+    height: calc(var(--step) / 2 - 6px);
+    border: solid var(--fg);
+    border-width: 0 2px 2px 0;
+  }
+
+  .way-of li:nth-child(odd):not(:first-child) h3::after {
+    content: "";
+    position: absolute;
+    top: calc(0px - var(--step) / 2 - 4px);
+    left: calc(50% - 5px);
+    width: 10px;
+    height: calc(var(--step) / 2 - 4px);
+    background: var(--fg);
+    clip-path: polygon(4px 0, 6px 0, 6px calc(100% - 9px), 100% calc(100% - 9px), 50% 100%, 0 calc(100% - 9px), 4px calc(100% - 9px));
   }
 }
 
@@ -928,6 +1008,20 @@ h3 + .text {
 
   .way-of {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .way-of li:nth-child(5)::before,
+  .way-of li:nth-child(5) h3::after {
+    display: none;
+  }
+
+  .way-of li:not(:last-child)::after {
+    display: block;
+    top: calc(100% + 6px);
+    left: calc(50% - 5px);
+    width: 10px;
+    height: calc(var(--step) - 12px);
+    clip-path: polygon(4px 0, 6px 0, 6px calc(100% - 9px), 100% calc(100% - 9px), 50% 100%, 0 calc(100% - 9px), 4px calc(100% - 9px));
   }
 
   /* The table becomes a list: each row its own block, each cell with its column's name. */

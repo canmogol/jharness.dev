@@ -19,7 +19,7 @@ Spec: `spec.md` · Status: Done · Created: 2027-01-01
 | --- | --- |
 | The pages | `website/message-flow.html`, `website/how-its-built.html` |
 | Their styles, with the five colors at the top | `website/pages.css`, after `style.css` |
-| Their scripts | `website/message-flow.js`, `website/how-its-built.js` (the way of a change, one step after the other) |
+| Their scripts | `website/message-flow.js`. "How JHarness is built" has none: the stations of a change are numbered, with arrows, instead of a button that marks one after the other (user, 2027-01-01) |
 | The recording | `website/message-flow.json`: a list of strings and, by number, the steps that use them |
 | The stand-in for the model | `scripts/website-flow/model.py` |
 | Runs the scenarios in tmux | `scripts/website-flow/record.py` |

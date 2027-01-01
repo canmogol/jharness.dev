@@ -97,7 +97,7 @@ CLAUDE_URL = "https://github.com/canmogol/jharness.dev#how-jharness-is-made"
 PAGES = {
     "index.html": ("", None, ["index.html"]),
     "message-flow.html": ("message-flow", "JHarness message flow", ["message-flow.html", "message-flow.js", "pages.css"]),
-    "how-its-built.html": ("how-its-built", "How JHarness is built", ["how-its-built.html", "how-its-built.js", "pages.css"]),
+    "how-its-built.html": ("how-its-built", "How JHarness is built", ["how-its-built.html", "pages.css"]),
 }
 PRIVATE = [
     ("a home folder", re.compile(r"/(?:home|Users)/(?!you\b)[A-Za-z0-9._-]+|/root/")),
