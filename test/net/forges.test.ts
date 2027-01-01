@@ -307,7 +307,7 @@ describe("GiteaForgeTest", () => {
     const e = await says(open, 409, '{"message": "pull request already exists for these targets", "url": "https://code.acme.corp/api/swagger"}');
     expect(e.message).toStartWith("Gitea refused the pull request (HTTP 409): pull request already exists");
     has(e, "is already open");
-    for (const words of ["The target branch is gone", "No such head"]) has(await says(open, 404, write({ message: words })), `(HTTP 404): ${words} (push docs-move first`);
+    for (const words of ["branch docs-move doesn't exist", "No such head: docs-move"]) has(await says(open, 404, write({ message: words })), `(HTTP 404): ${words} (push docs-move first`);
     has(await says(open, 404, `{"message": "The target couldn't be found."}`), "no repository o/r the token can see on code.acme.corp, or no branch docs-move there");
     has(await says(open, 404, '{"message": "head branch docs-move does not exist"}'), "push docs-move first");
     expect((await says(forgejo, 423, '{"message": "repo is archived"}')).message).toStartWith("Forgejo refused the pull request (HTTP 423)");

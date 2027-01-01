@@ -510,8 +510,7 @@ describe("PullReadsTest", () => {
     await expect(view(broken, REPOS.github, 1347)).rejects.toThrow(TypeError);
   });
   test("answersOfAnotherShapeAreRefused", async () => {
-    for (const a of ["{}", '{"values": 1}', "null", '"x"']) { fake.on(GH + "/pulls", 200, a); await expect(list(GITHUB, REPOS.github), a).rejects.toThrow(); }
-    for (const a of ["{}", '{"values": {}}', "no JSON"]) { fake.on(GH + "/pulls", 200, a); expect((await refusal(() => list(GITHUB, REPOS.github))).message, a).toBe("GitHub answered 200 without a list of pull requests"); }
+    for (const a of ["{}", '{"values": 1}', '{"values": {}}', "null", '"x"', "7", "no JSON"]) { fake.on(GH + "/pulls", 200, a); expect((await refusal(() => list(GITHUB, REPOS.github))).message, a).toBe("GitHub answered 200 without a list of pull requests"); }
     for (const a of ["[]", "null", '"x"', "7", "[{}]"]) { fake.on(PULL, 200, a); expect((await refusal(github)).message, a).toBe("GitHub answered 200 without a pull request"); }
   });
   test("theListsBounds", async () => {
@@ -548,14 +547,24 @@ describe("PullReadsTest", () => {
     expect((await reading(new Error("odd"))).message).toBe("GitHub request failed while reading the pull requests: odd");
     expect((await open(new Error("odd"))).message).toBe("GitHub request failed while opening the pull request: odd");
   });
-  test("anOpenedOneWhoseAnswerIsTooLongIsStillOpened", async () => {
-    fake.answer = " ".repeat(16 * 1024 * 1024 + 1);
-    for (const [status, opened] of [[200, true], [201, true], [299, true], [300, false], [500, false]] as const) {
+  const TOO_LONG = " ".repeat(16 * 1024 * 1024 + 1);
+  // A short answer says by itself whether it was opened. Of a long one only the status is known, and who takes an opened one for refused opens it twice.
+  test("anAnswerTooLongToReadCountsAsOpenedWith201AndToBeSafeWithAnyOtherSuccess", async () => {
+    fake.answer = TOO_LONG;
+    for (const [status, opened] of [[201, true], [200, true], [299, true], [300, false], [500, false]] as const) {
       fake.status = status;
       expect((await refusal(() => fake.client().open(asked(GITHUB, REPOS.github), proposal()))).message, String(status)).toBe(opened
         ? `GitHub answered ${status}: the pull request was opened, but its answer is over 16777216 bytes, so its number and URL weren't read; find it with api.git({op: "prList"})`
         : "GitHub's answer while opening the pull request is over http.maxResponseBytes (16777216 bytes)");
     }
+  }, 20_000);
+  test("aReadNeverSaysThatSomethingWasOpened", async () => {
+    fake.on(GH + "/pulls", 200, TOO_LONG);
+    fake.on(PULL, 200, TOO_LONG);
+    // The user's bound for reads may be the one that an opening has.
+    const own = fake.client({ maxBytes: 16 * 1024 * 1024 }), why = (what: string): string => `GitHub's answer while reading the ${what} is over http.maxResponseBytes (16777216 bytes)`;
+    expect((await refusal(() => own.list(asked(GITHUB, REPOS.github), 20))).message).toBe(why("pull requests"));
+    expect((await refusal(() => own.view(asked(GITHUB, REPOS.github), 1347))).message).toBe(why("pull request #1347"));
   }, 20_000);
   test("aConnectFailureSaysNothingWasOpened", async () => {
     for (const why of [CONNECT_TIMED_OUT, "Connection refused"]) {
