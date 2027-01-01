@@ -84,7 +84,7 @@ export class ReplayProvider extends ModelProvider {
     for (const [i, t] of withEnds(text).entries()) {
       await breath.take();
       if (i > 0) try { await sleep(SYSTEM, pause, o.cut.signal); } catch (e) { fail(e as ModelException); }
-      if (end === null) say(t); else if (!end.feed(t)) break;
+      if (end === null) say(t); else if (!await end.feed(t)) break;
     }
     // "stopSequence" in a recording: where the model stopped, as Anthropic names it, if the request asked for it.
     const named = asText(at(line, "stopSequence")), stopSequence = request.oneBlock && !request.noStops && STOP_SEQUENCES.includes(named) ? named : null;

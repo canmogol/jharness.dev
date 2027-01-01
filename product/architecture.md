@@ -29,6 +29,7 @@ The host has one thread for everything. Only the local reviewer's model, in its 
 - `synchronized` around code that awaits becomes `Mutex` (`src/events/mutex.ts`); around code that doesn't, nothing.
 - What a session shares and how each part is kept is said at the top of `src/agent/session.ts` and `agentloop.ts`; `test/agent/orders.test.ts` tries prompts, Esc, switches, reloads and the end in random orders (`ORDERS=500` for more of them).
 - Anything that can take longer than about 20 ms on 5 MB of input (diffs, pattern search, parsing big files) must yield, stream, or run in a child or the engine, so that the prompt stays live.
+- A text that comes in very many small parts is gathered with `src/events/gathered.ts`, not with `text += part`: with some 100,000 parts the garbage collector stops the thread for up to half a second to follow the chain.
 - An untrusted regular expression never becomes a `RegExp` in the host, as those can't be stopped. Use `rg`, the engine, or `src/events/javapattern.ts`, which reads Java's patterns and takes linear time.
 - Every process starts through `src/process/runner.ts` or `src/engine/engine.ts`, and both tell `src/events/kin.ts`: the guard (`src/process/guard.ts`) finds by its mark what a jharness that is gone left running.
 - Both also tell `src/events/memorywatch.ts` of each run. In a container with a memory limit it ends the one that holds the most before the limit is reached; it has to look within milliseconds then, one more reason not to hold the thread.

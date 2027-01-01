@@ -1,4 +1,5 @@
 import type { CacheTtl } from "../config/modelprofiles.ts";
+import { Gathered } from "../events/gathered.ts";
 import { JsonError, parseInSlices, type Fields } from "../events/json.ts";
 import type { Header } from "../net/conn.ts";
 import { asCount, asText, at } from "../net/jsonfields.ts";
@@ -47,7 +48,8 @@ export class AnthropicProvider extends HttpProvider {
   }
 
   async parse(body: AsyncIterable<Uint8Array>, delta: OnText, thinkingDelta: OnDelta, req: ChatRequest): Promise<ChatReply> {
-    let text = "", thinking = "", stopReason = "end_turn", input = 0, outputTokens = 0, read = 0, written = 0, thinkingTokens: number | null = null, usageEstimated = false, stopSequence: string | null = null;
+    const text = new Gathered(), thinking = new Gathered();
+    let stopReason = "end_turn", input = 0, outputTokens = 0, read = 0, written = 0, thinkingTokens: number | null = null, usageEstimated = false, stopSequence: string | null = null;
     const stops = this.#stops(req);
     /** What went to the 1-hour cache; null until the reply splits its writes by TTL. */
     let hour: number | null = null;
@@ -71,8 +73,8 @@ export class AnthropicProvider extends HttpProvider {
         }
         case "content_block_delta": {
           const kind = asText(at(j, "delta", "type")), t = asText(at(j, "delta", kind === "text_delta" ? "text" : "thinking"));
-          if (kind === "text_delta") { text += t; if (!delta(t)) { usageEstimated = true; return false; } }
-          else if (kind === "thinking_delta") { thinking += t; thinkingDelta(t); }
+          if (kind === "text_delta") { text.add(t); if (!await delta(t)) { usageEstimated = true; return false; } }
+          else if (kind === "thinking_delta") { thinking.add(t); thinkingDelta(t); }
           break;
         }
         case "message_delta": {
@@ -100,7 +102,7 @@ export class AnthropicProvider extends HttpProvider {
     // Spec 163: retryable, so that a stream that ended before any text is sent again; text the user saw never is.
     if (!stopped) throw new ModelException("the stream from Anthropic ended before message_stop", true);
     return reply({
-      text, thinking, stopReason, inputTokens: input + read + written, outputTokens, cacheReadTokens: read, cacheWriteTokens: written, thinkingTokens, usageEstimated, stopSequence,
+      text: text.text, thinking: thinking.text, stopReason, inputTokens: input + read + written, outputTokens, cacheReadTokens: read, cacheWriteTokens: written, thinkingTokens, usageEstimated, stopSequence,
       // Spec 205: writes the reply didn't split by TTL went to the cache this request asked for.
       cacheWrite1hTokens: hour !== null && hour >= 0 ? hour : this.ttl(req) === "1h" ? written : 0,
     });

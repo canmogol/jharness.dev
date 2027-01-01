@@ -7,6 +7,7 @@ import { STOP_SEQUENCES } from "../../src/llm/replyend.ts";
 import { ReplayProvider } from "../../src/llm/replay.ts";
 import { broken, CHAT, MESSAGES } from "../support/shapes.ts";
 import { proxied } from "../support/proxied.ts";
+import { fair, longestWait } from "../support/holds.ts";
 import { anthropic, FIRST, openAi, SHAPES, WHOLE } from "../support/ranon.ts";
 import { chunk } from "../support/streams.ts";
 import { hanging, sse, StubModel } from "../support/stubmodel.ts";
@@ -118,6 +119,18 @@ describe("a stop sequence that the model met", () => {
       expect(done).not.toHaveProperty("endedAt");
     }
   });
+});
+test("a part of megabytes leaves the thread to others, and is seen as one", async () => {
+  const text = "```js\n/*" + "y\n".repeat(1_000_000) + "*/ 1\n```";
+  for (const kind of [ANTHROPIC, OPENAI]) {
+    const k = new Kit(), p = k.provider(kind, stub.baseUrl, {});
+    stub.enqueue(hanging(kind === ANTHROPIC ? anthropic(text + "\n\n```js\n2", null, 1e9) : openAi(text + "\n\n```js\n2", 1e9), HOLD));
+    const { longest, took } = await longestWait(() => p.stream(TALK, nothing));
+    expect(k.deltas.length).toBe(1);
+    expect(k.deltas[0] === text).toBeTrue();
+    expect(k.first("model.completed"), "and the stream is closed").toMatchObject({ endedAt: "block", usageEstimated: true });
+    expect(longest, kind).toBeLessThan(fair(took));
+  }
 });
 describe("what a closed reply counts", () => {
   const closed = async (kind: string, stream: string, req = TALK): Promise<Fields> => {

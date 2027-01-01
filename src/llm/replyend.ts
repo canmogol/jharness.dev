@@ -2,6 +2,8 @@
 // itself, is of no use and misleads it later. Reads the text as it comes, whatever parts it comes in, and lets through what belongs to the reply.
 //
 // What a block is agrees with src/agent/jsblocks.ts, which reads whole texts.
+import { Gathered } from "../events/gathered.ts";
+import { inSlices } from "../events/slices.ts";
 
 /** The words that a message with a result starts with. */
 export const RESULT_LINE = "Result of your code:";
@@ -18,14 +20,16 @@ const LINE_END = /[\n\r\u0085\u2028\u2029]/, NEXT_LINE = /[\n\r\u0085\u2028\u202
 const DEPTH = 3;
 /** No label that matters is longer. */
 const LABEL = 12;
+/** How many characters are read between two places where the work may pause: a millisecond's at most. */
+const STRETCH = 8 * 1024;
 
 export class ReplyEnd {
   /** What was let through. */
-  text = "";
+  #text = new Gathered();
   ended: Exclude<EndedAt, "sequence"> | null = null;
   #out: (text: string) => void;
   /** Text that may be the start of what ends the reply: a line that isn't decided yet, another block that is empty so far, and the line ends before them. */
-  #held = "";
+  #held = new Gathered();
   /** The open block, or null outside of one. */
   #block: { readonly fence: string; readonly length: number; readonly js: boolean; empty: boolean } | null = null;
   /** The first js block is closed. */
@@ -38,12 +42,26 @@ export class ReplyEnd {
   #label = "";
   constructor(out: (text: string) => void) { this.#out = out; }
 
-  /** Whether the reply goes on. */
-  feed(part: string): boolean {
-    if (this.ended !== null) return false;
-    /** Up to where the part, and all that was held, belongs to the reply, whatever comes; -1 for nowhere. */
-    let sure = -1;
-    for (let i = 0; i < part.length; i++) {
+  /** What was let through. */
+  get text(): string { return this.#text.text; }
+
+  /** Whether the reply goes on: at once for a part as models send them, and in slices for a large one, which has to be waited for before the next. */
+  feed(part: string): boolean | Promise<boolean> { return part.length <= STRETCH ? this.#now(part) : inSlices(this.#feeding(part)); }
+  #now(part: string): boolean { return this.ended === null && this.#passed(part, this.#read(part, 0, -1)[1]); }
+  *#feeding(part: string): Generator<void, boolean> {
+    let at = 0, sure = -1;
+    while (at < part.length && this.ended === null) {
+      [at, sure] = this.#read(part, at, sure);
+      yield;
+    }
+    return at > 0 && this.#passed(part, sure);
+  }
+  /**
+   * Reads a stretch of a part from `i` on, and gives where it stopped. `sure` is up to where the part, and all that was held, belongs to the reply, whatever
+   * comes; -1 for nowhere.
+   */
+  #read(part: string, i: number, sure: number): [at: number, sure: number] {
+    for (const end = Math.min(part.length, i + STRETCH); i < end; i++) {
       // Nothing in the middle of a line matters.
       if (this.#at === "plain" && this.#block?.empty !== true) {
         NEXT_LINE.lastIndex = i;
@@ -57,8 +75,12 @@ export class ReplyEnd {
       // A line outside of blocks that is over, without its end: that and blank lines belong to the reply once more text follows.
       else if (this.#block === null && this.#at === "start" && !blank && LINE_END.test(c)) sure = i;
     }
+    return [i, sure];
+  }
+  /** Lets through what is sure of a part that was read, and holds the rest. */
+  #passed(part: string, sure: number): boolean {
     if (sure >= 0) this.#pass(part.slice(0, sure));
-    this.#held += part.slice(Math.max(sure, 0));
+    this.#held.add(part.slice(Math.max(sure, 0)));
     return this.ended === null;
   }
   /**
@@ -67,15 +89,16 @@ export class ReplyEnd {
    */
   met(sequence: string): void {
     if (this.ended !== null) return;
-    const ran = this.#ran, out = this.#out, before = this.text, said: string[] = [];
+    const ran = this.#ran, out = this.#out, before = this.#text, said: string[] = [];
     this.#out = t => { said.push(t); };
-    this.feed(sequence);
+    this.#text = new Gathered();
+    this.#now(sequence);
     this.#out = out;
+    this.#text = before;
     if (this.ended === null && ran) {
-      this.text = before;
-      this.#held = "";
+      this.#held = new Gathered();
       this.ended = sequence.includes(RESULT_LINE) ? "result" : "block";
-    } else for (const t of said) out(t);
+    } else for (const t of said) { before.add(t); out(t); }
   }
   /** The text is over: what was held back belongs to the reply, unless it is a second block after all. */
   finish(): void {
@@ -85,10 +108,10 @@ export class ReplyEnd {
     if (this.ended === null) this.#pass("");
   }
   #pass(more: string): void {
-    const t = this.#held + more;
-    this.#held = "";
+    const t = this.#held.text + more;
+    if (this.#held.length > 0) this.#held = new Gathered();
     if (t === "") return;
-    this.text += t;
+    this.#text.add(t);
     this.#out(t);
   }
   #holds(): boolean { return this.#ran && (this.#block === null ? this.#at !== "plain" : this.#block.empty); }

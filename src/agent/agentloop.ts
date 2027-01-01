@@ -15,6 +15,7 @@ import type { EventBus } from "../events/bus.ts";
 import { SYSTEM, type HostClock } from "../events/clock.ts";
 import type { HostType } from "../events/eventtypes.ts";
 import type { Fields } from "../events/json.ts";
+import { Gathered } from "../events/gathered.ts";
 import { Mutex } from "../events/mutex.ts";
 import { isBlank, strip } from "../events/paths.ts";
 import type { ApiServices } from "../host/apiservices.ts";
@@ -652,10 +653,10 @@ export class AgentLoop {
       return true;
     };
     // Why the turn's code hasn't run at all: the system lets no engine start.
-    let unstarted: string | null = null, last = "", partial = "", continued = 0, nudges = 0, noStops = false, checkTries = 0, checksFailed = false, checksGaveUp = false;
+    let unstarted: string | null = null, last = "", partial = new Gathered(), continued = 0, nudges = 0, noStops = false, checkTries = 0, checksFailed = false, checksGaveUp = false;
     const end = (stopReason: TurnResult["stopReason"], error: string | null = null): Promise<TurnResult> =>
       this.#end({ reply: last, stopReason, steps: this.#steps, error });
-    const streamed: OnDelta = d => { partial += d; onDelta(d); };
+    const streamed: OnDelta = d => { partial.add(d); onDelta(d); };
     if (this.#interrupted) return this.#end({ reply: "", stopReason: "interrupted", steps: 0, error: null }, takeBack());
 
     for (;;) {
@@ -667,22 +668,22 @@ export class AgentLoop {
         if (this.#interrupted) return end("interrupted");
         if (this.requestGate()) return end("stopped", MAX_COST);
       }
-      partial = "";
+      partial = new Gathered();
       let reply: ChatReply;
       try { reply = await this.#stream({ ...chat(this.system, this.#conversation, 0, true, this.#marks()), oneBlock: true, ...noStops && { noStops },
         expected: { tokens: this.#counted ? this.#tokensNow() : 0, cached: this.#knownCached } }, streamed); }
       catch (e) {
         if (!(e instanceof ModelException)) throw e;
         const stopped = this.#interrupted, declined = !stopped && e instanceof Declined;
-        if (e.streamed || partial !== "") this.#answered();
+        if (e.streamed || partial.length > 0) this.#answered();
         // Spec 171: the user switched models while this request waited to be sent again; the new one gets it.
         if (this.#switched && !stopped) continue;
         // A refused request leaves the conversation also when some text came: it would be refused again with the next message.
-        const unanswered = this.#steps === 0 && (partial === "" || declined), kept = stopped && partial !== "";
+        const unanswered = this.#steps === 0 && (partial.length === 0 || declined), kept = stopped && partial.length > 0;
         // What came before the refusal was read and paid for.
-        if (declined && partial !== "") last = partial;
+        if (declined && partial.length > 0) last = partial.text;
         // A reply that was stopped while it streamed stays as far as it came.
-        if (kept) this.#conversation.push(assistant(last = partial));
+        if (kept) this.#conversation.push(assistant(last = partial.text));
         return this.#end({ reply: last, stopReason: stopped ? "interrupted" : "error", steps: this.#steps, error: stopped ? null : e.message },
           unanswered && takeBack(), kept);
       }
