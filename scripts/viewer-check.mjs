@@ -2077,7 +2077,7 @@ async function followOrder() {
   await stays("a wheel in Settings", async () => { settings.showModal(); await frame(); at(settings.querySelector("h2"), "wheel", { deltaY: -40 }); settings.close(); });
   await stays("two fingers that change the size", () => at(log, "wheel", { deltaY: -40, ctrlKey: true }));
   await stays("a wheel with Shift, which goes sideways", () => at(log, "wheel", { deltaY: -40, shiftKey: true }));
-  await stays("a wheel sideways that is a little up too", () => at(log, "wheel", { deltaX: 40, deltaY: -5 }));
+  await stays("a wheel sideways", () => at(log, "wheel", { deltaX: 40, deltaY: 0 }));
   // A sign that moved nothing, then the scroll bar down to the end.
   await stays("the scroll bar to the end after a wheel that moved nothing", async () => {
     at(log, "wheel", { deltaY: -40 });
@@ -2107,7 +2107,7 @@ async function followOrder() {
   if (gap() < 150) out.push("a wheel told of after its scroll: the page went back to the end, gap " + gap());
   // As a mouse wheel in Safari on a Mac that turns once: the page goes up, a scroll of its own in the same frame takes it down again, and only then it hears of the
   // wheel. Nothing moves after that, but the reader has said it.
-  for (const [what, tell] of [["wheel", () => at(log, "wheel", { deltaY: -200 })], ["PageUp", () => key("PageUp")]]) {
+  for (const [what, tell] of [["wheel", () => at(log, "wheel", { deltaY: -200 })], ["slanted wheel", () => at(log, "wheel", { deltaX: 240, deltaY: -200 })], ["PageUp", () => key("PageUp")]]) {
     await settle();
     // In the frame, behind its scroll events and before the page's own scroll.
     await frame();
@@ -2186,6 +2186,20 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
       const f = await p.evaluate(followFacts, A);
       if (!f.done || f.gap > 2 || !f.lastSeen) fails.push(w + ": not at the end of reply " + A + " once it ended (gap " + f.gap + ")");
     }
+    // B again: real slanted wheels while it streams, each from the end: the page's, and the menu's, which leaves the page alone.
+    const slanted = async () => {
+      for (const [times, dx, dy] of [[4, 12, -10], [3, 60, -50], [1, 130, -120]]) for (const over of ["page", "menu"]) {
+        await control.keyboard.press("End");
+        await control.waitForTimeout(300);
+        const at = await control.evaluate(() => { const b = document.getElementById("menu").getBoundingClientRect(); return [b.left + b.width / 2, b.bottom - 60]; });
+        await control.mouse.move(...(over === "page" ? [600, 300] : at));
+        for (let i = 0; i < times; i++) await control.mouse.wheel(dx, dy);
+        await control.waitForTimeout(900);
+        const f = await control.evaluate(followFacts, B), what = times + " wheels of " + dx + ", " + dy + " over the " + over;
+        if (f.done) fails.push(what + ": the reply ended before the check (make it longer)");
+        if (over === "page" ? f.gap < 60 : f.gap > 80) fails.push("control, " + what + (over === "page" ? ": the reader is taken back" : ": the page isn't followed any more") + ", gap " + f.gap);
+      }
+    };
     // B: the control link's reader wheels up, the watch link's presses PageUp; each page stays put while the reply grows.
     await control.waitForTimeout(500);
     await send(control, "Stream " + B);
@@ -2209,6 +2223,8 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
       const f = await p.evaluate(followFacts, B);
       if (f.jump) fails.push(w + ": the jump button still shows once following again");
     }
+    await control.evaluate(() => document.activeElement && document.activeElement.blur());
+    await slanted();
     // B is long, so that there are enough samples however slow the machine is.
     await control.evaluate(() => { if (!document.getElementById("stopBtn").disabled) document.getElementById("stopBtn").click(); });
     // The turn's end still draws the reply once more, and lines that come above what one reads move the page too.
@@ -2263,14 +2279,15 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
         await p.waitForTimeout(200);
         await p.mouse.move(...at);
         const place = () => p.evaluate(() => { const e = document.querySelector("#grownProc pre"); return [e.scrollTop, e.scrollLeft, scrollY, document.getElementById("menu").scrollTop].map(Math.round); });
-        for (const [what, dx, dy, shift] of [["down", 0, 120], ["up", 0, -60], ["sideways", 90, 0], ["sideways and a little down", 60, 10], ["sideways with Shift", 0, 50, true]]) {
+        // The last one leaves it at the top, with room to the sides only.
+        for (const [what, dx, dy, shift] of [["down", 0, 120], ["up", 0, -60], ["sideways", 90, 0], ["sideways and a little down", 60, 10], ["sideways with Shift", 0, 50, true], ["slanted", -40, -30]]) {
           const from = await place();
           if (shift) await p.keyboard.down("Shift");
           await p.mouse.wheel(dx, dy);
           if (shift) await p.keyboard.up("Shift");
           await p.waitForTimeout(600);
           const to = await place(), by = to.map((v, i) => v - from[i]);
-          const right = shift ? by[0] !== 0 || by[1] !== 0 : dx ? by[1] > 0 : Math.sign(by[0]) === Math.sign(dy);
+          const right = shift ? by[0] !== 0 || by[1] !== 0 : dx ? Math.sign(by[1]) === Math.sign(dx) : Math.sign(by[0]) === Math.sign(dy);
           if (!right || by[2] || by[3]) fails.push("a wheel " + what + " in a process's output moves it by " + by.slice(0, 2).join(", ") + ", the page by " + by[2] + " and the menu by " + by[3]);
         }
         await p.evaluate(() => { document.getElementById("grownProc").remove(); const e = document.getElementById("pProcs"); e.open = e.dataset.was === "open"; delete e.dataset.was; });
@@ -2292,6 +2309,7 @@ async function checkFollow(pw, name, urls, n, out, timeout) {
         const y = await p.evaluate(() => scrollY);
         await p.mouse.move(...box);
         await p.mouse.wheel(0, -300);
+        await p.mouse.wheel(130, -120);
         await p.waitForTimeout(700);
         const by = await p.evaluate(y => scrollY - y, y);
         if (by) fails.push("a wheel over the " + id + " scrolls the page by " + by + " px");
