@@ -42,7 +42,7 @@ What is left out stays as it is. A new plugin needs `manifest` and `code`.
 | Part | What it shows |
 | --- | --- |
 | The diff | Of both files, every line and every character of the changes. More than three blank lines in a row show as one line, `[… 60,000 blank lines added …]`; it can't be imitated, as each line of a file stands behind its sign |
-| Unchanged lines too | When what runs isn't what is on the disk (not loaded, changed since, another scope): a yes starts them as well. And when the change touches what begins or ends a comment, a template or a string over lines (`/*`, `*/`, a backtick, `${`, a `\` at the end; a brace where a template goes over lines): it can turn lines around it from text into code. A sentence says which of the two it is |
+| Unchanged lines too | When what runs isn't what is on the disk (not loaded, changed since, another scope): a yes starts them as well. And when the change touches what begins or ends a comment, a template or a string over lines (`/*`, `*/`, a backtick, a `\` at the end; a brace where a template goes over lines): it can turn lines around it from text into code. A sentence says which of the two it is |
 | The summary | New or replaced, where (the user's own: "for every project", and "in place of this project's own plugin of that name"), how many lines come and go, and the rights that are gained: events, at most five by name, then all methods of `api`, right before the question mark. For a plugin that doesn't run, all it has |
 | Characters that nobody sees | Written out: controls, direction marks, zero-width and other invisible ones, and what looks like a space or like nothing and is none, as `\u{200b}` |
 

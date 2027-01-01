@@ -14,7 +14,7 @@ import { find } from "../host/api/files.ts";
 import { EVERY_LINE, folded, kinds, rowsIn, UNCUT, unified, type LineKind } from "../host/diffs.ts";
 import { asText } from "../net/jsonfields.ts";
 import * as UserFiles from "../security/userfiles.ts";
-import { ALWAYS, API } from "./agentdefinition.ts";
+import { API } from "./agentdefinition.ts";
 import type { Definitions } from "./denieddefinitions.ts";
 import { CHANGED, defaultScope, folder, forChange, isFile, look, putAll, request, scopeOf, writable, type Scope } from "./extensionfiles.ts";
 import { covers } from "./gates.ts";
@@ -61,7 +61,7 @@ const visible = (s: string): string =>
 /** Line ends of JavaScript that don't look like one, so that a comment goes on as code; and NUL, which no source has. */
 const MISLEADING = /\r(?!\n)|[\u2028\u2029\0]/;
 /** What begins or ends a comment, a template or a string over lines: a change of it can turn lines that it doesn't touch from text into code. */
-const SPANS = /\/\*|\*\/|`|\$\{|\\$/;
+const SPANS = /\/\*|\*\/|`|\\$/;
 /** Whether the change of the code, as a diff, has any of that; in a template over lines a brace does it too. */
 function spans(diff: string, texts: readonly (string | null)[]): boolean {
   const all = diff.split("\n"), of = kinds(all), changed = all.filter((_, i) => of[i] === "added" || of[i] === "removed");
@@ -189,7 +189,7 @@ export class PluginStore {
     const method = [...read.tools].find(t => t.startsWith("tool:") ? !tools.has(t.slice(5)) : !API.includes(t)), event = read.events.find(e => !isEvent(e));
     if (method !== undefined) throw new Error(method.startsWith("tool:") ? `plugin.json: there is no tool ${write(method.slice(5))}; api.tools() lists them` : `plugin.json: there is no api method ${write(method)}`);
     if (event !== undefined) throw new Error(`plugin.json: there is no event type ${write(event)}; name one such as turn.completed, a prefix such as file.*, agent.* or custom.*, or * for all`);
-    const mine = this.p.toolsOf(caller), wider = mine === null ? [] : [...read.tools].filter(t => !ALWAYS.includes(t) && !covers(mine, t)).sort();
+    const mine = this.p.toolsOf(caller), wider = mine === null ? [] : [...read.tools].filter(t => !covers(mine, t)).sort();
     if (wider.length > 0) throw new Error("a plugin can't use api methods you can't: " + wider.join(", "));
     return read;
   }

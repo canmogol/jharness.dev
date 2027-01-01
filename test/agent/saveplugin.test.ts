@@ -10,7 +10,7 @@ import type { Fields } from "../../src/events/json.ts";
 import { Folder } from "../../src/events/safefs.ts";
 import { Cancel } from "../../src/process/cancel.ts";
 import { yesNoOnly } from "../../src/security/operation.ts";
-import { chmod, cleanUp, mode } from "../support/help.ts";
+import { chmod, cleanUp, dir, mode } from "../support/help.ts";
 import { until } from "../support/until.ts";
 import { put, refusal } from "./help.ts";
 import { Asking, js, open, tries, type Opened, type Setup } from "./opened.ts";
@@ -97,7 +97,13 @@ describe("what is saved", () => {
     for (const file of ["plugin.js", "plugin.json"]) for (const name of ["count", "fresh"]) {
       const q = both(name), c = await check(s, q);
       await failing((from, to) => to === file && from.endsWith(".tmp"), async () => expect(await refusal(apply(s, q, c)), file).toBe("no room for " + file));
-      if (name === "fresh") expect(existsSync(folder(s, name)), "nor is a folder left").toBeFalse();
+      if (name === "fresh") {
+        expect(existsSync(folder(s, name)), "nor is a folder left").toBeFalse();
+        dir(folder(s, name));
+        await failing((from, to) => to === file && from.endsWith(".tmp"), async () => void await refusal(apply(s, q, c)));
+        expect(readdirSync(folder(s, name)), "but for one that was there").toEqual([]);
+        rmSync(folder(s, name), { recursive: true });
+      }
       else expect(readdirSync(folder(s, name)).sort()).toEqual(["plugin.js", "plugin.json"]);
       expect([read(s.root, "count"), read(s.root, "count", "plugin.json")]).toEqual([code("one"), OLD]);
     }
@@ -421,6 +427,10 @@ describe("a plugin of the user's own", () => {
     expect((await check(s, q))["summary"]).toStartWith("save the plugin count (~/.jharness/plugins/count/) for every project, in place of this project's own plugin of that name, +");
     await save(s, q);
     expect(line(s, "count")).toBe("u");
+    // One of the project's that came while the question waited isn't in it.
+    const t = { ...q, name: "late" }, c = await check(s, t);
+    plant(s.root, { late: [OLD, code("p")] });
+    expect(await refusal(apply(s, t, c))).toContain("the files changed while the user read the question");
     expect((await check(s, { ...q, code: code("v") }))["summary"]).toStartWith("replace the plugin count (~/.jharness/plugins/count/) for every project, +1");
   });
 });
