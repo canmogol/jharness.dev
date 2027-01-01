@@ -1,0 +1,42 @@
+# Plan 269 — The line that main goes on names the subagents that finished
+
+Spec: `spec.md` · Status: In progress · Created: 2027-01-01
+
+## Constitution check
+
+| Article | Answer | Pass |
+| --- | --- | --- |
+| I, II | Only what is shown changes | Yes |
+| III, IV | No process, no agent code | Yes |
+| V, VI | No connection, no new setting | Yes |
+| VII | Names come from files of the project: escaped in the terminal, set as text in the page | Yes |
+| VIII | The line is read from the event of the delivery, no longer printed beside it | Yes |
+| IX | No package | Yes |
+| X | No security rule changes; escaping has a test | Yes |
+| XI | This spec | Yes |
+
+## Design
+
+| Piece | Where |
+| --- | --- |
+| `ended` in the event, with the steps of the last run | `src/agent/subagentrunner.ts` |
+| Its level, `none` | `src/events/eventlevel.ts` |
+| The line's words as pieces with a role | New, `src/cli/finishedline.ts` |
+| The names, by the row's rule | `src/cli/mainwaits.ts`, `labels` |
+| Printing it; whether the turn started by itself, from `turn.started`; whose end line has printed | `src/cli/eventprinter.ts` |
+| The old line goes | `src/cli/tui.ts` |
+| The page's line | `assets/web/app.js` |
+
+The page writes its own words, as for spec 263's row; a test gives both the same events and compares them.
+
+## What could go wrong
+
+| Case | Answer |
+| --- | --- |
+| One ends between the decision to go on and the turn | The line is made from what was handed over |
+| The turn doesn't start, or waits behind a `/compact` | No event, so no line until it does |
+| A name with an escape sequence or a line end | Escaped; the name's own rule takes control characters out |
+| Two `jack`s, one of them still at work | `sub-N` |
+| A failed one is hidden behind `and 3 more` | Failed ones come first then |
+| A follow-up's steps are added to those of the first task | The steps of the last run, as the row showed them |
+| A log written by 0.0.9 has the event at level `all` | The page shows the line at every level |
