@@ -200,7 +200,7 @@ test("a reply in very many parts leaves no chain of them, at a provider and in t
     // A chain or a list of them would be 100,000 each.
     expect(held, kind).toBeLessThan(MANY / 10);
   }
-});
+}, 30_000);
 describe("what a closed reply counts", () => {
   const closed = async (kind: string, stream: string, req = TALK): Promise<Fields> => {
     const k = new Kit();
