@@ -426,18 +426,23 @@ describe("what the control link refuses", () => {
       expect(readFileSync(at(u.opened.root), "utf8")).toContain("const x399 = 399;\n");
     });
   });
-  test("the page is told which text stands in the order of its letters", async () => {
-    const calls = ["saveCommand({name: 'a', text: 'Say it.'})", "saveSkill({name: 'c', description: 'd', body: 'Do it.', scope: 'user'})", "writeFile('a.md', 'x')", `requestMount({path: '${temp()}', reason: 'r'})`];
-    await steered({ replies: [js(calls.map(c => `try { api.${c}; } catch (e) {}`).join("\n")), "Done."] }, async b => {
+  test("what is saved shows as a diff in both places, and its text beside that in neither", async () => {
+    const calls = ["saveCommand({name: 'a', text: 'Say it.'})", "saveAgent({name: 'b', description: 'd', prompt: 'Say it.', tools: ['git']})", "saveSkill({name: 'c', description: 'd', body: 'Say it.', scope: 'user'})",
+      "saveFunction({name: 'e', description: 'd', code: 'function e() {} // Say it.', scope: 'user'})", `requestMount({path: '${temp()}', reason: 'Say it.'})`];
+    await steered({ replies: [js(calls.map(c => `try { api.${c}; } catch (e) {}`).join("\n")), "Done."] }, async (b, u) => {
       await b.post("send", { text: "go" });
       const said: unknown[] = [];
       for (let last: unknown = null; said.length < calls.length;) {
         const q = (await b.until("the next", s => s.questions[0] !== undefined && s.questions[0].id !== last)).questions[0]!;
+        await until("the terminal's", u.shows("[y] yes  [n] no:", said.length + 1));
         last = q.id;
-        said.push(q["code"] ?? false);
+        said.push([/^\+.*Say it\.$/m.test(q["diff"] as string), (q["text"] as string).includes("Say it.")]);
         await b.post("answer", { id: q.id, choice: "n" });
       }
-      expect(said).toEqual([true, true, false, false]);
+      await b.until("the turn's end", s => !s.busy);
+      expect(said).toEqual([[true, false], [true, false], [true, false], [true, false], [false, true]]);
+      expect(u.plain.split("\n").filter(l => l.endsWith("Say it.") && !l.includes("api.")), "once for each").toHaveLength(5);
+      for (const l of ["+Say it.", " Reason: Say it.", ", which may call git?"]) expect(u.plain).toContain(l);
     });
   });
   test("an answer for a question that was replaced doesn't count for the next one", async () => {
@@ -483,10 +488,10 @@ describe("what the control link refuses", () => {
         prompter.waiting = () => [{ id: 1, op: { api: "writeFile", kind: "write", summary: "s", detail }, asking: false, who: "main" } as never];
         try { return await b.question(); } finally { prompter.waiting = waiting; }
       };
-      const q = await shown({ review: { reason: bad }, always: bad, text: bad, diff: bad });
+      const q = { ...await shown({ review: { reason: bad }, always: bad, diff: bad }), text: (await shown({ text: bad }))["text"] } as Fields;
       for (const part of ["review", "always", "text", "diff"]) expect(q[part], part).toBe("a\\u202eb\\e[2J");
       expect(q).not.toHaveProperty("who");
-      const cut = await shown({ text: "x".repeat(200_001), diff: "y".repeat(200_001) });
+      const cut = { ...await shown({ diff: "y".repeat(200_001) }), text: (await shown({ text: "x".repeat(200_001) }))["text"] } as Fields;
       for (const part of ["text", "diff"]) { expect((cut[part] as string).length, part).toBe(200_002); expect(cut[part]).toEndWith("\n…"); }
       await b.post("send", { text: "go" });
       const sub = await b.question();

@@ -138,13 +138,16 @@ export function text(dir: Folder, name: string, max: number, words: Words): stri
 
 /** The most of a file that a question about it shows. */
 const MAX_SHOWN = 256 * 1024;
-/** A plain file's text for a question, or null when it isn't there or isn't text. */
-export function toShow(dir: Folder, name: string): string | null {
-  const a = look(dir, name);
-  if (!a?.isFile) return null;
-  if (a.size > MAX_SHOWN) return `(${grouped(a.size)} bytes, too many to show)`;
-  try { return text(dir, name, MAX_SHOWN, { irregular: "", large: "" }); }
-  catch { return null; }
+/** What a file has before a change: its text, or why that can't be shown; neither for one that isn't there. */
+export interface Was { readonly text: string | null; readonly why: string | null }
+/** The same of a file in an open folder; something else than a plain file is refused, as no change is made to it. */
+export function was(dir: Folder | null, name: string): Was {
+  const a = dir && notOther(dir, name);
+  if (!dir || !a) return { text: null, why: null };
+  const large = `it has ${grouped(a.size)} bytes`;
+  if (a.size > MAX_SHOWN) return { text: null, why: large };
+  try { return { text: text(dir, name, MAX_SHOWN, { irregular: "it isn't a regular file", large, bytes: "it isn't UTF-8 text" }), why: null }; }
+  catch (e) { return { text: null, why: (e as Error).message }; }
 }
 
 /** What a path is and when it last changed, so that a change of any kind shows; a link itself. */
@@ -242,7 +245,7 @@ export function isFile(path: string): boolean {
 /** Refuses a name that something else than a plain file has. */
 export function notOther(dir: Folder, name: string): Attributes | null {
   const a = look(dir, name);
-  if (a && !a.isFile) throw new Error(name + " isn't a regular file");
+  if (a && !a.isFile) throw new Error(a.isLink ? name + " is a link; JHarness doesn't change it" : name + " isn't a regular file");
   return a;
 }
 /** A new file beside `name` with this text. */
@@ -265,21 +268,29 @@ export function put(dir: Folder, name: string, content: string, permissions = 0o
   catch (e) { gone(dir, tmp); throw e; }
 }
 /**
- * Writes all of the files or none, each with the permissions that it had. The new texts are written first. Then the old files are renamed aside, and back when a
- * new one can't take its place, which needs no room on the disk. Whoever looks in between finds the first file missing, and never one old and one new.
+ * Writes all of the files or none, each with the permissions that it had; null removes one. The new texts are written first. Then the old files are renamed aside,
+ * and back when a new one can't take its place, which needs no room on the disk. Whoever looks in between finds the first file missing, and never one old and one
+ * new.
  */
-export function putAll(dir: Folder, files: ReadonlyMap<string, string>): void {
-  if (files.size === 1) for (const [name, content] of files) return put(dir, name, content, notOther(dir, name)?.permissions);
+export function putAll(dir: Folder, files: ReadonlyMap<string, string | null>): void {
+  if (files.size === 1) for (const [name, content] of files) {
+    if (content !== null) return put(dir, name, content, notOther(dir, name)?.permissions);
+    if (notOther(dir, name)) dir.deleteFile(name);
+    return;
+  }
   const fresh = new Map<string, string>(), aside = new Map<string, string>(), placed: string[] = [];
   try {
-    for (const [name, content] of files) fresh.set(name, beside(dir, name, content, notOther(dir, name)?.permissions ?? 0o644));
+    for (const [name, content] of files) {
+      const a = notOther(dir, name);
+      if (content !== null) fresh.set(name, beside(dir, name, content, a?.permissions ?? 0o644));
+    }
     for (const name of files.keys()) if (look(dir, name) !== null) {
       const old = `.${name}-${randomBytes(8).toString("hex")}.old`;
       dir.rename(name, old);
       aside.set(name, old);
     }
-    for (const name of [...files.keys()].reverse()) {
-      dir.rename(fresh.get(name)!, name);
+    for (const [name, tmp] of [...fresh].reverse()) {
+      dir.rename(tmp, name);
       fresh.delete(name);
       placed.push(name);
     }
@@ -294,12 +305,6 @@ export function putAll(dir: Folder, files: ReadonlyMap<string, string>): void {
     throw e;
   }
   for (const old of aside.values()) gone(dir, old);
-}
-/** Removes a file, a link itself or an empty folder when it is there. */
-export function removeIfThere(dir: Folder, name: string): void {
-  const a = look(dir, name);
-  if (a?.isFolder) dir.deleteFolder(name);
-  else if (a) dir.deleteFile(name);
 }
 
 // ---- Requests of the model

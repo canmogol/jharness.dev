@@ -45,6 +45,8 @@ for (const [type, rule] of Object.entries<Rule>({
   "process.started": either("steps", "all", b => truthy(b["background"])),
   // Spec 247: agent code's own end is the error of its step.
   "memory.stopped": either("all", "none", b => b["what"] === "agent code"),
+  // Spec 270: one of the project's is a file that changed, perhaps without a question.
+  "function.changed": either("none", "all", b => has(b["diff"])),
   "turn.completed": either("steps", "none", b => b["stopReason"] === "done" && !has(b["notice"])),
   "instructions.loaded": either("steps", "all", b => has(b["folder"])),
   "lsp.stopped": b => ["crashed", "limit", "start_failed"].includes(b["reason"] as string) ? "none" : b["reason"] === "idle" ? "steps" : "all",

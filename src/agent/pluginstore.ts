@@ -1,7 +1,6 @@
 // Spec 268 (D-321): api.savePlugin. What is saved here runs at each event it names, with the api methods it lists, after one yes. So the question leaves nothing
 // out: it has every line that the yes starts, says in words which rights are new, and writes out what can't be seen. A request is checked as loading would,
 // plugin.js runs once with every api call refused, and what is written is what was shown, to the letter.
-import { createHash } from "node:crypto";
 import { from, writeIndented } from "../config/jsonread.ts";
 import type { EventBus, Origin } from "../events/bus.ts";
 import { HOST_TYPES } from "../events/eventtypes.ts";
@@ -11,10 +10,11 @@ import * as P from "../events/paths.ts";
 import type { Folder } from "../events/safefs.ts";
 import { inSlices } from "../events/slices.ts";
 import { find } from "../host/api/files.ts";
-import { EVERY_LINE, folded, kinds, rowsIn, UNCUT, unified, type LineKind } from "../host/diffs.ts";
+import { EVERY_LINE, folded, UNCUT, unified } from "../host/diffs.ts";
 import { asText } from "../net/jsonfields.ts";
 import * as UserFiles from "../security/userfiles.ts";
 import { API } from "./agentdefinition.ts";
+import { checkCode, fingerprint, MAX_ROWS, rows, size, visible, type Asked } from "./askedchange.ts";
 import type { Definitions } from "./denieddefinitions.ts";
 import { CHANGED, defaultScope, folder, forChange, isFile, look, putAll, request, scopeOf, writable, type Scope } from "./extensionfiles.ts";
 import { covers } from "./gates.ts";
@@ -22,50 +22,20 @@ import { cut, grouped } from "./javatext.ts";
 import { FILES, load, manifest, MAX_PLUGINS, NAME, path, plain, sameFiles, tooLarge, wants, type Manifest, type Plugin } from "./pluginlibrary.ts";
 import type { SessionPlugins, Started } from "./sessionparts.ts";
 
-/**
- * The most rows of a question at 40 columns, half a window. tmux keeps 2,000 lines unless it is told otherwise: what is above them is gone before anyone has read
- * it.
- */
-export const MAX_ROWS = 1500;
-const COLUMNS = 40;
 const FIELDS = ["name", "manifest", "code", "oldText", "newText", "scope"], JSON_FILE = "plugin.json", CODE = "plugin.js";
 
 /** Both files; null for one that isn't there. */
 interface Texts { readonly json: string | null; readonly code: string | null }
 /** A checked save. */
-export interface Change {
+export interface Change extends Asked {
   readonly name: string;
   readonly scope: Scope;
   readonly path: string;
-  readonly summary: string;
-  readonly diff: string;
-  /** What else the question says, or "". */
-  readonly note: string;
   readonly before: Texts;
   readonly after: { readonly json: string; readonly code: string };
   /** What starts then. */
   readonly plugin: Plugin;
-  /** Of all that the question shows and of both files, before and after. */
-  readonly fingerprint: string;
 }
-/** The question's detail. `told` stands for the summary in what the agent reads of a refusal: a summary of the user's own plugin says what is in its files. */
-export const detail = ({ path, name, scope, diff, note, fingerprint }: Change): Fields =>
-  ({ path, name, scope, diff, ...note !== "" && { note }, ...scope === "user" && { told: `save the plugin ${name} (${path})` }, fingerprint });
-
-/**
- * Written out as \u{…}: controls, all that shows as nothing or reorders what shows, such as a zero-width space or a filler that can be a name in code, and what
- * looks like a space or like nothing and is none: other spaces, the blank of Braille, characters that no font has.
- */
-const visible = (s: string): string =>
-  s.replace(/(?![ \n\t])[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Z}\p{Default_Ignorable_Code_Point}\u2800\ufffc\u{1d159}]/gu, c => `\\u{${c.codePointAt(0)!.toString(16)}}`);
-/** Line ends of JavaScript that don't look like one, so that a comment goes on as code; and NUL, which no source has. */
-const MISLEADING = /\r(?!\n)|[\u2028\u2029\0]/;
-/** How much the change is: "+12 and -3 lines". */
-function size(diff: string): string {
-  const all = kinds(diff.split("\n")), count = (k: LineKind): string => grouped(all.filter(x => x === k).length);
-  return `+${count("added")} and -${count("removed")} lines`;
-}
-
 /** The most of an error that is shown. */
 const MAX_ERROR = 500;
 const TYPES = Object.keys(HOST_TYPES), MAX_EVENTS = 5;
@@ -150,7 +120,7 @@ export class PluginStore {
   }
   /** Runs the code once; throws why it wouldn't load. */
   async #runs(plugin: Plugin): Promise<void> {
-    checkCode(plugin.code);
+    checkPlugin(plugin.code);
     try { await this.p.probe(plugin); }
     catch (e) { throw e instanceof Interrupted ? e : new Error("the plugin wouldn't load: " + (e as Error).message, { cause: e }); }
   }
@@ -160,7 +130,7 @@ export class PluginStore {
     if (after.json === before.json && after.code === before.code)
       throw new Error("nothing would change: the files are like this already (the user loads them with /plugins reload, if they don't run)");
     const read = this.#manifest(after.json, caller), plugin: Plugin = { name, scope, ...after, manifest: read };
-    if (run) await this.#runs(plugin); else checkCode(after.code);
+    if (run) await this.#runs(plugin); else checkPlugin(after.code);
 
     // What the user has running already needs no second look. Anything else starts with this yes, so every line of it shows and each right counts as new. And
     // where the code changes, every line of it shows: one semicolon or brace less can turn a text further down into code, or change when a line runs.
@@ -172,11 +142,11 @@ export class PluginStore {
       scope === "user" && other?.scope === "project" ? ", in place of this project's own plugin of that name" : ""}, ${size(whole)}${gains(known ? live.manifest : null, read)}`,
       note = exists && !known ? "These files don't run as they are on the disk now. A yes starts all of them, so every line is shown."
         : known && coded ? "Every line of the code shows, as a small change can alter what lines further down do." : "";
-    const rows = [diff, summary, note].reduce((n, t) => n + rowsIn(t, COLUMNS), 0);
-    if (rows > MAX_ROWS) throw new Error(`the change is too long to show the user whole (${grouped(rows)} rows; the limit is ${grouped(MAX_ROWS)}), ` +
+    const n = rows(diff, summary, note);
+    if (n > MAX_ROWS) throw new Error(`the change is too long to show the user whole (${grouped(n)} rows; the limit is ${grouped(MAX_ROWS)}), ` +
       (exists ? "as every line of plugin.js has to show. Ask the user to make this change" : "so save a shorter plugin.js"));
     return { name, scope, path: shown, summary, diff, note, before, after, plugin,
-      fingerprint: createHash("sha256").update(write([scope, name, summary, note, diff, before, after])).digest("hex") };
+      told: scope === "user" ? `save the plugin ${name} (${shown})` : null, fingerprint: fingerprint(scope, name, summary, note, diff, before, after) };
   }
   #there(scope: Scope, name: string): Texts {
     using dir = this.#folder(scope, name, false);
@@ -237,11 +207,9 @@ export class PluginStore {
 }
 
 /** Refuses code whose lines aren't what they look like, or that is too long. */
-function checkCode(code: string): void {
+function checkPlugin(code: string): void {
   if (utf8(code).length > FILES[CODE]) throw new Error(tooLarge(CODE));
-  const bad = MISLEADING.exec(code);
-  if (bad) throw new Error(`plugin.js has the character ${visible(bad[0])} in line ${code.slice(0, bad.index).split("\n").length}, which the user couldn't see for what it is; `
-    + "write it as an escape in a string, or leave it out");
+  checkCode(CODE, code);
 }
 /** What is there now. A file that can't be read whole can't be shown either, so it isn't replaced. */
 function texts(dir: Folder | null): Texts {

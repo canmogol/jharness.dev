@@ -531,10 +531,10 @@ function jharnessPolls(fetchState, controller, later) {
   return p;
 }
 
-// Spec 268: whether a file is program code, or JHarness's own folder has it. There the letters of every script stand in the order of the text, as right-to-left ones
-// could reorder code. In all other files they read as they are written.
+// Spec 268: whether a file is program code, or a setting of JHarness's (spec 270). There the letters of every script stand in the order of the text, as right-to-left
+// ones could reorder code. In all other files they read as they are written.
 function jharnessCode(path) {
-  return /(^|\/)\.jharness\//i.test(path) || /\.([cm]?[jt]sx?|java|kts?|scala|groovy|gradle|clj[cs]?|pyi?|rb|php|p[lm]|lua|r|jl|go|rs|c|h|cc|cpp|cxx|hh|hpp|hxx|mm?|cs|fsx?|vb|swift|dart|zig|nim|d|exs?|[eh]rl|hs|mli?|elm|sh|bash|zsh|fish|ps1|bat|cmd|sql|graphql|proto|vue|svelte|astro|s?css|less|asm|s|wat|sol|tf|hcl|cmake|mk|vim|el|lisp|scm|rkt)$/i.test(path)
+  return /(^|\/)\.jharness\/.*\.json$/i.test(path) || /\.([cm]?[jt]sx?|java|kts?|scala|groovy|gradle|clj[cs]?|pyi?|rb|php|p[lm]|lua|r|jl|go|rs|c|h|cc|cpp|cxx|hh|hpp|hxx|mm?|cs|fsx?|vb|swift|dart|zig|nim|d|exs?|[eh]rl|hs|mli?|elm|sh|bash|zsh|fish|ps1|bat|cmd|sql|graphql|proto|vue|svelte|astro|s?css|less|asm|s|wat|sol|tf|hcl|cmake|mk|vim|el|lisp|scm|rkt)$/i.test(path)
     || /(^|\/)(makefile|dockerfile|containerfile|jenkinsfile|rakefile|gemfile|justfile|vagrantfile|gradlew|mvnw|cmakelists\.txt)$/i.test(path);
 }
 
@@ -1449,6 +1449,12 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
         step(ev, "changed " + ev.path);
         if (ev.diff) add(ev, diff(ev.diff));
         break;
+      // Spec 270: one of the project's is decided like a write, and shows like one.
+      case "function.changed":
+        if (!ev.path) break;
+        step(ev, "changed " + ev.path);
+        if (ev.diff) add(ev, diff(ev.diff));
+        break;
       case "process.completed":
         step(ev, ev.executable + " exited " + ev.exitCode + " in " + ev.durationMs + " ms" + (ev.timedOut ? " (timed out)" : ""),
           jharnessProgramFailed(ev) ? "bad" : "");
@@ -1676,7 +1682,7 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
       if (q.review) card.appendChild(el("div", "step ask", "Reviewer: " + q.review));
       if (q.text) {
         const pre = card.appendChild(el("pre"));
-        for (const line of q.text.split("\n")) pre.appendChild(el("span", q.code ? "code" : "", line + "\n"));
+        for (const line of q.text.split("\n")) pre.appendChild(el("span", "", line + "\n"));
       }
       if (q.diff) card.appendChild(diff(q.diff, true));
       const row = el("div", "row");

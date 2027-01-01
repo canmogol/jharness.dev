@@ -269,7 +269,7 @@ export class TerminalPrompter {
     const review = asText(at(detail, "review", "reason"));
     if (review !== "") say(styler.dim(wrapText("Reviewer: " + escape(review), this.reader.terminal.columns)));
     // Spec 069: the whole file as it will be written.
-    const file = op.kind === "config" ? asText(detail["text"]) : "", line = styler.dim("┄".repeat(20));
+    const file = op.kind === "config" && diff === "" ? asText(detail["text"]) : "", line = styler.dim("┄".repeat(20));
     if (file !== "") say(`${line}\n${styler.file(shortened(file).replace(/\n$/, ""), columns)}\n${line}`);
     // What JHarness itself says of the change (spec 268).
     const note = asText(detail["note"]);

@@ -1,6 +1,6 @@
 # Spec 270 — The questions of the other saves
 
-Status: In progress · Phase: Bun · Created: 2027-01-01
+Status: Done · Phase: Bun · Created: 2027-01-01
 
 ## Summary
 
@@ -25,7 +25,7 @@ Allow saveAgent: replace the agent reviewer (.jharness/agents/reviewer/), +3 and
 
 ## Design
 
-**One way to show a change** (`src/agent/askedchange.ts`), for the plugins too: a diff of each file with every line, blank lines folded, and written out what nobody sees. Two exceptions to the last, as they are common in prose and hide nothing: the sign that makes a letter an emoji (U+FE0F) right behind one, and the joiner (U+200D) between two emojis.
+**One way to show a change** (`src/agent/askedchange.ts`), for the plugins too: a diff of each file with every line, blank lines folded, and written out what nobody sees. Two exceptions to the last, as they are common in prose and hide nothing: the sign that makes a letter an emoji (U+FE0F) once right behind one, and the joiner (U+200D) between two emojis.
 
 **When it is too long.** The old and the new text together can take twice the rows. Then the new text shows whole, as a new file does, and a sentence says that the lines that go aren't shown. If that alone has more than 1,500 rows at 40 columns, the save is refused; the error gives the number and the limit. Measured: of 149 skills, commands and agents that people use, half have at most 252 rows and the longest that JHarness would take has 1,188. The shipped examples have 79 at most.
 
@@ -56,7 +56,9 @@ An agent's `tool:NAME` has to name a tool that there is, as in a plugin; the oth
 
 **Right-to-left text in the browser.** Since spec 268 everything below `.jharness/` stood in the order of its letters, so a Hebrew skill read backwards. Now that holds for program code and, below `.jharness/`, for `.json`. Prose reads as it is written.
 
-**When JHarness asks doesn't change.** A project's function is decided like a write (D-112): `auto` and `accept-edits` save it without a question.
+**When JHarness asks doesn't change.** A project's function is decided like a write (D-112): `auto` and `accept-edits` save it without a question. But it showed less than a write then, a line at most. Now its diff shows in the main view and on the page as that of a written file, by `/diffs`: `function.changed` has `path` and `diff` for it.
+
+**Hooks.** `detail.text` stays as it was, beside `detail.diff`. The views show the diff alone.
 
 ## Acceptance criteria
 
@@ -71,6 +73,7 @@ An agent's `tool:NAME` has to name a tool that there is, as in a plugin; the oth
 | AC-07 | Nothing that an agent or a plugin reads tells how long a text of the user's own is or what it gains |
 | AC-08 | A delete shows what goes and is never refused for its length |
 | AC-09 | In the browser prose below `.jharness/` reads as it is written; `.js` and `.json` there stand in the order of their letters |
+| AC-12 | A project function that is saved or deleted shows like a written file; a hook still finds `detail.text` |
 | AC-10 | The plugins' questions are as before but for emojis |
 | AC-11 | `docs/extensions.md`, the guide and the threat model say it |
 

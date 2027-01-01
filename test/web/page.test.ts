@@ -39,7 +39,7 @@ test("a question's long lines wrap with their spaces, and read from left to righ
   expect(css).toMatch(/\.question pre \{[^}]*white-space: break-spaces;[^}]*overflow-wrap: anywhere;/);
   expect(css).toMatch(/\.question pre span \{[^}]*text-indent: -3ch;[^}]*direction: ltr; unicode-bidi: isolate;/);
   expect(css).toMatch(/\.question pre span\.code \{ unicode-bidi: bidi-override; \}/);
-  expect(app).toContain('pre.appendChild(el("span", q.code ? "code" : "", line + "\\n"))');
+  expect(app).toContain('pre.appendChild(el("span", "", line + "\\n"))');
   expect(app).toContain("card.appendChild(diff(q.diff, true));");
   expect(app).toContain('(cls + (asked && code ? " code" : "")).trim()');
 });
@@ -51,10 +51,10 @@ test("the page knows a diff's lines by their place, as the terminal does", () =>
     expect(page["jharnessDiffLines"]!(diff).map(({ line, cls }: { line: string; cls: string }) => [line, cls])).toEqual(kinds(all).map((k, i) => [all[i], names[k]]));
   }
 });
-test("only code stands in the order of its text in every script, and what is in .jharness; all else reads as it is written", () => {
+test("only code stands in the order of its text in every script, and JHarness's own settings; all else reads as it is written", () => {
   const of = (path: string, other = path): boolean => page["jharnessDiffLines"]!(`--- a/${path}\n+++ b/${other}\n@@ -1 +1 @@\n-a\n+b\n`).at(-2).code as boolean;
-  for (const p of ["README.he.md", "docs/a.txt", "README", "i18n/he.po", "i18n/he.json", "a.yaml", "a.yml", "messages_ar.properties", "he.strings", "a.xml", "a.html", "a.csv", "x.js.md", "js", "docs/jharness/a.md"]) expect(of(p), p).toBe(false);
-  for (const p of ["a.js", "a.mjs", "a.tsx", "src/A.java", "a.py", "a.sh", "Makefile", "docker/Dockerfile", "CMakeLists.txt", "x.md.js", ".jharness/commands/a.md", "app/.jharness/settings.json", "~/.jharness/agents/a/prompt.md"]) expect(of(p), p).toBe(true);
+  for (const p of ["README.he.md", "docs/a.txt", "README", "i18n/he.po", "i18n/he.json", "a.yaml", "a.yml", "messages_ar.properties", "he.strings", "a.xml", "a.html", "a.csv", "x.js.md", "js", "docs/jharness/a.json", ".jharness/commands/a.md", "~/.jharness/agents/a/prompt.md", ".jharness/skills/a/SKILL.md"]) expect(of(p), p).toBe(false);
+  for (const p of ["a.js", "a.mjs", "a.tsx", "src/A.java", "a.py", "a.sh", "Makefile", "docker/Dockerfile", "CMakeLists.txt", "x.md.js", ".jharness/plugins/a/plugin.json", "app/.jharness/settings.json", "~/.jharness/agents/a/agent.json", ".jharness/commands/a.js"]) expect(of(p), p).toBe(true);
   expect([of("a.md", "a.js"), of("a.js", "a.md")]).toEqual([true, false]);
   const gone = page["jharnessDiffLines"]!("--- a/a.md\n+++ /dev/null\n@@ -1 +0,0 @@\n-a\n--- /dev/null\n+++ b/b.js\n@@ -0,0 +1 @@\n+--- a/c.md\n+x\n") as { line: string; code: boolean }[];
   expect(gone.map(l => l.code), "each file by itself, and no line of one changes it").toEqual([false, false, false, false, false, true, true, true, true, true]);

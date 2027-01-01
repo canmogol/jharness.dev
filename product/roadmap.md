@@ -358,3 +358,4 @@ JHarness goes on in TypeScript on Bun (D-310). Rows above that are still open an
 - [x] Two more pages on jharness.dev: "JHarness message flow", recorded with 0.0.9, and "How JHarness is built", in the website's design with color in the diagrams (user, 2027-01-01; D-319, spec 266)
 - [x] `/extensions reload` also reads the model profiles and their keys, and says in one line what changed (user, 2027-01-01; D-320, spec 267)
 - [x] `api.savePlugin`: the agent saves a plugin, or the fix of one, after a yes to the full change, and the plugin starts again (user, 2027-01-01; D-321, spec 268)
+- [x] The questions of `saveCommand`, `saveAgent`, `saveSkill` and `saveFunction` show all that they save and say what it may do, as that of `savePlugin` does (the review of spec 268; spec 270)

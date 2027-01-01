@@ -1,6 +1,6 @@
 # Plan 270 — The questions of the other saves
 
-Spec: `spec.md` · Status: In progress · Created: 2027-01-01
+Spec: `spec.md` · Status: Done · Created: 2027-01-01
 
 ## Constitution check
 
