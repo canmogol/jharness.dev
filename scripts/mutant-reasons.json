@@ -407,6 +407,13 @@
     "reason": "No other product's adapter takes a name with a ~, and without /scm/~ the second look at the URL is the same as the first"
   },
   {
+    "file": "src/process/gitruns.ts",
+    "in": "GitRuns.topFolder",
+    "within": "const r = answered(await this.apart(\"rev-parse\", this.checkTime, []).run(«true», [\"rev-parse\", \"--show-toplevel\"]));",
+    "fault": "false",
+    "reason": "It only says whether paths are taken literally, and this command has none"
+  },
+  {
     "file": "src/process/walksearch.ts",
     "in": "WalkSearch.#within",
     "within": "if («performance.now() > end») throw new OperationException(`the search timed out after ${Math.floor(this.#timeoutMs / 1000)} s`);",

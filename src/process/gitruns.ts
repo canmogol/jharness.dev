@@ -319,16 +319,16 @@ export class GitRuns {
   /**
    * The repositories inside this one that git may look into: recorded in the index or in `rev`, and with a .git on the disk. To say whether one changed, git
    * runs git status in it, with that repository's own filters, which nothing given here turns off; so what would look is not run, or told to leave these out.
-   * Paths from the repository's top, null for one that isn't UTF-8.
+   * Paths from the repository's top, null for one that isn't UTF-8. Only where there is a repository.
    */
   async nested(rev: string | null): Promise<(string | null)[]> {
-    if (!await this.inRepository()) return [];
     const found = (await this.index()).links;
-    // ":MODE MODE HASH HASH STATUS", the second mode being that of the commit, then the path.
-    let next = false;
+    // ":MODE MODE HASH HASH STATUS", the second mode being that of the commit, then the path: the two come by turns.
+    let isPath = false, isLink = false;
     if (rev !== null) await this.eachName(b => {
-      if (next) taken(found, b);
-      next = !next && b[0] === 0x3a && b.subarray(8, 8 + LINK.length).equals(LINK);
+      if (!isPath) isLink = b.subarray(8, 8 + LINK.length).equals(LINK);
+      else if (isLink) taken(found, b);
+      isPath = !isPath;
     }, "diff-index", "--cached", "-R", "--raw", "-z", "--no-renames", "--ignore-submodules=none", rev, "--", ":/");
     return this.here(found);
   }
@@ -345,14 +345,6 @@ export class GitRuns {
     return here;
   }
 
-  /** Whether there is a repository. One that a check has seen isn't looked for again; where there is none, the operation gives git's own message. */
-  async inRepository(): Promise<boolean> {
-    if (this.#checked) return true;
-    const r = await this.asked("rev-parse", "--git-dir");
-    if (noRepository(r)) return false;
-    answered(r);
-    return true;
-  }
   /** All that the index holds, which is what a commit would take: one text for it, and the commits of other repositories. */
   async index(): Promise<{ readonly digest: string; readonly links: Links }> {
     this.#index = this.#indexNow();
