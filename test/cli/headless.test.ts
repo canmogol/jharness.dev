@@ -320,6 +320,17 @@ describe("MainTest", () => {
       expect(c.err, "-p has no /model, and the raw message stays in the log").not.toMatch(/\/model|returned HTTP/);
     } finally { await server.stop(true); }
   });
+  test("code whose opening fence came in a list of parts has its fence", async () => {
+    const c = new Cli(), replies = [S.OPENAI_PARTS, S.openAiReply("Read.")], server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: r =>
+      r.url.endsWith("/chat/completions") ? new Response(replies.shift(), { headers: { "content-type": "text/event-stream" } }) : new Response(null, { status: 404 }) });
+    try {
+      c.settings(model(`http://127.0.0.1:${server.port}/v1`));
+      expect(await c.run("--output", "json", "-p", "read a"), c.err).toBe(0);
+      expect(c.result).toMatchObject({ reply: "Read.", steps: 1 });
+      expect(c.logged("loop.code")).toHaveLength(1);
+      expect(c.logged("loop.code")[0]).not.toHaveProperty("fence");
+    } finally { await server.stop(true); }
+  });
   describe("a reply that the provider's safety filter cuts off", () => {
     const CUT = "content_filter", says = (text: string, stop = "stop"): string => (text === "" ? "" : S.chunk(text)) + S.chunk(null, stop) + "data: [DONE]\n\n";
     type Said = readonly { readonly role: string; readonly content: string }[];

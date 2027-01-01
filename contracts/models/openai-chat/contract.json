@@ -8,13 +8,15 @@
       "https://github.com/openai/openai-openapi/blob/main/openapi.yaml (CreateChatCompletionRequest, CreateChatCompletionStreamResponse, ChatCompletionStreamResponseDelta, CompletionUsage, ErrorResponse)",
       "https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create",
       "https://docs.vllm.ai/en/latest/features/reasoning_outputs.html (reasoning, reasoning_content)",
-      "https://docs.ollama.com/api/openai-compatibility (reasoning)"
+      "https://docs.ollama.com/api/openai-compatibility (reasoning)",
+      "https://docs.mistral.ai/studio-api/conversations/reasoning (delta.content as a list, read on 2026-12-31)"
     ],
     "rules": [
       "Data-only events: one chunk per data: line; comments (:) may come between them.",
       "A whole stream has a chunk with a finish_reason and ends with data: [DONE].",
       "With stream_options.include_usage the last chunk before [DONE] has an empty choices array and the usage.",
-      "OpenAI-compatible servers may put thinking in delta.reasoning_content or delta.reasoning, and an error in a chunk of its own ({\"error\": ...})."
+      "OpenAI-compatible servers may put thinking in delta.reasoning_content or delta.reasoning, and an error in a chunk of its own ({\"error\": ...}).",
+      "Mistral streams delta.content as a list of parts while a model thinks (thinking, with a list of text parts; text), one list with the end of the thinking and the first text, then strings."
     ],
     "notes": [
       "max_tokens is deprecated by OpenAI in favour of max_completion_tokens, which OpenAI's reasoning models require; JHarness sends max_tokens, which every local OpenAI-compatible server reads."
@@ -86,7 +88,7 @@
           "type": "object",
           "properties": {
             "role": {"enum": ["developer", "system", "user", "assistant", "tool"]},
-            "content": {"type": ["string", "null"]},
+            "content": {"type": ["string", "null", "array"]},
             "refusal": {"type": ["string", "null"]},
             "tool_calls": {"type": "array"},
             "reasoning_content": {"type": ["string", "null"]},

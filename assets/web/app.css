@@ -85,7 +85,10 @@ button.icon { display: inline-flex; align-items: center; justify-content: center
 button.icon:hover:not(:disabled) { background: var(--card); border-color: var(--line); }
 button.icon:disabled { opacity: 0.35; cursor: default; }
 button.icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.layout { display: flex; align-items: flex-start; }
+/* The panes and the message box reach a little past the layout's end, which cuts that off. They end where the window does, and the page's height ends in
+   a fraction of a pixel, which the browser rounds: without that room their sticky place moved by the fraction with every new line. */
+.layout { display: flex; align-items: flex-start; overflow-y: clip; }
+aside, .resizer { margin-bottom: -2px; }
 aside { position: sticky; top: var(--header, 57px); flex: 0 0 var(--pane-width, 280px); width: var(--pane-width, 280px); height: calc(100vh - var(--header, 57px));
   overflow-y: auto; border-right: 1px solid var(--line); padding: 12px 14px 24px; font-size: calc(13rem / 15); background: var(--bg); }
 body.menu-closed #menu { display: none; }
@@ -123,7 +126,7 @@ aside input:not([type=checkbox]) { font: inherit; font-size: calc(13rem / 15); c
 main, .control { width: 100%; max-width: var(--text-width, 980px); margin: 0 auto; padding-left: 16px; padding-right: 16px; }
 main { flex: 1 0 auto; padding-top: 8px; padding-bottom: 24px; }
 .note { text-align: center; color: var(--dim); font-size: calc(12rem / 15); margin: 0 0 8px; }
-.control { position: sticky; bottom: 0; background: var(--bg); padding-top: 8px; padding-bottom: 12px; }
+.control { position: sticky; bottom: 0; margin-bottom: -1px; background: var(--bg); padding-top: 8px; padding-bottom: 12px; }
 .control .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 4px 0; font-size: calc(13rem / 15); }
 .control .row:empty { display: none; }
 .control button { font: inherit; font-size: calc(13rem / 15); color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }

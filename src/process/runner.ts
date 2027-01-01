@@ -42,7 +42,8 @@ export const TOO_SLOW = "bubblewrap didn't set its sandbox up in time; is the ma
 const GRACE = 5000;
 /** How long a git that was asked to end may take before it is killed, and when memory runs out meanwhile. */
 const ASKED = 2000, ASKED_SHORT = 100;
-const BASE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
+/** The PATH of every child whose run gives no other. */
+export const BASE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
 
 export type Env = Readonly<Record<string, string>>;
 

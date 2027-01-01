@@ -97,6 +97,12 @@ test("the image's bill of materials has the archive's and each Debian package", 
   expect(code, out).toBe(0);
   const s = JSON.parse(out) as { metadata: { component: { type: string } }; components: { name: string; purl?: string; components?: { name: string }[] }[]; dependencies: { ref: string; dependsOn: string[] }[] };
   expect(s.metadata.component.type).toBe("container");
+  // What actions/attest asks of a CycloneDX file before it signs it: without one of them the release stops after the image was pushed.
+  expect(s).toMatchObject({ bomFormat: "CycloneDX", specVersion: "1.6", serialNumber: expect.stringMatching(/^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/) });
+  const again = (from: string, target = "linux-amd64"): string => (JSON.parse(made(from, target).out) as { serialNumber: string }).serialNumber;
+  expect(again(list), "the same image has the same number").toBe((s as unknown as { serialNumber: string }).serialNumber);
+  expect(again(file(join(temp(), "p"), rows.slice(1).join("\n") + "\n"))).not.toBe(again(list));
+  expect(again(list, "linux-aarch64")).not.toBe(again(list));
   expect(s.components[0]).toMatchObject({ name: "jharness", components: [{ name: "bun" }] });
   expect(s.components).toHaveLength(62);
   expect(s.components[2]!.purl).toBe("pkg:deb/debian/lib0@1%3A2.0%2Bdfsg~b1-1?arch=amd64&distro=debian-13");

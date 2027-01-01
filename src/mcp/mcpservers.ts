@@ -11,11 +11,14 @@ import { SYSTEM, within } from "../events/clock.ts";
 import type { Exact, Fields } from "../events/json.ts";
 import { Mutex } from "../events/mutex.ts";
 import * as P from "../events/paths.ts";
+import * as RealPath from "../events/realpath.ts";
 import { client } from "../net/httpclient.ts";
 import type { Mechanism } from "../process/childsandbox.ts";
-import { resolve } from "../process/executables.ts";
+import { resolve, type Executable } from "../process/executables.ts";
+import { isExecutable } from "../process/hostpaths.ts";
 import { grants } from "../process/policy.ts";
-import type { Live, ProcessRunner } from "../process/runner.ts";
+import { soughtOnPath } from "../process/rootallowlist.ts";
+import { BASE_PATH, type Live, type ProcessRunner } from "../process/runner.ts";
 import { asBool, asText, at, said, type Json } from "../process/serverjson.ts";
 import { McpClient, McpException } from "./mcpclient.ts";
 
@@ -142,6 +145,7 @@ export class McpServers {
     if (route === null) throw new Error("stdio servers need the egress proxy, and this session has none");
     const proxy = `http://${route.user}:${route.password}@127.0.0.1:${route.port}`, direct = "localhost,127.0.0.1";
     const env = new Map([
+      ["PATH", pathOf(exe, workspace)],
       ["HTTP_PROXY", proxy], ["HTTPS_PROXY", proxy], ["http_proxy", proxy], ["https_proxy", proxy], ["NO_PROXY", direct], ["no_proxy", direct], ...cfg.env,
     ]);
     // The server holds the proxy password in its proxy variables, so whatever it answers has it replaced, like its own secrets.
@@ -228,6 +232,16 @@ export class McpServers {
 const kind = (cfg: McpServer): Server["kind"] => cfg.command === null ? "http" : "stdio";
 const failed = (cfg: McpServer, error: string): Server => ({ name: cfg.name, kind: kind(cfg), client: null, tools: [], error, timeout: cfg.timeout,
   process: null });
+/**
+ * A server's PATH: the system's folders. When it is a script whose first line has env look for a program that lies beside it and not in those, as npx does for
+ * node, that folder comes first. Only then, as the Linux sandbox shows a PATH folder with all of its installation: ~/.local, for ~/.local/bin. By its real
+ * path, which the sandbox has and which no link in the workspace can lead elsewhere later.
+ */
+function pathOf({ path, searchDir }: Executable, workspace: string): string {
+  const name = soughtOnPath(path), real = RealPath.orAbsolute(searchDir), has = (folder: string): boolean => isExecutable(`${folder}/${name}`);
+  const needed = name !== null && has(real) && !BASE_PATH.split(":").some(has);
+  return needed && !real.includes(":") && ![searchDir, real].some(d => P.startsWith(d, workspace)) ? `${real}:${BASE_PATH}` : BASE_PATH;
+}
 function secret(secrets: Lookup, name: string, what: string): string {
   const v = secrets(name) ?? "";
   if (P.isBlank(v)) throw new Error(`secret ${name}${what} is not set (environment or ~/.jharness/secrets)`);

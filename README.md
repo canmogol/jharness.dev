@@ -18,7 +18,7 @@ On Linux (x86-64, ARM64) or an Apple silicon Mac:
 curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/install.sh | sh
 ```
 
-or `brew install canmogol/jharness/jharness`. `install.sh` checks the SHA-256, the signature of a release after 0.0.7 where OpenSSL 3 is installed, and, when the GitHub CLI is installed and logged in, the build attestation; add `sh -s -- --require-attestation` to install nothing without the attestation. After 0.0.7, `jharness update` installs the newest release and always checks its signature. On Linux JHarness needs bubblewrap, and on Ubuntu 24.04 [an AppArmor profile](docs/user-guide.md#install); the [user guide](docs/user-guide.md#install) says more.
+or `brew install canmogol/jharness/jharness`. `install.sh` checks the SHA-256, the signature of a release after 0.0.7 where OpenSSL 3 is installed, and, when the GitHub CLI is installed and logged in, the build attestation; add `sh -s -- --require-attestation` to install nothing without the attestation. From 0.0.9 on, `jharness update` installs the newest release and always checks its signature; 0.0.7 and earlier don't have it, so run the installer once more there. On Linux JHarness needs bubblewrap, and on Ubuntu 24.04 [an AppArmor profile](docs/user-guide.md#install); the [user guide](docs/user-guide.md#install) says more.
 
 ## Documentation
 
@@ -27,6 +27,7 @@ or `brew install canmogol/jharness/jharness`. `install.sh` checks the SHA-256, t
 | [docs/user-guide.md](docs/user-guide.md) | Installing, models and keys, the terminal UI, permissions, build tools, the network, subagents, sessions, headless runs, troubleshooting and every setting |
 | [docs/extensions.md](docs/extensions.md) | Writing custom agents, slash commands, hooks, tool definitions, MCP server entries and a status line script |
 | [docs/api.md](docs/api.md) | Every `api` method agent code can call, generated from `api.d.ts` |
+| [docs/how-its-made.md](docs/how-its-made.md) | Who does what, how a change gets in, and what keeps it honest |
 | [docs/testing/README.md](docs/testing/README.md) | Every kind of test and check: what it catches, where it runs, the local command; what isn't done and why |
 
 ## Build
@@ -108,6 +109,10 @@ This repository is planned with spec-driven development: product docs first, the
 3. Write `plan.md`: design, contracts and the constitution check.
 4. Write `tasks.md`: ordered tasks, each tied to an acceptance criterion.
 5. Implement, then confirm every acceptance criterion has a passing test.
+
+## How JHarness is made
+
+Most of the code, tests and documents in this repository were written by Claude, Anthropic's AI model, working in Claude Code. I decide what gets built, settle the design questions and approve each release. Every feature starts from a written spec, and code changes are reviewed by a separate Claude session and checked by CI before they are merged. The specs, decisions and test findings are all in this repository; [docs/how-its-made.md](docs/how-its-made.md) says how it works.
 
 ## License
 
