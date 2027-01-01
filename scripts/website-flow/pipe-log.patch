@@ -1,0 +1,43 @@
+--- a/src/engine/engine.ts
++++ b/src/engine/engine.ts
+@@ -3,7 +3,7 @@
+ // Walls, from the outside in: bubblewrap (own user, pid, network, mount, ipc, uts and cgroup namespaces; no files but the
+ // program and its libraries, read-only; an empty environment), a cgroup with a hard memory limit, two seccomp filters, and
+ // last a bare context. Only frames of text cross, and every one is checked here.
+-import { accessSync, closeSync, constants, openSync, readFileSync, readSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs";
++import { accessSync, appendFileSync, closeSync, constants, openSync, readFileSync, readSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs";
+ import { dirname, join } from "node:path";
+ import type { FileSink, Subprocess } from "bun";
+ import * as Environment from "../events/environment.ts";
+@@ -16,6 +16,9 @@
+ import { outer } from "./seccomp.ts";
+ import { frame, Kind, MAX_DONE, MAX_FRAME, MAX_RESULT, MAX_SMALL, MB, texts, type Done, type Job } from "./wire.ts";
+ 
++const PIPE_LOG = Environment.get("JHARNESS_PIPE_LOG");
++const logged = (o: object): void => { if (PIPE_LOG) appendFileSync(PIPE_LOG, JSON.stringify({ t: Date.now(), ...o }) + "\n"); };
++
+ export interface Limits { memory: number; heap: number; cpuMs: number; wallMs: number; output: number; errors: number }
+ 
+ const profile = (memory: number, heap: number, cpu: number, wall: number): Limits =>
+@@ -297,6 +300,7 @@
+       this.proc ??= start(argv);
+     } finally { if (filter >= 0) closeSync(filter); }
+     Kin.started(this.proc.pid, this.proc.exited, () => !direct && Kin.foreign(this.proc.signalCode, this.#killed));
++    { const pid = this.proc.pid; logged({ pid, dir: "start" }); void this.proc.exited.then(() => logged({ pid, dir: "end" })); }
+     this.#in = this.proc.stdin;
+     this.#out = this.proc.stdout.getReader();
+     this.ready = this.#start(o, scoped ? env : null, prog[0]!);
+@@ -352,11 +356,13 @@
+     const text = Buffer.from(all.buffer, all.byteOffset + 5, n).toString("utf8");
+     this.#have = all.length > 5 + n ? [all.subarray(5 + n)] : [];
+     this.#size -= 5 + n;
++    logged({ pid: this.proc.pid, dir: "up", kind: String.fromCharCode(kind), text });
+     return { kind, text };
+   }
+ 
+   /** Resolves when the worker has taken it, so that one that never reads can't fill the host's memory. */
+   async send(kind: Kind, text: string): Promise<void> {
++    logged({ pid: this.proc.pid, dir: "down", kind: String.fromCharCode(kind), text });
+     try {
+       void this.#in.write(frame(kind, text));
+       await this.#in.flush();

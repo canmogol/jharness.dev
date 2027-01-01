@@ -3,7 +3,7 @@
 Features in build order. Each phase ends with a gate it must pass before the next starts. No dates are set yet.
 How each phase is built and tested is in `../plan.md`; why each choice was made is in `decisions.md`.
 
-Last updated: 2026-12-31
+Last updated: 2027-01-01
 
 ---
 
@@ -352,3 +352,4 @@ JHarness goes on in TypeScript on Bun (D-310). Rows above that are still open an
 - [x] `/diffs show|short|hide`: a changed file shows its diff, one line or nothing, at every `/events` level (user, 2026-12-30; spec 260)
 - [x] A model's reply ends where a second code block or a made-up result begins, as only the first block runs; a reply that is all thinking up to its limit says so; empty code blocks in a row show as one line (user, 2026-12-31; spec 264)
 - [ ] The findings of the 0.0.8 release test: a question about a host that Esc leaves standing, and whose wait uses up a web call's time; an MCP server that fails at the start without a word; lines lost when a window changes its size and straight back; 5 seconds of waiting at each JavaScript edit; the message without bubblewrap's AppArmor profile in a system container; and the small ones (spec 265; `findings/v0.0.8.md`)
+- [x] Two more pages on jharness.dev: "JHarness message flow", recorded with 0.0.9, and "How JHarness is built", in the website's design with color in the diagrams (user, 2027-01-01; D-319, spec 266)

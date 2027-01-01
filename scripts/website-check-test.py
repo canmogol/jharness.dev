@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks scripts/website-check.py on small repository trees (specs 207, 211 and 219). Run by the lint job:
+"""Checks scripts/website-check.py on small repository trees (specs 207, 211, 219 and 266). Run by the lint job:
 `python3 -I scripts/website-check-test.py`."""
 import base64
 import hashlib
@@ -107,6 +107,43 @@ def not_found(inline=INLINE, extra=""):
 """
 
 
+CLAUDE = "https://github.com/canmogol/jharness.dev#how-jharness-is-made"
+FOOTER = (f'<footer><a href="/message-flow">JHarness message flow</a><a href="/how-its-built">How JHarness is built</a>'
+          f'<a href="{CLAUDE}">Built with Claude</a></footer>')
+RECORDING = {"version": "0.0.9", "flows": [{"id": "main", "steps": [{"h": "Your prompt"}, {"h": "Request 1"}]}], "pipes": [{"h": "Ready"}]}
+MADE = "- On 1 January 2027 the repository held 248 specs, 280 decisions and 467 merged pull requests, since then more.\n"
+
+
+def header(at="", brand="#top"):
+    return (f'<header><a href="{brand}">jharness</a><ul class="menu"><li><a href="{at}#features">Features</a></li></ul>'
+            '<button id="theme-toggle" hidden></button></header>')
+
+
+def rows(steps):
+    return "".join(f'<details class="st"><summary><b>{h}</b></summary></details>' for h in steps)
+
+
+def subpage(address, title, main, head=None, foot=FOOTER, h1=None, extra_head=""):
+    h = base64.b64encode(hashlib.sha256(INLINE.encode()).digest()).decode()
+    meta = HEAD_META.replace('href="https://jharness.dev/"', f'href="https://jharness.dev/{address}"').replace(
+        '"og:url" content="https://jharness.dev/"', f'"og:url" content="https://jharness.dev/{address}"')
+    return f"""<!doctype html><html lang="en"><head><title>{title} — x</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-{h}'">
+{meta}<link rel="stylesheet" href="style.css"><script>{INLINE}</script>{extra_head}</head><body>
+{header("/", "/") if head is None else head}<main id="top"><h1>{h1 or title}</h1>{main}</main>{foot}</body></html>
+"""
+
+
+def flow_page(steps=("Your prompt", "Request 1"), pipes=("Ready",), made="JHarness 0.0.9 on Linux", main="", **more):
+    return subpage("message-flow", "JHarness message flow",
+                   f'<div id="steps">{rows(steps)}</div><div id="pipes">{rows(pipes)}</div><div id="made">{made}</div>{main}', **more)
+
+
+def built_page(specs="248", main="", **more):
+    return subpage("how-its-built", "How JHarness is built", f'<b data-figure="specs">{specs}</b><b data-figure="decisions">280</b>'
+                   f'<b data-figure="merged">467</b><span data-figure="date">1 January 2027</span>{main}', **more)
+
+
 def theme_li(name, c):
     rects = "".join(f'<rect class="{r}" fill="{c[r]}"/>' for r in ("background", "keyword", "string", "heading", "function"))
     return f'<li data-theme-name="{name}"><svg>{rects}</svg><span>{name}</span></li>'
@@ -116,7 +153,7 @@ def page(cmd=CMD, inline=INLINE, csp_hash=None, menu=("features", "security", "a
          themes=None, count=3, rules="default ask\nallow *.npmjs.org\ndeny 10.0.0.0/8\nallow pypi.org:443",
          extra_head="", extra_body="", demo_hidden=True, demo=DEMO_SLOT, csp_media="; media-src 'self'", csp_extra="",
          csp_prefix="", verify=VERIFY, head_meta=HEAD_META,
-         install_extra=INSTALL_EXTRA, script_comment=SCRIPT_COMMENT, api=None):
+         install_extra=INSTALL_EXTRA, script_comment=SCRIPT_COMMENT, api=None, head=None, foot=FOOTER):
     if themes is None:
         themes = [("default", WEB_DEFAULT), ("dracula", DRACULA), ("github-light", GITHUB)]
     h = csp_hash or base64.b64encode(hashlib.sha256(inline.encode()).digest()).decode()
@@ -132,6 +169,7 @@ def page(cmd=CMD, inline=INLINE, csp_hash=None, menu=("features", "security", "a
 <script>{inline}</script>
 <script src="site.js" defer></script>{extra_head}
 </head><body>
+{header() if head is None else head}<main id="top"><h1>A page</h1>
 <ul class="menu">{links}</ul>
 <code id="install-cmd">{cmd}</code>
 <section id="demo"{' hidden' if demo_hidden else ''}>{'' if demo_hidden else demo}</section>
@@ -143,7 +181,7 @@ def page(cmd=CMD, inline=INLINE, csp_hash=None, menu=("features", "security", "a
 {'' if verify is None else '<p id="install-verify">' + verify + '</p>'}
 <pre>{script_comment}
 {cmd}{install_extra}</pre>{extra_body}
-</body></html>
+</main>{foot}</body></html>
 """
 
 
@@ -159,7 +197,12 @@ def run(tree=None, index=None, css="body{color:#000}\n"):
         "website/site.js": "// js\n",
         "website/og.png": png(),
         "website/404.html": not_found(),
-        "website/sitemap.xml": "<urlset><url><loc>https://jharness.dev/</loc></url></urlset>\n",
+        "website/sitemap.xml": "<urlset>" + "".join(f"<url><loc>https://jharness.dev/{a}</loc></url>" for a in ("", "message-flow", "how-its-built"))
+                               + "</urlset>\n",
+        "website/message-flow.html": flow_page(),
+        "website/message-flow.json": json.dumps(RECORDING),
+        "website/how-its-built.html": built_page(),
+        "docs/how-its-made.md": MADE,
         "website/robots.txt": "User-agent: *\nSitemap: https://jharness.dev/sitemap.xml\n",
     }
     base.update(tree or {})
@@ -564,6 +607,126 @@ class WebsiteCheckTest(unittest.TestCase):
 
     def test_a_missing_page_fails(self):
         self.fails(run({"website/index.html": None}), "website/index.html is missing")
+
+    # Spec 266: the other two pages.
+
+    def flow(self, *parts, **more):
+        self.fails(run({"website/message-flow.html": flow_page(**more)}), "website/message-flow.html", *parts)
+
+    def built(self, *parts, **more):
+        self.fails(run({"website/how-its-built.html": built_page(**more)}), "website/how-its-built.html", *parts)
+
+    def test_a_missing_new_page_fails(self):
+        self.fails(run({"website/message-flow.html": None}), "website/message-flow.html is missing")
+        self.fails(run({"website/how-its-built.html": None}), "website/how-its-built.html is missing")
+
+    def test_the_general_rules_hold_on_a_new_page(self):
+        for body, said in (('<img src="https://cdn.example/x.png">', "loads from another host"), ('<p style="color:red">x</p>', "inline style"),
+                           ('<p onclick="x()">x</p>', "inline handler"), ('<script>alert(1)</script>', "isn't in the CSP's script-src"),
+                           ('<img src="gone.png">', "gone.png doesn't exist"), ('<a href="#gone">x</a>', "link #gone has no element"),
+                           ('<h1>Two</h1>', "needs exactly one <h1>, has 2")):
+            self.flow(said, main=body)
+            self.built(said, main=body)
+
+    def test_a_link_to_another_page_needs_its_section(self):
+        self.ok(run({"website/message-flow.html": flow_page(main='<a href="/#features">x</a><a href="/how-its-built#top">y</a>')}))
+        self.flow("link /#gone has no element with id 'gone'", main='<a href="/#gone">x</a>')
+        self.flow("link /gone leads to no page", main='<a href="/gone">x</a>')
+
+    def test_a_title_that_changed_fails(self):
+        self.flow("must say 'JHarness message flow'", h1="The message flow")
+
+    def test_a_header_of_its_own_fails(self):
+        self.flow("its <header> isn't the main page's", head=header("/", "/").replace("Features", "What"))
+        self.flow("needs exactly one <header>", head="")
+
+    def test_a_footer_of_its_own_fails(self):
+        self.built("its <footer> isn't the main page's", foot=FOOTER.replace("Built with", "Made by"))
+
+    def test_a_footer_without_the_pages_or_claude_fails(self):
+        foot = FOOTER.replace("/message-flow", "/").replace("#how-jharness-is-made", "")
+        self.fails(run(index=page(foot=foot)), "website/index.html: the footer has no link to /message-flow", f"the footer has no link to {CLAUDE}")
+
+    def test_the_wrong_canonical_on_a_new_page_fails(self):
+        text = flow_page().replace('rel="canonical" href="https://jharness.dev/message-flow"', 'rel="canonical" href="https://jharness.dev/"')
+        self.fails(run({"website/message-flow.html": text}), "needs exactly one <link rel=\"canonical\" href=\"https://jharness.dev/message-flow\">")
+
+    def test_a_sitemap_without_a_new_page_fails(self):
+        self.fails(run({"website/sitemap.xml": "<urlset><url><loc>https://jharness.dev/</loc></url></urlset>\n"}), "jharness.dev/message-flow</loc>")
+
+    def test_steps_that_arent_the_recordings_fail(self):
+        self.flow("#steps isn't what message-flow.json has", steps=("Your prompt",))
+        self.flow("#pipes isn't what message-flow.json has", pipes=("Ready", "Job"))
+
+    def test_another_version_than_the_recordings_fails(self):
+        self.flow("doesn't name the version of the recording, 0.0.9", made="JHarness 0.0.90 on Linux")
+
+    def test_a_missing_or_large_recording_fails(self):
+        self.fails(run({"website/message-flow.json": None}), "website/message-flow.json is missing")
+        big = json.dumps({**RECORDING, "strings": ["x" * (1024 * 1024)]})
+        self.fails(run({"website/message-flow.json": big}), "over 1048576")
+
+    def test_a_recording_under_its_limit_is_outside_the_page_budget(self):
+        self.ok(run({"website/message-flow.json": json.dumps({**RECORDING, "strings": ["x" * (900 * 1024)]})}))
+
+    def test_a_pages_own_files_count_for_it_alone(self):
+        code, out = run({"website/message-flow.js": "x" * (150 * 1024)})
+        self.assertEqual(code, 1, out)
+        self.assertIn("website/message-flow.html: ", out)
+        self.assertNotIn("website/index.html: ", out)
+
+    def test_something_private_in_any_file_fails(self):
+        for text, what in (("/home/ann/src", "a home folder"), ("/Users/ann/x", "a home folder"), ("ann@mail.example.org", "an e-mail address"),
+                           ("sk-ant-api03-abcdefgh", "a key"), ("ghp_" + "a1" * 12, "a token"), ("box.tail1a2b3.ts.net", "a machine's name")):
+            for where in ("message-flow.json", "message-flow.html", "site.js"):
+                tree = {"message-flow.json": json.dumps({**RECORDING, "strings": [text]}), "message-flow.html": flow_page(main=f"<p>{text}</p>"),
+                        "site.js": f"// {text}\n"}
+                self.fails(run({"website/" + where: tree[where]}), f"website/{where}: holds {what}")
+
+    def test_something_private_is_found_wherever_it_begins(self):
+        for value, what in (("/home/ann", "a home folder"), ("ann@mail.example.org", "an e-mail address"), ("sk-ant-api03-abcdefgh", "a key"),
+                            ("ghp_" + "a1" * 12, "a token"), ("nas.local", "a machine's name"), ("203.1.113.77", "a network address")):
+            for before in (" ", "\n", "\t", '"', "\\n", "\x1b[1m"):
+                text = f"x{before}{value}\ty"
+                for held in (text, json.dumps({"output": text}), json.dumps({"event": json.dumps({"output": text})})):
+                    self.fails(run({"website/message-flow.json": json.dumps({**RECORDING, "strings": [held]})}), f"website/message-flow.json: holds {what}")
+        self.fails(run({"website/message-flow.html": flow_page(main="<p>ann&#64;mail.example.org</p>")}), "website/message-flow.html: holds an e-mail address")
+
+    def test_the_rarer_private_kinds_are_found(self):
+        for value, what in (("/home/you.smith/x", "a home folder"), ("/home/you-x", "a home folder"), ("cwd /root", "a home folder"), ("/root/x", "a home folder"),
+                            ("npm_" + "a1B2" * 9, "a token"), ("glpat-abcdefghij1234567890", "a token"), ("192.168.1.23", "a network address"),
+                            ("104.18.19.12:443", "a network address")):
+            self.fails(run({"website/message-flow.json": json.dumps({**RECORDING, "strings": [value]})}), f"holds {what}")
+
+    def test_a_recording_of_another_shape_is_said(self):
+        for data in ("{}", "null", "[]", json.dumps({**RECORDING, "flows": []}), json.dumps({**RECORDING, "pipes": None}), "{", json.dumps({**RECORDING, "flows": [{}]})):
+            self.fails(run({"website/message-flow.json": data}), "website/message-flow.json isn't a recording")
+
+    def test_what_looks_private_and_isnt_passes(self):
+        text = ("/home/you/shop /home/you. node@22 you@example.com @types/node /home/ sk-1 127.0.0.1:80 192.0.2.1 /srv/root/x npm_config_cache 1.2.3 "
+                "/home/you\\n")
+        self.ok(run({"website/message-flow.json": json.dumps({**RECORDING, "strings": [text]})}))
+
+    def test_a_script_that_writes_html_or_runs_text_fails(self):
+        for code, said in (("a.innerHTML = b;", "puts text into the page as HTML"), ("a.insertAdjacentHTML('x', b);", "puts text into the page as HTML"),
+                           ("document.write(b);", "puts text into the page as HTML"), ("a.setHTMLUnsafe(b);", "puts text into the page as HTML"),
+                           ('a["inner" + "HTML"] = b;', "puts text into the page as HTML"), ("eval(b);", "makes code of text"), ("new Function(b);", "makes code of text"),
+                           ('fetch("https://x.example/");', "names another host"), ("fetch('//x.example/');", "names another host")):
+            self.fails(run({"website/message-flow.js": "// js\n" + code}), "website/message-flow.js:2", said)
+
+    def test_figures_that_arent_the_documents_fail(self):
+        self.built("aren't those of docs/how-its-made.md", specs="249")
+        self.fails(run({"docs/how-its-made.md": "# How\n"}), "docs/how-its-made.md: no sentence")
+
+    def test_what_the_page_leaves_out_fails(self):
+        for text, said in (("capped at $5", "a price"), ("a budget for each month", "a price"), ("a MacBook", "a machine of ours"), ("a Mac M4", "a machine of ours"), ("runs Claude Opus", "a model's version"),
+                           ("runs claude-opus-5-6", "a model's version")):
+            self.built("names " + said, main=f"<p>{text}</p>")
+        self.built("names a machine of ours", main='<p title="Our Mac Studio">a Mac</p>')
+        self.ok(run({"website/how-its-built.html": built_page(main="<p>a Mac, Claude, a limit</p>")}))
+
+    def test_an_outside_url_in_another_style_sheet_fails(self):
+        self.fails(run({"website/pages.css": 'a{background:url("https://x.example/a.png")}'}), "website/pages.css:1: url https://x.example/a.png loads")
 
 
 if __name__ == "__main__":
