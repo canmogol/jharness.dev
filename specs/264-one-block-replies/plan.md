@@ -57,4 +57,16 @@ Spec: `spec.md` · Status: Done · Created: 2026-12-31
 - 65 faults planted by hand are each noticed; one only after a test was added (the prompt's estimate when a server says nothing of it).
 - Not measured: that the API stops as documented, and how often. Only a run with a real model shows it.
 
+Measured with Sonnet 5.6 on 2027-01-01, before this spec and with it:
+
+| | Before | With it |
+| --- | --- | --- |
+| The 25 eval tasks | 25 of 25, $0.71 | 25 of 25, $0.69 |
+| A job of one subagent and fourteen small tasks, twice for the same money: tasks done | 5 and 9 | 14 and 13 |
+| The same: output behind the point where a reply ends now | 23 % and 10 % | none |
+
+- Six replies ran on with this version: the API's stop sequence ended two, one in each run, and JHarness's reader four, as text stood between the blocks. That text, 6 % of the run's, still came and was paid for.
+- None of the 25 tasks has a conversation long enough to show it. `tracker-long-subagent` in `evals/tasks/` is the first six tasks of that job.
+- The whole comparison cost $7.36.
+
 Sources, read on 2026-12-31: Anthropic, Messages API reference (`stop_sequences`), Stop reasons, Streaming messages, Thinking pricing, Thinking configuration, Prompt caching; an empty text block is refused, `minLength: 1`; OpenAI, Create chat completion (`stop`, `finish_reason`, `include_usage`); Ollama, OpenAI compatibility; llama.cpp, server README; vLLM, Sampling parameters; OpenRouter, Streaming.

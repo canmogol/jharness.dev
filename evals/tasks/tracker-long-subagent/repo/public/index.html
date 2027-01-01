@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Habits</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Habits</h1>
+    <button type="button" id="theme">Theme: system</button>
+  </header>
+  <main>
+    <noscript><p>This page needs JavaScript.</p></noscript>
+    <div id="error" class="error" role="alert"></div>
+
+    <form id="add" class="fields" aria-labelledby="add-heading">
+      <h2 id="add-heading">Add a habit</h2>
+      <label class="grow">Name <input name="name" required autocomplete="off"></label>
+      <label>Color <input name="color" type="color" value="#3366cc"></label>
+      <label>Days per week <input name="goal" type="number" min="1" max="7" step="1" value="5" required></label>
+      <button type="submit">Add habit</button>
+    </form>
+
+    <section aria-labelledby="active-heading">
+      <h2 id="active-heading" tabindex="-1" data-key="active">Your habits</h2>
+      <p id="active-empty">Loading…</p>
+      <ul id="habits" class="habits"></ul>
+    </section>
+
+    <section aria-labelledby="archive-heading">
+      <h2 id="archive-heading" tabindex="-1" data-key="archive">Archive</h2>
+      <p id="archive-empty" hidden>No archived habits.</p>
+      <ul id="archived" class="habits"></ul>
+    </section>
+  </main>
+</body>
+</html>
