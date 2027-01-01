@@ -1,6 +1,11 @@
 # Changelog
 
-<!-- last-commit: fd053288e9af230b4705cd26f403d2fb7e9fe2b5 -->
+<!-- last-commit: 2a27e8b79856d91c12c9ff0a685e06671e4f6f82 -->
+
+## 2027-01-01 · 0.0.9 in place of 0.0.8
+
+- v0.0.8 was tagged, but its release stopped: GitHub refused to attest the container image, as the image's bill of materials had no serial number. Nothing was published but the image, without the name `latest`. The bill has its number now, and a test asks for what GitHub asks. A pushed tag can't be moved, so the release is 0.0.9. The programs are the same but for the number.
+- `docs/how-its-made.md` and the README say how JHarness is made, and Claude's part in it.
 
 ## 2027-01-01 · Names are looked up after the rules and the question
 

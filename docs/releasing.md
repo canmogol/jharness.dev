@@ -63,7 +63,7 @@ A tag that was pushed therefore stays, and its number is used up, also when no r
    9. pushes the image to `ghcr.io/canmogol/jharness` as `X.Y.Z`, attests it, checks the attestation, and then gives it the names `X.Y` and `latest` when no higher version is tagged;
    10. publishes the release, which `jharness update` then finds;
    11. commits `Formula/jharness.rb` to the tap.
-6. From the release after 0.0.8 on: on a machine with the version before, run `jharness update`, then `jharness --version`. Only a published release can show this.
+6. From the release after 0.0.9 on: on a machine with the version before, run `jharness update`, then `jharness --version`. Only a published release can show this.
 7. Open a PR that runs `scripts/set-version.sh X.Y+1.0-SNAPSHOT`.
 
 ## A trial
