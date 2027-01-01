@@ -16,7 +16,7 @@ describe("EventLevelTest", () => {
     expect(shows("bogus", "steps"), "an unknown choice counts as steps, the default").toBe(true);
     expect(shows("bogus", "details")).toBe(false);
   });
-  test("repliesAndQuestionsAreNone", () => all("none", ["model.delta", "model.completed", "turn.started", "permission.asked", "subagent.waiting", "file.changed", "todo.updated",
+  test("repliesAndQuestionsAreNone", () => all("none", ["model.delta", "model.completed", "turn.started", "permission.asked", "subagent.waiting", "subagent.delivered", "file.changed", "todo.updated",
     "plan.proposed", "git.credentials_needed", "session.log_notice", "secrets.short", "reviewer.toggled", "model.error", "model.retry"]));
   test("stepsAndDetails", () => {
     all("steps", ["loop.code", "loop.result", "subagent.started", "subagent.completed", "subagent.closed", "review.skipped"], "sub-1");
