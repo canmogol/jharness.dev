@@ -138,8 +138,10 @@ describe("HomeCredentialsApiTest", () => {
           git(`{op: 'show', rev: 'HEAD:${at}.config'}`),
         git("{op: 'log'}")], api)) {
         expect(r.error, r.js).toBeUndefined();
-        for (const name of ["MARKER", ".aws", ".netrc", "hosts.yml", "gh/", ".git-credentials", ".ssh", ".env", at + ".jharness"]) expect(r.value,
-          r.js).not.toContain(name);
+        // Without the workspace's own path, whose random name may end in "gh".
+        const said = r.value!.replaceAll(fx.root, "");
+        for (const name of ["MARKER", ".aws", ".netrc", "hosts.yml", "gh/", ".git-credentials", ".ssh", ".env", at + ".jharness"])
+          expect(said, r.js).not.toContain(name);
       }
       expect(JSON.stringify(fx.events.slice(before))).not.toContain("MARKER-SECRET");
       expect(await fx.ok(git("{op: 'diff'}"), api)).toContain("VISIBLE 3");

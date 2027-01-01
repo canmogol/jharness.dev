@@ -1,6 +1,7 @@
 // The host egress proxy (D-025, spec 011): an HTTP/1.1 forward proxy on 127.0.0.1 with per-session credentials. CONNECT tunnels
-// HTTPS without decrypting it; absolute-form requests carry plain HTTP, one request per client connection. Every resolved address
-// is checked against the rules, and the connection goes to a checked address, never to a name.
+// HTTPS without decrypting it; absolute-form requests carry plain HTTP, one request per client connection. A name is looked up only
+// once the rules or the user allow it, as the lookup itself tells the name to a server outside. Then every resolved address is
+// checked against the rules, and the connection goes to a checked address, never to a name.
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { constants as c, closeSync, mkdirSync, openSync, rmSync, writeSync } from "node:fs";
@@ -24,7 +25,7 @@ import {
   BadHead, BAD_HEADER_NAME, Conn, ConnError, connError, contentLength, FOLDED_HEADER, header, HEAD_TOO_LONG, isToken, NO_HEADER_NAME, readHead,
     TWO_AUTHORIZATIONS, type Head,
 } from "./conn.ts";
-import { decide, parse, type NetworkRules } from "./networkrules.ts";
+import { decide, decideByName, firstMatch, isInternal, isLocal, line, parse, type NetworkRules } from "./networkrules.ts";
 import { refuseLink } from "./ruleseditor.ts";
 
 /** Turns a host name into addresses; tests replace the system's. */
@@ -103,16 +104,34 @@ interface Counts { logged: number; left: number; readonly hosts: Set<string> }
 /** What an "always" counts for. */
 type Always = "session" | "project" | "every project";
 
+/**
+ * Whether it is a name to look up, as long as a name and its parts may be. 0x7f.1 is an address to some and a name to none; with other characters, a resolver
+ * and the rules could read two names.
+ */
+const isName = (host: string): boolean => host.replace(/\.$/, "").length <= 253 && /^[A-Za-z0-9_-]{1,63}(\.[A-Za-z0-9_-]{1,63})*\.?$/.test(host)
+  && !/^(0x[0-9a-f]*|[0-9]+)(\.(0x[0-9a-f]*|[0-9]+))*\.?$/i.test(host);
+/** Whether a name server is asked for it: not for an address, this machine, or what is no name. */
+const goesOutside = (host: string): boolean => !isLocal(host) && isName(host);
 /** As the system's own name service answers, IPv4 first; the texts that spell an address are read here, so that no other reader of odd ones is asked. */
 export const systemResolver: Resolver = async host => {
   const ip = A.parse(host);
   if (ip) return [ip];
-  // 0x7f.1 is an address to some and a name to none; with other characters than a name's, a resolver and the rules could read two names.
-  if (!/^[A-Za-z0-9._-]+$/.test(host) || /^(0x[0-9a-f]*|[0-9]+)(\.(0x[0-9a-f]*|[0-9]+))*$/i.test(host)) return [];
+  if (!isName(host)) return [];
+  // RFC 6761: not every system answers these itself, and would ask a name server outside for what stands before .localhost.
+  if (isLocal(host)) return [A.literal("127.0.0.1")];
   return (await lookup(host, { all: true, order: "ipv4first" })).map(a => A.literal(a.address));
 };
 
 class Unresolved extends Error {}
+/** What the addresses of a host say: the one to connect to, whether to ask, and whether any of them is internal; or why it is refused. */
+interface Checked { readonly ip: A.Address; readonly ask: boolean; readonly inside: boolean; readonly reason: string | null }
+type Found = Checked | { readonly no: string; readonly ip: A.Address | null };
+/** Why an "always" counts for this session only, if it does. A line for a name opens every internal address to it, so none is saved once it leads to one. */
+const unsaved = (f: Checked): string | null => f.inside ? "the name leads to an internal address, and a rule for it would open every other one too"
+  : f.ask ? null : "the rules already allow where it leads";
+/** An answer, and what the question said that an "always" counts for. */
+interface Given { readonly answer: Answer; readonly offered: Always; /** Whether it was another question's. */ readonly before?: true }
+const BEFORE = "allowed for this session";
 /** An address of no network (RFC 5737), to judge a host by its name alone. */
 const NOWHERE = A.literal("192.0.2.1");
 
@@ -128,6 +147,8 @@ export class EgressProxy {
   /** Who answers a question for a caller with its own credentials; null asks the session's prompter. */
   #callerAsker: CallerAsker | null = null;
   readonly #sessionAllows = new Set<string>();
+  /** Those that the user said yes to, while they are looked up: others who wait to ask for the same don't ask again. */
+  readonly #yes = new Set<string>();
   readonly #asking = new Mutex();
   #unix: Server | null = null;
   #unixPath = "";
@@ -372,28 +393,40 @@ export class EgressProxy {
 
   // --- Decisions
 
-  /** The checked address to connect to, or null when it is blocked; an event says which. Throws Unresolved when the host has none. */
+  /**
+   * The checked address to connect to, or null when it is blocked; an event says which. Throws Unresolved when the host has none.
+   *
+   * A name that the rules refuse is never looked up, and one that they don't know only after a yes: whoever runs the name server of a domain reads what the
+   * names below it say.
+   */
   async check(host: string, port: number, caller = "main"): Promise<A.Address | null> {
+    const d = goesOutside(host) ? decideByName(this.#rules, host, port) : "look up";
+    if (d !== "look up" && d.action === "deny") return this.#blocked(caller, host, port, null, d.reason);
+    if (d !== "look up" && !this.#sessionAllows.has(keyOf(host, port))) return this.#askFirst(host, port, caller);
+    const f = await this.#find(host, port);
+    if ("no" in f) return this.#blocked(caller, host, port, f.ip, f.no);
+    const reason = f.ask ? await this.#ask(host, port, f, caller) : f.reason;
+    if (reason === null) return null;
+    this.#publish(caller, "network.allowed", about(host, port, f.ip, reason));
+    return f.ip;
+  }
+  /** Looks a host up and checks every address. */
+  async #find(host: string, port: number): Promise<Found> {
     const ips = await this.#resolve(host).catch(() => []), [pinned] = ips;
     if (!pinned) {
       // Without an address only its name can be judged. One that no rule refuses failed for want of a network or a name server, and the client is told so.
       if (decide(this.#rules, host, port, NOWHERE).action !== "deny") throw new Unresolved("cannot resolve " + host);
-      return this.#blocked(caller, host, port, null, "cannot resolve " + host);
+      return { no: "cannot resolve " + host, ip: null };
     }
-    if (ips.length > MAX_ADDRESSES) {
-      return this.#blocked(caller, host, port, pinned, `${host} has ${ips.length} addresses, more than the ${MAX_ADDRESSES} that are checked`);
-    }
+    if (ips.length > MAX_ADDRESSES) return { no: `${host} has ${ips.length} addresses, more than the ${MAX_ADDRESSES} that are checked`, ip: pinned };
     let ask = false, reason: string | null = null;
     for (const ip of ips) {
       const d = decide(this.#rules, host, port, ip);
-      if (d.action === "deny") return this.#blocked(caller, host, port, ip, d.reason);
+      if (d.action === "deny") return { no: d.reason, ip };
       if (d.action === "ask") ask = true;
       else reason ??= d.reason;
     }
-    if (ask) reason = await this.#ask(host, port, pinned, caller);
-    if (reason === null) return null;
-    this.#publish(caller, "network.allowed", about(host, port, pinned, reason));
-    return pinned;
+    return { ip: pinned, ask, inside: ips.some(isInternal), reason };
   }
   /** As `check`; a host without an address is logged and answered here, and gives undefined. */
   async #address(client: Conn, to: ProxyAddress, caller: string): Promise<A.Address | null | undefined> {
@@ -406,37 +439,86 @@ export class EgressProxy {
     }
   }
   /** The reason for an allow, or null when the user (or no one) said no. */
-  async #ask(host: string, port: number, ip: A.Address, caller: string): Promise<string | null> {
-    const key = keyOf(host, port), before = "allowed for this session", asker = this.#callerAsker;
-    if (this.#sessionAllows.has(key)) return before;
-    const others = caller !== "main" && asker !== null;
-    const question = async (): Promise<string | null> => {
-      if (this.#sessionAllows.has(key)) return before;
-      this.#publish(others ? caller : "main", "network.asked", { ...about(host, port, ip, "no rule matched"), ...others && { caller } });
-      const always = this.#always(), says = this.#says(always);
-      const op: Operation = {
-        api: "network", kind: "network", summary: `connect ${key}${others ? ` (for ${caller})` : ""}`,
-        detail: { host, port, ip: A.text(ip), ...others && { caller }, ...says !== null && { always: says } },
-      };
-      const { answer } = await (others ? asker(caller, op, () => this.#sessionAllows.has(key)) : this.#prompter(op));
-      return this.#answered(answer, always, caller, host, port, ip);
-    };
-    // Another agent's or a plugin's question goes where its others go. It may be held for a while, so it holds up no one else's.
-    return others ? question() : this.#asking.run(question);
+  async #ask(host: string, port: number, f: Checked, caller: string): Promise<string | null> {
+    if (this.#sessionAllows.has(keyOf(host, port))) return BEFORE;
+    return this.#inTurn(caller, async () => {
+      const a = await this.#question(host, port, f.ip, caller);
+      return a.before ? BEFORE : this.#answered(a, caller, host, port, f.ip, unsaved(f));
+    });
   }
-  /** @param offered what the question said an "always" counts for; the save keeps to it */
-  async #answered(a: Answer, offered: Always, caller: string, host: string, port: number, ip: A.Address): Promise<string | null> {
+  /**
+   * Asks about a name, and looks it up after a yes. Only what its addresses are decides whether the yes is kept: a line that allows a name opens this machine
+   * and the private networks to it too.
+   */
+  async #askFirst(host: string, port: number, caller: string): Promise<A.Address | null> {
+    const key = keyOf(host, port), a = await this.#inTurn(caller, async () => {
+      const given = await this.#question(host, port, null, caller);
+      if (isYes(given.answer)) this.#yes.add(key);
+      return given;
+    });
+    if (!isYes(a.answer)) { await this.#answered(a, caller, host, port, null); return null; }
+    try {
+      const f = await this.#find(host, port);
+      if ("no" in f) {
+        if (!a.before) this.#publish(caller, "session.log_notice", { notice: this.#inVain(host, port, f) });
+        return this.#blocked(caller, host, port, f.ip, f.no);
+      }
+      const reason = a.before ? BEFORE : await this.#answered(a, caller, host, port, f.ip, unsaved(f));
+      this.#publish(caller, "network.allowed", about(host, port, f.ip, reason!));
+      return f.ip;
+    } finally {
+      // The one whose question it was is the last that may need it.
+      if (!a.before) this.#yes.delete(key);
+    }
+  }
+  /** What the user hears when a host stays closed after their yes. */
+  #inVain(host: string, port: number, { no, ip }: { readonly no: string; readonly ip: A.Address | null }): string {
+    const key = keyOf(host, port), head = `${key} stays blocked, and your yes wasn't kept: `;
+    if (ip === null || !isInternal(ip)) return head + no;
+    const at = `${head}${host} leads to an internal address (${A.text(ip)})`, { general, project } = this.#rules;
+    // No allow line goes before a deny line of the same file.
+    const denied = [project, general].map(f => firstMatch(f.rules, "deny", host, port, ip, false)).find(r => r !== undefined);
+    if (denied) return `${at}, which your rules deny: ${line(denied)} (${denied.source})`;
+    return at + "." + (lineFor(host, port) === null ? "" : ` If it is a server of your own, /network allow ${key} opens it`);
+  }
+  /** Another agent's or a plugin's question goes where its others go. It may be held for a while, so it holds up no one else's. */
+  #inTurn<T>(caller: string, question: () => Promise<T>): Promise<T> { return this.#asksApart(caller) ? question() : this.#asking.run(question); }
+  #asksApart(caller: string): boolean { return caller !== "main" && this.#callerAsker !== null; }
+  /** Puts the question, unless a yes to another one answers it by now. */
+  async #question(host: string, port: number, ip: A.Address | null, caller: string): Promise<Given> {
+    const key = keyOf(host, port), offered = this.#always(), others = this.#asksApart(caller);
+    const allowed = (): boolean => this.#sessionAllows.has(key) || this.#yes.has(key);
+    if (allowed()) return { answer: "once", offered, before: true };
+    this.#publish(others ? caller : "main", "network.asked", { ...about(host, port, ip, "no rule matched"), ...others && { caller } });
+    const says = this.#says(offered);
+    const op: Operation = {
+      api: "network", kind: "network", summary: `connect ${key}${others ? ` (for ${caller})` : ""}`,
+      detail: { host, port, ...ip && { ip: A.text(ip) }, ...others && { caller }, ...says !== null && { always: says } },
+    };
+    const { answer } = await (others ? this.#callerAsker!(caller, op, allowed) : this.#prompter(op));
+    return { answer, offered };
+  }
+  /**
+   * Keeps a yes, or says why there is none.
+   *
+   * @param ip one that was checked, for a yes
+   * @param session why an "always" counts for this session only, if it does
+   */
+  async #answered(
+    { answer, offered }: Given, caller: string, host: string, port: number, ip: A.Address | null, session: string | null = null,
+  ): Promise<string | null> {
     const key = keyOf(host, port), file = this.#o.projectRules, no = (why: string): null => this.#blocked(caller, host, port, ip, why);
     const notice = (text: string): void => this.#publish(caller, "session.log_notice", { notice: text });
-    switch (a) {
+    switch (answer) {
       case "once":
         this.#sessionAllows.add(key);
         return "allowed by the user for this session";
       case "always":
         this.#sessionAllows.add(key);
         try {
+          if (session !== null) throw new Error(session);
           refuseLink(file);
-          // The files may have changed while the question waited.
+          // The files may have changed while the question waited, and the save keeps to what it said.
           if (this.#always() !== offered) throw new Error(file + " changed while the question waited");
           const line = lineFor(host, port);
           if (line === null) throw new Error("a line of a rules file can't name exactly this host");
@@ -522,6 +604,8 @@ export class EgressProxy {
 }
 
 // --- Plumbing
+
+const isYes = (a: Answer): boolean => a === "once" || a === "always";
 
 const about = (host: string, port: number, ip: A.Address | null, reason: string): Fields => ({ host, port, ...ip && { ip: A.text(ip) }, reason });
 /** host:port, with brackets around an IPv6 address. */
