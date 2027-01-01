@@ -19,7 +19,14 @@ export interface SettingsSource { readonly first: Layered; readonly again: () =>
 /** @param chosen the profile of the command line or of a custom agent: with it a start takes a default that no profile has, and then so does a reload */
 export function sourceOf(read: (model?: string) => Layered, chosen?: string): SettingsSource {
   const first = read(chosen), set = first.files.get("model"), stale = typeof set === "string" && !first.settings.models.all.has(set);
-  return { first, again: () => read(stale ? chosen : undefined) };
+  return { first, again: () => {
+    try { return read(); }
+    catch (e) {
+      if (!stale) throw e;
+      // What is wrong with the file itself is what the user has to hear.
+      try { return read(chosen); } catch { throw e; }
+    }
+  } };
 }
 export interface Entry {
   readonly profile: ModelProfile;
@@ -79,6 +86,8 @@ export class SessionModels {
   #allowed: { readonly beside: readonly ModelProfile[]; readonly rules: readonly Rule[] } | null = null;
   /** Every key that a reload read, used or not. */
   readonly #heard = new Set<string>();
+  /** The names of the profiles now, and of those that the last reload read. */
+  #names: ReadonlySet<string> = new Set();
   /** What the main agent runs on, which stays when its profile is gone; null in a session that was given a provider. */
   main: Entry | null = null;
   /** The profiles of the providers that an agent uses now. */
@@ -130,14 +139,17 @@ export class SessionModels {
       for (const v of values) this.#heard.add(v);
       learn(values);
     };
+    this.#names = new Set(this.#profiles.all.keys());
     try {
       const names = [...this.#profiles.all.values()].map(p => p.apiKeyEnv);
       hear(names, this.#secrets);
       const secrets = readSecrets();
       // Before the settings are read: what the user's name is known then, also when a mistake in them ends it here.
       hear([...names, ...keyNames(home)], secrets);
-      const layered = source.again(), { models: profiles, mcp } = layered.settings, rules = rulesFor(profiles);
+      const layered = source.again(), { models: profiles, mcp } = layered.settings;
       hear([...profiles.all.values()].map(p => p.apiKeyEnv), secrets);
+      this.#names = new Set([...this.#names, ...profiles.all.keys()]);
+      const rules = rulesFor(profiles);
       mcpEndpoints(mcp);
       const same = [...first.all.values()].filter(p => keyOf(p, firstSecrets) === keyOf(p, secrets)),
         known = new Set([...same, ...layered.users.all.values()].map(target));
@@ -152,7 +164,7 @@ export class SessionModels {
   /** A message about a settings file without what may be secret in it. */
   cleaned(message: string): string {
     const { home, workspace } = this.#o;
-    return withoutSecrets(message, [...this.#heard], [userFile(home), projectFile(workspace), fileFor(home)]);
+    return withoutSecrets(message, [...this.#heard], [userFile(home), projectFile(workspace), fileFor(home)], this.#names);
   }
   /** Puts what was read in use. Gives what changed, and the main agent's new entry when it is to get one. */
   take({ profiles, secrets, layered, rules }: Read): { readonly said: ModelsReloaded; readonly next: Entry | null } {

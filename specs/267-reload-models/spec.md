@@ -43,7 +43,7 @@ Who adds a model to `~/.jharness/settings.json` while JHarness runs has to start
 
 **Other settings.** When the file has changes in other sections, a second line names these sections, without values, and says that they count from a new start.
 
-**A mistake** in a settings file or in `secrets`: no model and no key changes, and the line has the start's own message. Of a value that it quotes it shows a plain short word at most, else the first four characters, as the value may be a key in the wrong place.
+**A mistake** in a settings file or in `secrets`: no model and no key changes, and the line has the start's own message. Of a value that it quotes it shows a plain short word at most, else the first four characters, as the value may be a key in the wrong place. Known keys are taken out before anything is shortened. The names of profiles that were read stay whole, and so does the host in the line about a changed address.
 
 **An address that no network rule can name**, such as a host with a dot at its end or port 99999, in a profile or an MCP server: a start stops and names the setting, a reload changes nothing and says it.
 
@@ -79,7 +79,8 @@ Who adds a model to `~/.jharness/settings.json` while JHarness runs has to start
 | A project's `logBodies`, which never counts, is dropped without a word at a reload | The start names it |
 | `ui.theme` and `files.mounts` aren't named among the other sections | `/theme` and `/mount` write them and use them at once, so the line would mislead |
 | A project's own profile holds up all model changes once its key's value changes, until a new start | The user's file doesn't name its address, so nothing says that the new key may go there |
-| With `--model NAME` and a default that no profile has, a reload takes that default as the start did; once NAME is gone too, it is a mistake | Two mistakes at once |
+| With `--model NAME` and a default that no profile has, a reload takes that default as the start did, until the file is right by itself; once NAME is gone too, it is a mistake | Two mistakes at once |
+| A name of a profile that wasn't read yet, with letters and digits mixed, is shortened in a message about a mistake | It may be a key |
 | A project that brings a new address holds up the user's own model changes until a new start | Nothing or all is easier to understand than a part |
 
 ## Out of scope

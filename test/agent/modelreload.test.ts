@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { serve } from "bun";
 import { reloadExtensions } from "../../src/agent/extensionreload.ts";
 import { differences, modelLines, plainAddress, withoutSecrets, type ModelsReloaded } from "../../src/agent/modelchange.ts";
-import { sourceOf } from "../../src/agent/sessionmodels.ts";
+import { SessionModels, sourceOf } from "../../src/agent/sessionmodels.ts";
 import { AnthropicProvider } from "../../src/llm/anthropicprovider.ts";
+import { Secrets } from "../../src/config/secrets.ts";
 import { layered, parse } from "../../src/config/settings.ts";
 import type { HttpProvider } from "../../src/llm/httpprovider.ts";
 import { write, type Fields } from "../../src/events/json.ts";
@@ -45,9 +46,9 @@ const at = (baseUrl: string, more: Fields = {}): Fields => ({ provider: "openai-
 const OLD = "old-key-aaaa-1111", NEW = "new-key-bbbb-2222";
 
 /** A session whose settings and secrets are files, as the program opens one. */
-async function begin(user: Fields, { project, secrets = {}, trusted = true, flags = {}, before, ...o }: Omit<Setup, "settings"> & { project?: Fields; secrets?: Fields;
+async function begin(user: Fields, { project, secrets = {}, trusted = true, flags = {}, before, tmp = temp(), home = join(tmp, "home"), ...o }: Omit<Setup, "settings"> & { project?: Fields; secrets?: Fields;
   flags?: Record<string, unknown> } = {}): Promise<Opened> {
-  const tmp = temp(), home = join(tmp, "home"), root = join(tmp, "ws");
+  const root = join(tmp, "ws");
   file(jh(home, "settings.json"), write(user));
   keys(home, secrets);
   if (project) file(jh(root, "settings.json"), write(project));
@@ -267,10 +268,10 @@ describe("keys, further", () => {
     const text = readFileSync(s.session.bodyLogPath!, "utf8");
     expect(text).toContain('{"role":"user","content":"pasted [redacted] and [redacted] and [redacted]"}');
   });
-  test("a context window that a wrong key didn't get is asked again with the right one", async () => {
+  for (const status of [401, 403]) test(`a context window that a wrong key didn't get is asked again with the right one: ${status}`, async () => {
     for (const [provider, answer] of [["openai-compatible", { data: [{ id: "m", context_length: 131_072 }] }], ["anthropic", { max_input_tokens: 131_072 }]] as const) {
       const server = serve({ port: 0, hostname: "127.0.0.1", fetch: r => r.method === "GET" && r.url.includes("/v1/models") ? (r.headers.get("authorization") ?? r.headers.get("x-api-key"))!.endsWith(NEW)
-        ? Response.json(answer) : new Response("{}", { status: 401 }) : new Response(null, { status: 404 }) });
+        ? Response.json(answer) : new Response("{}", { status }) : new Response(null, { status: 404 }) });
       servers.push(server);
       const url = `http://127.0.0.1:${server.port}${provider === "anthropic" ? "" : "/v1"}`, { contextWindow: _, ...p } = at(url, { provider, apiKeyEnv: "K" });
       await using s = await begin({ model: "a", models: { a: p } }, { secrets: { K: OLD } });
@@ -315,6 +316,16 @@ describe("a mistake changes nothing", () => {
     keys(s.home, { K: NEW });
     settings(s, { ...good, models: { a: at(`ftp://me:hunter2@h.example/v1?key=${NEW}`) } });
     expect(await nothing(s, "models.a.baseUrl=ftp://h.example/v1: expected an http or https URL")).not.toMatch(/hunter2|new-key/);
+    for (const key of ["live7f3kd92m.QwErTyUiOpAsDfGhJk", "ab12cd34/QwErTyUiOpAs", "SG.ngeVfQFYQlKU.QwErTyUiOpAsDf"]) {
+      keys(s.home, { K: key });
+      for (const v of [{ ...good, [key]: 1 }, { ...good, models: { a: at(a.url, { apiKeyEnv: "K", [key]: "x" }) } }, { ...good, models: { a: at(a.url, { apiKeyEnv: "K", provider: key }) } },
+        { ...good, models: { a: at(`ftp://h/${key}`, { apiKeyEnv: "K" }) } }]) {
+        settings(s, v);
+        const said = await nothing(s, "models");
+        for (const piece of key.split(/[./]/)) expect(said).not.toContain(piece);
+      }
+    }
+    keys(s.home, { K: NEW });
     settings(s, { ...good, [NEW]: 1 });
     expect(await nothing(s, 'unknown key "[redacted]"')).not.toContain(NEW);
     settings(s, `{"models": {"a": {"apiKeyEnv": pastedkey12345}}}`);
@@ -322,8 +333,31 @@ describe("a mistake changes nothing", () => {
     expect(ended(s).at(-1)!["changes"], "said once, though the servers are in the same file").toEqual([]);
     await s.close();
     const log = write(logged(s));
+    expect(log, "no tail of one either").not.toMatch(/QwErTyUiOpAs|ngeVfQFYQlKU/);
     for (const k of ["hunter2", OLD, NEW, "pastedkey12345"]) expect(log).not.toContain(k);
   });
+});
+
+test("a message names its file whole, and the profile as it is called", async () => {
+  const a = new Model(), tmp = temp(), home = join(tmp, "home1234567x/user9876543y"), profiles = { mistral2501: at(a.url), "llama3.1-70binstruct99": at(a.url) }, v = (models: Fields): Fields => ({ model: "mistral2501", models });
+  await using s = await begin(v(profiles), { tmp, home });
+  const F = jh(home, "settings.json"), G = `${F} + ${jh(s.root, "settings.json")}`;
+  for (const name of Object.keys(profiles)) {
+    settings(s, v({ ...profiles, [name]: at(a.url, { provider: "opnai" }) }));
+    expect(await nothing(s, "provider")).toBe(`${F}: models.${name}.provider=opnai: expected openai-compatible or anthropic`);
+  }
+  settings(s, v({ "llama3.1-70binstruct99": at(a.url) }));
+  expect(await nothing(s, "names")).toBe(`${G}: "model" names "mistral2501", which is not in "models"`);
+  settings(s, v({ ...profiles, qwen235b1234: at("http://127.0.0.1:99999/v1") }));
+  expect(await nothing(s, "99999")).toStartWith("models.qwen235b1234.baseUrl: no network rule can name this address (");
+});
+test("the line about an address has its host whole", async () => {
+  const a = new Model(), far = (host: string): Fields => ({ model: "a", models: { a: at(a.url), far: at(`https://u:p@${host}/v1`) } });
+  await using s = await begin(far("api.example.com"));
+  for (const host of ["my-resource123.openai.azure.com", "x7k2m9q4p1-8000.proxy.runpod.net", "gpubox01234:8080"]) {
+    settings(s, far(host));
+    expect(texts(await reload(s))).toEqual([`models: far has another address (https://${host}/v1)`]);
+  }
 });
 
 describe("a project's settings", () => {
@@ -426,6 +460,16 @@ describe("the network's own rules", () => {
     await reload(s);
     expect(open_(s)).toEqual(["allow 127.0.0.1:10", `allow ${a.host}`].sort());
   });
+  test("they are the same list until other profiles are in use, as many or not", () => {
+    const profiles = parse(write({ models: { a: at("http://127.0.0.1:1/v1"), b: at("http://127.0.0.1:2/v1"), c: at("http://127.0.0.1:3/v1") } }), "t").models, [a, b, c] = [...profiles.all.values()],
+      none = parse("{}", "t").models, secrets = new Secrets(() => null, new Map()), m = new SessionModels({ home: "/h", workspace: "/w", profiles: none, secrets, readSecrets: () => secrets, learn: () => {}, source: null }),
+      lines = (): string[] => m.allowed().map(line);
+    m.inUse = () => [a!, b!];
+    expect(lines()).toEqual(["allow 127.0.0.1:1", "allow 127.0.0.1:2"]);
+    expect(m.allowed()).toBe(m.allowed());
+    m.inUse = () => [a!, c!];
+    expect(lines()).toEqual(["allow 127.0.0.1:1", "allow 127.0.0.1:3"]);
+  });
   test("it reads the rules files as little as before", async () => {
     const a = new Model();
     await using s = await begin({ model: "a", models: { a: at(a.url) } });
@@ -445,6 +489,34 @@ describe("subagents and profiles that are gone", () => {
     await reload(s);
     await s.turn("spawn");
     expect(a.said.map(x => x.last).join("\n").match(/DEEP-\w+/g)).toEqual(["DEEP-OTHER"]);
+  });
+  test("an open subagent keeps the list of instruction files that it started with", async () => {
+    const a = new Model();
+    a.answer = ({ last }) => last === "spawn" ? js("api.spawnAgent({task: 'sub'}).agent") : last === "again" ? js("api.messageAgent({agent: 'sub-1', message: 'more'})")
+      : last.includes("more") && !last.startsWith("Result") ? js("api.readFile('deep/x.txt')") : "ok";
+    const models = (...instructions: string[]): Fields => ({ model: "a", models: { a: at(a.url, { instructions }) } });
+    await using s = await begin(models("OTHER.md"), { before: p => { for (const [f, t] of [["deep/OTHER.md", "DEEP-OTHER"], ["deep/THIRD.md", "DEEP-THIRD"], ["deep/x.txt", "x"]] as const) file(join(p.root, f), t); } });
+    await s.turn("spawn");
+    settings(s, models("THIRD.md"));
+    await reload(s);
+    await s.turn("again");
+    expect(a.said.map(x => x.last).join("\n").match(/DEEP-\w+/g)).toEqual(["DEEP-OTHER"]);
+  });
+  test("a failure names the new entry when its server is gone, or when it started without a key", async () => {
+    const a = new Model(), b = new Model(), HINT = "start a new subagent for the new ones";
+    a.answer = ({ last }) => last === "spawn" ? js("api.spawnAgent({task: 'sub', model: 'b'})") : last === "again" ? js("api.messageAgent({agent: 'sub-1', message: 'more'})") : "ok";
+    for (const [was, now, says] of [[at("http://127.0.0.1:1/v1"), at(b.url), "jharness egress proxy: cannot reach"], [at("https://127.0.0.1:1/v1"), at(b.url), '"cannot reach openai-compatible'],
+      [at(b.url, { provider: "anthropic", apiKeyEnv: "NO_KEY" }), at(b.url), "set the environment variable NO_KEY"]] as const) {
+      await using s = await begin({ model: "a", models: { a: at(a.url), b: was } });
+      await s.turn("spawn");
+      expect(a.said.at(-1)!.last).toContain(says);
+      expect(a.said.at(-1)!.last).not.toContain(HINT);
+      settings(s, { model: "a", models: { a: at(a.url), b: now } });
+      await reload(s);
+      await s.turn("again");
+      expect(a.said.at(-1)!.last).toContain(says);
+      expect(a.said.at(-1)!.last).toContain(HINT);
+    }
   });
   test("a failure names the new entry only where that may help", async () => {
     const a = new Model(), HINT = "start a new subagent for the new ones";
@@ -474,6 +546,10 @@ describe("subagents and profiles that are gone", () => {
     await using s = await begin(v({}), { flags: { model: "a" } });
     settings(s, v({ b: at(a.url) }));
     expect(texts(await reload(s))).toEqual(["models: b is new"]);
+    settings(s, { model: "nobody", models: { b: at(a.url) } });
+    await nothing(s, '"model" names "nobody"');
+    settings(s, { model: "b", models: { b: at(a.url) } });
+    expect(texts(await reload(s)), "the file is right by itself now").toEqual(["models: a is gone (this session goes on with it until /model NAME), the default is b now (this session stays with a; /model b switches)"]);
   });
 });
 
@@ -590,6 +666,8 @@ describe("the words", () => {
       [`a.b="my pass phrase": expected a word`, 'a.b="my p…": expected a word'], [`a.b=my pass: expected a word`, "a.b=my p…: expected a word"],
       [`baseUrl=https://user:${K} @h/v1: expected`, "baseUrl=https://h/v1: expected"], [`baseUrl=https://h/${K}/v1#${K}: expected`, "baseUrl=https://h/sk-p…/v1: expected"],
       [`invalid JSON: Unrecognized token '9f8e7d6c5b': was expecting`, "invalid JSON: Unrecognized token '9f8e…': was expecting"],
+      ["a.b=plain-words-and-more-of-them: expected a word", "a.b=plai…: expected a word"], ["a.b=sk-abcdefg: expected a word", "a.b=sk-a…: expected a word"],
+      ["a.retryMaxWait=10minutes: expected a duration", "a.retryMaxWait=10minutes: expected a duration"], ["a.baseUrl=ftp://live7f3kd92m/v1: expected a URL", "a.baseUrl=ftp://live…/v1: expected a URL"], ["a.b=ab12cd34.QwErTyUiOp: expected a word", "a.b=ab12…: expected a word"],
       ["models.claude-opus-5-6.price=qwen2.5-coder: expected backgroundQuestionWait", "models.claude-opus-5-6.price=qwen2.5-coder: expected backgroundQuestionWait"]] as const)
       expect(said(m)).toBe(`${F}: ${shows}`);
     expect(plainAddress(`https://us/er:${K}@h/v1`)).toBe("http…");
