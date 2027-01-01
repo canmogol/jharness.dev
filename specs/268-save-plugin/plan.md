@@ -1,0 +1,54 @@
+# Plan 268 — api.savePlugin
+
+Spec: `spec.md` · Status: In progress · Created: 2027-01-01
+
+## Constitution check
+
+| Article | Answer | Pass |
+| --- | --- | --- |
+| I, IV | No new process but the engine's own run that checks `plugin.js`, as at each load | Yes |
+| II | One more `api` method, through the gate; the host writes | Yes |
+| III | The check and the plugin run with the `plugin` profile and its limits | Yes |
+| V | No connection | Yes |
+| VI | The request and the answer are JSON | Yes |
+| VII | Always asked, plan mode and untrusted projects refused; no mode or saved rule answers | Yes |
+| VIII | `plugins.saved`, then the reload's events | Yes |
+| IX | No package | Yes |
+| X | Each row below has a test | Yes |
+| XI | This spec | Yes |
+
+## Design
+
+| Piece | Where |
+| --- | --- |
+| Checks the request, makes the question, writes | New, `src/agent/pluginstore.ts` |
+| The second check after the yes | `src/agent/planstate.ts`, `src/host/planning.ts`, as for the other saves, and a fingerprint of all that was shown and of both files |
+| The call | `src/host/api/extensions.ts`, `src/host/hostapi.ts`, `src/engine/worker/shim.txt`, `assets/api.d.ts` |
+| A diff with every line | `src/host/diffs.ts`: the limits become an argument |
+| One plugin loaded again, off stays off, the first run's outcome | `src/agent/pluginrunner.ts`, `pluginrun.ts` |
+| Both files or none | `src/agent/extensionfiles.ts`: `putAll` beside `put` |
+| No plugin calls it | `BARRED` in `src/agent/pluginlibrary.ts` |
+| The refusal's words | `src/security/filepolicy.ts`: `saveHint` |
+| Long lines wrap in the browser's question | `assets/web/app.css`: a tail beyond the card's edge is one that nobody reads |
+
+## What could go wrong, or be attacked
+
+What an attacker wants: code of their own that runs at each event with the session's rights, after one tired yes.
+
+| Case | Answer |
+| --- | --- |
+| A small fix also asks for `writeFile` | The summary, the last line before the yes, names it |
+| `file.*` becomes `*`, or `tool:maven` becomes `tool` | Gains are counted by what a pattern covers, not by its text |
+| `plugin.json` says `tools` twice, or with escapes | The words come from the parsed file, and the file is written by the host from the object |
+| The bad line is number 201, or behind 2,000 spaces | No line and no character is cut; long lines wrap in both views; what is too long to show is refused |
+| `// harmless\u2028evil()` | Such line ends are refused in code |
+| Hidden identifiers, direction marks | Written out |
+| `git switch` brought another `plugin.js` that isn't loaded yet; the question is about `plugin.json` only | What runs isn't what is there, so both files show with every line, and all rights count as gained |
+| The file changes while the question waits, outside the lines shown | The fingerprint covers whole files, and they are read once more right before the write |
+| The submitted code acts while it is checked | The loader's own first run: every `api` call is refused |
+| A narrowed agent saves a plugin with more tools, or changes the code of one that has them | The saved plugin's tools have to be within the caller's |
+| A plugin rewrites itself or another | `savePlugin` can't be in `tools`, and the gate refuses it |
+| Guessing at the user's own plugin with `oldText` in a run that nobody watches | Refused for `user` |
+| A link for the folder or a file | Folders are opened one in the other, none through a link; only plain files are replaced |
+| A yes to one plugin loads others | Only this one is loaded |
+| A plugin's error text speaks to the agent | Only the first run's error of a plugin whose code the agent wrote and the user read, cut to 500 characters |
