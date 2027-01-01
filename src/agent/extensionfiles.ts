@@ -275,11 +275,8 @@ const kept = (a: Attributes | null): number => (a?.permissions ?? 0o644) & ~0o00
  * new.
  */
 export function putAll(dir: Folder, files: ReadonlyMap<string, string | null>): void {
-  if (files.size === 1) for (const [name, content] of files) {
-    if (content !== null) return put(dir, name, content, kept(notOther(dir, name)));
-    if (notOther(dir, name)) dir.deleteFile(name);
-    return;
-  }
+  const [[name, content] = ["", null]] = files;
+  if (files.size === 1 && content !== null) return put(dir, name, content, kept(notOther(dir, name)));
   const fresh = new Map<string, string>(), aside = new Map<string, string>(), placed: string[] = [];
   try {
     for (const [name, content] of files) {

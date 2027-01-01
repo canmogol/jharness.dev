@@ -69,6 +69,8 @@ describe("what the questions show", () => {
       expect(last(all), kind).toContain(", +1,400 and -1,400 lines");
       expect([diffOf(all).split("\n").filter(l => l === "+x").length, diffOf(all).includes("-;")], kind).toEqual([1400, false]);
       expect(rowsIn(diffOf(all), 40)).toBeLessThanOrEqual(MAX_ROWS);
+      const blank = await check(s, kind, q(`${lines(700, "x")}${"\n".repeat(3000)}${lines(700, "x")}`));
+      expect([diffOf(blank).includes("[… 2,999 blank lines added …]"), blank["note"]], "folded there too").toEqual([true, all["note"]]);
     }
     expect(await refusal(check(s, "function", WITH.function[0](Array(1500).fill(";").join("\n"))))).toContain("too long to show");
   });
@@ -119,6 +121,14 @@ describe("the last line", () => {
     expect(await then("function", { name: "mine", description: "d", code: "function mine() {}" })).toStartWith(MINE);
     expect(await then("agent", { name: "mine", description: "d" })).toStartWith(MINE);
     expect(last(await check(s, "skill", { name: "mine", description: "d", body: "b", scope: "user" }))).toMatch(/^replace the skill mine \(~\/\.jharness\/skills\/mine\/\) for every project, \+5 and -1 lines, which agents/);
+  });
+  test("a name of the user's own that a deny list hides isn't told, and one that came meanwhile stops the save", async () => {
+    // Hidden for a file that the project's doesn't have.
+    await using s = await session({ settings: '{"files": {"deny": ["hid.js", "hid/helpers.js"]}}', before: p => { for (const f of ["commands/hid.js", "skills/hid/SKILL.md", "skills/hid/helpers.js", "agents/hid/agent.json", "agents/hid/helpers.js"]) put(p.home, f, "x"); } });
+    for (const kind of ["command", "agent", "skill"] as const) expect(last(await check(s, kind, { ...WITH[kind][0]("x"), name: "hid" })), kind).not.toContain("in place of your own");
+    const q = WITH.command[0]("Do it."), c = await check(s, "command", q);
+    put(s.home, "commands/x.md", "Mine.\n");
+    expect(await refusal(apply(s, "command", q, c))).toBe("the files changed while the user read the question, so nothing was done; ask again");
   });
   test("names an agent's model, mode and methods, and of one that is there what it gains", async () => {
     await using s = await session({ settings: '{"models": {"small": {"provider": "openai-compatible", "baseUrl": "http://127.0.0.1:9/v1", "model": "m"}, "big": {"provider": "openai-compatible", "baseUrl": "http://127.0.0.1:9/v1", "model": "m"}}, "model": "small"}' });
@@ -228,6 +238,9 @@ describe("who decides, and who reads what", () => {
         { name: "x", scope: "project", change: "deleted", path: PATH, diff: `--- a/${PATH}\n+++ /dev/null\n@@ -1,2 +0,0 @@\n${D.replaceAll("+", "-")}`, deleted: true }]);
       expect(s.events.filter(e => e.type === "function.changed").map(e => e.level)).toEqual(["none", "none"]);
     }
+    await using v = await session({ prompter: new Asking("deny").prompter, replies: [tries(save), "done"] });
+    await v.turn("go");
+    expect(v.asked(1), "of the project's the agent reads the whole last line").toContain("save fn.x (.jharness/functions/x.js), +2 and -0 lines, whose code runs in each block that calls fn.x");
     await using u = await session({ replies: [js(save.replace("})", ", scope: 'user'})")), "done"] });
     await u.turn("go");
     expect(u.of("function.changed"), "its question showed it").toEqual([{ name: "x", scope: "user", change: "saved" }]);
