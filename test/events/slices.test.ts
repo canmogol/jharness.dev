@@ -2,7 +2,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { expect, test } from "bun:test";
 import { Gathered } from "../../src/events/gathered.ts";
 import { atOnce, inSlices } from "../../src/events/slices.ts";
-import { longestWait } from "../support/holds.ts";
+import { Kept } from "../../src/cli/output.ts";
+import { longestWait, objects } from "../support/holds.ts";
 
 /** Processor time: a slice is 10, and without a share in it the two pieces of work below hold the thread for all their 1,000 and 300. */
 const HELD = 150;
@@ -81,5 +82,13 @@ test("a text in many small parts is the same text, asked for at any time", () =>
       if (i % 9973 === 300) expect(g.text === want).toBeTrue();
     }
     expect([g.length, g.text === want, g.text === want]).toEqual([want.length, true, true]);
+  }
+});
+test("very many parts are soon few", () => {
+  for (const [to, add] of [[new Gathered(), (g, t) => (g as Gathered).add(t)], [new Kept(), (k, t) => (k as Kept).write(t)]] as [Gathered | Kept, (to: Gathered | Kept, t: string) => void][]) {
+    const before = objects();
+    for (let i = 0; i < 300_000; i++) add(to, "y" + i);
+    expect(objects() - before, to.constructor.name).toBeLessThan(30_000);
+    expect(to.text).toEndWith("y299998y299999");
   }
 });
