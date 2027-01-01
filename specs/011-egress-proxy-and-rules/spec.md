@@ -44,6 +44,12 @@ Start the host egress proxy of D-025: a small HTTP forward proxy on `127.0.0.1` 
 - Specs 002 (HttpClients, events, architecture test), 004 (Prompter), 006 (trust), 009 (TUI commands).
 - The JDK disables Basic auth for proxy tunnels by default; the host sets `jdk.http.auth.tunneling.disabledSchemes` to an empty value before the first client is built.
 
+## Notes
+
+- **The order, from 0.0.8 on.** The rules are asked about the name before it is looked up, as D-025 says, and a question comes before the lookup too: the lookup tells the name to the name server of its domain. A refusal by name has the rule as its reason and no IP (AC-05), and so has the question. After a yes every address is checked, and only then is the yes kept: a line that allows a name opens internal addresses to it as well.
+- **What is still looked up first.** Where the user's file or a trusted project's allows an address or a range for the port, a name that only the default decides. Automatic allows don't count for that.
+- **Stricter than before.** A `deny` line for a name in the general file holds though a trusted project allows the address that the name leads to. Before, the project's line won.
+
 ## Open questions
 
 None.
