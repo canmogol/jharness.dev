@@ -20,7 +20,14 @@ Without the secret a release still publishes; the workflow warns that the tap wa
 
 Where none of a job's secrets is set, the release goes out without that signature, and the run warns and says so in its summary. Some set and some not fails the release. With the repository variable `REQUIRE_SIGNING` = `true` a missing one fails it too; it is set since 2026-12-30.
 
-`release.yml` refuses a tag whose commit isn't on `master`. That holds back a mistake, not somebody who may push tags: a tag brings its own `release.yml` along, which could leave the check out and use the secrets. Before anybody but the owner may push to the repository, add a rule for `v*` tags (Settings → Rules → Rulesets → New tag ruleset) that lets the owner alone create, move and delete them.
+`release.yml` refuses a tag whose commit isn't on `master`. That holds back a mistake, not somebody who may push tags: a tag brings its own `release.yml` along, which could leave the check out and use the secrets. So two rule sets hold for every tag that begins with `v`, since 2026-12-31 (Settings → Rules → Rulesets):
+
+| Rule set | What it says |
+| --- | --- |
+| `version tags: created by admins` | Only an admin of the repository creates one |
+| `version tags: never moved or deleted` | Nobody moves or deletes one, admins included |
+
+A tag that was pushed therefore stays, and its number is used up, also when no release comes of it ([what to do then](#when-a-tagged-release-is-held-up)).
 
 **The container image** (spec 247) needs no secret. After the first release that pushed it, make it public, once: github.com/users/canmogol/packages/container/jharness → Package settings → Change visibility → Public. Until then nobody else can pull it. The same page should name this repository under "Manage Actions access"; the first push does that by itself.
 
@@ -30,16 +37,17 @@ Where none of a job's secrets is set, the release goes out without that signatur
    - the manual checks (D-086, [manual-checks.md](testing/manual-checks.md));
    - the live Claude run (D-045): the live eval job's runs cover it (D-252).
 2. On a branch `release-vX.Y.Z`:
-   1. Run `scripts/set-version.sh X.Y.Z`. It changes one line of `package.json`. Move `SNAPSHOT` in `containers/Dockerfile` to today, such as `20270115T000000Z`: the image then has Debian's fixes up to that moment.
+   1. Run `scripts/set-version.sh X.Y.Z`. It changes one line of `package.json`. Move `SNAPSHOT` in `containers/Dockerfile` to today, such as `20270115T000000Z`: the image then has Debian's fixes up to that moment. Take a moment before the archive's newest import: for a later one the archive gives what it has now, and something else later. Then run the whole test suite, as some tests may hold only for a `-SNAPSHOT` version.
    2. Write the release notes in `docs/releases/vX.Y.Z.md`, from `CHANGELOG.md`.
    3. Push the branch once and open the PR right away: a push alone doesn't start `ci`, and the live eval that the push starts waits at most an hour for it. Every push to `release-*` starts another paid live eval, also one that changes only Markdown. Then start the builds for the release test, of the branch's commit itself: `gh workflow run ci --ref release-vX.Y.Z` and `gh workflow run ci-macos --ref release-vX.Y.Z`. Wait for all of it to be green.
    4. Live eval (spec 214, D-252): the push to `release-vX.Y.Z` starts the live eval job on that CI run's candidate, with Sonnet 5.6 and Opus 5.6 ([evals.md](testing/evals.md#the-live-eval-job)). It must end green, or each regression it names must be fixed or explained in the release notes. A run that ends with `no verdict` clears nothing: start another (or use "Re-run all jobs").
    5. Release test (spec 104, D-137, D-252): a separate tester installs the candidate from the two runs started by hand (`scripts/release-candidate.sh`) on clean machines and writes `findings/vX.Y.Z.md`, as [release-test.md](testing/release-test.md) says, with a real model: a round with `Model: none` can't clear the tag. Triage each finding; fix the `high` ones on the branch, then test a new candidate.
    6. Merge the PR. Before tagging, put the findings file and any later change to the release notes on `master` too, in a PR from a branch whose name doesn't start with `release-`.
 3. Run [a trial](#a-trial) on `master`, which signs as a release does. Its summary must name both signatures. Then the step "A browser's download" of [release-test.md](testing/release-test.md#3-on-each-machine), on a clean Mac, with the trial's files.
-4. Tag the merge commit on `master` and push the tag:
+4. Tag the merge commit on `master` and push the tag, as an admin of the repository. It can't be moved or deleted afterwards, so the second line first checks what `release.yml` asks of the version and the notes:
    ```bash
    git checkout master && git pull
+   scripts/release-version.sh vX.Y.Z    # prints X.Y.Z, or says what is wrong
    git tag -a vX.Y.Z -m "JHarness X.Y.Z"
    git push origin vX.Y.Z
    ```
@@ -64,11 +72,19 @@ Where none of a job's secrets is set, the release goes out without that signatur
 
 What a trial can't show: the attestations, the push of the image, the page of the release, and the push to the tap.
 
-## When the image holds a release up
+## When a tagged release is held up
+
+- **Something outside failed,** such as a download or a runner: run the failed jobs again.
+- **A file must change:** take the next number. The tag can't be moved, and `release.yml` takes only a tag that `package.json` and the notes match. Don't switch the rule set off to move it: the job that attests doesn't wait for the image, so files of the first commit may be attested for that tag already.
+  1. On a branch whose name doesn't start with `release-`: the change, `scripts/set-version.sh` with the next number, and `git mv` of the notes to its name, with the number and the links in them.
+  2. A PR to `master`, then the new tag on its merge commit. When the programs change too, not just the image, begin again at step 2 of [Each release](#each-release) instead.
+  3. The old tag stays without a release. Nothing takes it for one: `install.sh` and `jharness update` ask for releases, and the image's names `X.Y` and `latest` go to the new, higher number.
+
+When it is the image:
 
 | What failed | What to do |
 | --- | --- |
-| "Known vulnerabilities": one rated high or critical has a fix | Move `SNAPSHOT` in `containers/Dockerfile` to a moment after the fix. That is a change like any other: a PR, then the tag anew |
+| "Known vulnerabilities": one rated high or critical has a fix | Move `SNAPSHOT` in `containers/Dockerfile` to a moment after the fix, and take the next number, as above |
 | A download: the step "Debian's packages, from elsewhere", or "couldn't be fetched" in the log | Nothing was checked. Run the failed jobs again |
 | "had run out by …", "is newer than …" or "isn't signed" | snapshot.debian.org gave other lists than those of `SNAPSHOT`. Don't run it again blindly: look at what it gives |
 | "is there already, from another commit" | The version was pushed from another commit before. A version is never replaced: take the next number |

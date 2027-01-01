@@ -1,6 +1,37 @@
 # Changelog
 
-<!-- last-commit: 62bc134b07dca0165ac8af2f6b451073c9728219 -->
+<!-- last-commit: fd053288e9af230b4705cd26f403d2fb7e9fe2b5 -->
+
+## 2027-01-01 · Names are looked up after the rules and the question
+
+- Security fix, found in the release test: JHarness looked a host's name up before it checked the network rules or asked you. A made-up name could carry a piece of a file to the name server of its domain, also with a `deny` line, `default deny` or `--offline`. Now a name that the rules refuse is never looked up, and a new one only after your yes. 0.0.7 and earlier have the fault. Where your rules allow an address or a range, new names are still looked up first.
+- So the question comes for a name that doesn't exist, too.
+- An "always" for a name that leads to an internal address counts for the session only, as a saved line would open every other internal address to that name.
+- `localhost` and `*.localhost` always mean this machine and are never looked up.
+
+## 2026-12-31 · Replies of Mistral's models
+
+- Fix: when a Mistral model thinks before it answers, the first piece of its reply is no longer lost, such as the ``` before a code block or an answer's first word. 0.0.7 has the fault too.
+
+## 2026-12-31 · The browser view and the example rules
+
+- Fix: in the browser view the menu, the plugins pane and the message box no longer move by a fraction of a pixel with each line that comes in. It showed in Chrome and Safari. 0.0.7 has the fault too.
+- `examples/network.rules` and the user guide show how to connect to every public host without questions (`default allow`), and what that gives up.
+
+## 2026-12-31 · MCP servers started with npx
+
+- Fix: an MCP server whose command is a script that needs a program beside it, such as `npx` with `node`, starts now wherever that program is installed. Until now it failed with `env: node: No such file or directory`, unless `node` was in a system folder; with Homebrew or nvm it isn't. 0.0.7 has the fault too. A `PATH` that you set in the server's `env` still counts instead.
+
+## 2026-12-31 · Ctrl-C right after the start
+
+- Fix, on Linux: Ctrl-C right after the start could leave a `bubblewrap` process behind. It did nothing but hold some memory until the machine was started again. JHarness now ends what is left. 0.0.7 has the fault too.
+- Fix, on Linux: when something else ended a sandbox while it started, as the system does for want of memory, the next agent code waited for ever. Such a start is given up at once now, and tried once more.
+
+## 2026-12-31 · Tests
+
+- The tests notice more of the small faults that are planted every night in the code that hides files from builds: 97 % in its main file, 76 % the night before. No fault that matters came out of it; a few small ones are left for a later change.
+- A test asks that only macOS ends a run for all the memory its process holds.
+- The nightly comparison of Linux and macOS no longer fails on a log line that is cut within a folder's name.
 
 ## 2026-12-30 · 260 /diffs show|short|hide
 

@@ -63,7 +63,7 @@ describe("UpdateCommandTest", () => {
   });
   test("nothingNewerChangesNothing", async () => {
     using c = new Update();
-    for (const [version, args, said] of [[VERSION, [], `There is no newer release: the newest is 0.0.8, and this is ${VERSION}.`], ["0.0.8", [], "JHarness 0.0.8 is the newest release."],
+    for (const [version, args, said] of [["0.1.0-SNAPSHOT", [], "There is no newer release: the newest is 0.0.8, and this is 0.1.0-SNAPSHOT."], ["0.0.8", [], "JHarness 0.0.8 is the newest release."],
       ["0.0.8-SNAPSHOT", ["--check"], "JHarness 0.0.8 is out, and this is 0.0.8-SNAPSHOT. This installs it: jharness update"], ["0.0.8", ["--version", "0.0.8"], "This is JHarness 0.0.8 already."]] as const) {
       c.releases.publish("0.0.8", packed("0.0.8"));
       for (const more of args.length > 0 ? [args] : [[], ["--check"]]) { expect(await c.update(more, { version }), c.err).toBe(0); expect([c.out, c.err]).toEqual([said + "\n", ""]); }

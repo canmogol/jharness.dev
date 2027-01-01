@@ -7,7 +7,7 @@
 # as well: CI keeps it and names it as PACKAGES, so that it isn't fetched anew for every change. A release always makes it anew (scripts/image.sh).
 ARG PACKAGES=packages
 FROM debian:13-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS packages
-ARG SNAPSHOT=20261228T000000Z
+ARG SNAPSHOT=20261231T200000Z
 LABEL dev.jharness.debian-snapshot="$SNAPSHOT"
 COPY packages.sh /usr/share/doc/jharness/packages.sh
 RUN /usr/share/doc/jharness/packages.sh "$SNAPSHOT"
