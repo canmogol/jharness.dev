@@ -48,8 +48,11 @@ function indexOf(rules: readonly Rule[]): Index {
   indexes.set(rules, index);
   return index;
 }
-/** The first rule of the list with this action that names the connection; with `explicit`, by exact host or address, not by a wildcard. */
-export function firstMatch(rules: readonly Rule[], action: Action, host: string, port: number, { bytes }: A.Address, explicit = false): Rule | undefined {
+/**
+ * The first rule of the list with this action that names the connection; with `explicit`, by exact host or address, not by a wildcard. Without an address no
+ * rule for one is looked at.
+ */
+export function firstMatch(rules: readonly Rule[], action: Action, host: string, port: number, ip: A.Address | null, explicit = false): Rule | undefined {
   if (rules.length === 0) return undefined;
   const { first, bits } = indexOf(rules);
   let h = host.toLowerCase(), found = Infinity;
@@ -60,7 +63,7 @@ export function firstMatch(rules: readonly Rule[], action: Action, host: string,
   };
   look("host", h);
   if (!explicit) for (let dot = h.indexOf("."); dot >= 0; dot = h.indexOf(".", dot + 1)) look("suffix", h.slice(dot + 1));
-  for (const n of bits.get(`${action} ${bytes.length}`) ?? []) look(`${bytes.length}/${n}`, masked(bytes, n));
+  if (ip !== null) for (const n of bits.get(`${action} ${ip.bytes.length}`) ?? []) look(`${ip.bytes.length}/${n}`, masked(ip.bytes, n));
   return rules[found];
 }
 /** The line as written in a rules file. */
@@ -143,7 +146,7 @@ export const BUILT_IN_DENY = [
   "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10", "0.0.0.0/8", "::1/128", "::/128", "fc00::/7", "fe80::/10",
 ];
 const BUILT_IN = BUILT_IN_DENY.map(A.range);
-const internal = (ip: A.Address): boolean => BUILT_IN.some(r => A.contains(r, ip));
+export const isInternal = (ip: A.Address): boolean => BUILT_IN.some(r => A.contains(r, ip));
 
 export interface NetworkRules {
   readonly general: RulesFile;
@@ -166,7 +169,7 @@ export function isLocal(host: string): boolean {
   const h = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host, name = h.toLowerCase();
   if (name === "localhost" || name.endsWith(".localhost")) return true;
   const ip = /^([0-9.]+|[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*)$/.test(h) ? A.parse(h) : null;
-  return ip !== null && internal(ip);
+  return ip !== null && isInternal(ip);
 }
 
 /** Whether `a` lets less through than `b`: deny before ask before allow. */
@@ -183,8 +186,10 @@ export function defaultFrom(r: NetworkRules): RulesFile | null {
  * Decides one connection (AC-02). The built-in denies hold unless an allow names the host or address exactly. The project's file
  * comes first, with every line when trusted and only its deny lines when not; then the general file with the automatic allows.
  * Within a file deny beats allow. Where nothing matches, the default decides (the project's when trusted), else ask.
+ *
+ * @param ip null to decide by the name alone, before it is looked up
  */
-export function decide(r: NetworkRules, host: string, port: number, ip: A.Address): Decision {
+export function decide(r: NetworkRules, host: string, port: number, ip: A.Address | null): Decision {
   const project = (action: Action, explicit = false): Rule | undefined => linesCount(r, r.project, action)
     ? firstMatch(r.project.rules, action, host, port, ip, explicit) : undefined;
   const general = (action: Action, explicit = false): Rule | undefined => firstMatch(r.automatic ?? [], action, host, port, ip, explicit)
@@ -194,7 +199,7 @@ export function decide(r: NetworkRules, host: string, port: number, ip: A.Addres
   const projectDeny = project("deny");
   if (projectDeny) return by(projectDeny);
   const generalDeny = general("deny");
-  if (internal(ip) && !project("allow", true) && (generalDeny || !general("allow", true)))
+  if (ip !== null && isInternal(ip) && !project("allow", true) && (generalDeny || !general("allow", true)))
     return { action: "deny", reason: `built-in deny of internal addresses (${A.text(ip)})` };
   const decided = project("allow") ?? generalDeny ?? general("allow");
   if (decided) return by(decided);
@@ -202,4 +207,17 @@ export function decide(r: NetworkRules, host: string, port: number, ip: A.Addres
   if (file === null) return { action: "deny", reason: "offline mode: no allow rule matches " + host };
   return file.defaultAction === null ? { action: "ask", reason: "no rule matched" }
     : { action: file.defaultAction, reason: `default ${file.defaultAction} (${file.path})` };
+}
+
+/**
+ * What can be said of a name before a name server is asked for it, as that alone tells the name to whoever runs the server of its domain: "deny" or "ask" when
+ * that is so wherever the name leads, else "look up". A deny line for the name always comes first. But a file of the user's may allow an address, such as a
+ * company's network, and then only the lookup says whether a name that no line names leads there.
+ */
+export function decideByName(r: NetworkRules, host: string, port: number): Decision | "look up" {
+  const d = decide(r, host, port, null), allowsAddress = (file: RulesFile): boolean => linesCount(r, file, "allow")
+    && file.rules.some(x => x.action === "allow" && "range" in x.target && (x.port === 0 || x.port === port));
+  if (d.action === "allow") return "look up";
+  const refused = [r.project, r.general].some(f => firstMatch(f.rules, "deny", host, port, null));
+  return !refused && (allowsAddress(r.general) || allowsAddress(r.project)) ? "look up" : d;
 }

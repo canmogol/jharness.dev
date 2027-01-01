@@ -321,16 +321,16 @@ describe("EgressProxyTest", () => {
     expect(why).toHaveLength(5);
     expect(why[0]).toStartWith("default deny");
     expect(why[2], "DNS rebinding to a private address").toStartWith("built-in deny");
-    expect(why[3]).toBe("cannot resolve bad.test");
-    expect(why[4], "loopback without an explicit allow").toStartWith("built-in deny");
+    expect(why[3], "its rule, as nobody looks it up").toStartWith("default deny");
+    expect(why[4], "a name of this machine's isn't looked up either").toStartWith("default deny");
     expect(s.types()).not.toContain("network.allowed");
   });
   test("offline, a name without an address is refused too, and not said to be out of reach", async () => {
     const none = empty("none"), offline = { rules: () => ({ general: none, project: none, trusted: false, offline: true }) }, connect = "CONNECT bad.test:443 HTTP/1.1\r\nHost: x\r\n";
     const s = await start("", offline);
     expect(await through(s.proxy, connect + auth(s.proxy.credentials) + "\r\n")).toStartWith("HTTP/1.1 403");
-    expect(reasons(s, "network.blocked")).toEqual(["cannot resolve bad.test"]);
-    const online = await start("");
+    expect(reasons(s, "network.blocked")).toEqual(["offline mode: no allow rule matches bad.test"]);
+    const online = await start("default allow");
     expect(await through(online.proxy, connect + auth(online.proxy.credentials) + "\r\n"), "online it is").toStartWith("HTTP/1.1 502");
   });
   test("badRequests", async () => {
@@ -348,7 +348,7 @@ describe("EgressProxyTest", () => {
     const asked: Operation[] = [], s = await start("", { prompter: keeping("once", asked) });
     expect(await s.proxy.check("api.example.com", 443)).not.toBeNull();
     expect(await s.proxy.check("api.example.com", 443)).not.toBeNull();
-    expect(asked, "asked once per session").toEqual([{ api: "network", kind: "network", summary: "connect api.example.com:443", detail: { host: "api.example.com", port: 443, ip: "93.184.216.34" } }]);
+    expect(asked, "asked once per session").toEqual([{ api: "network", kind: "network", summary: "connect api.example.com:443", detail: { host: "api.example.com", port: 443 } }]);
     expect(s.types()).toEqual(["network.asked", "network.allowed", "network.allowed"]);
     expect([...s.proxy.sessionAllows]).toEqual(["api.example.com:443"]);
     expect(existsSync(s.project), "once doesn't write the file").toBe(false);
@@ -745,7 +745,7 @@ describe("CallerCredentialsTest", () => {
     const s = await callers("", "once"), asked: [string, Operation][] = [];
     s.proxy.askAs(async (caller, op) => { asked.push([caller, op]); return { answer: "deny" }; });
     expect(await s.proxy.check("api.example.com", 443, "plugin-x")).toBeNull();
-    expect(asked).toEqual([["plugin-x", { api: "network", kind: "network", summary: "connect api.example.com:443 (for plugin-x)", detail: { host: "api.example.com", port: 443, ip: "93.184.216.34", caller: "plugin-x" } }]]);
+    expect(asked).toEqual([["plugin-x", { api: "network", kind: "network", summary: "connect api.example.com:443 (for plugin-x)", detail: { host: "api.example.com", port: 443, caller: "plugin-x" } }]]);
     expect(s.prompted, "the session's prompter isn't asked for another caller").toEqual([]);
     expect(s.events.map(e => [e.type, e.agent, e.body["caller"], e.body["reason"]])).toEqual([["network.asked", "plugin-x", "plugin-x", "no rule matched"], ["network.blocked", "plugin-x", undefined, "denied by the user"]]);
     expect(await s.proxy.check("api.example.com", 443, "main"), "main still asks the session's prompter").not.toBeNull();
