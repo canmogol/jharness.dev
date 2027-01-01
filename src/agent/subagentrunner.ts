@@ -109,7 +109,7 @@ export function firstLine(reply: string): string {
   return "";
 }
 /** A failure that another key, address or model may mend. */
-const REFUSED = /returned HTTP 40[134]\b|^cannot reach |^set the environment variable /;
+const REFUSED = /returned HTTP 40[134]\b|^cannot reach |jharness egress proxy: cannot reach |^set the environment variable /;
 const running = (r: Run): boolean => r.status === "running";
 const fails = (why: string): never => { throw new Error(why); };
 const strip = (v: unknown): string => P.strip(asText(v));

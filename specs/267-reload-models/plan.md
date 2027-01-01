@@ -59,7 +59,7 @@ A provider keeps the `Secrets` it was made with. Today it asks the session for t
 - A host with a dot at its end can't be named by a network rule, so a profile with one is a mistake at a reload, before anything changes.
 - A custom agent whose own model is gone got the main agent's old entry. It is refused now, as `spawnAgent` with that name is.
 - 21 faults planted by hand. 20 were noticed at once; for the lock with `/model` a test was added.
-- The review planted more, and nine passed: a reload that didn't keep the new secrets, a new subagent with the start's key, an untrusted project trusted at the second read, a subagent's outdated entry, new profiles' keys not learned, the session on the new profile before its server answered, the context notice dropped, `api.saveAgent` with the start's profiles, and the event without the models after a later failure. Each has a test now. Of the 63 faults planted after the review one passes: a second read without `--offline`, which changes nothing, as only the start's `offline` counts.
+- The review planted more, and nine passed: a reload that didn't keep the new secrets, a new subagent with the start's key, an untrusted project trusted at the second read, a subagent's outdated entry, new profiles' keys not learned, the session on the new profile before its server answered, the context notice dropped, `api.saveAgent` with the start's profiles, and the event without the models after a later failure. Each has a test now. Of about 100 faults planted after the second look two pass, and change nothing: a second read without `--offline`, as only the start's `offline` counts, and a message that isn't searched for known keys once more at its end.
 - `test/agent/orders.test.ts` changes the profiles among prompts, Esc, `/model`, compactions and reloads; 40 orders each of its two games passed.
 
 ## After the review
@@ -69,6 +69,10 @@ A provider keeps the `Secrets` it was made with. Today it asks the session for t
 | An address known from the start took a new key under the old name | It counts only while its key has the start's value |
 | An address that no rule can name threw inside the proxy's decisions | The rules are made at the start and at each reload, which say what is wrong. A decision only picks from lists that are there |
 | `contextWindow` set to the default's number counted as no change | It is one; a context window that a wrong key didn't get is asked for again |
-| Cleaning a message took quadratic time | Each step is linear, and a long value is cut first: 4 MB in well under a second |
+| Cleaning a message took quadratic time | Each step is linear, and a long value is cut first: 4 MB in a second at most, measured |
 | Every value in `secrets` was left out of the body log, also `user` | Only the keys that profiles name |
 | A subagent on a gone profile read the top-level list's files in subfolders | It keeps the list of its own profile |
+| Second look: a known key with a dot or slash was shortened piece by piece first, and its tail stayed | Known keys are taken out first |
+| Second look: after a stale default the command line's profile was asked for at each reload, also when the file was right by then | The file alone is read first |
+| Second look: hosts and names such as `mistral2501` were shortened too | Only what may be a key in a message about a mistake is |
+| While testing the hint: behind a plain `http` address an unreachable server is the proxy's 502 | The hint shows there too |
