@@ -30,7 +30,7 @@ README = f"""# Project
 
 ## Next
 """
-VERIFY = ("SHA-256 always; after 0.0.7 the release's signature too where OpenSSL 3 is installed; the build attestation too when the GitHub CLI "
+VERIFY = ("SHA-256 always; the release's signature too where OpenSSL 3 is installed; the build attestation too when the GitHub CLI "
           "is installed and logged in. <code>--require-attestation</code> installs nothing without the attestation.")
 SCRIPT_COMMENT = "# script: SHA-256; the attestation when the GitHub CLI is installed and logged in"
 REQUIRE_COMMENT = "# install nothing without the attestation"
