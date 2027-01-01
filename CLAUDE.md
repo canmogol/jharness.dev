@@ -51,7 +51,7 @@ python3 scripts/eval.py --replay bin/here/jharness
 - On feature branches (`NNN-<slug>` and other non-default branches), Claude may commit and push the branch to GitHub without asking each time, and open PRs to `master`. This overrides the general "never commit or push unless asked" rule for this repo.
 - Never commit on `master` or `main`, and never push to them.
 - Claude merges a PR (`gh pr merge --merge`) once every CI check passes, GitHub reports it mergeable (conflict-free against current master; no need to merge master in first), its tasks and local checks are done (terminal and browser work is checked on both Linux and macOS), the adversarial review's findings are fixed or answered (`docs/testing/adversarial-review.md`) and any PR it depends on is merged; other open PRs get master merged in only when they conflict (D-186, D-215, D-224).
-- Never add a `Co-Authored-By` line or any Claude attribution to commits, PR titles or PR bodies.
+- End the message of a commit that Claude wrote with `Co-Authored-By: Claude <noreply@anthropic.com>` (user, 2027-01-01). Commits, PRs and docs may name Claude where it helps a reader; never link to a Claude session.
 - Short imperative subjects (`Check a tool's arguments before it runs`). Spec-finishing commits: `Finish NNN: <Title>`.
 
 ## Code rules
