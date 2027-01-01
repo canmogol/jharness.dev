@@ -499,7 +499,7 @@ describe("UnattendedDecisionsTest", () => {
         events = [];
         const e = guarded(m), want = expected(m, k), d = await Unattended.run("sub-1", () => e.decide(of(k))), where = `${m} ${k}`;
         expect(d.allowed, where).toBe(want !== null && want !== "plan");
-        if (want === null) expect(d.reason, where).toStartWith(Unattended.REASON);
+        if (want === null) expect(d.reason, where).toStartWith(k === "config" ? "no one answered while this ran in the background, and this always asks the user (" : Unattended.REASON);
         else if (want === "plan") expect(d.reason, where).toStartWith("plan mode is read-only");
         else expect(d.reason, where).toBe(want);
         expect(ofType("permission.asked").length, where).toBe(want === null ? 1 : 0);

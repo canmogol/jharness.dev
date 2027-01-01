@@ -79,6 +79,7 @@
     skill: (name, opts) => obj(name) ? call('skill', [t(only(alone('skill', name, [opts]), ['name', 'file']).name), name.file === undefined ? undefined : s({file: name.file})])
         : call('skill', [t(name), s(opts)]),
     saveSkill: (q) => call('saveSkill', [s(q)]),
+    savePlugin: (q) => call('savePlugin', [s(q)]),
     http: (q) => call('http', [s(typeof q === 'string' ? {url: q} : q)]),
     fetch: (q) => call('fetch', [s(typeof q === 'string' ? {url: q} : q)]),
     emit: (e) => call('emit', [s(e)]),

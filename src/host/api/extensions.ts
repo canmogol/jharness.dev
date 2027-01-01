@@ -1,5 +1,5 @@
-// The user's setup that the agent may add to: slash commands (spec 069), mounts (spec 082), custom agents (spec 080), saved functions (spec 079) and skills
-// (spec 122). Each change is checked, then always asked, showing the whole of it, and then made: planning.ts says how.
+// The user's setup that the agent may add to: slash commands (spec 069), mounts (spec 082), custom agents (spec 080), saved functions (spec 079), skills
+// (spec 122) and plugins (spec 268). Each change is checked, then always asked, showing the whole of it, and then made: planning.ts says how.
 import type { Fields } from "../../events/json.ts";
 import type { Kind } from "../../security/operation.ts";
 import { asText } from "../../net/jsonfields.ts";
@@ -56,6 +56,10 @@ export const saveAgent = agent(false), deleteAgent = agent(true);
 
 export const saveSkill = (c: Call, request: string | null): Promise<Answer> =>
   change(c, { check: p => p.skillChange(request), apply: (p, asked) => p.applySkillChange(request, asked) });
+/** The check runs the plugin's code, and after the yes the plugin's first run is waited for: both outside this run's clock. */
+export const savePlugin = (c: Call, request: string | null): Promise<Answer> => change(c, {
+  check: p => c.outside(() => p.pluginChange(request, c.origin.agent)), apply: (p, asked) => c.outside(() => p.applyPluginChange(request, c.origin.agent, asked)),
+});
 /** Asks the user to make a folder readable, always. */
 export const requestMount = (c: Call, request: string | null): Promise<Answer> =>
   change(c, { check: p => p.mountRequest(request), apply: (p, asked) => p.applyMount(request, asked), unchecked: true });

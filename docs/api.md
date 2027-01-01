@@ -54,6 +54,7 @@ The JHarness api. Every method takes strings and returns a string; structured re
 | [`skills()`](#skills) | Your skills, and folders that didn't load. |
 | [`skill(name, options?)`](#skill) | A skill's instructions and its files' paths; with {file}, one of its files. |
 | [`saveSkill(request)`](#saveskill) | Creates or replaces a skill; always asks the user, showing it whole. |
+| [`savePlugin(request)`](#saveplugin) | Saves or fixes a plugin and starts it; always asks the user. |
 | [`emit(event)`](#emit) | Records an event in the session log; returns its id. |
 
 ### readContext
@@ -487,6 +488,16 @@ api.saveSkill(request: SkillRequest): SkillResultJson
 Creates or replaces a skill; always asks the user, showing it whole.
 
 Types: [`SkillRequest`](#skillrequest), [`SkillResultJson`](#skillresultjson)
+
+### savePlugin
+
+```ts
+api.savePlugin(request: PluginRequest): PluginResultJson
+```
+
+Saves or fixes a plugin and starts it; always asks the user.
+
+Types: [`PluginRequest`](#pluginrequest), [`PluginResultJson`](#pluginresultjson)
 
 ### emit
 
@@ -1159,6 +1170,38 @@ interface SkillRequest {
 ```ts
 /** {"skill": string, "change": "saved" | "replaced", "path": string} */
 type SkillResultJson = string;
+```
+
+### PluginRequest
+
+```ts
+/**
+ * One plugin: name (a-z, 0-9, "-") is its folder. manifest is its whole plugin.json: description (one line), events (types
+ * such as "turn.completed", "file.*" or "*"), tools (the api methods its code may call, none by default, within yours).
+ * code is its whole plugin.js, at most 64 KB, with onEvents(events, state) or onAction(id, state), and init(ctx) if it
+ * needs one; or oldText and newText replace one place in it, as api.editFile does (project plugins only). What you leave out
+ * stays as it is; a new plugin needs manifest and code. scope "project" (default): .jharness/plugins/NAME/, which you can
+ * read; "user": ~/.jharness/plugins/NAME/, for every project. Needs a trusted project.
+ */
+interface PluginRequest {
+  name: string;
+  manifest?: { description: string; events: string[]; tools?: string[] };
+  code?: string;
+  oldText?: string;
+  newText?: string;
+  scope?: "project" | "user";
+}
+```
+
+### PluginResultJson
+
+```ts
+/**
+ * {"plugin": string, "change": "saved" | "replaced", "path": string, "state": "started" | "starting" (init still runs) |
+ * "off" (the user turned it off, and it stays off) | "not loaded", "error"?: why it isn't loaded, or what init failed with}.
+ * Later errors show only to the user.
+ */
+type PluginResultJson = string;
 ```
 
 ### AgentEvent

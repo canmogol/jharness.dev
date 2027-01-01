@@ -20,7 +20,7 @@ const FIELDS: Readonly<Record<string, string>> = {
   "statusline.ready": "from items", "statusline.failed": "reason error", "command.ran": "name kind outcome error",
   "command.changed": "name scope kind change", "agent.changed": "name scope change", "subagent.continued": "background message",
   "subagent.closed": "by reason", "files.mount_changed": "change path scope by", "function.changed": "name scope change", "skill.loaded": "name scope file",
-  "skill.changed": "name scope change", "permission.mode": "mode before by", "hook.ran": "hook event outcome reason",
+  "skill.changed": "name scope change", "plugins.saved": "name scope change", "permission.mode": "mode before by", "hook.ran": "hook event outcome reason",
   "hook.proposed": "rule hookable name scope path cases reason", "hook.tested": "name passed failed error", "hook.saved": "name scope path",
   "hook.declined": "by reason rule", "subagent.waiting": "summary", "subagent.wait_ended": "outcome", "question.waiting": "summary",
   "folder.deleted": "path files bytes", "tools.updates": "missing differ", "instructions.loaded": "profile folder files missing refused",

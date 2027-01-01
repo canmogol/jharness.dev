@@ -441,6 +441,7 @@ export function saveHint(rel: string): string {
   if (rel.startsWith(".jharness/agents/")) return " with file calls; use api.saveAgent or api.deleteAgent, which ask the user";
   if (rel.startsWith(".jharness/commands/")) return " with file calls; use api.saveCommand or api.deleteCommand, which ask the user";
   if (rel.startsWith(".jharness/skills/")) return " with file calls; use api.saveSkill, which asks the user";
+  if (rel.startsWith(".jharness/plugins/")) return " with file calls; use api.savePlugin, which asks the user";
   if (rel.startsWith(".jharness/functions/")) return " with file calls; use api.saveFunction or api.deleteFunction";
   return "";
 }

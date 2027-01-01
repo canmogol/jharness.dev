@@ -1,4 +1,4 @@
-// The host's side of `api` (constitution Articles II and VI): the 45 methods that agent code calls. Each takes texts and gives one JSON object,
+// The host's side of `api` (constitution Articles II and VI): the 46 methods that agent code calls. Each takes texts and gives one JSON object,
 // {"value": "…"} or {"error": "…"}, which the shim in the engine (src/engine/worker/shim.txt) turns into the value or a JavaScript Error.
 import { AgentEngine, type EngineProfile, type RunResult } from "../engine/agentengine.ts";
 import type { Host, Options } from "../engine/engine.ts";
@@ -21,13 +21,14 @@ type Method = (c: Call, ...args: (string | null)[]) => Promise<Answer>;
 const { readContext, readFile, readBytes, writeFile, editFile, moveFile, deleteFile, deleteFolder, stat, listFiles, grep } = Files;
 const { todos, mode, proposePlan, help, oldResult, emit, spawnAgent, models, agents, stopAgent, messageAgent } = Agents;
 const { commands, saveCommand, deleteCommand, customAgents, saveAgent, deleteAgent, functions, saveFunction, deleteFunction, skills, skill, saveSkill,
-  requestMount } = Extensions;
+  savePlugin, requestMount } = Extensions;
 /** Every method by its name; a map, as the engine's process may ask for any name. The number of arguments is the function's own, without the call. */
 export const METHODS: ReadonlyMap<string, Method> = new Map(Object.entries({
   readContext, readFile, readBytes, writeFile, editFile, moveFile, deleteFile, deleteFolder, stat, listFiles, grep,
   git, tool, tools, processes, processOutput, stopProcess, http, fetch: page, mcp, code,
   todos, mode, proposePlan, help, oldResult, emit, spawnAgent, models, agents, stopAgent, messageAgent,
-  commands, saveCommand, deleteCommand, customAgents, saveAgent, deleteAgent, functions, saveFunction, deleteFunction, skills, skill, saveSkill, requestMount,
+  commands, saveCommand, deleteCommand, customAgents, saveAgent, deleteAgent, functions, saveFunction, deleteFunction, skills, skill, saveSkill, savePlugin,
+  requestMount,
 } satisfies Record<string, Method>));
 
 /** The methods that neither name a workspace file nor show one. Any other waits until the list of what deny-listed links lead to is up to date (spec 254). */

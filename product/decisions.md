@@ -180,7 +180,7 @@ Last updated: 2027-01-01
 | D-164 | The browser view's menu is resized by dragging its inner edge (or with the arrow keys on it), between 160 px and half the window, remembered per browser, double-click for the default; one helper that spec 128's right-hand plugins pane will use too | Accepted |
 | D-165 | The browser view's Agents panel shows one card per subagent: name and a status pill with an icon, the custom agent, steps and elapsed time, the task clamped to two lines with more/less, the current step while it runs or the reply's first line once done, Show and Stop; running and waiting first, then newest first | Accepted |
 | D-166 | A rule the user saved for this project answers before the action reviewer's model, in every mode: a matching action skips the model (no ask, no deny) and logs `review.skipped`; plan mode, CONFIG questions and the rule checks (D-110) are unchanged. Changes D-031's order for saved rules | Accepted |
-| D-167 | Plugins: `~/.jharness/plugins/NAME/` or a trusted project's, `plugin.json` and `plugin.js`; they follow named events, keep a display (TUI rows, a resizable right pane in the browser), emit `plugin.NAME.*` events and offer actions; the full `api` through the gate in the session's mode except `spawnAgent`, `messageAgent` and `stopAgent`; nothing in plan mode; questions yes or no; nothing reaches an agent without the user's pick and send | Accepted |
+| D-167 | Plugins: `~/.jharness/plugins/NAME/` or a trusted project's, `plugin.json` and `plugin.js`; they follow named events, keep a display (TUI rows, a resizable right pane in the browser), emit `plugin.NAME.*` events and offer actions; the full `api` through the gate in the session's mode except `spawnAgent`, `messageAgent` and `stopAgent`; nothing in plan mode; questions yes or no; nothing reaches an agent without the user's pick and send | Accepted; amended by D-321 |
 | D-168 | The browser view follows the conversation while the reader is at the bottom: one ResizeObserver pins the newest content after every height change, instantly and at most once a frame; scrolling up stops it, and "Jump to latest", End or the bottom resumes it, on the watch and control links alike | Accepted |
 | D-169 | `git.credentials` keys may be `HOST`, `HOST/OWNER` or `HOST/OWNER/REPO`; the most specific key that matches the remote wins, and git gets that one token, scoped to the remote's URL; a remote URL with userinfo is refused; a missing or refused token gets a hint naming the key, the secret file, the permissions and the restart, and `api.help("jharness")` explains setup. Extends D-055 | Accepted |
 | D-170 | `api.git({op: "pr"})` also returns git's result fields: `exitCode` 0, an `output` line (`opened pull request #N: URL (HEAD → BASE)`, ` (draft)` for a draft), `truncated`, `timedOut` and `durationMs`, beside its own; a pull request that wasn't opened still throws | Accepted |
@@ -296,6 +296,7 @@ Last updated: 2027-01-01
 | D-318 | The built-in list of protected files is a file of the user's, with exceptions, and one more for each project; a repository only adds (amends D-041) | Accepted |
 | D-319 | jharness.dev has two more pages, "JHarness message flow" and "How JHarness is built", in the same design; their diagrams have color | Accepted; amends D-236 |
 | D-320 | `/extensions reload` also reads the model profiles and their keys; a project's settings bring in no new address that way | Accepted; amends D-211 |
+| D-321 | `api.savePlugin`: the agent saves one plugin after a yes to every line of the change and to each right it gains; then that plugin alone starts, and the agent reads what its first run failed with | Accepted; amends D-167 |
 
 ---
 
@@ -3143,6 +3144,8 @@ Running and waiting agents come first, then the rest, newest first in each. The 
 
 **Source.** User, 2026-12-09 and 2026-12-10 (full `api` through the gate; messages only by a user's click; structured display; TUI rows and a resizable right pane; answers to P-01 to P-13). Specifying 128-plugins; the PR's security review, 2026-12-10. Follows D-017, D-072, D-073, D-080, D-164.
 
+**Amended.** [D-321](#d-321--the-agent-saves-plugins) (spec 268): when the agent saves a plugin, it reads what the plugin's first run failed with. Nothing else of a plugin reaches an agent without the user's pick. No plugin calls `savePlugin`.
+
 ## D-168 — The browser view follows the conversation
 
 **Decision.** Spec 133. The browser view keeps the newest content in view while the reader is at the bottom, as the TUI does:
@@ -5250,6 +5253,7 @@ Questions raised during design, the answers given, and why each mattered.
 | Q301 | Do the pages "JHarness message flow" and "How JHarness is built" become part of jharness.dev? | Yes, as two pages beside the main one, with these names and in its design; "Built with Claude" goes on leading to the README; the message flow is recorded anew for the release | The user, 2027-01-01, spec 266 | D-319 |
 | Q302 | May they have colors, on a website that is black and white? | Yes, in the diagrams: colors help visitors understand them | The user, 2027-01-01, spec 266 | D-319 |
 | Q303 | Does `/extensions reload` load a model that was added or changed in `~/.jharness/settings.json`? | It should: the models and their keys, with one line that says what changed. A request under way keeps its old entry, a mistake in the file changes nothing, and a project's own settings bring in no address for the user's keys | The user, 2027-01-01, spec 267 | D-320 |
+| Q304 | The agent found the fault in a plugin of the project and couldn't save the fix. How can it? | With `api.savePlugin`: it asks each time and shows the full change, with no "always"; only a yes writes the file, then the plugin is loaded again. Refused in plan mode and in a project that isn't trusted; everything else in `.jharness`, such as settings, network rules and hooks, stays closed | The user, 2027-01-01, spec 268 | D-321 |
 
 ---
 
@@ -5516,3 +5520,25 @@ D-001 to D-265 above are the original's, as 0.0.6 has them. They hold unless one
 **Price:** a project that brings a new address holds up the user's own model changes until a new start.
 
 **Rejected:** reloading every setting: limits, permissions and the reviewer are read once by design (D-211). Taking the good profiles and leaving out the bad ones: nobody could tell what is in use. Open subagents that change in the middle of their task.
+
+## D-321 — The agent saves plugins
+**Status: Accepted by the user, 2027-01-01.** Spec 268. Amends [D-167](#d-167--plugins) in one point: an agent that saves a plugin reads what its first run failed with.
+
+**Decision:**
+
+| Part | Choice |
+| --- | --- |
+| What | `plugin.json` and `plugin.js` of one plugin, new or there already, whole or by one replaced text; the project's or the user's own |
+| The question | A `config` change: in every mode, yes or no only. Every line and character of both files that changes, invisible characters written out, blank lines folded, the number of lines, and in words the events and each `api` method that are gained, of names that exist. When what runs isn't what is on the disk, both files whole and all rights; `plugin.js` is whole whenever it changes, as a small change can alter what lines further down do. What can't be shown honestly is refused, as is a question of more than 1,500 rows at 40 columns |
+| Every question with a change | Long lines are broken by JHarness, each next row marked; lines are colored by their place in the diff |
+| The write | What was shown, both files or none; refused when anything changed since. Only these texts start |
+| After it | This plugin alone starts. Turned off by the user it stays off; after failures it starts |
+| The agent reads | Whether it runs, and the error of `init`, cut to 500 characters and named as the plugin's own words. Of a plugin of the user's own nothing that tells what is in it: one sentence for every refusal. Plugins read no more of it than the agent |
+| Refused | Plan mode, an untrusted project for both scopes, `-p`, links, deny-listed names, every plugin's call, methods that the saving agent lacks |
+| Closed as before | Settings, network rules, hooks, tool definitions |
+
+**Why:** the agent could find a plugin's fault and only print the fix for the user to paste. A plugin runs at each event with the session's rights after one yes, perhaps a tired one, so the question is stricter than those of the other saves.
+
+**Price:** in an untrusted project the agent can't save the user's own plugins either, though it can save their skills and agents. A plugin of more than 1,500 rows of code is the user's to change. The agent can't repair the user's own plugins by a replaced text, as it can't read them (D-248).
+
+**Rejected:** opening `.jharness/plugins/` to `writeFile` and `editFile`: saved rules and `auto` would answer. Loading every changed plugin after a save: the user said yes to one. A diff cut at 200 lines, as in other questions.

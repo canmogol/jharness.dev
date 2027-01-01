@@ -13,7 +13,7 @@ import { Cancel } from "../events/cancel.ts";
 import type { EventBus, Origin } from "../events/bus.ts";
 import { SWITCHED_OFF } from "../events/eventlevel.ts";
 import type { HostType } from "../events/eventtypes.ts";
-import { changesState, yesNoOnly, type Operation } from "./operation.ts";
+import { changesState, summaries, told, yesNoOnly, type Operation } from "./operation.ts";
 import { ruleFor, ruleJson, type ProjectRules } from "./projectrules.ts";
 
 /** The outcome of a permission check; `reason` is shown to the model when denied. */
@@ -53,6 +53,9 @@ export interface Reply { readonly answer: Answer; readonly by?: string }
 export type Prompter = (op: Operation) => Promise<Reply>;
 export const NOBODY_REASON =
   "no one could answer, as this run has no prompt (allow it with a saved rule or --mode, or run jharness in a terminal)";
+/** The same for a change that always asks (spec 069), which no rule and no mode answers. */
+export const NOBODY_ALWAYS = "no one could answer, as this run has no prompt, and this always asks the user (run jharness in a terminal)";
+export const BACKGROUND_ALWAYS = "no one answered while this ran in the background, and this always asks the user (the user can /switch to the subagent to answer, or run the subagent in the foreground)";
 /** No one to ask (headless): every question is denied. */
 export const noPrompter: Prompter = async () => ({ answer: "nobody" });
 
@@ -153,14 +156,14 @@ export class PermissionEngine implements PermissionGate {
   async decide(op: Operation): Promise<Decision> {
     if (!changesState(op.kind)) return allow("read-only");
     const caller = Caller.current(), mode = this.modeFor(caller);
-    if (mode === "plan") return deny("plan mode is read-only: " + op.summary);
+    if (mode === "plan") return deny("plan mode is read-only: " + told(op));
     const r = this.reviewer;
     if (r) {
       // Spec 132 (D-166): a saved rule answers instead of the model, never instead of the rule checks. A config change has no
       // saved rules (spec 069); the check keeps that true even for a hand-edited rules file.
       const saved = op.kind !== "config" && this.#rules.allows(op), skipped = saved ? "saved project rule" : this.scores ? null : SWITCHED_OFF;
       const v = skipped !== null ? r.checks?.(op, caller) ?? null : await r.review(op, caller);
-      if (v?.outcome === "deny") return deny(`${v.reason}: ${op.summary}`);
+      if (v?.outcome === "deny") return deny(`${v.reason}: ${told(op)}`);
       if (v?.outcome === "ask") return this.#ask({ ...op, detail: { ...op.detail, review: { reason: v.reason, confidence: v.confidence } } }, v);
       if (skipped !== null) this.#publish("review.skipped", { api: op.api, kind: op.kind, reason: skipped });
       if (saved) return allow("saved project rule");
@@ -179,10 +182,10 @@ export class PermissionEngine implements PermissionGate {
   }
   /** @param review the reviewer's verdict, when it is the one that asks */
   async #ask(op: Operation, review: Verdict | null = null): Promise<Decision> {
-    this.#publish("permission.asked", { api: op.api, kind: op.kind, summary: op.summary });
+    this.#publish("permission.asked", { api: op.api, kind: op.kind, ...summaries(op) });
     const { answer, by = null } = await this.#prompter(op);
     // Nobody waits for the answer any more, so an "always" saves no rule: the question it was given to went with its run.
-    if (Cancel.cancelled()) return deny("interrupted: " + op.summary);
+    if (Cancel.cancelled()) return deny("interrupted: " + told(op));
     switch (answer) {
       case "always": {
         // Spec 128 (D-167): a question that takes yes or no saves no rule, whoever answered "always".
@@ -203,9 +206,9 @@ export class PermissionEngine implements PermissionGate {
         return allow("approved by the user for this project", by);
       }
       case "once": return allow("approved by the user", by);
-      case "deny": return deny("denied by the user: " + op.summary, by);
-      case "nobody": return deny(`${review === null ? NOBODY_REASON : unanswered(op, review, false)}: ${op.summary}`, by);
-      case "unattended": return deny(`${review === null ? Unattended.REASON : unanswered(op, review, true)}: ${op.summary}`, by);
+      case "deny": return deny("denied by the user: " + told(op), by);
+      case "nobody": return deny(`${review === null ? op.kind === "config" ? NOBODY_ALWAYS : NOBODY_REASON : unanswered(op, review, false)}: ${told(op)}`, by);
+      case "unattended": return deny(`${review === null ? op.kind === "config" ? BACKGROUND_ALWAYS : Unattended.REASON : unanswered(op, review, true)}: ${told(op)}`, by);
     }
   }
 }

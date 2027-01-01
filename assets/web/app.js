@@ -531,6 +531,41 @@ function jharnessPolls(fetchState, controller, later) {
   return p;
 }
 
+// Spec 268: whether a file is program code, or JHarness's own folder has it. There the letters of every script stand in the order of the text, as right-to-left ones
+// could reorder code. In all other files they read as they are written.
+function jharnessCode(path) {
+  return /(^|\/)\.jharness\//i.test(path) || /\.([cm]?[jt]sx?|java|kts?|scala|groovy|gradle|clj[cs]?|pyi?|rb|php|p[lm]|lua|r|jl|go|rs|c|h|cc|cpp|cxx|hh|hpp|hxx|mm?|cs|fsx?|vb|swift|dart|zig|nim|d|exs?|[eh]rl|hs|mli?|elm|sh|bash|zsh|fish|ps1|bat|cmd|sql|graphql|proto|vue|svelte|astro|s?css|less|asm|s|wat|sol|tf|hcl|cmake|mk|vim|el|lisp|scm|rkt)$/i.test(path)
+    || /(^|\/)(makefile|dockerfile|containerfile|jenkinsfile|rakefile|gemfile|justfile|vagrantfile|gradlew|mvnw|cmakelists\.txt)$/i.test(path);
+}
+
+// Each line of a diff with its class, by where it stands and not by how it looks, as kinds() in src/host/diffs.ts says it, and whether it is code.
+function jharnessDiffLines(text) {
+  let code = true;
+  return jharnessDiffKinds(text).map(({ line, cls, file }) => {
+    if (file && !line.endsWith(" /dev/null")) code = jharnessCode(line.slice(6));
+    return { line, cls, code };
+  });
+}
+
+function jharnessDiffKinds(text) {
+  let old = 0, fresh = 0;
+  return String(text).split("\n").map(line => {
+    const head = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line), sign = line[0];
+    if (head) { old = Number(head[1] === undefined ? 1 : head[1]); fresh = Number(head[2] === undefined ? 1 : head[2]); return { line, cls: "hunk" }; }
+    const fold = /^\[… ([\d,]+) blank lines (added|removed|unchanged) …\]$/.exec(line), many = fold ? Number(fold[1].replace(/,/g, "")) : 1;
+    const kind = fold ? fold[2] : sign === "+" ? "added" : sign === "-" ? "removed" : sign === " " ? "unchanged" : "";
+    if (old <= 0 && fresh <= 0 && /^(---|\+\+\+) /.test(line)) return { line, cls: "", file: true };
+    if (kind) {
+      if (kind !== "added") old -= many;
+      if (kind !== "removed") fresh -= many;
+      return { line, cls: kind === "added" ? "add" : kind === "removed" ? "del" : "" };
+    }
+    if (/^\[\d+ more diff lines\]$/.test(line)) old = fresh = 0;
+    else if (sign === "[") old = fresh = Infinity;
+    return { line, cls: "" };
+  });
+}
+
 // Spec 128: the plugins pane's data, kept from events. plugins maps a name to {line, badge, rows, actions, status, error};
 // returns true when the pane must be drawn again. Only plugins.* events change it.
 function jharnessPluginApply(plugins, ev) {
@@ -734,13 +769,10 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
     return add(ev, node);
   }
 
-  function diff(text) {
+  // In a question code is marked as such.
+  function diff(text, asked) {
     const pre = el("pre");
-    for (const line of String(text).split("\n")) {
-      const cls = line.startsWith("+++") || line.startsWith("---") ? "" : line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : line.startsWith("@@") ? "hunk" : "";
-      const span = el("span", cls, line + "\n");
-      pre.appendChild(span);
-    }
+    for (const { line, cls, code } of jharnessDiffLines(text)) pre.appendChild(el("span", (cls + (asked && code ? " code" : "")).trim(), line + "\n"));
     return pre;
   }
 
@@ -1642,8 +1674,11 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
       const card = el("div", "question");
       card.appendChild(el("div", "q-title", (q.agent || q.who ? (q.agent || q.who) + " asks: " : "") + "Allow " + q.api + ": " + q.summary + "?"));
       if (q.review) card.appendChild(el("div", "step ask", "Reviewer: " + q.review));
-      if (q.text) card.appendChild(el("pre", "", q.text));
-      if (q.diff) card.appendChild(diff(q.diff));
+      if (q.text) {
+        const pre = card.appendChild(el("pre"));
+        for (const line of q.text.split("\n")) pre.appendChild(el("span", q.code ? "code" : "", line + "\n"));
+      }
+      if (q.diff) card.appendChild(diff(q.diff, true));
       const row = el("div", "row");
       const labels = { y: q.choices.length === 2 ? "Yes" : "Once", a: "Always " + (q.always || "for this project"), n: "No" };
       for (const c of q.choices) {

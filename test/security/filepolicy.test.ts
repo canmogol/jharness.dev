@@ -149,7 +149,7 @@ describe("FilePolicyTest", () => {
   });
   test("configurationWritesNameTheCall", () => {
     for (const [p, call] of [["agents/local-agent/agent.json", "api.saveAgent"], ["commands/review.md", "api.saveCommand"],
-      ["skills/review/SKILL.md", "api.saveSkill"], ["functions/files.js", "api.saveFunction"]] as const) expect(saveHint(".jharness/" + p)).toContain(call);
+      ["skills/review/SKILL.md", "api.saveSkill"], ["plugins/activity/plugin.js", "api.savePlugin"], ["functions/files.js", "api.saveFunction"]] as const) expect(saveHint(".jharness/" + p)).toContain(call);
     expect(saveHint(".jharness/settings.json")).toBe("");
   });
   test("mountsAreFoundThroughLinks", () => {

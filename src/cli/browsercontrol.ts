@@ -390,10 +390,12 @@ export class BrowserControl implements Control {
 }
 /** A question as the page shows it: its words may come from anywhere, and what would reorder or hide them is made visible, as in the terminal. */
 function question(op: Operation): Fields {
-  const d = op.detail ?? {}, always = d["always"];
+  const d = op.detail ?? {}, always = d["always"], file = asText(d["text"]);
+  // The page shows the letters of what JHarness keeps in its folder in the order of the text, whatever their script.
+  const code = file !== "" && /(^|\/)\.jharness\//.test(asText(d["path"]));
   return { api: escape(op.api), summary: escape(op.summary), kind: op.kind, diff: safe(shortened(asText(d["diff"]))),
     review: safe(asText(at(d, "review", "reason"))),
-    text: safe(shortened(asText(d["text"], asText(d["plan"])))), ...typeof always === "string" && { always: escape(always) }, choices: choices(op) };
+    text: safe(shortened(asText(d["text"], asText(d["plan"], asText(d["note"]))))), ...typeof always === "string" && { always: escape(always) }, ...code && { code }, choices: choices(op) };
 }
 
 /** What /view starts: the page of this session, with a control link for a UI that can take what the browser does. */

@@ -9,11 +9,14 @@ import * as UserFiles from "../security/userfiles.ts";
 import { entries, folder, look, notListed, open, shown, text, type Loaded, type Places, type Scope } from "./extensionfiles.ts";
 import { sorted } from "./javatext.ts";
 
-const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
-const MAX_MANIFEST_BYTES = 8 * 1024, MAX_CODE_BYTES = 64 * 1024, MAX_EVENT_PATTERNS = 50, MAX_TOOLS = 60;
+export const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
+/** A plugin's files and the most bytes of each. */
+export const FILES = { "plugin.json": 8 * 1024, "plugin.js": 64 * 1024 } as const;
+const MAX_EVENT_PATTERNS = 50, MAX_TOOLS = 60;
 export const MAX_PLUGINS = 10;
-/** The methods a plugin never calls (P-03): messages to agents go only through the user's pick. */
-export const BARRED: readonly string[] = ["spawnAgent", "messageAgent", "stopAgent"];
+/** Why a plugin never calls a method, or null when it may (P-03): messages to agents go only through the user's pick, and no plugin changes a plugin. */
+export const barred = (api: string): string | null => ["spawnAgent", "messageAgent", "stopAgent"].includes(api) ? "messages to agents go only through the user"
+  : api === "savePlugin" ? "a plugin changes neither itself nor another" : null;
 const EVENT = /^(\*|[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*(\.\*)?)$/, TOOL = /^([a-zA-Z][a-zA-Z0-9]{0,39}|tool:[a-z0-9][a-z0-9_-]{0,39})$/;
 
 /** What plugin.json says. */
@@ -53,7 +56,7 @@ export async function projectPlugins(home: string, workspace: string): Promise<s
         yield;
         try {
           using dir = enter(all!, name);
-          const { tools } = manifest(plain(dir, "plugin.json", MAX_MANIFEST_BYTES));
+          const { tools } = manifest(plain(dir, "plugin.json"));
           out.push(name + (tools.size === 0 ? " (no api)" : ` (api: ${[...tools].join(", ")})`));
         } catch (e) { out.push(`${name} (broken: ${(e as Error).message})`); }
       }
@@ -85,15 +88,15 @@ function* read(scope: Scope, base: string, disabled: readonly string[], found: M
         // P-11: a repository can't stand in for the user's own plugin.
         if (found.has(name)) throw new Error("a plugin of yours has this name, so the project's isn't used");
         if (found.size >= MAX_PLUGINS) throw new Error(`at most ${MAX_PLUGINS} plugins load`);
-        const one = (file: string, max: number): string => {
-          const t = plain(dir, file, max);
+        const one = (file: keyof typeof FILES): string => {
+          const t = plain(dir, file);
           // Spec 179 (D-215): the shared check for the file, the plugin's folder and ~/.jharness/plugins.
           if (scope === "user") try { UserFiles.check([at, P.resolve(at, name), P.resolve(at, `${name}/${file}`)]); }
           catch (e) { throw new Error(`${file}: ${(e as Error).message}`); }
           return t;
         };
-        const json = one("plugin.json", MAX_MANIFEST_BYTES);
-        found.set(name, { name, scope, manifest: manifest(json), json, code: one("plugin.js", MAX_CODE_BYTES) });
+        const json = one("plugin.json");
+        found.set(name, { name, scope, manifest: manifest(json), json, code: one("plugin.js") });
       } catch (e) { errors.set(path({ scope, name }), (e as Error).message); }
     }
   } catch (e) { errors.set(shown(scope, "plugins"), "can't be read: " + (e as Error).message); }
@@ -103,9 +106,9 @@ function enter(all: Folder, name: string): Folder {
   if (!look(all, name)?.isFolder) throw new Error("must be a folder, not a link");
   return all.folder(name);
 }
-const plain = (dir: Folder, file: string, max: number): string =>
-  text(dir, file, max, { missing: file + " is missing", irregular: file + " must be a regular file, not a link",
-    large: `${file} is larger than ${max / 1024} KB` });
+export const plain = (dir: Folder, file: keyof typeof FILES): string =>
+  text(dir, file, FILES[file], { missing: file + " is missing", irregular: file + " must be a regular file, not a link", large: tooLarge(file) });
+export const tooLarge = (file: keyof typeof FILES): string => `${file} is larger than ${FILES[file] / 1024} KB`;
 
 /** Parses and checks plugin.json. */
 export function manifest(json: string): Manifest {
@@ -126,7 +129,8 @@ export function manifest(json: string): Manifest {
     `${MAX_TOOLS} api methods`);
   for (const t of tools ?? []) {
     if (typeof t !== "string" || !TOOL.test(t)) throw new Error(`plugin.json: ${write(t)} is not an api method name`);
-    if (BARRED.includes(t)) throw new Error(`plugin.json: plugins can't use api.${t} (messages to agents go only through the user)`);
+    const never = barred(t);
+    if (never !== null) throw new Error(`plugin.json: plugins can't use api.${t} (${never})`);
   }
   return { description: P.strip(d), events: events as string[], tools: new Set(tools as string[] | undefined) };
 }
