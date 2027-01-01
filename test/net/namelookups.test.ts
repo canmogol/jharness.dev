@@ -3,7 +3,7 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { literal, text, type Address } from "../../src/net/address.ts";
 import type { Options } from "../../src/net/egressproxy.ts";
-import { decide, parse, rule, type NetworkRules } from "../../src/net/networkrules.ts";
+import { decide, parse, rule, type NetworkRules, type Rule } from "../../src/net/networkrules.ts";
 import type { Operation } from "../../src/security/operation.ts";
 import type { Answer, Prompter } from "../../src/security/permissions.ts";
 import { Gen } from "../support/help.ts";
@@ -178,14 +178,16 @@ describe("what is looked up before a question or a refusal", () => {
       // Not for another port, a project that isn't trusted, or what JHarness allows by itself, such as a local model.
       ["default deny\nallow 10.20.0.0/16:8080", "", {}, false], ["default deny", "allow 10.20.0.0/16", { trusted: false }, false],
       ["default deny", "", { automatic: [rule("allow", "127.0.0.1:443", "model"), rule("allow", "10.20.0.0:443", "model")] }, false],
-      // A line for the name comes first.
-      ["default deny\nallow 10.20.0.0/16\ndeny *.corp.test", "", {}, false], ["deny *.corp.test", "allow 10.20.0.0/16", {}, false],
+      // A deny line for the name comes first, but a trusted project's file goes before the general one.
+      ["default deny\nallow 10.20.0.0/16\ndeny *.corp.test", "", {}, false], ["", "allow 10.20.0.0/16\ndeny *.corp.test", {}, false],
+      ["allow 10.20.0.0/16", "deny *.corp.test", {}, false], ["deny *.corp.test", "allow 10.20.0.0/16:8080", {}, false],
+      ["deny *.corp.test", "allow 10.20.0.0/16", { trusted: false }, false], ["deny *.corp.test", "allow 10.20.0.0/16", {}, true],
     ] as const) {
       const n = names({ "git.corp.test": ["10.20.3.4"], "www.corp.test": [PUBLIC] }), what = `${general} | ${project} ${JSON.stringify(more)}`;
       const s = await start("", { ...rulesOf(general, project, more), resolve: n.resolve, prompter: always("deny") });
       expect([await ends(s, "git.corp.test"), n.asked.length], what).toEqual(looks ? ["10.20.3.4", 1] : ["blocked", 0]);
       expect([await ends(s, "www.corp.test"), n.asked.length], what).toEqual(["blocked", looks ? 2 : 0]);
-      const asks = looks && !("offline" in more) && !general.includes("default deny");
+      const asks = looks && !("offline" in more) && !general.includes("deny");
       expect(s.of("network.asked").length, what).toBe(asks ? 1 : 0);
     }
   });
@@ -221,7 +223,7 @@ test("random rules and names: only the order is another", async () => {
   };
   const text1 = (): string => [...g.below(2) ? ["default " + g.of(["ask", "allow", "deny"])] : [],
     ...Array.from({ length: g.below(4) }, () => `${g.of(["allow", "deny"])} ${target()}`)].join("\n");
-  const seen = { looked: 0, unseen: 0, asked: 0, stricter: 0 };
+  const seen = { looked: 0, unseen: 0, asked: 0, overruled: 0 };
   for (let i = 0; i < 3000; i++) {
     const general = text1(), project = text1(), trusted = g.below(2) === 0, offline = g.below(5) === 0;
     const r: NetworkRules = { general: parse(general, "general"), project: parse(project, "project"), trusted, offline, stricterDefault: g.below(2) === 0 };
@@ -232,22 +234,19 @@ test("random rules and names: only the order is another", async () => {
     const end = await ends(s, host, port), was = await before(r, host, port, ips.map(literal), yes);
     // No line has this address, so what is said of it is said of the name alone.
     const name = decide(r, host, port, literal("198.51.100.7"));
-    const counted = [...r.general.rules, ...trusted ? r.project.rules : []];
-    const opens = counted.some(x => x.action === "allow" && "range" in x.target && (x.port === 0 || x.port === port));
-    const closed = name.action !== "allow" && (!opens || name.reason.startsWith("deny "));
+    const opens = (rules: readonly Rule[]): boolean => rules.some(x => x.action === "allow" && "range" in x.target && (x.port === 0 || x.port === port));
+    const byProject = trusted && opens(r.project.rules), denied = /^deny .*\((project|general):/.exec(name.reason)?.[1];
+    const closed = name.action !== "allow" && (denied === "project" || !byProject && (denied === "general" || !opens(r.general.rules)));
     const unseen = closed && (name.action === "deny" || !yes);
     expect(n.asked, what).toEqual(unseen ? [] : [host]);
     seen[unseen ? "unseen" : "looked"]++;
     if (asked > 0) seen.asked++;
-    // The one change besides: a line that denies the name holds though a trusted project allows its address.
-    if (closed && name.reason.startsWith("deny ") && was.end !== "blocked") {
-      expect(end, what).toBe("blocked");
-      seen.stricter++;
-    } else if (closed && name.action === "ask" && !yes) expect(end, what).toBe("blocked");
-    else expect(end, what).toBe(was.end);
+    if (denied === "general" && was.end === ips[0]) seen.overruled++;
+    // Without a yes nobody knows that it has no address.
+    expect(end, what).toBe(closed && name.action === "ask" && !yes ? "blocked" : was.end);
     expect(s.proxy.sessionAllows.size, what).toBe(asked > 0 && yes && !["blocked", "cannot resolve " + host].includes(end) ? 1 : 0);
     await s.proxy.close();
   }
-  expect(seen.stricter).toBeGreaterThan(0);
+  expect(seen.overruled, "a trusted project's address against a general deny line").toBeGreaterThan(0);
   for (const k of ["looked", "unseen", "asked"] as const) expect(seen[k], k).toBeGreaterThan(200);
 });

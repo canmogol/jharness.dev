@@ -211,13 +211,14 @@ export function decide(r: NetworkRules, host: string, port: number, ip: A.Addres
 
 /**
  * What can be said of a name before a name server is asked for it, as that alone tells the name to whoever runs the server of its domain: "deny" or "ask" when
- * that is so wherever the name leads, else "look up". A deny line for the name always comes first. But a file of the user's may allow an address, such as a
- * company's network, and then only the lookup says whether a name that no line names leads there.
+ * that is so wherever the name leads, else "look up". A file may allow an address, such as a company's network, and then only the lookup says whether the name
+ * leads there: in the general file that counts before the default alone, and in the project's before a deny line of the general file too (D-025).
  */
 export function decideByName(r: NetworkRules, host: string, port: number): Decision | "look up" {
   const d = decide(r, host, port, null), allowsAddress = (file: RulesFile): boolean => linesCount(r, file, "allow")
     && file.rules.some(x => x.action === "allow" && "range" in x.target && (x.port === 0 || x.port === port));
   if (d.action === "allow") return "look up";
-  const refused = [r.project, r.general].some(f => firstMatch(f.rules, "deny", host, port, null, false));
-  return !refused && (allowsAddress(r.general) || allowsAddress(r.project)) ? "look up" : d;
+  const denies = (file: RulesFile): boolean => firstMatch(file.rules, "deny", host, port, null, false) !== undefined;
+  if (denies(r.project)) return d;
+  return allowsAddress(r.project) || allowsAddress(r.general) && !denies(r.general) ? "look up" : d;
 }
