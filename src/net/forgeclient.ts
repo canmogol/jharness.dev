@@ -5,7 +5,7 @@ import { normalize, parse as parseUri, read as readUri } from "../config/uri.ts"
 import { JsonError, parse as parseJson, parseInSlices, write, type Fields } from "../events/json.ts";
 import { isBlank, withoutSlashes } from "../events/paths.ts";
 import { ConnError, header, sameServer, type Header } from "./conn.ts";
-import { type Call, type Forge, type ForgeRepo, fullName, type Proposal, under } from "./forge.ts";
+import { at, type Call, type Forge, type ForgeRepo, fullName, type Proposal, under } from "./forge.ts";
 import { Cancelled, check, client as proxied, HttpException, limited, TimedOut, type HttpClient, type HttpRequest } from "./httpclient.ts";
 import { line, listedJson, NAME_CHARS, PullView, TITLE_CHARS } from "./pullview.ts";
 
@@ -73,7 +73,7 @@ export class ForgeClient {
     // A mistake in an adapter must never send the token anywhere else.
     if (!sameOrigin(r.url, api)) throw new Error(`${f.kind} built a request for ${parseUri(r.url)?.host}, not its API ${parseUri(api)?.host}`);
     let a: Answer;
-    try { a = await send(d, r, "opening the " + f.noun, OPEN_BYTES); }
+    try { a = await send(d, r, "opening", f.noun, OPEN_BYTES); }
     catch (e) {
       // Past the deadline the request may have gone, with only its answer missing.
       if (e instanceof HttpException
@@ -94,8 +94,7 @@ export class ForgeClient {
     if (!(max >= 1 && max <= MAX_LIST)) throw new RangeError("max must be from 1 to " + MAX_LIST);
     const { forge: f, repo } = asked, from = performance.now(), d = this.#start(asked), what = f.noun + "s", a = await this.#get(d, f.list(repo, max), what);
     if (a.status !== 200) throw refusal(d, what, a, asked.source);
-    if (!Array.isArray(a.json)
-      && !Array.isArray((a.json as Fields)["values"]))
+    if (!Array.isArray(a.json) && !Array.isArray(at(a.json, "values")))
       throw new HttpException(`${f.product} answered ${a.status} without a list of ${what}`);
     const all = f.listed(a.json), shown = all.slice(0, max), truncated = all.length >= max;
     const lines = shown.map(p => `${f.mark}${p.number} ${line(p.head, NAME_CHARS)} → ${line(p.base, NAME_CHARS)}: ${line(p.title, TITLE_CHARS)}${p.draft
@@ -164,7 +163,7 @@ export class ForgeClient {
     if (!isUnder(r.url, base, f.encoded?.(repo)
       ?? null))
       throw new Error(`${f.kind} built a read for ${parseUri(r.url)?.host}${parseUri(r.url)?.path}, not under ${base}`);
-    return send(d, r, "reading the " + what, this.#maxBytes);
+    return send(d, r, "reading", what, this.#maxBytes);
   }
 }
 /** The headers of a read, with the token's when there is one. */
@@ -176,8 +175,8 @@ function checked(r: HttpRequest, { forge: f, token }: Doing): void {
   catch (e) { throw new HttpException(redact(`${f.product} request couldn't be built: ${(e as Error).message}`, token)); }
 }
 /** Sends a request and reads its answer, all before the deadline; the token is in no message. */
-async function send(d: Doing, r: HttpRequest, doing: string, cap: number): Promise<Answer> {
-  const { forge: { product, noun }, token } = d, no = (why: string): HttpException => new HttpException(redact(why, token));
+async function send(d: Doing, r: HttpRequest, act: "opening" | "reading", what: string, cap: number): Promise<Answer> {
+  const { forge: { product, noun }, token } = d, doing = `${act} the ${what}`, no = (why: string): HttpException => new HttpException(redact(why, token));
   let status: number, headers: readonly Header[], truncated: boolean, raw: string, json: unknown;
   try {
     [status, headers, truncated, raw, json] = await limited(left(d), d.signal, async signal => {
@@ -196,7 +195,7 @@ async function send(d: Doing, r: HttpRequest, doing: string, cap: number): Promi
       ? ": nothing was opened" : ""})`);
   }
   if (truncated) {
-    throw new HttpException(cap === OPEN_BYTES && status >= 200 && status < 300
+    throw new HttpException(act === "opening" && status >= 200 && status < 300
       ? `${product} answered ${status}: the ${noun} was opened, but its answer is over ${cap} bytes, so its number and URL weren't read; find it with`
         + ` api.git({op: "prList"})`
       : `${product}'s answer while ${doing} is over http.maxResponseBytes (${cap} bytes)`);
