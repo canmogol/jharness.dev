@@ -284,7 +284,7 @@ export abstract class HttpProvider extends ModelProvider {
       this.#publish(type, { text });
       on(text);
     };
-    const say = each("model.delta", onDelta), end = req.oneBlock ? new ReplyEnd(say) : null;
+    const say = each("model.delta", onDelta), end = req.oneBlock ? new ReplyEnd(say, cut.signal) : null;
     try {
       const r = await this.parse(this.#noting(ex.capture(watched)), t => { if (end) return end.feed(t); say(t); return true; }, each("model.thinking_delta", () => {}), req);
       return end === null ? r : endedBy(end, r, req);
