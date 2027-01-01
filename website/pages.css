@@ -1,0 +1,1067 @@
+/* The two pages beside the main one (spec 266, D-319): message-flow.html and how-its-built.html. They come after style.css.
+   Page and text are black and white as everywhere; only the diagrams have color. */
+
+/* The five meanings, each the same on both pages. A name or a place in the diagram always says it too. As text and as lines they have
+   a contrast of 4.5:1 on the page, on a card and on their own tint.
+   you: a person. main: the agent in charge. sub: an agent that it starts. mod: the model. jh: a program without a model. */
+:root {
+  --you: #1a63d8;
+  --main: #0b7446;
+  --sub: #a84c06;
+  --mod: #9c2498;
+  --jh: #5f6368;
+  --main-tint: #edf6f1;
+  --sub-tint: #fbf1e9;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --you: #62a8f7;
+    --main: #35b892;
+    --sub: #e08c30;
+    --mod: #dd7bd8;
+    --jh: #9aa0a6;
+    --main-tint: #0d1f19;
+    --sub-tint: #231808;
+  }
+}
+
+:root[data-theme="dark"] {
+  --you: #62a8f7;
+  --main: #35b892;
+  --sub: #e08c30;
+  --mod: #dd7bd8;
+  --jh: #9aa0a6;
+  --main-tint: #0d1f19;
+  --sub-tint: #231808;
+}
+
+.you { --who: var(--you); }
+.ma { --who: var(--main); --tint: var(--main-tint); }
+.su { --who: var(--sub); --tint: var(--sub-tint); }
+.mod { --who: var(--mod); }
+.jh { --who: var(--jh); }
+
+[hidden] {
+  display: none !important;
+}
+
+/* The top of a page */
+
+.page-head {
+  padding: 72px 0 56px;
+  border-top: 0;
+}
+
+.page-head h1 {
+  font-size: clamp(34px, 5vw, 56px);
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+}
+
+.page-head .sub {
+  margin-top: 20px;
+  max-width: 720px;
+  font-size: 19px;
+  color: var(--mute);
+}
+
+.page-head .sub a,
+.text a {
+  color: var(--fg);
+}
+
+.lead {
+  max-width: 760px;
+}
+
+.text {
+  max-width: 760px;
+  color: var(--mute);
+}
+
+h2 + .text,
+h3 + .text {
+  margin-top: 8px;
+}
+
+.text + .text {
+  margin-top: 12px;
+}
+
+.text b,
+.text code,
+.lead code {
+  color: var(--fg);
+}
+
+/* Who takes part: the key to the colors */
+
+.cast {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 16px 20px;
+  margin: 40px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cast li {
+  border-top: 4px solid var(--who);
+  padding-top: 10px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--mute);
+}
+
+.cast b {
+  display: block;
+  font-size: 16px;
+  color: var(--who);
+}
+
+/* Buttons of the message flow */
+
+.pick,
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pick {
+  margin-bottom: 32px;
+}
+
+.tools {
+  margin: 20px 0;
+}
+
+.tools .gap {
+  flex: 1 1 auto;
+}
+
+.chip {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+  min-height: 40px;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+
+.chip:hover {
+  border-color: var(--fg);
+}
+
+.chip[aria-pressed="true"] {
+  background: var(--fg);
+  color: var(--bg);
+  border-color: var(--fg);
+}
+
+.say {
+  min-height: 24px;
+  font-size: 14px;
+  color: var(--mute);
+}
+
+.scenario h3 {
+  font-size: 22px;
+}
+
+/* A diagram of messages: one row for each step; a lane for each who takes part */
+
+.flow {
+  --lanes: 5;
+  --lane: calc(100% / var(--lanes));
+}
+
+.flow.four {
+  --lanes: 4;
+}
+
+.lanes-head {
+  position: sticky;
+  top: calc(var(--head) - 8px);
+  z-index: 3;
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1.05fr) minmax(0, 1fr);
+  column-gap: 18px;
+  background: var(--bg);
+  border-bottom: 2px solid var(--fg);
+}
+
+/* What gets the keyboard's focus stays clear of the lanes' names, which stick to the top. */
+.flow summary,
+.flow pre,
+.flow a,
+.flow button {
+  scroll-margin-top: 64px;
+}
+
+.lanes-head div {
+  grid-column: 2;
+  display: grid;
+  grid-template-columns: repeat(var(--lanes), minmax(0, 1fr));
+}
+
+.lanes-head span {
+  border-top: 4px solid var(--who);
+  margin: 0 3px;
+  padding: 6px 0 8px;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.2;
+  font-weight: 700;
+  color: var(--who);
+}
+
+.st {
+  border-bottom: 1px solid var(--line);
+}
+
+.st > summary {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1.05fr) minmax(0, 1fr);
+  column-gap: 18px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.st > summary::-webkit-details-marker,
+.part > summary::-webkit-details-marker {
+  display: none;
+}
+
+.st > summary:hover {
+  background: var(--card);
+}
+
+.st.run > summary {
+  background: var(--tint);
+}
+
+.st .t {
+  padding-top: 13px;
+  font-size: 13px;
+  text-align: right;
+  color: var(--mute);
+  font-variant-numeric: tabular-nums;
+}
+
+.st .c {
+  padding: 11px 8px 13px 0;
+  min-width: 0;
+}
+
+.st .c b {
+  margin-right: 8px;
+  color: var(--who);
+}
+
+.st .way {
+  display: inline-block;
+  font-size: 13px;
+  color: var(--mute);
+}
+
+.st .x {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  margin-top: 4px;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.st .x:empty,
+.st .n:empty {
+  display: none;
+}
+
+/* The opened step shows the same text whole. */
+.st.whole[open] > summary .x {
+  display: none;
+}
+
+.st .body {
+  padding: 2px 0 24px 90px;
+}
+
+.st .n {
+  max-width: 760px;
+  margin-bottom: 10px;
+  font-size: 15px;
+  color: var(--mute);
+}
+
+[data-show="you"] .st:not(.seen),
+[data-show="mod"] .st:not(.mod) {
+  display: none;
+}
+
+/* The wire: a line for each lane, and the arrow or the mark of the step */
+
+.wire {
+  --p: 0;
+  position: relative;
+  min-height: 52px;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(var(--lane) / 2 - 0.5px), var(--line) calc(var(--lane) / 2 - 0.5px) calc(var(--lane) / 2 + 0.5px),
+    transparent calc(var(--lane) / 2 + 0.5px) var(--lane));
+}
+
+.at0 { --p: 0; }
+.at1 { --p: 1; }
+.at2 { --p: 2; }
+.at3 { --p: 3; }
+.at4 { --p: 4; }
+.w1 { --w: 1; }
+.w2 { --w: 2; }
+.w3 { --w: 3; }
+.w4 { --w: 4; }
+
+.wire i {
+  position: absolute;
+  left: calc(var(--lane) * (var(--p) + 0.5));
+  top: 23px;
+  height: 3px;
+  background: var(--who);
+}
+
+.wire .r,
+.wire .l {
+  width: calc(var(--lane) * var(--w));
+}
+
+.wire .r::after,
+.wire .l::after {
+  content: "";
+  position: absolute;
+  top: -5px;
+  border: 6.5px solid transparent;
+}
+
+.wire .r::after {
+  right: -1px;
+  border-right: 0;
+  border-left: 11px solid var(--who);
+}
+
+.wire .l::after {
+  left: -1px;
+  border-left: 0;
+  border-right: 11px solid var(--who);
+}
+
+.wire .self {
+  top: 14px;
+  width: 14px;
+  height: 22px;
+  margin-left: -7px;
+  border-radius: 4px;
+}
+
+.st.run .wire .self {
+  width: 22px;
+  height: 26px;
+  margin-left: -11px;
+}
+
+/* What a process does while the messages pass: nothing yet (a thin line), computing (full), standing still inside a call (hatched) */
+
+.life {
+  position: absolute;
+  left: calc(var(--lane) * (var(--p) + 0.5));
+  width: 12px;
+  margin-left: -6px;
+  top: 0;
+  height: 24px;
+}
+
+.life.low {
+  top: 24px;
+  bottom: 0;
+  height: auto;
+}
+
+.life.at0,
+.swatch.ma { --who: var(--main); --tint: var(--main-tint); }
+.life.at2,
+.swatch.su { --who: var(--sub); --tint: var(--sub-tint); }
+.life.at1,
+.life.at3 { --who: var(--jh); }
+
+.life.idle {
+  width: 2px;
+  margin-left: -1px;
+  background: var(--who);
+}
+
+.life.run,
+.swatch.run {
+  background: var(--who);
+}
+
+.life.wait,
+.swatch.wait {
+  background: repeating-linear-gradient(135deg, var(--who) 0 2px, var(--tint) 2px 6px);
+  border: 1px solid var(--who);
+}
+
+.four .wire {
+  background: none;
+}
+
+.swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+.swatch.idle {
+  width: 2px;
+  margin: 0 12px 0 6px;
+  background: var(--sub);
+}
+
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  margin: 24px 0 16px;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  color: var(--mute);
+}
+
+/* An opened step */
+
+.part {
+  border-top: 1px solid var(--line);
+}
+
+.part > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-height: 44px;
+  padding: 8px 0;
+  list-style: none;
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.part > summary::before {
+  content: "+";
+  width: 14px;
+}
+
+.part[open] > summary::before {
+  content: "–";
+}
+
+.part small {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--mute);
+}
+
+.part .kids {
+  padding-left: 24px;
+}
+
+.part pre {
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  max-height: 560px;
+  overflow: auto;
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+}
+
+.part pre.term {
+  white-space: pre;
+  overflow-wrap: normal;
+  line-height: 1.35;
+}
+
+.chip.copy {
+  min-height: 36px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+/* Bars */
+
+.bars {
+  display: grid;
+  gap: 10px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bars li {
+  display: grid;
+  grid-template-columns: minmax(0, 220px) minmax(0, 1fr) 130px;
+  gap: 4px 16px;
+  align-items: center;
+  font-size: 14px;
+}
+
+.bars .trk {
+  display: block;
+  width: 100%;
+  height: 20px;
+}
+
+.bars .bn {
+  color: var(--mute);
+  font-variant-numeric: tabular-nums;
+}
+
+.trk rect { fill: var(--who); }
+.trk .sys { fill: var(--sys); }
+.swatch.sys { background: var(--sys); }
+:root { --sys: #8c9197; }
+
+/* Two boxes with the pipes between them */
+
+.between {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: center;
+  margin: 28px 0;
+}
+
+.box {
+  align-self: stretch;
+  border: 2px solid var(--who, var(--fg));
+  border-radius: 8px;
+  padding: 16px 18px;
+}
+
+.box b {
+  font-size: 17px;
+}
+
+.box p {
+  margin-top: 6px;
+  font-size: 15px;
+  color: var(--mute);
+}
+
+.box.shut {
+  border: 6px double var(--fg);
+}
+
+.pipes {
+  display: grid;
+  gap: 18px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+
+.pipes p {
+  position: relative;
+  padding-bottom: 8px;
+  border-bottom: 3px solid var(--fg);
+}
+
+.pipes p::after {
+  content: "";
+  position: absolute;
+  bottom: -8px;
+  border: 6.5px solid transparent;
+}
+
+.pipes .down::after {
+  right: -2px;
+  border-right: 0;
+  border-left: 11px solid var(--fg);
+}
+
+.pipes .up {
+  text-align: right;
+}
+
+.pipes .up::after {
+  left: -2px;
+  border-left: 0;
+  border-right: 11px solid var(--fg);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 20px 28px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+  color: var(--mute);
+}
+
+.facts li {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.facts b {
+  display: block;
+  color: var(--who, var(--fg));
+}
+
+/* Who knows what */
+
+.know {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+.know th,
+.know td {
+  padding: 11px 14px 11px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.know thead th {
+  border-bottom: 2px solid var(--fg);
+}
+
+.know td {
+  color: var(--mute);
+}
+
+/* How JHarness is built: the way of a change */
+
+.way-of {
+  --step: 36px;
+  --back: calc(300% + 3 * var(--step));
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--step);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: way;
+}
+
+.way-of li {
+  position: relative;
+  counter-increment: way;
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--who);
+  border-radius: 8px;
+  padding: 14px 16px 16px;
+}
+
+.way-of .by {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--who);
+}
+
+.way-of .by::before {
+  content: counter(way);
+  flex: none;
+  width: 24px;
+  border-radius: 50%;
+  background: var(--who);
+  color: var(--bg);
+  font-weight: 700;
+  line-height: 24px;
+  text-align: center;
+}
+
+/* The arrow to the next station, beside this one. */
+.way-of li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 5px);
+  left: calc(100% + 6px);
+  width: calc(var(--step) - 12px);
+  height: 10px;
+  background: var(--fg);
+  clip-path: polygon(0 4px, calc(100% - 9px) 4px, calc(100% - 9px) 0, 100% 50%, calc(100% - 9px) 100%, calc(100% - 9px) 6px, 0 6px);
+}
+
+/* From the end of a row to the start of the next: down, back to the left, and down into the station. */
+.way-of li:nth-child(4)::after {
+  display: none;
+}
+
+.way-of li:nth-child(5)::before {
+  content: "";
+  position: absolute;
+  top: calc(0px - var(--step) + 2px);
+  left: calc(50% - 1px);
+  width: var(--back);
+  height: calc(var(--step) / 2 - 6px);
+  border: solid var(--fg);
+  border-width: 0 2px 2px 0;
+}
+
+.way-of li:nth-child(5) h3::after {
+  content: "";
+  position: absolute;
+  top: calc(0px - var(--step) / 2 - 4px);
+  left: calc(50% - 5px);
+  width: 10px;
+  height: calc(var(--step) / 2 - 4px);
+  background: var(--fg);
+  clip-path: polygon(4px 0, 6px 0, 6px calc(100% - 9px), 100% calc(100% - 9px), 50% 100%, 0 calc(100% - 9px), 4px calc(100% - 9px));
+}
+
+.way-of h3 {
+  margin: 2px 0 6px;
+}
+
+.way-of p {
+  font-size: 14px;
+  color: var(--mute);
+}
+
+.num-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 24px;
+  margin: 0;
+}
+
+.num-list div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  border-top: 2px solid var(--fg);
+  padding-top: 10px;
+}
+
+.num-list dd {
+  margin: 0;
+  font-size: 44px;
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.num-list dt {
+  font-size: 14px;
+  color: var(--mute);
+}
+
+/* A diagram of boxes: one under the other on a phone, side by side from 900 px */
+
+.map {
+  display: grid;
+  gap: 8px;
+}
+
+.map .stack {
+  display: grid;
+  gap: 12px;
+  align-content: center;
+}
+
+.map .box {
+  align-self: center;
+}
+
+.map .box b {
+  color: var(--who, var(--fg));
+}
+
+.link {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  justify-content: center;
+  align-items: center;
+  min-height: 44px;
+  font-size: 14px;
+  text-align: center;
+}
+
+@media (max-width: 899px) {
+  .link span::after {
+    content: " ↓";
+  }
+
+  .link .back::after {
+    content: " ↑";
+  }
+}
+
+@media (min-width: 900px) {
+  .map.team {
+    grid-template-columns: minmax(0, 1fr) 120px minmax(0, 1.1fr) 150px minmax(0, 1.5fr);
+  }
+
+  .map.parts {
+    grid-template-columns: minmax(0, 1fr) 84px minmax(0, 1.15fr) 84px minmax(0, 1.25fr) 84px minmax(0, 1fr);
+  }
+
+  .link span::after {
+    content: "";
+    display: block;
+    width: 100%;
+    height: 11px;
+    margin-top: 2px;
+    background: linear-gradient(var(--fg), var(--fg)) 0 50% / calc(100% - 9px) 2px no-repeat, conic-gradient(from 240deg at 100% 50%, var(--fg) 60deg, transparent 0) 100% 50% / 11px 11px no-repeat;
+  }
+
+  .link .back::after {
+    transform: scaleX(-1);
+  }
+
+  .link {
+    align-items: stretch;
+    gap: 10px;
+    padding: 0 10px;
+  }
+}
+
+/* The gates: each check with its sentence */
+
+.gate {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 16px 24px;
+  padding: 24px 0;
+  border-top: 1px solid var(--line);
+}
+
+.gate h3 small {
+  display: block;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--mute);
+}
+
+.checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
+  gap: 16px 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  color: var(--mute);
+}
+
+.checks b {
+  display: block;
+  font-size: 15px;
+  color: var(--fg);
+}
+
+.checks .by {
+  color: var(--who);
+}
+
+@media (min-width: 900px) and (max-width: 1023px) {
+  .way-of {
+    --back: calc(100% + var(--step));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .way-of li:nth-child(even)::after {
+    display: none;
+  }
+
+  .way-of li:nth-child(odd):not(:first-child)::before {
+    content: "";
+    position: absolute;
+    top: calc(0px - var(--step) + 2px);
+    left: calc(50% - 1px);
+    width: var(--back);
+    height: calc(var(--step) / 2 - 6px);
+    border: solid var(--fg);
+    border-width: 0 2px 2px 0;
+  }
+
+  .way-of li:nth-child(odd):not(:first-child) h3::after {
+    content: "";
+    position: absolute;
+    top: calc(0px - var(--step) / 2 - 4px);
+    left: calc(50% - 5px);
+    width: 10px;
+    height: calc(var(--step) / 2 - 4px);
+    background: var(--fg);
+    clip-path: polygon(4px 0, 6px 0, 6px calc(100% - 9px), 100% calc(100% - 9px), 50% 100%, 0 calc(100% - 9px), 4px calc(100% - 9px));
+  }
+}
+
+@media (max-width: 899px) {
+  .lanes-head,
+  .st > summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lanes-head div {
+    grid-column: 1;
+  }
+
+  .lanes-head span {
+    font-size: 13px;
+  }
+
+  .st .t {
+    padding: 8px 0 0;
+    text-align: left;
+  }
+
+  .wire {
+    min-height: 34px;
+  }
+
+  .wire i {
+    top: 15px;
+  }
+
+  .wire .self,
+  .st.run .wire .self {
+    top: 6px;
+  }
+
+  .life {
+    height: 16px;
+  }
+
+  .life.low {
+    top: 16px;
+  }
+
+  .st .c {
+    padding-top: 4px;
+  }
+
+  .st .body {
+    padding-left: 0;
+  }
+
+  .part .kids {
+    padding-left: 12px;
+  }
+
+  .between {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pipes {
+    padding: 18px 12px;
+  }
+
+  .bars li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .bars .trk {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .gate {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 639px), (pointer: coarse) {
+  .chip,
+  .chip.copy {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 639px) {
+  .page-head {
+    padding: 48px 0 40px;
+  }
+
+  /* The site's own header scrolls away on a phone. */
+  .lanes-head {
+    top: 0;
+  }
+
+  .lanes-head span {
+    margin: 0 1px;
+    font-size: 11.5px;
+    letter-spacing: -0.02em;
+  }
+
+  .tools .gap {
+    display: none;
+  }
+
+  .way-of {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .way-of li:nth-child(5)::before,
+  .way-of li:nth-child(5) h3::after {
+    display: none;
+  }
+
+  .way-of li:not(:last-child)::after {
+    display: block;
+    top: calc(100% + 6px);
+    left: calc(50% - 5px);
+    width: 10px;
+    height: calc(var(--step) - 12px);
+    clip-path: polygon(4px 0, 6px 0, 6px calc(100% - 9px), 100% calc(100% - 9px), 50% 100%, 0 calc(100% - 9px), 4px calc(100% - 9px));
+  }
+
+  /* The table becomes a list: each row its own block, each cell with its column's name. */
+  .know thead {
+    display: none;
+  }
+
+  .know tr {
+    display: block;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .know th,
+  .know td {
+    display: block;
+    border: 0;
+    padding: 2px 0;
+  }
+
+  .know td::before {
+    content: attr(data-l) ": ";
+    color: var(--fg);
+  }
+}
+
+/* Forced colors (Windows' high contrast) drop backgrounds: the arrows keep the system's text color. */
+@media (forced-colors: active) {
+  .wire i,
+  .life,
+  .swatch,
+  .trk rect {
+    forced-color-adjust: none;
+  }
+}
