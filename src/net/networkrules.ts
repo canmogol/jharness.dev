@@ -162,11 +162,11 @@ export interface NetworkRules {
 export interface Decision { readonly action: Action; readonly reason: string }
 
 /**
- * Whether a host is on this machine or a private network: localhost, or an address in the built-in ranges. In offline mode only
- * such model endpoints are allowed automatically.
+ * Whether a host is on this machine or a private network: localhost and what is below it, also with a dot at the end, or an address in the built-in ranges.
+ * In offline mode only such model endpoints are allowed automatically.
  */
 export function isLocal(host: string): boolean {
-  const h = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host, name = h.toLowerCase();
+  const h = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host, name = h.toLowerCase().replace(/\.$/, "");
   if (name === "localhost" || name.endsWith(".localhost")) return true;
   const ip = /^([0-9.]+|[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*)$/.test(h) ? A.parse(h) : null;
   return ip !== null && isInternal(ip);

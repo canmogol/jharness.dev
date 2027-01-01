@@ -25,7 +25,7 @@ import {
   BadHead, BAD_HEADER_NAME, Conn, ConnError, connError, contentLength, FOLDED_HEADER, header, HEAD_TOO_LONG, isToken, NO_HEADER_NAME, readHead,
     TWO_AUTHORIZATIONS, type Head,
 } from "./conn.ts";
-import { decide, decideByName, isInternal, isLocal, parse, type NetworkRules } from "./networkrules.ts";
+import { decide, decideByName, firstMatch, isInternal, isLocal, line, parse, type NetworkRules } from "./networkrules.ts";
 import { refuseLink } from "./ruleseditor.ts";
 
 /** Turns a host name into addresses; tests replace the system's. */
@@ -104,8 +104,12 @@ interface Counts { logged: number; left: number; readonly hosts: Set<string> }
 /** What an "always" counts for. */
 type Always = "session" | "project" | "every project";
 
-/** Whether it is a name to look up. 0x7f.1 is an address to some and a name to none; with other characters, a resolver and the rules could read two names. */
-const isName = (host: string): boolean => /^[A-Za-z0-9._-]+$/.test(host) && !/^(0x[0-9a-f]*|[0-9]+)(\.(0x[0-9a-f]*|[0-9]+))*$/i.test(host);
+/**
+ * Whether it is a name to look up, as long as a name and its parts may be. 0x7f.1 is an address to some and a name to none; with other characters, a resolver
+ * and the rules could read two names.
+ */
+const isName = (host: string): boolean => host.replace(/\.$/, "").length <= 253 && /^[A-Za-z0-9_-]{1,63}(\.[A-Za-z0-9_-]{1,63})*\.?$/.test(host)
+  && !/^(0x[0-9a-f]*|[0-9]+)(\.(0x[0-9a-f]*|[0-9]+))*\.?$/i.test(host);
 /** Whether a name server is asked for it: not for an address, this machine, or what is no name. */
 const goesOutside = (host: string): boolean => !isLocal(host) && isName(host);
 /** As the system's own name service answers, IPv4 first; the texts that spell an address are read here, so that no other reader of odd ones is asked. */
@@ -113,6 +117,8 @@ export const systemResolver: Resolver = async host => {
   const ip = A.parse(host);
   if (ip) return [ip];
   if (!isName(host)) return [];
+  // RFC 6761: not every system answers these itself, and would ask a name server outside for what stands before .localhost.
+  if (isLocal(host)) return [A.literal("127.0.0.1")];
   return (await lookup(host, { all: true, order: "ipv4first" })).map(a => A.literal(a.address));
 };
 
@@ -453,17 +459,25 @@ export class EgressProxy {
         if (!a.before) this.#publish(caller, "session.log_notice", { notice: this.#inVain(host, port, f) });
         return this.#blocked(caller, host, port, f.ip, f.no);
       }
-      const reason = a.before ? BEFORE : await this.#answered(a, caller, host, port, f.ip);
+      // Such as JHarness's own rule for a local model's address. A line for the name would open every other internal address to it as well.
+      const unsaved = f.ask ? null : "the rules already allow where it leads";
+      const reason = a.before ? BEFORE : await this.#answered(a, caller, host, port, f.ip, unsaved);
       this.#publish(caller, "network.allowed", about(host, port, f.ip, reason!));
       return f.ip;
-    } finally { this.#yes.delete(key); }
+    } finally {
+      // The one whose question it was is the last that may need it.
+      if (!a.before) this.#yes.delete(key);
+    }
   }
   /** What the user hears when a host stays closed after their yes. */
   #inVain(host: string, port: number, { no, ip }: { readonly no: string; readonly ip: A.Address | null }): string {
     const key = keyOf(host, port), head = `${key} stays blocked, and your yes wasn't kept: `;
     if (ip === null || !isInternal(ip)) return head + no;
-    return `${head}${host} leads to an internal address (${A.text(ip)}).`
-      + (lineFor(host, port) === null ? "" : ` If it is a server of your own, /network allow ${key} opens it`);
+    const at = `${head}${host} leads to an internal address (${A.text(ip)})`, { general, project } = this.#rules;
+    // No allow line goes before a deny line of the same file.
+    const denied = [project, general].map(f => firstMatch(f.rules, "deny", host, port, ip, false)).find(r => r !== undefined);
+    if (denied) return `${at}, which your rules deny: ${line(denied)} (${denied.source})`;
+    return at + "." + (lineFor(host, port) === null ? "" : ` If it is a server of your own, /network allow ${key} opens it`);
   }
   /** Another agent's or a plugin's question goes where its others go. It may be held for a while, so it holds up no one else's. */
   #inTurn<T>(caller: string, question: () => Promise<T>): Promise<T> { return this.#asksApart(caller) ? question() : this.#asking.run(question); }
@@ -486,8 +500,11 @@ export class EgressProxy {
    * Keeps a yes, or says why there is none.
    *
    * @param ip one that was checked, for a yes
+   * @param unsaved why an "always" counts for this session only, if it does
    */
-  async #answered({ answer, offered }: Given, caller: string, host: string, port: number, ip: A.Address | null): Promise<string | null> {
+  async #answered(
+    { answer, offered }: Given, caller: string, host: string, port: number, ip: A.Address | null, unsaved: string | null = null,
+  ): Promise<string | null> {
     const key = keyOf(host, port), file = this.#o.projectRules, no = (why: string): null => this.#blocked(caller, host, port, ip, why);
     const notice = (text: string): void => this.#publish(caller, "session.log_notice", { notice: text });
     switch (answer) {
@@ -497,6 +514,7 @@ export class EgressProxy {
       case "always":
         this.#sessionAllows.add(key);
         try {
+          if (unsaved !== null) throw new Error(unsaved);
           refuseLink(file);
           // The files may have changed while the question waited, and the save keeps to what it said.
           if (this.#always() !== offered) throw new Error(file + " changed while the question waited");

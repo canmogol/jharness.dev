@@ -584,9 +584,10 @@ describe("EgressProxyTest", () => {
 describe("addresses and names (new here)", () => {
   test("the system's names: odd spellings are the address they spell or nothing", async () => {
     const r = async (h: string): Promise<string[]> => (await E.systemResolver(h).catch(() => [])).map(a => a.bytes.join("."));
-    expect(await r("localhost")).toContain("127.0.0.1");
+    // Without the system, which may ask a name server for them.
+    for (const h of ["localhost", "LOCALHOST.", "data.localhost", "a.b.LocalHost."]) expect(await r(h), h).toEqual(["127.0.0.1"]);
     for (const h of ["127.1", "2130706433", "::ffff:127.0.0.1", "::ffff:7f00:1"]) expect(await r(h), h).toEqual(["127.0.0.1"]);
-    for (const h of ["0x7f.1", "0x7f000001", "127.0.0.0x1", "localhost\0.evil.com", "local\xadhost", "ｌocalhost", "a b", "[::1]x", "::1%nope", "256.1.1.1"]) expect(await r(h), h).toEqual([]);
+    for (const h of ["0x7f.1", "0x7f000001", "127.0.0.0x1", "localhost\0.evil.com", "local\xadhost", "ｌocalhost", "a b", "[::1]x", "::1%nope", "256.1.1.1", "127.0.0.1.", "0x7f.1.", "q..localhost", ".localhost", "x".repeat(64) + ".localhost", "x.".repeat(123) + "localhost"]) expect(await r(h), h).toEqual([]);
   });
   test("each spelling of this machine is refused, as is a name whose answer holds one", async () => {
     const { port, clients } = await listen(() => {}), s = await start("default allow", { resolve: E.systemResolver });

@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { literal, text, type Address } from "../../src/net/address.ts";
-import type { Options } from "../../src/net/egressproxy.ts";
+import { systemResolver, type Options } from "../../src/net/egressproxy.ts";
 import { decide, parse, rule, type NetworkRules, type Rule } from "../../src/net/networkrules.ts";
 import type { Operation } from "../../src/security/operation.ts";
 import type { Answer, Prompter } from "../../src/security/permissions.ts";
@@ -105,6 +105,42 @@ describe("a name that no rule knows is looked up after a yes", () => {
       expect(s.of("session.log_notice").map(e => e.body["notice"])).toEqual(says === null ? [] : ["evil.test:443 stays blocked, and your yes wasn't kept: " + says]);
     }
   });
+  // JHarness allows a local model's address by itself. A line for a name that leads there would open every internal address to it.
+  test("a yes to a name that leads to an allowed internal address holds for the session alone", async () => {
+    const n = names({ "evil.test": ["127.0.0.1"] }), o = rulesOf("", "", { automatic: [rule("allow", "127.0.0.1:11434", "model")] });
+    const local = await start("", { ...o, resolve: n.resolve, prompter: always("always") });
+    expect(await ends(local, "evil.test", 11434)).toBe("127.0.0.1");
+    expect([[...local.proxy.sessionAllows], existsSync(local.project)]).toEqual([["evil.test:11434"], false]);
+    expect(local.of("session.log_notice").map(e => e.body["notice"])).toEqual(["The rule for evil.test:11434 wasn't saved, so it counts for this session only:"
+      + " the rules already allow where it leads"]);
+    // Nor is one that a rule allows by the time it was looked up.
+    let general = "";
+    const s = await start("", { rules: () => ({ general: parse(general, "general"), project: parse("", "project"), trusted: true }),
+      prompter: async () => { general = "allow *.test"; s.proxy.reload(); return { answer: "always" }; } });
+    expect([await ends(s, "api.test"), existsSync(s.project)]).toEqual([PUBLIC, false]);
+  });
+  test("the way to open a host is named only where it would", async () => {
+    for (const [general, project, denied] of [["deny 10.0.0.0/8", "", "deny 10.0.0.0/8 (general:1)"], ["", "deny 10.0.0.5", "deny 10.0.0.5 (project:1)"],
+      ["deny 10.0.0.0/8:80\ndeny 127.0.0.1", "", null]] as const) {
+      const n = names({ "evil.test": ["10.0.0.5"] }), s = await start("", { ...rulesOf(general, project), resolve: n.resolve, prompter: always("always") });
+      expect(await ends(s, "evil.test")).toBe("blocked");
+      expect(s.of("session.log_notice")[0]!.body["notice"]).toBe("evil.test:443 stays blocked, and your yes wasn't kept: evil.test leads to an internal address (10.0.0.5)"
+        + (denied === null ? ". If it is a server of your own, /network allow evil.test:443 opens it" : `, which your rules deny: ${denied}`));
+    }
+  });
+  test("what can't be a host is asked about by nobody and looked up nowhere", async () => {
+    const long = "x".repeat(63), all = `${long}.${long}.${long}.${"y".repeat(61)}`;
+    for (const h of ["x".repeat(16_384) + ".test", "x".repeat(64) + ".test", "a..test", ".test", "127.0.0.1.", "1.2.3.", all + "y", all + "y.", "a b.test"]) {
+      const s = await start("", { resolve: systemResolver, prompter: always("once") });
+      expect(await ends(s, h), h.slice(0, 80)).toBe("cannot resolve " + h);
+      expect(s.types(), h.slice(0, 80)).toEqual([]);
+    }
+    for (const h of [all, all + ".", "my_host.test", "a-.test"]) {
+      const n = names(), s = await start("", { resolve: n.resolve, prompter: always("once") });
+      await ends(s, h);
+      expect([s.types(), n.asked], h.slice(0, 80)).toEqual([["network.asked"], [h]]);
+    }
+  });
   test("a name that can't be found is a 502, as before", async () => {
     const s = await start("", { prompter: always("once") });
     const r = await through(s.proxy, `CONNECT bad.test:443 HTTP/1.1\r\n${auth(s.proxy.credentials)}\r\n`);
@@ -142,6 +178,23 @@ describe("several at once", () => {
       await ends(s, "api.test");
       expect(questions).toBe(ips[0] === PUBLIC ? 1 : 2);
     }
+  });
+  test("one that is quicker under another's yes doesn't end it", async () => {
+    const gates = [Promise.withResolvers<void>(), Promise.withResolvers<void>()], asked: string[] = [];
+    let questions = 0;
+    const s = await start("", { prompter: async () => { questions++; return { answer: "once" }; }, resolve: async h => {
+      asked.push(h);
+      await gates[asked.length - 1]?.promise;
+      return asked.length === 2 ? [] : [literal(PUBLIC)];
+    } });
+    const first = ends(s, "api.test"), second = ends(s, "api.test");
+    await until("both lookups", () => asked.length === 2);
+    gates[1]!.resolve();
+    expect(await second).toBe("cannot resolve api.test");
+    // The first one is still looked up, and its yes still holds.
+    expect(await ends(s, "api.test")).toBe(PUBLIC);
+    gates[0]!.resolve();
+    expect([await first, questions]).toEqual([PUBLIC, 1]);
   });
   test("a held question hears of a yes to another before that is looked up", async () => {
     const gate = Promise.withResolvers<void>(), n = names({ "api.test": [PUBLIC] }, gate.promise);
@@ -193,8 +246,9 @@ describe("what is looked up before a question or a refusal", () => {
   });
   test("addresses and this machine's names need no name server, and are refused without a question", async () => {
     const s = await start("", { prompter: always("always"), resolve: async h => [literal(/localhost/i.test(h) ? "127.0.0.1" : h)] });
-    for (const h of ["10.0.0.5", "127.0.0.1", "::1", "localhost", "LOCALHOST", "app.localhost"]) expect(await ends(s, h), h).toBe("blocked");
-    expect(s.types()).toEqual(Array(6).fill("network.blocked"));
+    for (const h of ["10.0.0.5", "127.0.0.1", "::1", "localhost", "LOCALHOST", "app.localhost", "localhost.", "app.localhost."])
+      expect(await ends(s, h), h).toBe("blocked");
+    expect(s.types()).toEqual(Array(8).fill("network.blocked"));
     expect(await ends(s, "8.8.8.8")).toBe("8.8.8.8");
     expect(s.of("network.asked").map(e => e.body["ip"]), "one outside asks, and says which").toEqual(["8.8.8.8"]);
   });
