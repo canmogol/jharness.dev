@@ -502,4 +502,21 @@ describe("the line that names the finished", () => {
       await w.idle();
     });
   }, 30_000);
+  for (const events of ["none", "steps"]) test(`/follow sub-1 at /events ${events}: it starts on a line of its own, right under the reply`, async () => {
+    const w = new Waiting();
+    await w.run(async () => {
+      await w.spawns("one");
+      w.type(`/events ${events}\r`);
+      await until("the choice", () => w.u.tui.events === events);
+      await w.idle();
+      w.type("/follow sub-1\r");
+      await until("the watch", () => w.u.tui.following === "sub-1");
+      w.model.reply("sub-1", "Report of a");
+      await w.asks("main");
+      const { lines } = w.u.vt, at = lines.findIndex(l => l.startsWith("Report of a"));
+      expect(lines.slice(at, at + 3).filter(l => !l.startsWith("▸ [sub-1] done")).slice(0, 2)).toEqual(["Report of a", expect.stringMatching(/^▸ sub-1( \(done\))? finished; /)]);
+      w.model.reply("main", "Fine.");
+      await w.idle();
+    });
+  }, 30_000);
 });

@@ -787,11 +787,13 @@ export class Tui {
   lineOpen = false;
   /** Whose reply's last line came without its end, with nothing printed since. */
   #mid: string | null = null;
+  /** Whether that line is on the screen already, as in /follow sub-N, and doesn't wait above a prompt for its end. */
+  #midShown = false;
   /**
    * Whether what is printed now would go on in that line: `lineOpen` forgets it at the first event that shows. Above a live prompt each speaker's line waits by
    * itself, so there another's is no matter.
    */
-  get midLine(): boolean { return this.#mid !== null && (this.#mid === Speaker.now() || !this.#out.lines); }
+  get midLine(): boolean { return this.#mid !== null && (this.#mid === Speaker.now() || this.#midShown || !this.#out.lines); }
 
   newTurn(): void { this.styler.reset(); this.lineOpen = false; }
   stream(delta: string): void {
@@ -814,6 +816,7 @@ export class Tui {
     this.raw(shown.join("\n"));
     this.lineOpen = true;
     this.#mid = Speaker.now();
+    this.#midShown = !this.#out.lines;
     return true;
   }
   thinking(text: string): void {

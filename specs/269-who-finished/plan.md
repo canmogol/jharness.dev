@@ -26,6 +26,7 @@ Spec: `spec.md` · Status: Done · Created: 2027-01-01
 | Printing it; whether the turn started by itself, from `turn.started`; whose end line has printed | `src/cli/eventprinter.ts` |
 | The old line goes | `src/cli/tui.ts` |
 | The page's line | `assets/web/app.js` |
+| A line of its own after a followed reply | `src/cli/tui.ts`, `midLine` |
 
 The page writes its own words, as for spec 263's row; a test gives both the same events and compares them.
 
@@ -44,6 +45,7 @@ The page writes its own words, as for spec 263's row; a test gives both the same
 
 ## Measured and tried
 
-- 25 faults planted by hand in the words, the names, the event, its printing and the page; each was noticed by a unit test.
+- 25 faults planted by hand in the words, the names, the event, its printing and the page; each was noticed by a unit test. Those of the page were in its words only: the review planted three in its handlers (who still works, whose turn started by itself), and nothing noticed them. A test now feeds the page and the terminal the same events and compares the lines. With it those three and five more in the handlers are noticed.
+- Two faults in how a line under a followed reply begins: one was noticed at once, the other after a test was added.
 - By hand in tmux at 100x30, 50x24 and 120x40, with a failed one: a turn that starts by itself, a message with `autoTurns: 0`, `/follow all`, `/events none`, six at once.
 - `viewer-check.mjs --only viewer,events,agents` in Chromium 159, Firefox 159 and WebKit 27.2 on Linux.

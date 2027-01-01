@@ -33,7 +33,7 @@ When a background subagent ends, the main agent goes on by itself, and the termi
 
 **Where else an end shows.** In `/follow all` and `/follow sub-N` a subagent's own end line, `▸ [sub-2] done after 14 steps`, has printed already. Such a one goes by its name alone here, so that nothing is said twice; the line itself stays, as it says what main does now.
 
-**`/events none`** shows the line, as before: the event's level is `none`.
+**`/events none`** shows the line, as before: the event's level is `none`. It starts on a line of its own there too, when `/follow sub-N` left that subagent's reply without a line end.
 
 **The browser view** shows the same line in **main**, **all** and at each Events level, without `(Esc stops it)` and `(/agents)`, which are the terminal's. It always says how each one ended, as the Agent menu can change what shows at any time. A log from before this spec gives the names alone.
 
