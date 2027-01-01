@@ -41,7 +41,7 @@ export const API: readonly string[] = [
   "stopProcess", "mcp", "code", "todos", "proposePlan", "http", "fetch", "emit", "spawnAgent", "models", "agents", "stopAgent", "mode", "commands",
     "saveCommand", "deleteCommand",
   "functions", "saveFunction", "deleteFunction", "stat", "moveFile", "customAgents", "saveAgent", "deleteAgent", "messageAgent", "requestMount", "skills",
-    "skill", "saveSkill",
+    "skill", "saveSkill", "savePlugin",
 ];
 const KEYS = ["description", "maxSteps", "mode", "model", "plan", "tools"];
 /** Its files; the first one makes a folder an agent. */

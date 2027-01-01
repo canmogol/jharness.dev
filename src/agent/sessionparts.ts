@@ -16,6 +16,7 @@ import type { Places } from "./extensionfiles.ts";
 import type { FolderInstructions } from "./folderinstructions.ts";
 import type { FunctionLibrary } from "./functionlibrary.ts";
 import type { PlanState } from "./planstate.ts";
+import type { Plugin } from "./pluginlibrary.ts";
 import type { SkillLibrary } from "./skilllibrary.ts";
 import type { TurnCounter } from "./turncounter.ts";
 import type { TurnResult } from "./turnstop.ts";
@@ -155,6 +156,8 @@ export interface PluginInfo {
   readonly actions: readonly unknown[];
   readonly error: string;
 }
+/** How a plugin is after api.savePlugin (spec 268); `error` is why it isn't loaded, or what its first run failed with. */
+export interface Started { readonly state: "started" | "starting" | "off" | "not loaded"; readonly error?: string }
 export interface SessionPlugins extends Holding {
   list(): PluginInfo[];
   /** Folders that didn't load, by shown path, and why. */
@@ -162,6 +165,10 @@ export interface SessionPlugins extends Holding {
   /** Spec 175: folders on disk that differ from what runs. */
   pending(): Promise<ExtensionChange[]>;
   reload(by: string): Promise<ExtensionChange[]>;
+  /** The same for one plugin alone, and only when its files are these. */
+  reloadOne(plugin: Plugin, by: string): Promise<Started>;
+  /** The files of a plugin that is loaded, as they were then. */
+  running(name: string): Plugin | null;
   /** The user picks an action: the text to put in the input for a `send` action, null for one that runs. */
   pick(name: string, action: string, by: string): string | null;
   toggle(name: string, on: boolean, by: string): void;

@@ -205,6 +205,8 @@ export class Watched<T> {
 
 // ---- Changes that the user said yes to
 
+export const CHANGED = "the files changed while the user read the question, so nothing was done; ask again";
+
 /**
  * The folder at `names` below `base`, for a change: none of them may be a link, so a write can't land elsewhere. Missing ones are made with `create`; else the
  * answer is null.
@@ -243,18 +245,55 @@ export function notOther(dir: Folder, name: string): Attributes | null {
   if (a && !a.isFile) throw new Error(name + " isn't a regular file");
   return a;
 }
-/** Writes the file in one step: a new one beside it is renamed over it. */
-export function put(dir: Folder, name: string, content: string, permissions = 0o644): void {
-  notOther(dir, name);
+/** A new file beside `name` with this text. */
+function beside(dir: Folder, name: string, content: string, permissions: number): string {
   const tmp = `.${name}-${randomBytes(8).toString("hex")}.tmp`;
   using f = dir.createNew(tmp, 0o600);
-  let moved = false;
   try {
     f.write(utf8(content));
     dir.setPermissions(tmp, permissions, f.attributes().key);
-    dir.rename(tmp, name);
-    moved = true;
-  } finally { if (!moved) try { dir.deleteFile(tmp); } catch { /* the reason thrown above says more */ } }
+    return tmp;
+  } catch (e) { gone(dir, tmp); throw e; }
+}
+/** Removes what is only in the way; the reason for that says more than one why it can't be. */
+function gone(dir: Folder, name: string): void { try { dir.deleteFile(name); } catch { /* as said above */ } }
+/** Writes the file in one step: a new one beside it is renamed over it. */
+export function put(dir: Folder, name: string, content: string, permissions = 0o644): void {
+  notOther(dir, name);
+  const tmp = beside(dir, name, content, permissions);
+  try { dir.rename(tmp, name); }
+  catch (e) { gone(dir, tmp); throw e; }
+}
+/**
+ * Writes all of the files or none, each with the permissions that it had. The new texts are written first. Then the old files are renamed aside, and back when a
+ * new one can't take its place, which needs no room on the disk. Whoever looks in between finds the first file missing, and never one old and one new.
+ */
+export function putAll(dir: Folder, files: ReadonlyMap<string, string>): void {
+  if (files.size === 1) for (const [name, content] of files) return put(dir, name, content, notOther(dir, name)?.permissions);
+  const fresh = new Map<string, string>(), aside = new Map<string, string>(), placed: string[] = [];
+  try {
+    for (const [name, content] of files) fresh.set(name, beside(dir, name, content, notOther(dir, name)?.permissions ?? 0o644));
+    for (const name of files.keys()) if (look(dir, name) !== null) {
+      const old = `.${name}-${randomBytes(8).toString("hex")}.old`;
+      dir.rename(name, old);
+      aside.set(name, old);
+    }
+    for (const name of [...files.keys()].reverse()) {
+      dir.rename(fresh.get(name)!, name);
+      fresh.delete(name);
+      placed.push(name);
+    }
+  } catch (e) {
+    for (const tmp of fresh.values()) gone(dir, tmp);
+    try {
+      for (const name of placed) if (!aside.has(name)) dir.deleteFile(name);
+      for (const [name, old] of [...aside].reverse()) dir.rename(old, name);
+    } catch (back) {
+      throw new Error(`${(e as Error).message}; and the old files can't be put back: ${(back as Error).message}. They are beside it as ${[...aside.values()].join(" and ")}`, { cause: e });
+    }
+    throw e;
+  }
+  for (const old of aside.values()) gone(dir, old);
 }
 /** Removes a file, a link itself or an empty folder when it is there. */
 export function removeIfThere(dir: Folder, name: string): void {

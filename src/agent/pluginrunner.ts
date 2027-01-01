@@ -17,11 +17,13 @@ import type { ExtensionChange } from "./extensionchange.ts";
 import type { Loaded } from "./extensionfiles.ts";
 import { load, path, projectNames, sameFiles, wants, type Plugin } from "./pluginlibrary.ts";
 import { LivePlugin, type PluginOptions } from "./pluginrun.ts";
-import type { PluginInfo, PluginsFactory, SessionParts, SessionPlugins } from "./sessionparts.ts";
+import type { PluginInfo, PluginsFactory, SessionParts, SessionPlugins, Started } from "./sessionparts.ts";
 
 export const MAX_EVENT_BYTES = 16 * 1024;
 const ENVELOPE = ["id", "ts", "session", "agent", "turn", "source", "type"];
 const AGENT = "plugin-";
+/** How long api.savePlugin waits for the first run, and how much of its error the agent reads: a plugin's own words, as a build's output is a build's. */
+const FIRST_RUN_MS = 5000, MAX_ERROR = 500;
 const messageOf = (e: unknown): string => (e as Error).message;
 
 /** Whether a value has a string over `max`. */
@@ -44,6 +46,8 @@ export function cut(event: Fields): string {
   return write({ ...Object.fromEntries(ENVELOPE.filter(f => f in event).map(f => [f, event[f]])), truncated: true });
 }
 
+/** The plugin's name in the path of its folder. */
+const nameOf = (shown: string): string => shown.slice(shown.indexOf("plugins/") + "plugins/".length, -1);
 const change = (name: string, scope: string, what: ExtensionChange["what"], detail = ""): ExtensionChange => ({ kind: "plugins", name, scope, what, detail });
 /**
  * What differs between the plugin folders on disk and the plugins that run: new folders, changed files, removed or broken ones, and a project's folders while
@@ -56,7 +60,7 @@ export function diff(running: readonly Plugin[], disk: Loaded<Plugin>, untrusted
     if (!old) out.push(change(p.name, p.scope, "added")); else if (!sameFiles(old, p)) out.push(change(p.name, p.scope, "changed"));
   }
   for (const [shown, why] of disk.errors) {
-    const name = shown.slice(shown.indexOf("plugins/") + "plugins/".length, -1);
+    const name = nameOf(shown);
     broken.add(name);
     out.push(change(name, shown.startsWith("~/") ? "user" : "project", "broken", why));
   }
@@ -72,6 +76,8 @@ export class PluginRunner implements SessionPlugins {
   readonly #trying = new Set<LivePlugin>();
   /** Plugins whose plugin.js failed its check, by shown path: their files then, and why. */
   readonly #failed = new Map<string, { readonly plugin: Plugin; readonly why: string }>();
+  /** Those that the user turned off, also while a version of one doesn't load. */
+  readonly #off = new Set<string>();
   readonly #reloads = new Mutex();
   /** What a reload starts belongs to the session, not to the call that asked for the reload. */
   readonly #outside = AsyncLocalStorage.snapshot();
@@ -118,8 +124,14 @@ export class PluginRunner implements SessionPlugins {
       return;
     }
     if (type.startsWith("plugin.") || type.startsWith("plugins.") || type === "model.delta" || type === "model.thinking_delta") return;
+    // What is for the user alone: a plugin could write it where the agent reads it.
+    if (e.body["private"] === true) return;
     let json: string | null = null;
-    for (const p of this.#live.values()) if (p.on && wants(p.plugin.manifest, type)) p.offer(json ??= cut(toJson(e)));
+    const text = (): string => {
+      const { told, ...body } = e.body;
+      return cut(toJson(told === undefined ? e : { ...e, body: { ...body, summary: told } }));
+    };
+    for (const p of this.#live.values()) if (p.on && wants(p.plugin.manifest, type)) p.offer(json ??= text());
   };
 
   // ---- Reloads
@@ -141,9 +153,37 @@ export class PluginRunner implements SessionPlugins {
    * whose files are the same keeps running with its state. Says what it did.
    */
   reload(by: string): Promise<ExtensionChange[]> { return this.#reloads.run(() => this.#outside(() => this.#reload(by))); }
-  async #reload(by: string): Promise<ExtensionChange[]> {
-    const { s } = this, { disk, changes } = await this.#changes(), before = this.#live, errors = new Map(disk.errors);
+  /**
+   * After api.savePlugin (spec 268): the same for this one alone, as the user said yes to no other, and only with the texts that the user said yes to. One that the
+   * user turned off stays off. Says how it went, with the error of its first run.
+   */
+  async reloadOne(plugin: Plugin, by: string): Promise<Started> {
+    const { name } = plugin, done = await this.#reloads.run(() => this.#outside(() => this.#reload(by, plugin))), p = this.#live.get(name);
+    if (done === null) return { state: "not loaded", error: "its files changed right after they were written, so what is there now didn't start; the user looks at it and types /plugins reload" };
+    if (!p) return { state: "not loaded", error: this.#told(plugin, "", done[0]?.detail || "its folder isn't among those that load") };
+    if (this.#off.has(name)) return { state: "off" };
+    const error = await p.firstError(FIRST_RUN_MS);
+    if (error === undefined) return { state: "starting" };
+    return { state: p.on ? "started" : "off", ...error !== null && { error: this.#told(plugin, p.on ? "init failed" : "init failed, which turned it off (plugins.failuresToDisable)", error) } };
+  }
+  /** What the agent reads of an error. A plugin of the user's own may quote in it what the agent can't read, so that goes to the user alone. */
+  #told({ name, scope }: Plugin, what: string, error: string): string {
+    if (scope === "project") return what === "" ? error : `${what}; the plugin's own words: ${shortened(error, MAX_ERROR)}`;
+    this.s.bus.publish(this.s.turns.origin(), "session.log_notice", { private: true, notice: `Your plugin ${name}: ${shortened(error, MAX_ERROR)}` });
+    return `${what === "" ? "it doesn't load" : what}; its own error is shown to the user`;
+  }
+  /** The plugin that runs, or is turned off, as it was loaded. */
+  running(name: string): Plugin | null { return this.#live.get(name)?.plugin ?? null; }
+  #reload(by: string): Promise<ExtensionChange[]>;
+  #reload(by: string, one: Plugin): Promise<ExtensionChange[] | null>;
+  /** @param one the only plugin that it is about, as it has to be on the disk, else the answer is null; the others stay as they are, whatever is there */
+  async #reload(by: string, one: Plugin | null = null): Promise<ExtensionChange[] | null> {
+    const { s } = this, only = one?.name ?? null, all = await this.#changes(), before = this.#live, meant = (name: string): boolean => only === null || name === only,
+      changes = all.changes.filter(c => meant(c.name)), disk = [...all.disk.found.values()].filter(p => meant(p.name)),
+      errors = new Map([...all.disk.errors].filter(([at]) => meant(nameOf(at))));
+    if (only !== null) for (const [at, why] of this.errors) if (!meant(nameOf(at))) errors.set(at, why);
     if (this.#closed) return [];
+    if (one !== null && disk.length > 0 && !sameFiles(one, disk[0]!)) return null;
     // Stopped first, so that a restarted plugin never runs twice at once.
     await Promise.all(changes.map(async ({ name, what }) => {
       const old = before.get(name);
@@ -151,8 +191,8 @@ export class PluginRunner implements SessionPlugins {
       await old.end();
       s.bus.publish({ agent: old.agent, turn: s.turns.current }, "plugins.unloaded", { plugin: name, reason: what, by });
     }));
-    const next = new Map<string, LivePlugin>(), started: LivePlugin[] = [], done: ExtensionChange[] = [];
-    for (const plugin of disk.found.values()) {
+    const next = new Map([...before].filter(([name]) => !meant(name))), started: LivePlugin[] = [], done: ExtensionChange[] = [];
+    for (const plugin of disk) {
       const { name, scope } = plugin, old = before.get(name);
       if (old && sameFiles(old.plugin, plugin)) { next.set(name, old); continue; }
       const p = this.#closed ? null : await this.#add(plugin, errors);
@@ -167,11 +207,19 @@ export class PluginRunner implements SessionPlugins {
       return [];
     }
     done.push(...changes.filter(c => c.what !== "added" && c.what !== "changed"));
-    this.#live = next;
+    // One alone keeps its place among the others.
+    this.#live = only === null ? next : new Map([...before.keys(), ...next.keys()].flatMap(n => next.has(n) ? [[n, next.get(n)!] as const] : []));
     this.errors = sorted(errors);
     s.bus.publish(s.turns.origin(), "plugins.reloaded", { by, ...this.#described(),
       changes: done.map(({ name, scope, what, detail }) => ({ name, scope, what, detail })) });
-    for (const p of started) p.start();
+    for (const p of started) {
+      const { name } = p.plugin;
+      if (only !== null && this.#off.has(name)) p.toggle(false, by, "it was off before");
+      else {
+        this.#off.delete(name);
+        p.start();
+      }
+    }
     return done;
   }
 
@@ -205,7 +253,10 @@ export class PluginRunner implements SessionPlugins {
     return p;
   }
   pick(name: string, action: string, by: string): string | null { return this.#named(name).pick(action, by); }
-  toggle(name: string, on: boolean, by: string): void { this.#named(name).toggle(on, by); }
+  toggle(name: string, on: boolean, by: string): void {
+    this.#named(name).toggle(on, by);
+    if (on) this.#off.delete(name); else this.#off.add(name);
+  }
   list(): PluginInfo[] { return [...this.#live.values()].map(p => p.info()); }
   get idle(): boolean { return [...this.#live.values()].every(p => p.idle); }
   async awaitIdle(ms: number): Promise<boolean> {

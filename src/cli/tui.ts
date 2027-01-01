@@ -3,6 +3,7 @@
 //
 // Three things run beside each other: `#loop`, which reads the prompt and runs commands; `#work`, which runs the main agent's turns one after another; and the
 // events of all agents. Only `#loop` reads the terminal, but for the questions that it lets ask meanwhile.
+import { summaries } from "../security/operation.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ConfigError } from "../config/check.ts";
 import { AA } from "../config/theme.ts";
@@ -297,7 +298,7 @@ export class Tui {
       this.keyName = key.name;
     }
     prompter.onWaiting = op => {
-      s.publish("question.waiting", { api: op.api, summary: op.summary });
+      s.publish("question.waiting", { api: op.api, ...summaries(op) });
       // In the main chat the question takes the prompt at once; what was typed comes back after it (spec 067).
       if (this.talking === null) this.#wakeForQuestion();
     };

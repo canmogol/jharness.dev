@@ -52,6 +52,11 @@ summary { cursor: pointer; color: var(--dim); font-size: calc(13rem / 15); }
 .hidden { display: none; }
 #questions { max-height: 50vh; overflow-y: auto; }
 .question { border: 1px solid var(--warn); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; }
+/* Spec 268: nothing of a change that is asked about lies beyond the card's edge or is swallowed there, and a line that goes on is set in. Each line is a paragraph
+   of its own from left to right; in code the letters of every script stand in the order of the text. */
+.question pre { white-space: break-spaces; overflow-wrap: anywhere; }
+.question pre span { display: block; padding-left: 3ch; text-indent: -3ch; direction: ltr; unicode-bidi: isolate; }
+.question pre span.code { unicode-bidi: bidi-override; }
 .q-title { font-weight: 600; overflow-wrap: anywhere; }
 .status.bad { color: var(--del); }
 .item { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0; overflow-wrap: anywhere; }

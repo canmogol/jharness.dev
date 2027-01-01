@@ -195,6 +195,8 @@ async function answers(q: Session): Promise<string[]> {
     applyFunctionChange: (_, remove, _g, a) => applied("function" + remove, a), skills: () => '["skills"]', skill: (agent, name, file) =>
       `${agent} ${name} ${file}`,
     skillChange: json => changed("skill", json), applySkillChange: (_, a) => applied("skill", a),
+    // 0.0.6 has no such call.
+    pluginChange: () => { throw new Error("not compared"); }, applyPluginChange: () => { throw new Error("not compared"); },
   };
   const s: ApiServices = {
     files, gate, bus, origin, search: q.walks ? new WalkSearch(w, TIMEOUTS.rg, files.denyList) : search(w, runner, TIMEOUTS, files.denyList),
