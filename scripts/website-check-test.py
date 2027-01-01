@@ -683,13 +683,34 @@ class WebsiteCheckTest(unittest.TestCase):
                         "site.js": f"// {text}\n"}
                 self.fails(run({"website/" + where: tree[where]}), f"website/{where}: holds {what}")
 
+    def test_something_private_is_found_wherever_it_begins(self):
+        for value, what in (("/home/ann", "a home folder"), ("ann@mail.example.org", "an e-mail address"), ("sk-ant-api03-abcdefgh", "a key"),
+                            ("ghp_" + "a1" * 12, "a token"), ("nas.local", "a machine's name"), ("203.1.113.77", "a network address")):
+            for before in (" ", "\n", "\t", '"', "\\n"):
+                text = f"x{before}{value}\ty"
+                for held in (text, json.dumps({"output": text}), json.dumps({"event": json.dumps({"output": text})})):
+                    self.fails(run({"website/message-flow.json": json.dumps({**RECORDING, "strings": [held]})}), f"website/message-flow.json: holds {what}")
+        self.fails(run({"website/message-flow.html": flow_page(main="<p>ann&#64;mail.example.org</p>")}), "website/message-flow.html: holds an e-mail address")
+
+    def test_the_rarer_private_kinds_are_found(self):
+        for value, what in (("/home/you.smith/x", "a home folder"), ("/home/you-x", "a home folder"), ("cwd /root", "a home folder"), ("/root/x", "a home folder"),
+                            ("npm_" + "a1B2" * 9, "a token"), ("glpat-abcdefghij1234567890", "a token"), ("192.168.1.23", "a network address"),
+                            ("104.18.19.12:443", "a network address")):
+            self.fails(run({"website/message-flow.json": json.dumps({**RECORDING, "strings": [value]})}), f"holds {what}")
+
+    def test_a_recording_of_another_shape_is_said(self):
+        for data in ("{}", "null", "[]", json.dumps({**RECORDING, "flows": []}), json.dumps({**RECORDING, "pipes": None}), "{", json.dumps({**RECORDING, "flows": [{}]})):
+            self.fails(run({"website/message-flow.json": data}), "website/message-flow.json isn't a recording")
+
     def test_what_looks_private_and_isnt_passes(self):
-        text = "/home/you/shop node@22 you@example.com @types/node /home/ sk-1"
+        text = ("/home/you/shop /home/you. node@22 you@example.com @types/node /home/ sk-1 127.0.0.1:80 192.0.2.1 /srv/root/x npm_config_cache 1.2.3 "
+                "/home/you\\n")
         self.ok(run({"website/message-flow.json": json.dumps({**RECORDING, "strings": [text]})}))
 
     def test_a_script_that_writes_html_or_runs_text_fails(self):
         for code, said in (("a.innerHTML = b;", "puts text into the page as HTML"), ("a.insertAdjacentHTML('x', b);", "puts text into the page as HTML"),
-                           ("document.write(b);", "puts text into the page as HTML"), ("eval(b);", "makes code of text"), ("new Function(b);", "makes code of text"),
+                           ("document.write(b);", "puts text into the page as HTML"), ("a.setHTMLUnsafe(b);", "puts text into the page as HTML"),
+                           ('a["inner" + "HTML"] = b;', "puts text into the page as HTML"), ("eval(b);", "makes code of text"), ("new Function(b);", "makes code of text"),
                            ('fetch("https://x.example/");', "names another host"), ("fetch('//x.example/');", "names another host")):
             self.fails(run({"website/message-flow.js": "// js\n" + code}), "website/message-flow.js:2", said)
 
@@ -698,7 +719,8 @@ class WebsiteCheckTest(unittest.TestCase):
         self.fails(run({"docs/how-its-made.md": "# How\n"}), "docs/how-its-made.md: no sentence")
 
     def test_what_the_page_leaves_out_fails(self):
-        for text, said in (("capped at $5", "a price"), ("a budget for each month", "a price"), ("a MacBook", "a machine of ours"), ("a Mac M4", "a machine of ours"), ("runs Claude Opus", "a model's version")):
+        for text, said in (("capped at $5", "a price"), ("a budget for each month", "a price"), ("a MacBook", "a machine of ours"), ("a Mac M4", "a machine of ours"), ("runs Claude Opus", "a model's version"),
+                           ("runs claude-opus-5-6", "a model's version")):
             self.built("names " + said, main=f"<p>{text}</p>")
         self.built("names a machine of ours", main='<p title="Our Mac Studio">a Mac</p>')
         self.ok(run({"website/how-its-built.html": built_page(main="<p>a Mac, Claude, a limit</p>")}))

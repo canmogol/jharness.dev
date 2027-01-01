@@ -57,7 +57,7 @@ jharness.dev is one page today. Two more come beside it, in its design: **JHarne
 | AC-03 | The website check's general rules hold for every page: nothing from another host, CSP with matching hashes, no inline style or handler, existing files, anchors also across pages, one `h1`, sizes |
 | AC-04 | The recording loads only on the message flow page and only once it is needed; loading and failing are said in words; without JavaScript the first scenario, the pipes and all texts can be read |
 | AC-05 | The recording is made with the 0.0.9 release program by scripts in the repository that anybody with Linux, tmux and Maven can run; each request is rebuilt and compared with the length that was sent |
-| AC-06 | No path, name, host, address, key or token of the machine that recorded is in any file of the website: the recording script refuses it, and so does the website check |
+| AC-06 | No path, digest of a path, name, host, address, key or token of the machine that recorded is in any file of the website: the recording script refuses it, and so does the website check |
 | AC-07 | What the recording shows reaches the page as text only; a step whose text is HTML shows that text |
 | AC-08 | The figures on "How JHarness is built" and in `docs/how-its-made.md` come from the same script, with their date, and agree |
 | AC-09 | "How JHarness is built" names no price, spending limit, account or machine of ours, and no model's version |

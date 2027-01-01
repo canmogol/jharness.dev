@@ -49,6 +49,7 @@ Run by the lint job: `python3 -I scripts/website-check.py [ROOT]`.
 import base64
 import glob
 import hashlib
+import html
 import json
 import os
 import re
@@ -99,15 +100,23 @@ PAGES = {
     "message-flow.html": ("message-flow", "JHarness message flow", ["message-flow.html", "message-flow.js", "pages.css"]),
     "how-its-built.html": ("how-its-built", "How JHarness is built", ["how-its-built.html", "pages.css"]),
 }
+# These find what slips in by mistake, in its usual spelling. They aren't made to find what somebody hides on purpose, a secret of a kind without a
+# prefix of its own, a name cut in two, or an IPv6 address.
 PRIVATE = [
-    ("a home folder", re.compile(r"/(?:home|Users)/(?!you\b)[A-Za-z0-9._-]+|/root/")),
+    ("a home folder", re.compile(r"/(?:home|Users)/(?!you(?!-|\.?\w))[\w.-]+|(?<![\w./-])/root(?![\w.-])")),
     ("an e-mail address", re.compile(r"\b[A-Za-z0-9._%+-]+@(?!example\.com\b)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b")),
     ("a key", re.compile(r"\bsk-[A-Za-z0-9_-]{8,}|\bAKIA[A-Z0-9]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY|\bAIza[A-Za-z0-9_-]{20,}")),
-    ("a token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{16,}|\bgithub_pat_\w{16,}|\bxox[abprs]-[\w-]{8,}|\beyJ[\w-]{16,}\.[\w-]{16,}|\b[Bb]earer [\w.~+/-]{16,}")),
+    ("a token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{16,}|\bgithub_pat_\w{16,}|\bxox[abprs]-[\w-]{8,}|\beyJ[\w-]{16,}\.[\w-]{16,}|\b[Bb]earer [\w.~+/-]{16,}"
+                           r"|\bnpm_[A-Za-z0-9]{20,}|\bglpat-[\w-]{16,}")),
     ("a machine's name", re.compile(r"\b[a-z0-9-]+\.(?:ts\.net|local|lan|internal)\b")),
+    # Free: this machine itself, the ranges for documentation, and the two in the main page's example of network.rules.
+    ("a network address", re.compile(r"(?<![\w.])(?!127\.0\.0\.1\b|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.|169\.254\.169\.254\b|10\.0\.0\.0/8)"
+                                     r"(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w]|\.\d)")),
 ]
+ESCAPE = re.compile(r"\\+(?:u([0-9a-fA-F]{4})|(.))")
 SCRIPT_BANS = [
-    (re.compile(r"\b(?:innerHTML|outerHTML|insertAdjacentHTML|srcdoc|createContextualFragment|DOMParser)\b|\bdocument\.write"), "puts text into the page as HTML"),
+    (re.compile(r"\b(?:innerHTML|outerHTML|insertAdjacentHTML|setHTMLUnsafe|parseHTMLUnsafe|srcdoc|createContextualFragment|DOMParser)\b"
+                r"|\bdocument\.write|[\"'`](?:inner|outer)\w*[\"'`]|[\"'`]HTML\w*[\"'`]"), "puts text into the page as HTML"),
     (re.compile(r"\beval\s*\(|\bFunction\s*\(|\bimport\s*\("), "makes code of text, or loads it"),
     (re.compile(r"\b(?:https?|wss?)://|[\"'`]//\w"), "names another host"),
 ]
@@ -115,7 +124,7 @@ SCRIPT_BANS = [
 BUILT_BANS = [
     (re.compile(r"[$€£]\s?\d|\b(?:USD|spending|budget)\b", re.I), "a price or a limit on spending"),
     (re.compile(r"\bVPS\b|\bMac ?(?:Book|Studio|Pro|M\w+)\b", re.I), "a machine of ours"),
-    (re.compile(r"\b(?:Opus|Sonnet|Haiku|Fable)\b"), "a model's version"),
+    (re.compile(r"\b(?:Opus|Sonnet|Haiku|Fable)\b", re.I), "a model's version"),
 ]
 MADE_FIGURES = re.compile(r"On (\d+ \w+ \d{4}) the repository held (\d+) specs, (\d+) decisions and ([\d,]+) merged pull requests")
 OG_IMAGE = "og.png"
@@ -586,13 +595,50 @@ def general_problems(site, file, docs):
     return out
 
 
+def strings_in(value):
+    """Every text in a JSON value, the names of its fields included."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list):
+        for x in value:
+            yield from strings_in(x)
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            yield k
+            yield from strings_in(v)
+
+
+def readable(text):
+    """A file's text as it stands, as the strings that its JSON or HTML means, and with every escape in those undone, as an event of the log is JSON
+    inside JSON. In the text itself a line break is a backslash and an n, and a name after it doesn't begin a word."""
+    parts = [text, html.unescape(text)]
+    if text.lstrip()[:1] in ("{", "["):
+        try:
+            parts.append("\n".join(strings_in(json.loads(text))))
+        except ValueError:
+            pass  # damaged: whoever reads it as a recording says so
+    undone = [ESCAPE.sub(lambda m: chr(int(m.group(1), 16)) if m.group(1) else "\n" if m.group(2) in "nrtbf0" else m.group(2), p) for p in parts]
+    return "\n".join(dict.fromkeys([*parts, *undone]))
+
+
 def private_problems(text, name):
     """Spec 266: what no file of the site may hold. scripts/website-flow/build.py asks this too, before it writes a recording."""
-    out = []
-    for what, pattern in PRIVATE:
-        for m in pattern.finditer(text):
-            out.append(f"{name}: holds {what}: {m.group(0)[:60]!r}")
-    return out
+    seen = readable(text)
+    return list(dict.fromkeys(f"{name}: holds {what}: {m.group(0)[:60]!r}" for what, pattern in PRIVATE for m in pattern.finditer(seen)))
+
+
+def recording_shape(data):
+    """What is wrong with the shape of a recording, or "". message-flow.js asks the same before it shows one."""
+    try:
+        flows = data["flows"]
+        if not (flows and data["version"] and isinstance(data["pipes"], list)):
+            return "it lacks its scenarios, its pipes or its version"
+        for steps in (data["pipes"], *(f["steps"] for f in flows)):
+            if not steps or not all(isinstance(s["h"], str) for s in steps):
+                return "a scenario has no steps"
+    except (KeyError, TypeError, IndexError) as e:
+        return f"{type(e).__name__}: {e}"
+    return ""
 
 
 def text_problems(site):
@@ -623,7 +669,14 @@ def recording_problems(site, doc):
     if os.path.getsize(path) > RECORDING_LIMIT:
         out.append(f"{SITE}/{RECORDING} is {os.path.getsize(path)} bytes, over {RECORDING_LIMIT}")
     with open(path, encoding="utf-8") as f:
-        data = json.load(f)
+        text = f.read()
+    try:
+        data = json.loads(text)
+        wrong = recording_shape(data)
+    except ValueError as e:
+        wrong = str(e)
+    if wrong:
+        return [*out, f"{SITE}/{RECORDING} isn't a recording: {wrong}"]
     for where, steps in (("steps", data["flows"][0]["steps"]), ("pipes", data["pipes"])):
         box = [n for n in doc.walk() if n.attrs.get("id") == where]
         rows = [next((b.all_text() for b in r.walk() if b.tag == "b"), "") for n in box for r in n.walk() if r.tag == "details" and "st" in r.classes()]

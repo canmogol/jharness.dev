@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Cases of build.py (spec 266), which makes the data of jharness.dev's page "JHarness message flow": what it refuses, and that a request comes out
 of the recording as it went in. Nothing is recorded. Run by the lint job: `python3 -I scripts/website-flow/build-test.py`."""
+import hashlib
 import importlib.util
 import json
 import os
+import re
 import tempfile
 import unittest
 from unittest import mock
@@ -28,6 +30,14 @@ class BuildTest(unittest.TestCase):
                 self.assertTrue(build.private(f'{{"a":"{text}"}}'), text)
             self.assertEqual(build.private('{"a":"/home/you/shop, you@example.com, 127.0.0.1"}'), [])
 
+    def test_what_is_private_is_found_wherever_it_begins(self):
+        with mock.patch.object(build.getpass, "getuser", return_value="annette"), mock.patch.object(build.socket, "gethostname", return_value="kitchen-pc"):
+            for value in ("annette", "kitchen-pc", "/home/annette", "ann@mail.example.org", "sk-ant-api03-abcdef", "ghp_" + "a1" * 10, "203.1.113.77"):
+                for before in (" ", "\n", "\t", '"'):
+                    text = f"x{before}{value}\ny"
+                    for held in (text, json.dumps({"output": text}), json.dumps({"event": json.dumps({"output": text})})):
+                        self.assertTrue(build.private(json.dumps({"strings": [held]})), held)
+
     def test_a_short_user_name_counts_where_a_user_is_meant(self):
         with mock.patch.object(build.getpass, "getuser", return_value="dev"), mock.patch.object(build.socket, "gethostname", return_value="kitchen-pc"):
             self.assertEqual(build.private("npm run dev, /dev/null, jharness.dev"), [])
@@ -36,10 +46,37 @@ class BuildTest(unittest.TestCase):
 
     def test_the_folders_are_renamed_everywhere(self):
         table = build.folders("/srv/jh/work/website-flow/runs/main/you")
-        rec = {"/srv/jh/work/website-flow/runs/main/you/shop": ["in /srv/jh/work/website-flow/runs/main/you/shop?",
-                                                               "sessions/srv-jh-work-website-flow-runs-main-you-shop-3e51860/s.jsonl"]}
+        own = build.folder_for("/srv/jh/work/website-flow/runs/main/you/shop")
+        self.assertRegex(own, "^srv-jh-work-website-flow-runs-main-you-shop-[0-9a-f]{7}$")
+        rec = {"/srv/jh/work/website-flow/runs/main/you/shop": ["in /srv/jh/work/website-flow/runs/main/you/shop?", f"sessions/{own}/s.jsonl"]}
         self.assertEqual(build.shorten("/srv/jh/work/website-flow/runs/main/you /srv/jh/work/website-flow/runs/main/you/.m2", table), "/home/you /home/you/.m2")
-        self.assertEqual(build.shorten(rec, table), {"/home/you/shop": ["in /home/you/shop?", "sessions/home-you-shop-3e51860/s.jsonl"]})
+        self.assertEqual(build.shorten(rec, table), {"/home/you/shop": ["in /home/you/shop?", f"sessions/{build.folder_for('/home/you/shop')}/s.jsonl"]})
+
+    def test_a_session_folder_is_named_as_jharness_names_it(self):
+        """What folderFor of src/events/sessionlog.ts gives for the same paths."""
+        for path, name in (("/home/you/shop", "home-you-shop-fabd5ef"), ("/Srv/Jh/my shop/", "srv-jh-my-shop-5bd7d59"),
+                           ("/" + "long name/" * 20, "long-name-" * 7 + "long-name-07417ec")):
+            self.assertEqual(build.folder_for(path), name)
+
+    def test_no_digest_of_a_real_folder_is_left(self):
+        you = "/srv/jh/work/website-flow/runs/main/you"
+        digest = hashlib.sha256((you + "/shop").encode()).hexdigest()
+        self.assertNotIn(digest[:7], json.dumps(build.shorten([build.folder_for(you + "/shop")], build.folders(you))))
+        for text in (f"home-you-shop-{digest[:7]}", f"its folder ends with -{digest[:7]}"):
+            self.assertTrue(build.private(text, build.folders(you)), text)
+
+    def test_the_servers_addresses_are_replaced(self):
+        self.assertEqual(build.shorten(["104.18.19.12", "127.0.0.1:4321 104.18.18.12:443", "JHarness 0.0.9"], []),
+                         ["192.0.2.1", "127.0.0.1:4321 192.0.2.1:443", "JHarness 0.0.9"])
+
+    def test_the_page_holds_no_digest_of_this_machines_runs(self):
+        with open(os.path.join(build.SITE, "message-flow.json"), encoding="utf-8") as f:
+            data = f.read()
+        for name in [*build.ABOUT, "pipe"]:
+            for end in ("", "/shop"):
+                digest = hashlib.sha256((os.path.join(build.WORK, "runs", name, "you") + end).encode()).hexdigest()[:7]
+                self.assertFalse(digest in data, digest)
+        self.assertEqual(set(re.findall(r"home-you-shop-[0-9a-f]{7}", data)), {build.folder_for("/home/you/shop")})
 
     def test_a_piece_of_a_folders_name_is_found(self):
         table = build.folders("/srv/jh-266/work/website-flow/runs/main/you")
@@ -67,12 +104,35 @@ class BuildTest(unittest.TestCase):
                     self.assertRaises(SystemExit, build.load, "main")
 
     def test_git_settings_are_left_out(self):
-        event = {"type": "process.completed", "executable": "git", "output": "global\0user.email\0"}
-        with tempfile.TemporaryDirectory() as work, mock.patch.object(build, "WORK", work):
-            os.makedirs(os.path.join(work, "runs", "main"))
-            with open(os.path.join(work, "runs", "main", "recording.json"), "w", encoding="utf-8") as f:
-                json.dump({"you": "/x/you", "events": [event], "requests": []}, f)
-            self.assertIn("left out", build.load("main")["events"][0]["output"])
+        for output in ("global\0user.email\0", "system\0init.defaultbranch\0", "system\0init.defaultbranch\0global\0url.https://git.acme.example/.insteadof\0", "local\0core.bare\0",
+                       "worktree\0core.worktree\0", "command\0core.pager\0", "## main\0global\0credential.https://git.acme.example.helper\0"):
+            event = {"type": "process.completed", "executable": "git", "output": output}
+            other = {"type": "a.kind.to.come", "what": {"said": [output]}}
+            with tempfile.TemporaryDirectory() as work, mock.patch.object(build, "WORK", work):
+                os.makedirs(os.path.join(work, "runs", "main"))
+                with open(os.path.join(work, "runs", "main", "recording.json"), "w", encoding="utf-8") as f:
+                    json.dump({"you": "/x/you", "events": [event, other], "requests": []}, f)
+                events = build.load("main")["events"]
+            self.assertIn("left out", events[0]["output"])
+            self.assertIn("left out", events[1]["what"]["said"][0])
+
+    def test_the_page_is_the_recordings(self):
+        """build.py --check on the real page, then with one thing changed in it."""
+        def read(name):
+            with open(os.path.join(build.SITE, name), encoding="utf-8") as f:
+                return f.read()
+
+        page, data = read("message-flow.html"), read("message-flow.json")
+        self.assertEqual(build.differences(page, json.loads(data)), [])
+        for what, old, new in (("bytes", " bytes: the system", "0 bytes: the system"), ("a direction", "JHarness → You", "You → JHarness"), ("an arrow", '<i class="l at0 w1">', '<i class="r at0 w1">'),
+                               ("a bar", ' + 64</span>', ' + 65</span>'), ("the funnel", ">4,488</span>", ">9,488</span>"), ("the date", "recorded on 1 ", "recorded on 2 "),
+                               ("a button", 'data-id="compact"', 'data-id="compat"')):
+            self.assertIn(old, page, what)
+            self.assertNotEqual(build.differences(page.replace(old, new, 1), json.loads(data)), [], what)
+        shown = build.differences(page.replace(" + 64</span>", " + 65</span>", 1), json.loads(data))
+        self.assertIn("requests", shown[0])
+        for wrong in ({}, None, {**json.loads(data), "flows": []}):
+            self.assertRaises(SystemExit, build.differences, page, wrong)
 
     def test_texts_are_packed_and_come_back(self):
         s = build.Strings()

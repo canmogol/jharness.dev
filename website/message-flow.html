@@ -291,7 +291,7 @@ api.readFile("src/test/java/shop/CartTest.java") + "\n----\n" + api.readFile("sr
 <thead><tr><th scope="col">What</th><th scope="col">You</th><th scope="col">Main agent</th><th scope="col">Subagent</th><th scope="col">Session log</th></tr></thead>
 <tbody>
 <tr><th scope="row">Your prompt</th><td data-l="You">Yes</td><td data-l="Main agent">Yes</td><td data-l="Subagent">No</td><td data-l="Session log">Yes</td></tr>
-<tr><th scope="row">The subagent's task</th><td data-l="You">Its first words</td><td data-l="Main agent">Yes, it wrote it</td><td data-l="Subagent">Yes</td><td data-l="Session log">Yes</td></tr>
+<tr><th scope="row">The subagent's task</th><td data-l="You">Yes, in the main agent's code</td><td data-l="Main agent">Yes, it wrote it</td><td data-l="Subagent">Yes</td><td data-l="Session log">Yes</td></tr>
 <tr><th scope="row">All that Maven printed</th><td data-l="You">No</td><td data-l="Main agent">No</td><td data-l="Subagent">Only the lines that its code returned</td><td data-l="Session log">Yes</td></tr>
 <tr><th scope="row">The text of the files it read</th><td data-l="You">No</td><td data-l="Main agent">No</td><td data-l="Subagent">Yes</td><td data-l="Session log">Only their names</td></tr>
 <tr><th scope="row">The question to you</th><td data-l="You">Yes</td><td data-l="Main agent">No</td><td data-l="Subagent">No; it learns only of a refusal</td><td data-l="Session log">Yes, with your answer</td></tr>
@@ -309,7 +309,7 @@ api.readFile("src/test/java/shop/CartTest.java") + "\n----\n" + api.readFile("sr
 <!-- /recording -->
 </div>
 <p class="text">The model's words were written beforehand: a stand-in for Anthropic's server on the same machine gave the replies. So the times of its replies and the counts of tokens aren't a model's, and a real one may write other code, take more steps or word its report differently.</p>
-<p class="text">The folders are shown as <code>/home/you</code> and <code>/opt</code> instead of their real names, so a text can be a little shorter than the length that stands beside it. The API key and the git settings of that machine are left out. The screens are shown without their colors.</p>
+<p class="text">The folders are shown as <code>/home/you</code> and <code>/opt</code> instead of their real names, so a text can be a little shorter than the length that stands beside it. The address of Maven's server is one from the range for examples. The API key and the git settings of that machine are left out. The screens are shown without their colors.</p>
 <p class="text">The messages on the pipes come from a run of their own, with the same source built once more so that it also writes each message down.</p>
 <p class="more"><a href="https://github.com/canmogol/jharness.dev/tree/master/scripts/website-flow">The scripts that record it ↗</a></p>
 </section>

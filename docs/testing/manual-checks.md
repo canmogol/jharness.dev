@@ -232,7 +232,7 @@ Spec 207, D-236; spec 219, D-254. The jharness.dev page in `website/` has no bui
 Spec 266, D-319. The page "JHarness message flow" shows a recording of a release, made on Linux with tmux, Maven and Java 21 or later; no real model is asked.
 
 1. `python3 scripts/website-flow/record.py jharness-linux-amd64/jharness vX.Y.Z`, with the program from the release. It runs eleven scenarios in `work/website-flow`, and one more with a build of the tag that writes down the messages on the pipes; about three minutes. Where `pipe-log.patch` no longer fits the source, mend it.
-2. `python3 scripts/website-flow/build.py --list` writes `website/message-flow.json` and the page's steps, and lists them. It stops when something private is left.
+2. `python3 scripts/website-flow/build.py --list` writes `website/message-flow.json` and the page's steps, and lists them. It stops when something private is left. That search knows the usual spellings of homes, names, addresses, keys and tokens, and no others: look through the new lines of the JSON too.
 3. Read the list, and the page's own sentences, against the release notes: each has to be true for this version.
 4. `python3 -I scripts/website-check.py`, then the browser check above.
 

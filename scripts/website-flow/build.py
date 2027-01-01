@@ -5,13 +5,16 @@
 - in website/message-flow.html, between `<!-- recording NAME -->` and `<!-- /recording -->`, the first scenario's steps, the
   pipes' and the figures, so that the page says them without the recording.
 
-    python3 scripts/website-flow/build.py        # after record.py
+    python3 scripts/website-flow/build.py            # after record.py
+    python3 scripts/website-flow/build.py --check    # whether the page is its recording's; needs no runs
 
 It refuses to write when a request can't be rebuilt to the length that was sent, or when anything private is left in the
 recording: another home folder, this machine's or this user's name, an e-mail address, a key, a token.
 """
 import datetime
+import difflib
 import getpass
+import hashlib
 import html
 import importlib.util
 import json
@@ -27,6 +30,9 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 WORK = os.path.join(ROOT, "work", "website-flow")
 SITE = os.path.join(ROOT, "website")
 PREVIEW = 300
+GIT_SETTINGS = re.compile(r"(?:\A|\0)(?:system|global|local|worktree|command|unknown)\0")
+# The servers that Maven asked: shown as one address of the range for documentation.
+ADDRESS = re.compile(r"(?<![\w.])(?!127\.0\.0\.1\b)(?:\d{1,3}\.){3}\d{1,3}(?![\w]|\.\d)")
 
 YOU, HOST, MAIN, SUB, MODEL = range(5)
 LANES = ["You", "JHarness", "Main agent", "Subagent", "Model"]
@@ -119,7 +125,7 @@ def shorten(value, table):
     if isinstance(value, str):
         for old, new in table:
             value = value.replace(old, new)
-        return value
+        return ADDRESS.sub("192.0.2.1", value)
     if isinstance(value, list):
         return [shorten(x, table) for x in value]
     if isinstance(value, dict):
@@ -127,14 +133,35 @@ def shorten(value, table):
     return value
 
 
+def folder_for(path):
+    """The name of a project's folder below sessions/ and projects/, as src/events/sessionlog.ts makes it. It ends with a digest of the path, by
+    which somebody could confirm a guess at the real one."""
+    slug = re.sub(r"^[-.]+|[-.]+$", "", re.sub(r"[^a-z0-9.]+", "-", path.lower()))
+    if len(slug) > 80:
+        slug = re.sub(r"^[-.]+", "", slug[-80:])
+    return f"{slug or 'root'}-{hashlib.sha256(path.encode()).hexdigest()[:7]}"
+
+
 def folders(you):
-    """What is renamed: the scenario's home, also as JHarness writes it in a session folder's name, and where Maven and Java are."""
-    table = [(you, "/home/you"), (re.sub(r"[^A-Za-z0-9.]+", "-", you).strip("-"), "home-you")]
+    """What is renamed: the name of the session's folder, the scenario's home, and where Maven and Java are."""
+    table = [(folder_for(p + "/shop"), folder_for("/home/you/shop")) for p in dict.fromkeys((os.path.realpath(you), you))]
+    table += [(p, "/home/you") for p in dict.fromkeys((os.path.realpath(you), you))]
     mvn = shutil.which("mvn")
     for place, name in ((mvn and os.path.dirname(os.path.dirname(os.path.realpath(mvn))), "/opt/maven"), (os.environ.get("JAVA_HOME"), "/opt/java")):
         if place and place not in ("/", "/usr"):
             table += [(p, name) for p in dict.fromkeys((os.path.realpath(place), place))]
     return table
+
+
+def without_settings(value):
+    """A value of the recording without git's settings: where a list of them stands, each after the scope it is from, the whole text goes."""
+    if isinstance(value, str):
+        return "(the git settings of the machine that recorded: left out)" if GIT_SETTINGS.search(value) else value
+    if isinstance(value, list):
+        return [without_settings(x) for x in value]
+    if isinstance(value, dict):
+        return {k: without_settings(v) for k, v in value.items()}
+    return value
 
 
 def home_of(name):
@@ -149,10 +176,7 @@ def load(name):
         # Rebuilt from what was parsed it must have the length that was sent: then nothing was lost or reordered.
         if len(compact(r["body"]).encode()) != r["length"]:
             raise SystemExit(f"{name}: request {r['n']} was {r['length']} bytes, rebuilt it has {len(compact(r['body']).encode())}")
-    for e in rec["events"]:
-        if e["type"] == "process.completed" and e["executable"] == "git" and e["output"].startswith("global\0"):
-            e["output"] = "(the git settings of the machine that recorded: left out)"
-    return shorten(rec, folders(rec["you"]))
+    return shorten(without_settings(rec), folders(rec["you"]))
 
 
 class Flow:
@@ -560,13 +584,17 @@ def put(page, name, content):
 
 
 def pieces(table):
-    """Every 12 characters in a row of the renamed folders: where a line broke inside a name, only a piece of it is left."""
-    return {old[i:i + 12] for old, new in table for i in range(len(old) - 11) if old[i:i + 12] not in new}
+    """Every 12 characters in a row of the renamed folders, as where a line broke inside a name only a piece of it is left; and the digests of the
+    real paths, which are shorter."""
+    digests = {old[-8:] for old, _ in table if re.search(r"-[0-9a-f]{7}$", old)}
+    return digests | {old[i:i + 12] for old, new in table for i in range(len(old) - 11) if old[i:i + 12] not in new}
 
 
 def private(data, table=()):
     """What may not leave this machine, found in the recording. table: the folders that were renamed."""
-    found = website_check().private_problems(data, "the recording")
+    check = website_check()
+    found = check.private_problems(data, "the recording")
+    data = check.readable(data)
     user = getpass.getuser()
     author = [subprocess.run(["git", "-C", ROOT, "config", key], capture_output=True, text=True, check=False).stdout.strip() for key in ("user.name", "user.email")]
     # A user's name can be an ordinary word, such as "dev": one of up to 4 letters counts only where a user is meant.
@@ -576,7 +604,50 @@ def private(data, table=()):
     for what, pattern in names:
         for m in re.finditer(pattern, data):
             found.append(f"the recording names this machine's {what}: …{data[max(0, m.start() - 40):m.end() + 20]!r}")
-    return found
+    return list(dict.fromkeys(found))
+
+
+def with_recording(page, data):
+    """The page with its recorded parts written from the recording, and from nothing else."""
+    wrong = website_check().recording_shape(data)
+    if wrong:
+        raise SystemExit(f"message-flow.json isn't a recording: {wrong}")
+    flows, day = data["flows"], datetime.date.fromisoformat(data["date"])
+    first = flows[0]
+    for name, content in (
+        ("pick", "\n".join(f'<button type="button" class="chip" data-id="{f["id"]}" aria-pressed="{str(f is first).lower()}">{esc(f["title"])}</button>' for f in flows)),
+        ("steps", "\n".join(row(i, s, kind_of(s), LANES) for i, s in enumerate(first["steps"]))),
+        ("pipes", "\n".join(row(i, s, pipe_kind(s), PIPE_LANES, True) for i, s in enumerate(data["pipes"]))),
+        ("requests", request_bars(first)),
+        ("funnel", funnel(first)),
+        ("made", f"<p>JHarness {data['version']} on Linux, recorded on {day.day} {day:%B %Y} in a small Maven project, with real runs of Maven. The steps, the screens "
+         "and the log come from those runs. Each request is shown as it was sent.</p>"),
+    ):
+        page = put(page, name, content)
+    return page
+
+
+def differences(page, data):
+    """Where the page isn't what its recording makes of it: the part's name, the page's line and the recording's."""
+    out, part = [], ""
+    made = with_recording(page, data)
+    for line in difflib.ndiff(page.splitlines(), made.splitlines()) if page != made else ():
+        part = m.group(1) if (m := re.search(r"<!-- recording (\w+) -->", line)) else part
+        if line[0] in "-+":
+            out.append(f"{part}: {'the page has' if line[0] == '-' else 'the recording'} {line[2:]}")
+    return out
+
+
+def check():
+    """--check: whether the page is its recording's, without the runs. The lint job asks this."""
+    texts = []
+    for name in ("message-flow.html", "message-flow.json"):
+        with open(os.path.join(SITE, name), encoding="utf-8") as f:
+            texts.append(f.read())
+    found = differences(texts[0], json.loads(texts[1]))
+    if found:
+        raise SystemExit("\n".join(line[:400] for line in found) + "\nmessage-flow.html isn't what message-flow.json makes of it; run scripts/website-flow/build.py")
+    print("message-flow.html is what message-flow.json makes of it")
 
 
 def main():
@@ -595,15 +666,7 @@ def main():
     path = os.path.join(SITE, "message-flow.html")
     with open(path, encoding="utf-8") as f:
         page = f.read()
-    first = flows[0]
-    day = datetime.date.fromisoformat(date)
-    page = put(page, "pick", "\n".join(f'<button type="button" class="chip" data-id="{f["id"]}" aria-pressed="{str(f is first).lower()}">{esc(f["title"])}</button>' for f in flows))
-    page = put(page, "steps", "\n".join(row(i, s, kind_of(s), LANES) for i, s in enumerate(first["steps"])))
-    page = put(page, "pipes", "\n".join(row(i, s, pipe_kind(s), PIPE_LANES, True) for i, s in enumerate(pipes)))
-    page = put(page, "requests", request_bars(first))
-    page = put(page, "funnel", funnel(first))
-    page = put(page, "made", f"<p>JHarness {version} on Linux, recorded on {day.day} {day:%B %Y} in a small Maven project, with real runs of Maven. The steps, the screens "
-               "and the log come from those runs. Each request is shown as it was sent.</p>")
+    page = with_recording(page, json.loads(out))
     table = [pair for name in [*ABOUT, "pipe"] for pair in folders(home_of(name))]
     problems = private(out, table) + private(page)  # the page itself links to this folder
     if problems:
@@ -613,7 +676,7 @@ def main():
     with open(path, "w", encoding="utf-8") as f:
         f.write(page)
     print(f"{len(flows)} scenarios, {sum(len(f['steps']) for f in flows)} steps, {len(pipes)} on the pipes, {len(strings.all)} texts, {len(out.encode()):,} bytes; "
-          f"{len(first['steps'])} steps in the page")
+          f"{len(flows[0]['steps'])} steps in the page")
     if "--list" in sys.argv:
         for f in flows:
             print("##", f["id"])
@@ -622,4 +685,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if "--check" in sys.argv:
+        check()
+    else:
+        main()
