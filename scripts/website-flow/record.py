@@ -2,7 +2,7 @@
 """Records what the page "JHarness message flow" of jharness.dev shows (spec 266): runs a built JHarness in tmux, in a small
 Maven project, against a stand-in for the model (model.py), and keeps the requests, the session log and the screens.
 
-    python3 scripts/website-flow/record.py jharness-linux-amd64/jharness v0.0.8      # everything, about three minutes
+    python3 scripts/website-flow/record.py jharness-linux-amd64/jharness v0.0.9      # everything, about three minutes
     python3 scripts/website-flow/record.py PROGRAM TAG --only main,stop             # some scenarios again
     python3 scripts/website-flow/build.py                                           # then the page's data
 
@@ -132,6 +132,15 @@ def home(where, scenario, shop, repo, port):
     return you, project
 
 
+def visible(screen, history):
+    """The screen without the end of a line whose beginning has scrolled away: build.py couldn't tell half a folder's name there."""
+    lines = [line.rstrip() for line in screen.rstrip().split("\n")]
+    whole = [line.rstrip() for line in history.split("\n")]
+    if lines[0] and lines[0] not in whole:
+        lines = lines[1:]
+    return "\n".join(lines)
+
+
 class Terminal:
     def __init__(self, name, argv, env):
         self.target = f"={name}:"
@@ -159,7 +168,7 @@ class Terminal:
         elif kind == "sleep":
             time.sleep(float(rest))
         elif kind == "shot":
-            shots[rest] = "\n".join(line.rstrip() for line in self.screen().rstrip().split("\n"))
+            shots[rest] = visible(self.screen(), self.screen("-S", "-"))
         elif kind == "key":
             self.tmux("send-keys", "-t", self.target, rest)
         else:

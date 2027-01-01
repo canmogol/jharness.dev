@@ -41,6 +41,17 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(build.shorten("/srv/jh/work/website-flow/runs/main/you /srv/jh/work/website-flow/runs/main/you/.m2", table), "/home/you /home/you/.m2")
         self.assertEqual(build.shorten(rec, table), {"/home/you/shop": ["in /home/you/shop?", "sessions/home-you-shop-3e51860/s.jsonl"]})
 
+    def test_a_piece_of_a_folders_name_is_found(self):
+        table = build.folders("/srv/jh-266/work/website-flow/runs/main/you")
+        for text in ("66-work-website-flow-runs-main-you-shop-906c4f4/s.jsonl", "in /srv/jh-266/wor", "/opt/maven 66/work/website"):
+            self.assertTrue(build.private(text, table), text)
+        self.assertEqual(build.private("/home/you/shop home-you-shop-906c4f4 /opt/maven/bin/mvn", table), [])
+
+    def test_a_screen_that_begins_inside_a_line_loses_that_end(self):
+        visible = script_of_record().visible
+        self.assertEqual(visible("66-work-shop/s.jsonl\n\n> hi\n\n", "log: home-2\nlog: /srv/jh-266-work-shop/s.jsonl\n\n> hi\n"), "\n> hi")
+        self.assertEqual(visible("a line  \n> hi", "before\na line\n> hi"), "a line\n> hi")
+
     def test_a_request_that_isnt_what_was_sent_is_refused(self):
         body = {"system": "é", "messages": []}
         rec = {"you": "/x/you", "events": [], "requests": [{"n": 1, "body": body, "length": len(build.compact(body).encode())}]}

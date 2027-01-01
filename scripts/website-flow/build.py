@@ -137,6 +137,11 @@ def folders(you):
     return table
 
 
+def home_of(name):
+    with open(os.path.join(WORK, "runs", name, "recording.json"), encoding="utf-8") as f:
+        return json.load(f)["you"]
+
+
 def load(name):
     with open(os.path.join(WORK, "runs", name, "recording.json"), encoding="utf-8") as f:
         rec = json.load(f)
@@ -271,7 +276,7 @@ class Flow:
 
     def on_model_retry(self, _, e, __):
         self.add(e, MODEL, HOST, "HTTP 529: overloaded", '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}', self.screen("retry"),
-                 "The agent doesn't learn of it. JHarness waits, here 1 s as the server asked, and sends the same request again, up to 5 times.", True)
+                 "The agent doesn't learn of it. JHarness waits, here 1 s as the server asked, and sends the same request again: up to 5 tries in all.", True)
 
     def on_model_completed(self, _, e, lane):
         r, said = self.last[e["agent"]], e["text"]
@@ -407,11 +412,7 @@ class Pipes:
         for r in log:
             if "text" in r:
                 r["bytes"] = len(r["text"].encode())
-        self.log, self.events = shorten(log, folders(self.home())), rec["events"]
-
-    def home(self):
-        with open(os.path.join(WORK, "runs", "pipe", "recording.json"), encoding="utf-8") as f:
-            return json.load(f)["you"]
+        self.log, self.events = shorten(log, folders(home_of("pipe"))), rec["events"]
 
     def add(self, at, a, b, title, body="", parts=(), note="", after=None):
         before = list(self.state)
@@ -558,14 +559,20 @@ def put(page, name, content):
     return pattern.sub(lambda m: m.group(1) + content + "\n" + m.group(2), page)
 
 
-def private(data):
-    """What may not leave this machine, found in the recording."""
+def pieces(table):
+    """Every 12 characters in a row of the renamed folders: where a line broke inside a name, only a piece of it is left."""
+    return {old[i:i + 12] for old, new in table for i in range(len(old) - 11) if old[i:i + 12] not in new}
+
+
+def private(data, table=()):
+    """What may not leave this machine, found in the recording. table: the folders that were renamed."""
     found = website_check().private_problems(data, "the recording")
     user = getpass.getuser()
     author = [subprocess.run(["git", "-C", ROOT, "config", key], capture_output=True, text=True, check=False).stdout.strip() for key in ("user.name", "user.email")]
     # A user's name can be an ordinary word, such as "dev": one of up to 4 letters counts only where a user is meant.
     names = [("user", rf"\b{re.escape(user)}\b" if len(user) > 4 else rf"(?:\bhome-|\bUsers-|~){re.escape(user)}\b|\b{re.escape(user)}@"),
              ("host", rf"\b{re.escape(socket.gethostname())}\b"), *(("author", re.escape(x)) for x in author if x)]
+    found += [f"the recording holds a piece of a folder's name: {piece!r}" for piece in sorted(pieces(table)) if piece in data]
     for what, pattern in names:
         for m in re.finditer(pattern, data):
             found.append(f"the recording names this machine's {what}: …{data[max(0, m.start() - 40):m.end() + 20]!r}")
@@ -597,7 +604,8 @@ def main():
     page = put(page, "funnel", funnel(first))
     page = put(page, "made", f"<p>JHarness {version} on Linux, recorded on {day.day} {day:%B %Y} in a small Maven project, with real runs of Maven. The steps, the screens "
                "and the log come from those runs. Each request is shown as it was sent.</p>")
-    problems = private(out) + private(page)
+    table = [pair for name in [*ABOUT, "pipe"] for pair in folders(home_of(name))]
+    problems = private(out, table) + private(page)  # the page itself links to this folder
     if problems:
         raise SystemExit("\n".join(problems) + "\nnothing was written")
     with open(os.path.join(SITE, "message-flow.json"), "w", encoding="utf-8") as f:
