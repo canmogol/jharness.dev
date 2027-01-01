@@ -4,18 +4,18 @@ Status: Done · Phase: Bun · Created: 2027-01-01
 
 ## Summary
 
-jharness.dev is one page today. Two more come beside it, in its design: **JHarness message flow** shows every message between the user, JHarness, two agents and the model, recorded with 0.0.8; **How JHarness is built** shows who makes JHarness, with which checks and rules. Both existed as private pages; the user wants them on the website (D-319).
+jharness.dev is one page today. Two more come beside it, in its design: **JHarness message flow** shows every message between the user, JHarness, two agents and the model, recorded with 0.0.9; **How JHarness is built** shows who makes JHarness, with which checks. Both existed as private pages; the user wants them on the website (D-319).
 
 | | `/message-flow` | `/how-its-built` |
 | --- | --- | --- |
 | Question it answers | What is sent to whom when a subagent runs my tests? | Who writes this, and what keeps it honest? |
-| Content | A diagram of the messages, step by step, in eleven scenarios; the pipes to the locked processes; the size of each request; who knows what | The way of a change; who does what; the places it runs; the checks; the rules; how JHarness itself works, in short |
+| Content | A diagram of the messages, step by step, in eleven scenarios; the pipes to the locked processes; the size of each request; who knows what | The way of a change; who does what; the places it runs; the checks; how JHarness itself works, in short |
 | Facts from | A recording made by `scripts/website-flow/` | The repository's documents; the figures from `scripts/website-figures.py` |
 | For more | The user guide | `docs/how-its-made.md` |
 
 ## Roadmap items
 
-- Two more pages on jharness.dev: "JHarness message flow", recorded with 0.0.8, and "How JHarness is built", in the website's design with color in the diagrams (user, 2027-01-01; D-319, spec 266)
+- Two more pages on jharness.dev: "JHarness message flow", recorded with 0.0.9, and "How JHarness is built", in the website's design with color in the diagrams (user, 2027-01-01; D-319, spec 266)
 
 ## User stories
 
@@ -56,7 +56,7 @@ jharness.dev is one page today. Two more come beside it, in its design: **JHarne
 | AC-02 | Header, footer and the theme switch are the main page's on every page; the footer links to both pages and "Built with Claude" to the README's section; "How a step runs" links to the message flow |
 | AC-03 | The website check's general rules hold for every page: nothing from another host, CSP with matching hashes, no inline style or handler, existing files, anchors also across pages, one `h1`, sizes |
 | AC-04 | The recording loads only on the message flow page and only once it is needed; loading and failing are said in words; without JavaScript the first scenario, the pipes and all texts can be read |
-| AC-05 | The recording is made with the 0.0.8 release program by scripts in the repository that anybody with Linux, tmux and Maven can run; each request is rebuilt and compared with the length that was sent |
+| AC-05 | The recording is made with the 0.0.9 release program by scripts in the repository that anybody with Linux, tmux and Maven can run; each request is rebuilt and compared with the length that was sent |
 | AC-06 | No path, name, host, address, key or token of the machine that recorded is in any file of the website: the recording script refuses it, and so does the website check |
 | AC-07 | What the recording shows reaches the page as text only; a step whose text is HTML shows that text |
 | AC-08 | The figures on "How JHarness is built" and in `docs/how-its-made.md` come from the same script, with their date, and agree |

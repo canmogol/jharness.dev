@@ -37,7 +37,7 @@ An example from the release test of 0.0.8, which went out as 0.0.9: it found tha
 ## In the history
 
 - Since 1 January 2027, commits that Claude wrote end with `Co-Authored-By: Claude <noreply@anthropic.com>`. Most earlier ones don't say so, although Claude wrote most of them too; the history isn't rewritten.
-- On 1 January 2027 the repository held 248 specs, 280 decisions and 467 merged pull requests, since 17 November 2026.
+- On 1 January 2027 the repository held 249 specs, 280 decisions and 469 merged pull requests, since 17 November 2026.
 - The instructions that Claude works by are in [`CLAUDE.md`](../CLAUDE.md).
 
 JHarness is an independent project. Anthropic doesn't run or endorse it.

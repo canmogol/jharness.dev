@@ -110,7 +110,7 @@ def not_found(inline=INLINE, extra=""):
 CLAUDE = "https://github.com/canmogol/jharness.dev#how-jharness-is-made"
 FOOTER = (f'<footer><a href="/message-flow">JHarness message flow</a><a href="/how-its-built">How JHarness is built</a>'
           f'<a href="{CLAUDE}">Built with Claude</a></footer>')
-RECORDING = {"version": "0.0.8", "flows": [{"id": "main", "steps": [{"h": "Your prompt"}, {"h": "Request 1"}]}], "pipes": [{"h": "Ready"}]}
+RECORDING = {"version": "0.0.9", "flows": [{"id": "main", "steps": [{"h": "Your prompt"}, {"h": "Request 1"}]}], "pipes": [{"h": "Ready"}]}
 MADE = "- On 1 January 2027 the repository held 248 specs, 280 decisions and 467 merged pull requests, since then more.\n"
 
 
@@ -134,7 +134,7 @@ def subpage(address, title, main, head=None, foot=FOOTER, h1=None, extra_head=""
 """
 
 
-def flow_page(steps=("Your prompt", "Request 1"), pipes=("Ready",), made="JHarness 0.0.8 on Linux", main="", **more):
+def flow_page(steps=("Your prompt", "Request 1"), pipes=("Ready",), made="JHarness 0.0.9 on Linux", main="", **more):
     return subpage("message-flow", "JHarness message flow",
                    f'<div id="steps">{rows(steps)}</div><div id="pipes">{rows(pipes)}</div><div id="made">{made}</div>{main}', **more)
 
@@ -659,7 +659,7 @@ class WebsiteCheckTest(unittest.TestCase):
         self.flow("#pipes isn't what message-flow.json has", pipes=("Ready", "Job"))
 
     def test_another_version_than_the_recordings_fails(self):
-        self.flow("doesn't name the version of the recording, 0.0.8", made="JHarness 0.0.80 on Linux")
+        self.flow("doesn't name the version of the recording, 0.0.9", made="JHarness 0.0.90 on Linux")
 
     def test_a_missing_or_large_recording_fails(self):
         self.fails(run({"website/message-flow.json": None}), "website/message-flow.json is missing")
