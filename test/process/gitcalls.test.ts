@@ -94,8 +94,14 @@ describe("what git answers", () => {
   test("a .git that leads nowhere is said before anyone is asked about files", async () => {
     const lost = dir(tmp, "lost");
     file(lost + "/.git", "gitdir: /nowhere/at/all\n");
-    for (const op of ["add", "restore"]) for (const call of ["question", "run"] as const)
-      expect(await refused(() => bareGit(lost).git[call]({ op, paths: ["a"] })), `${call} ${op}`).toBe("git config failed (exit 128): fatal: not a git repository: /nowhere/at/all");
+    // Each git has its own words for it: that there is no repository at that place, or that the file leads to none.
+    const why = tryGit(lost, ["status"]).text.trim();
+    expect(why).toStartWith("fatal: ");
+    for (const op of ["add", "restore"]) for (const call of ["question", "run"] as const) {
+      const b = bareGit(lost);
+      expect(await refused(() => b.git[call]({ op, paths: ["a"] })), `${call} ${op}`).toEndWith(": " + why);
+      expect(b.ran.some(r => r.work)).toBeFalse();
+    }
   });
 });
 
