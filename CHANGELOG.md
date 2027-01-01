@@ -1,6 +1,13 @@
 # Changelog
 
-<!-- last-commit: fd053288e9af230b4705cd26f403d2fb7e9fe2b5 -->
+<!-- last-commit: ca60faf4a5b289eb2762b6344b87090f06f91314 -->
+
+## 2027-01-01 · v0.0.8
+
+- v0.0.8, the first signed release, is out with everything below down to v0.0.7. `docs/releases/v0.0.8.md` says what to know before upgrading and lists the known limits. From now on `jharness update` installs new releases.
+- 0.0.7 and earlier look up a host's name before your network rules and your answer count, so a misled agent could send data out in a made-up name. Please upgrade.
+- Its live eval solved 25 of 25 tasks with Claude Opus 5.6 and 25 of 25 with Claude Sonnet 5.6. The release test ran on clean Linux x86-64, Linux ARM64 and macOS machines; its one high finding is fixed, and `findings/v0.0.8.md` has all 26.
+- `docs/how-its-made.md` and the README say how JHarness is made, and Claude's part in it.
 
 ## 2027-01-01 · Names are looked up after the rules and the question
 

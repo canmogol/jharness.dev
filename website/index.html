@@ -56,7 +56,7 @@
 <section class="hero" aria-labelledby="hero-title">
 <h1 id="hero-title">A coding agent that can't touch what you didn't allow.</h1>
 <p class="sub"><b>No shell. One typed <code>api</code>.</b> For your terminal, with no runtime to install: the model acts only by writing JavaScript, and that code runs in a sandbox.</p>
-<p class="status">Open source (<a href="https://github.com/canmogol/jharness.dev/blob/master/LICENSE">MIT</a>) · v0.0.7 preview · Linux and macOS</p>
+<p class="status">Open source (<a href="https://github.com/canmogol/jharness.dev/blob/master/LICENSE">MIT</a>) · v0.0.8 preview · Linux and macOS</p>
 <div class="actions">
 <div class="cmd mono">
 <span class="prompt" aria-hidden="true">$</span>
@@ -289,8 +289,8 @@ api.tool("maven", {op: "test"});</pre>
 <section id="install" aria-labelledby="install-title">
 <h2 id="install-title">Install</h2>
 <p class="lead">Linux x86-64 and ARM64, Apple silicon Macs. Needs bubblewrap on Linux; Ubuntu 24.04 also needs an AppArmor profile for it: <a href="https://github.com/canmogol/jharness.dev/blob/master/docs/user-guide.md#install">see the guide ↗</a></p>
-<p class="verify"><b>Verified install.</b> <span id="install-verify">SHA-256 always; after 0.0.7 the release's signature too where OpenSSL 3 is installed; the build attestation too when the GitHub CLI is installed and logged in. <code>--require-attestation</code> installs nothing without the attestation.</span> After 0.0.7 <code>jharness update</code> installs the newest release and always checks its signature.</p>
-<p class="verify"><b>macOS.</b> After 0.0.7 the programs are signed and notarized by Apple. Before that, installs with the script or Homebrew run as they are, but an archive downloaded in a browser needs <code class="long">xattr <span>-d com.apple.quarantine</span> jharness <span>jharness-engine</span></code> in its unpacked folder.</p>
+<p class="verify"><b>Verified install.</b> <span id="install-verify">SHA-256 always; the release's signature too where OpenSSL 3 is installed; the build attestation too when the GitHub CLI is installed and logged in. <code>--require-attestation</code> installs nothing without the attestation.</span> <code>jharness update</code> installs the newest release and always checks its signature.</p>
+<p class="verify"><b>macOS.</b> The programs are signed and notarized by Apple, so an archive downloaded in a browser starts without a warning too.</p>
 <div class="install">
 <div class="code wide">
 <pre tabindex="0" role="region" aria-label="Install script"><span class="c"># script: SHA-256; the attestation when the GitHub CLI is installed and logged in

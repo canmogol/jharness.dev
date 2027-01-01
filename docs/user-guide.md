@@ -32,7 +32,7 @@ curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/ins
 
 It downloads the newest release for your system, checks it, and puts `jharness` and `jharness-engine` in `~/.local/bin`, with no sudo; keep them together: `jharness` alone can't run the agent's code, and says so at the start. `JHARNESS_VERSION=0.0.7` picks a version, and `JHARNESS_INSTALL_DIR` another folder. The license, the third-party notices and their license texts go to `~/.local/share/doc/jharness` (`share/doc/jharness` beside the install folder, or `JHARNESS_DOC_DIR`). If that folder can't be written, the install still finishes and warns; the files are in the release archive too, with a bill of materials, `sbom.cdx.json`.
 
-**This guide describes 0.0.8 and later.** Until 0.0.8 is out, the command installs 0.0.7, whose guide is [at its tag](https://github.com/canmogol/jharness.dev/blob/v0.0.7/docs/user-guide.md). 0.0.7 and earlier have a third program, `jharness-model-helper`, for the local reviewer. An update removes it when its checksum is that of one we released, and says so; any other file of that name stays, and nothing uses it.
+**This guide describes 0.0.8 and later.** The guide of 0.0.7 is [at its tag](https://github.com/canmogol/jharness.dev/blob/v0.0.7/docs/user-guide.md). 0.0.7 and earlier have a third program, `jharness-model-helper`, for the local reviewer. An update removes it when its checksum is that of one we released, and says so; any other file of that name stays, and nothing uses it.
 
 **From 0.0.6 or earlier,** which were Java programs, the same command updates in place. Your settings, tools and sessions in `~/.jharness` stay as they are; [what differs](../product/differences.md) is listed.
 
@@ -66,7 +66,7 @@ brew install canmogol/jharness/jharness
 
 Homebrew checks the archive against the SHA-256 in the formula, but a changed tap would change both. To check the attestation of what Homebrew downloaded: `gh attestation verify "$(brew --cache jharness)" --repo canmogol/jharness.dev --signer-workflow canmogol/jharness.dev/.github/workflows/release.yml`. Any release file can be checked the same way; [releasing.md](releasing.md#checking-a-download) says how to check the signature by hand.
 
-**An archive from a browser, on a Mac.** After 0.0.7 the programs are signed with a Developer ID and notarized by Apple, so they start without a warning; the first start needs the network, as macOS asks Apple about them. An archive of 0.0.7 or earlier needs `xattr -d com.apple.quarantine jharness jharness-engine` in its unpacked folder. Installs with `install.sh`, `jharness update` or Homebrew don't need that.
+**An archive from a browser, on a Mac.** After 0.0.7 the programs are signed with a Developer ID and notarized by Apple, so they start without a warning; the first start needs the network, as macOS asks Apple about them. When Apple doesn't answer within seconds, macOS shows a dialog instead of starting `jharness`, and goes on doing so for that copy: click **Done**, delete the unpacked folder and unpack the archive once more. An archive of 0.0.7 or earlier needs `xattr -d com.apple.quarantine jharness jharness-engine` in its unpacked folder. Installs with `install.sh`, `jharness update` or Homebrew don't need that.
 
 ### Updating
 
