@@ -91,9 +91,12 @@ export async function upstream(...parts: string[]): Promise<{ port: number; requ
   });
   return { port, requests, more };
 }
-/** A port that refuses connections until the test ends: the near end of a connection that stays open. One that was only closed again may go to the next who listens. */
+/**
+ * A port that refuses connections until the test ends: the near end of a connection that stays open. One that was only closed again may go to the next who listens.
+ * It is bound by `localAddress`, as Linux may give one that it chose itself to the next who connects too: who then connects to it is connected with itself.
+ */
 export async function closedPort(): Promise<number> {
-  const { port } = await listen(() => {}), c = dial(port, "127.0.0.1");
+  const { port } = await listen(() => {}), c = dial({ port, host: "127.0.0.1", localAddress: "127.0.0.1" });
   later(() => { c.destroy(); });
   await new Promise<void>((done, failed) => { c.once("connect", done).once("error", failed); });
   return c.localPort!;
