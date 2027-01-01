@@ -23,6 +23,18 @@
     return e;
   }
 
+  // Whether the rest of this script can show it: half a file, or another one, is said like a failed download.
+  function isRecording(d) {
+    var held = function (i) { return typeof i !== "number" || typeof d.strings[i] === "string"; };
+    var whole = function (steps) {
+      return Array.isArray(steps) && steps.length > 0 && steps.every(function (s) {
+        return s && Array.isArray(s.p) && Array.isArray(s.e) && s.e.every(held) && s.p.every(function (x) { return held(x[2]); });
+      });
+    };
+    return Boolean(d) && Array.isArray(d.strings) && Array.isArray(d.flows) && d.flows.length > 0 && whole(d.pipes) &&
+      d.flows.every(function (f) { return f && held(f.screen) && whole(f.steps); });
+  }
+
   // One download at a time; after a failure the next wish tries again.
   function load() {
     if (!loading) {
@@ -31,6 +43,7 @@
         if (!r.ok) { throw new Error("HTTP " + r.status); }
         return r.json();
       }).then(function (data) {
+        if (!isRecording(data)) { throw new Error("not a recording"); }
         recording = data;
         say.textContent = "";
         return data;
@@ -183,6 +196,18 @@
     box.addEventListener("toggle", function (e) {
       if (e.target.classList.contains("st") && e.target.open) { open(e.target); }
     }, true);
+  });
+
+  // Going back by keyboard: Firefox leaves a row where it is when a part of it shows, though the lanes' names cover its title. The other
+  // browsers go by the scroll margin in pages.css.
+  [steps, pipes].forEach(function (box) {
+    box.addEventListener("focusin", function (e) {
+      if (!e.target.matches(":focus-visible")) { return; }
+      requestAnimationFrame(function () {
+        var covered = box.previousElementSibling.getBoundingClientRect().bottom - e.target.getBoundingClientRect().top;
+        if (covered > 0) { window.scrollBy({ top: -covered - 8, behavior: "instant" }); }
+      });
+    });
   });
 
   // ---- The rows of another scenario: each is a copy of one that the page came with

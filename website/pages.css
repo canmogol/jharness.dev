@@ -195,6 +195,14 @@ h3 + .text {
   border-bottom: 2px solid var(--fg);
 }
 
+/* What gets the keyboard's focus stays clear of the lanes' names, which stick to the top. */
+.flow summary,
+.flow pre,
+.flow a,
+.flow button {
+  scroll-margin-top: 64px;
+}
+
 .lanes-head div {
   grid-column: 2;
   display: grid;

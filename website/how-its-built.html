@@ -55,7 +55,7 @@
 <main id="top">
 <section class="page-head" aria-labelledby="title">
 <h1 id="title">How JHarness is built</h1>
-<p class="sub">Most of JHarness is written by Claude, Anthropic's AI model. One person decides what gets built, and every change of the code goes the same way, from a written spec through checks and a review to the release. All of that can be read <a href="https://github.com/canmogol/jharness.dev">in the repository</a>.</p>
+<p class="sub">Most of JHarness is written by Claude, Anthropic's AI model. One person decides what gets built. A feature starts with a written spec, and every change of the code goes through checks and a review. All of that can be read <a href="https://github.com/canmogol/jharness.dev">in the repository</a>.</p>
 <ul class="cast">
 <li class="you"><b>A person</b>The maintainer, who decides.</li>
 <li class="ma"><b>The lead</b>A Claude session that plans and merges.</li>
@@ -67,9 +67,9 @@
 
 <section id="way" aria-labelledby="way-title">
 <h2 id="way-title">The way of a change</h2>
-<p class="lead">Eight stations, one after the other. The color says who acts.</p>
+<p class="lead">Eight stations of a feature, one after the other. A small fix has no spec and starts at the fourth. The color says who acts.</p>
 <ol class="way-of" role="list">
-<li class="you"><span class="by">The maintainer</span><h3>Idea</h3><p>Something from the roadmap, a fault that was found, or a wish. Nothing is built without a written spec.</p></li>
+<li class="you"><span class="by">The maintainer</span><h3>Idea</h3><p>Something from the roadmap, a fault that was found, or a wish. A feature gets a written spec before it is built.</p></li>
 <li class="ma"><span class="by">The lead</span><h3>Spec</h3><p>What is wanted and why, the plan, and the tasks. Each task names the criterion that it proves. The plan is checked against the rules that no feature may break.</p></li>
 <li class="you"><span class="by">The maintainer</span><h3>Questions</h3><p>How it should behave is settled before there is code. Answers that shape the design become numbered decisions with their reasons.</p></li>
 <li class="su"><span class="by">A builder</span><h3>Code and tests</h3><p>A session of its own works through the tasks, in its own copy of the repository. A security bug gets a test that fails first.</p></li>
@@ -125,7 +125,7 @@
 <h2 id="checks-title">Three gates before code reaches you</h2>
 <p class="lead">The sessions that write, review and test are the same kind of model and can share a blind spot. So most of the checks are programs.</p>
 <div class="gate">
-<h3>Every pull request<small>at each push</small></h3>
+<h3>Every pull request<small>at each push, but for changes to documents alone</small></h3>
 <ul class="checks">
 <li><b>Linters and documents</b>Shell, workflows, Python and TypeScript; documents that name a file or a check that is gone.</li>
 <li><b>Pinned tools</b>Bun and every GitHub Action are pinned by a hash, so that a changed download doesn't get into the build.</li>
