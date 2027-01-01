@@ -426,6 +426,21 @@ describe("what the control link refuses", () => {
       expect(readFileSync(at(u.opened.root), "utf8")).toContain("const x399 = 399;\n");
     });
   });
+  test("the page is told which text is code", async () => {
+    const calls = ["saveCommand({name: 'a', text: 'Say it.'})", "saveCommand({name: 'b', kind: 'js', text: 'function run() {}'})", "saveSkill({name: 'c', description: 'd', body: 'Do it.'})",
+      "saveSkill({name: 'e', description: 'd', body: 'Do it.', helpers: 'function f() {}'})"];
+    await steered({ replies: [js(calls.map(c => `try { api.${c}; } catch (e) {}`).join("\n")), "Done."] }, async b => {
+      await b.post("send", { text: "go" });
+      const said: unknown[] = [];
+      for (let last: unknown = null; said.length < calls.length;) {
+        const q = (await b.until("the next", s => s.questions[0] !== undefined && s.questions[0].id !== last)).questions[0]!;
+        last = q.id;
+        said.push(q["code"] ?? false);
+        await b.post("answer", { id: q.id, choice: "n" });
+      }
+      expect(said).toEqual([false, true, false, true]);
+    });
+  });
   test("an answer for a question that was replaced doesn't count for the next one", async () => {
     const two = js("api.writeFile('one.txt', '1');\ntry { api.writeFile('two.txt', '2') } catch (e) {}\n'ok'");
     await steered({ replies: [two, "Done.", two, "Sub done."], before: ({ home }) =>

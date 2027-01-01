@@ -394,16 +394,20 @@ describe("who may call it", () => {
     expect(s.ask.ops.map(o => o.summary)).toEqual(["save the plugin b (.jharness/plugins/b/), +6 and -0 lines, which gets the events * (all), and may call readFile, tool:maven"]);
   });
   test("a background subagent, whose question waits", async () => {
-    await using s = await openSubs({ trusted: true, plugins: true, interactive: true, before: p => plant(p.root, { count: [OLD, code("one")] }),
-      replies: [js("api.spawnAgent({task: 'fix', background: true}); 'started'"), "done", "seen"],
-      subs: { "sub-1": [js("api.savePlugin({name: 'count', oldText: \"'one'\", newText: \"'two'\"})"), "fixed"] } });
-    await s.turn("go");
-    await waits(s);
-    expect(read(s.root, "count")).toBe(code("one"));
-    expect(s.session.answerWith("sub-1", held(s, "sub-1"), "once")).toBeNull();
-    await until("the save", () => line(s, "count") === "two");
-    expect(s.ask.ops, "not asked in the terminal").toEqual([]);
+    for (const scope of ["project", "user"]) {
+      const fix = scope === "user" ? `code: ${JSON.stringify(code("two"))}` : "oldText: \"'one'\", newText: \"'two'\"";
+      await using s = await openSubs({ trusted: true, plugins: true, interactive: true, before: p => plant(scope === "user" ? p.home : p.root, { count: [OLD, code("one")] }),
+        replies: [js("api.spawnAgent({task: 'fix', background: true}); 'started'"), "done", "seen"],
+        subs: { "sub-1": [js(`api.savePlugin({name: 'count', scope: '${scope}', ${fix}})`), "fixed"] } });
+      await s.turn("go");
+      await waits(s);
+      expect(read(scope === "user" ? s.home : s.root, "count")).toBe(code("one"));
+      expect(s.session.answerWith("sub-1", held(s, "sub-1"), "once")).toBeNull();
+      await until("the save", () => line(s, "count") === "two");
+      expect(s.ask.ops, "not asked in the terminal").toEqual([]);
+    }
   });
+
 });
 
 describe("a plugin of the user's own", () => {
