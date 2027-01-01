@@ -1,6 +1,6 @@
 # Plan 268 — api.savePlugin
 
-Spec: `spec.md` · Status: In progress · Created: 2027-01-01
+Spec: `spec.md` · Status: Done · Created: 2027-01-01
 
 ## Constitution check
 
@@ -52,3 +52,11 @@ What an attacker wants: code of their own that runs at each event with the sessi
 | A link for the folder or a file | Folders are opened one in the other, none through a link; only plain files are replaced |
 | A yes to one plugin loads others | Only this one is loaded |
 | A plugin's error text speaks to the agent | Only the first run's error of a plugin whose code the agent wrote and the user read, cut to 500 characters |
+
+## Found and tried
+
+- 30 faults planted by hand, one at a time. 26 were noticed at once. Four weren't, and have a test now: a right that a wider old one covers, a long line in `plugin.json`, a file that changed but reads the same in the question, and one that changed between the second check and the write.
+- In Chromium a line of 900 spaces and a word was 5,726 pixels wide in a card of 676; now it wraps.
+- The built program, with a replay: the refused `editFile` names the call, and in `-p` the save is refused, with and without trust.
+- 8,032 random diffs are those of 0.0.6 to the letter, after the limits became an argument.
+- The system prompt is 160 characters longer: one line for the method and two names for `api.help`.

@@ -1,6 +1,6 @@
 # Spec 268 — api.savePlugin
 
-Status: In progress · Phase: Bun · Created: 2027-01-01
+Status: Done · Phase: Bun · Created: 2027-01-01
 
 ## Summary
 
