@@ -52,7 +52,7 @@ APP_CSS = "assets/web/app.css"
 APP_VARS = {"background": "--bg", "heading": "--fg", "keyword": "--tok-keyword", "string": "--tok-string",
             "function": "--tok-function"}
 REQUIRE = " -s -- --require-attestation"
-VERIFY_TEXT = ("SHA-256 always; after 0.0.7 the release's signature too where OpenSSL 3 is installed; the build attestation too when the GitHub CLI "
+VERIFY_TEXT = ("SHA-256 always; the release's signature too where OpenSSL 3 is installed; the build attestation too when the GitHub CLI "
                "is installed and logged in. --require-attestation installs nothing without the attestation.")
 SCRIPT_COMMENT = "# script: SHA-256; the attestation when the GitHub CLI is installed and logged in"
 REQUIRE_COMMENT = "# install nothing without the attestation"
