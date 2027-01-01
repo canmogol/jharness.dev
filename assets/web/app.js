@@ -768,9 +768,10 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
     return add(ev, node);
   }
 
-  function diff(text) {
+  // In a question code is marked as such.
+  function diff(text, asked) {
     const pre = el("pre");
-    for (const { line, cls, code } of jharnessDiffLines(text)) pre.appendChild(el("span", (cls + (code ? " code" : "")).trim(), line + "\n"));
+    for (const { line, cls, code } of jharnessDiffLines(text)) pre.appendChild(el("span", (cls + (asked && code ? " code" : "")).trim(), line + "\n"));
     return pre;
   }
 
@@ -1676,7 +1677,7 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
         const pre = card.appendChild(el("pre"));
         for (const line of q.text.split("\n")) pre.appendChild(el("span", q.code ? "code" : "", line + "\n"));
       }
-      if (q.diff) card.appendChild(diff(q.diff));
+      if (q.diff) card.appendChild(diff(q.diff, true));
       const row = el("div", "row");
       const labels = { y: q.choices.length === 2 ? "Yes" : "Once", a: "Always " + (q.always || "for this project"), n: "No" };
       for (const c of q.choices) {

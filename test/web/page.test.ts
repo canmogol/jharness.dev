@@ -40,6 +40,8 @@ test("a question's long lines wrap with their spaces, and read from left to righ
   expect(css).toMatch(/\.question pre span \{[^}]*text-indent: -3ch;[^}]*direction: ltr; unicode-bidi: isolate;/);
   expect(css).toMatch(/\.question pre span\.code \{ unicode-bidi: bidi-override; \}/);
   expect(app).toContain('pre.appendChild(el("span", q.code ? "code" : "", line + "\\n"))');
+  expect(app).toContain("card.appendChild(diff(q.diff, true));");
+  expect(app).toContain('(cls + (asked && code ? " code" : "")).trim()');
 });
 test("the page knows a diff's lines by their place, as the terminal does", () => {
   const names: Record<string, string> = { file: "", hunk: "hunk", added: "add", removed: "del", "": "" };
