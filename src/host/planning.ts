@@ -1,4 +1,4 @@
-// What api.todos, proposePlan, mode, commands, functions, agents, skills and requestMount need of the session. The agent module
+// What api.todos, proposePlan, mode, commands, functions, agents, skills, plugins and requestMount need of the session. The agent module
 // implements it.
 //
 // A change is made in two steps. The first checks the request, before the user is asked, and throws for a bad one; it returns the
@@ -55,4 +55,10 @@ export interface Planning {
   /** The detail: `path`, `name`, `scope` and `text`. */
   skillChange(json: string | null): Later<Fields>;
   applySkillChange(json: string | null, asked: Fields): Later<string>;
+  /**
+   * From the agent `caller`; `plugin.js` is run once to check it, with every api call refused. The detail: `path`, `name`, `scope`, `diff`, `text` when there is
+   * more to say, and `fingerprint` of all that was shown and of both files. The change is made only while that is the same.
+   */
+  pluginChange(json: string | null, caller: string): Later<Fields>;
+  applyPluginChange(json: string | null, caller: string, asked: Fields): Later<string>;
 }

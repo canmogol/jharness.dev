@@ -42,10 +42,10 @@ What is left out stays as it is. A new plugin needs `manifest` and `code`.
 | Part | What it shows |
 | --- | --- |
 | The diff | Of both files, every line and every character of the changes. When what runs isn't what is on the disk (not loaded, changed since, another scope), the unchanged lines too: a yes starts them as well |
-| The summary | New or replaced, where, and the rights that are gained: methods of `api` and events that the running version doesn't have. For one that doesn't run, all it has |
-| Characters that nobody sees | Written out: controls, direction marks, zero-width and other invisible ones, as `\u200b` |
+| The summary | New or replaced, where (the user's own: "for every project"), and the rights that are gained: methods of `api` and events that the running version doesn't have. For one that doesn't run, all it has |
+| Characters that nobody sees | Written out: controls, direction marks, zero-width and other invisible ones, as `\u{200b}` |
 
-Refused instead of shown: a line end that editors don't show as one (a lone `\r`, U+2028, U+2029) in the code, since what looks like a comment could go on as code; and a change too long for the question to show whole in the terminal and the browser.
+Refused instead of shown: a line end that editors don't show as one (a lone `\r`, U+2028, U+2029) in the code, since what looks like a comment could go on as code, and NUL; and a change too long for the question to show whole in the terminal and the browser (190,000 characters). The error says how to go on, such as with several smaller changes.
 
 **After the yes.** What was shown is what is written: both files are read again, and when one has changed, or the question would read differently now, nothing is written and the agent is told to ask again. Both files are written or none. Then this one plugin starts as `/plugins reload` would start it; others that changed on the disk wait for the user. One that the user turned off stays off; one that JHarness turned off after failed runs starts.
 
@@ -53,7 +53,7 @@ Refused instead of shown: a line end that editors don't show as one (a lone `\r`
 
 | `state` | When |
 | --- | --- |
-| `started` | It runs. `error` has what its first run, `init`, failed with |
+| `started` | It runs. `error` has what its first run, `init`, failed with, cut to 500 characters and named as the plugin's own words |
 | `starting` | `init` still runs after 5 seconds, such as one that waits for an answer |
 | `off` | The user turned it off |
 | `not loaded` | `error` says why: plugins are off in this session, `plugins.disabled` names it, or what the loader found |
@@ -89,7 +89,7 @@ Refused instead of shown: a line end that editors don't show as one (a lone `\r`
 | Limit | Why |
 | --- | --- |
 | A program that is killed between the two renames leaves the new `plugin.js` with the old `plugin.json` | A moment; both were approved or there before, and the old file grants nothing new |
-| Errors after the first run don't reach the agent | Nothing of a plugin reaches an agent without the user's pick (D-167) |
+| Errors after the first run don't reach the agent | Nothing else of a plugin reaches an agent without the user's pick (D-167, which D-321 amends for the first run) |
 | The agent can't read a plugin of the user's own, so it can only write it whole | `~/.jharness` is hidden (D-248) |
 | The question says which methods, not what the code does with them | That is what the diff is for |
 

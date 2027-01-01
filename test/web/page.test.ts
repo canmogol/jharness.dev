@@ -34,6 +34,10 @@ const onlyText = (): void => hasNot(app, "innerHTML", "insertAdjacentHTML", "out
 const COLOR = /#[0-9a-fA-F]{3,8}\b|rgb\(/;
 
 /** Spec 263: what main waits for, in the words of the terminal's row, and the filter of the menu's cards. */
+test("a question's long lines wrap, so that no end of one lies beyond the card", () => {
+  expect(css).toMatch(/\.question pre \{[^}]*white-space: pre-wrap;[^}]*overflow-wrap: anywhere;/);
+});
+
 describe("the row and the filter of subagents", () => {
   test("the page says what the terminal says", () => {
     let now = 5_000_000;

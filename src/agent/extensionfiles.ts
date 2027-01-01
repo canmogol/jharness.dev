@@ -205,6 +205,8 @@ export class Watched<T> {
 
 // ---- Changes that the user said yes to
 
+export const CHANGED = "the files changed while the user read the question, so nothing was done; ask again";
+
 /**
  * The folder at `names` below `base`, for a change: none of them may be a link, so a write can't land elsewhere. Missing ones are made with `create`; else the
  * answer is null.
@@ -244,17 +246,36 @@ export function notOther(dir: Folder, name: string): Attributes | null {
   return a;
 }
 /** Writes the file in one step: a new one beside it is renamed over it. */
-export function put(dir: Folder, name: string, content: string, permissions = 0o644): void {
-  notOther(dir, name);
-  const tmp = `.${name}-${randomBytes(8).toString("hex")}.tmp`;
-  using f = dir.createNew(tmp, 0o600);
-  let moved = false;
+export const put = (dir: Folder, name: string, content: string, permissions = 0o644): void =>
+  putAll(dir, new Map([[name, content]]), new Map(), permissions);
+/**
+ * Writes all of the files or none. Each is written beside its place before the first is renamed over the old one; when a later one can't be, those before it
+ * get the text that they had, or go when `before` has none.
+ */
+export function putAll(dir: Folder, files: ReadonlyMap<string, string>, before: ReadonlyMap<string, string | null>, permissions = 0o644): void {
+  const written = new Map<string, string>(), moved: string[] = [];
   try {
-    f.write(utf8(content));
-    dir.setPermissions(tmp, permissions, f.attributes().key);
-    dir.rename(tmp, name);
-    moved = true;
-  } finally { if (!moved) try { dir.deleteFile(tmp); } catch { /* the reason thrown above says more */ } }
+    for (const [name, content] of files) {
+      notOther(dir, name);
+      const tmp = `.${name}-${randomBytes(8).toString("hex")}.tmp`;
+      using f = dir.createNew(tmp, 0o600);
+      written.set(name, tmp);
+      f.write(utf8(content));
+      dir.setPermissions(tmp, permissions, f.attributes().key);
+    }
+    for (const [name, tmp] of written) {
+      dir.rename(tmp, name);
+      written.delete(name);
+      moved.push(name);
+    }
+  } catch (e) {
+    for (const tmp of written.values()) try { dir.deleteFile(tmp); } catch { /* the reason thrown below says more */ }
+    for (const name of moved) {
+      const old = before.get(name) ?? null;
+      if (old === null) removeIfThere(dir, name); else put(dir, name, old, permissions);
+    }
+    throw e;
+  }
 }
 /** Removes a file, a link itself or an empty folder when it is there. */
 export function removeIfThere(dir: Folder, name: string): void {

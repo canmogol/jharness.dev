@@ -10,10 +10,12 @@ import type { Mode, PermissionEngine, PermissionGate, Prompter } from "../securi
 import * as Agents from "./agentstore.ts";
 import type { AgentStore } from "./agentstore.ts";
 import type { CommandStore } from "./commandstore.ts";
-import { request } from "./extensionfiles.ts";
+import { CHANGED, request } from "./extensionfiles.ts";
 import * as Functions from "./functionstore.ts";
 import type { FunctionStore } from "./functionstore.ts";
 import { WHERE, type MountStore, type Scope } from "./mountstore.ts";
+import * as Plugins from "./pluginstore.ts";
+import type { PluginStore } from "./pluginstore.ts";
 import type { SkillLibrary } from "./skilllibrary.ts";
 import type { SkillStore } from "./skillstore.ts";
 import { guide } from "./systemprompt.ts";
@@ -42,9 +44,9 @@ export interface Stores {
   functions?: FunctionStore;
   skills?: SkillLibrary;
   skillStore?: SkillStore;
+  plugins?: PluginStore;
 }
 const there = <T>(store: T | undefined, otherwise: string): T => { if (store === undefined) throw new Error(otherwise + " in this session"); return store; };
-const CHANGED = "the files changed while the user read the question, so nothing was done; ask again";
 /** The request with the scope the question named, so that the second check can't choose another. */
 const as = (json: string | null, asked: Fields): string => write({ ...parseObject(json ?? ""), scope: asText(asked["scope"]) });
 /** Throws once the run that asked is over: a yes that comes later, or a check that took long, changes nothing any more. */
@@ -257,4 +259,16 @@ export class PlanState implements Planning {
   }
   async applySkillChange(json: string | null, asked: Fields): Promise<string> { return this.#skillStore().apply(keepsTo(await this.#skillStore().check(as(json,
     asked)), asked)); }
+
+  #plugins(): PluginStore { return there(this.stores.plugins, "plugins can't be changed"); }
+  async pluginChange(json: string | null, caller: string): Promise<Fields> {
+    const c = await this.#plugins().check(json, caller);
+    return { ...Plugins.detail(c), summary: c.summary };
+  }
+  async applyPluginChange(json: string | null, caller: string, asked: Fields): Promise<string> {
+    // The code ran for the first check, and what is written is the same to the letter.
+    const c = keepsTo(await this.#plugins().check(as(json, asked), caller, false), asked);
+    if (c.fingerprint !== asText(asked["fingerprint"])) throw new Error(CHANGED);
+    return this.#plugins().apply(c);
+  }
 }

@@ -38,7 +38,7 @@ export const word = (a: Answer): string => a === "once" ? "yes" : a === "always"
 /** So many ended questions are remembered, for an answer that comes late. */
 const REMEMBERED = 64;
 /** A question's text is shown whole up to this; the user can't judge more. */
-const LONGEST = 256 * 1024;
+export const LONGEST = 256 * 1024;
 /** How long a terminal that reads may take to get a question; how often one that doesn't is looked at; and how often a question is shown anew. */
 const OUT_MS = 20, LOOK_MS = 100, TRIES = 5;
 

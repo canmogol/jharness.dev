@@ -401,6 +401,28 @@ describe("what the control link refuses", () => {
     expect(did(u)).toEqual([]);
     expect(prompts(u)).toEqual([]);
   });
+  test("a plugin's save shows every line of its change in both places, whatever ui.diffs is", async () => {
+    const at = (root: string): string => join(root, ".jharness/plugins/count/plugin.js"), fix = js(`const more = Array.from({length: 400}, (_, i) => 'const x' + i + ' = ' + i + ';\\n').join('');
+      api.savePlugin({name: 'count', manifest: {description: 'd', events: ['*'], tools: ['git']}, oldText: '// more\\n', newText: more + "const long = '" + 'y'.repeat(3000) + "'; const end\u200b = 1;\\n"})`);
+    await steered({ plugins: true, settings: '{"permissions": {"mode": "auto"}, "ui": {"diffs": "hide"}}', replies: [fix.replace("end\u200b", "end = '\u200b'; const last"), "Saved."], before: ({ root }) => {
+      file(join(root, ".jharness/plugins/count/plugin.json"), '{"description": "d", "events": ["turn.completed"]}');
+      file(at(root), "// more\nfunction onEvents() {}\n");
+    } }, async (b, u) => {
+      await b.post("send", { text: "fix it" });
+      const q = await b.question(), says = "replace the plugin count (.jharness/plugins/count/), which may then also call git, and then also gets the events * (all)";
+      expect(q).toMatchObject({ api: "savePlugin", kind: "config", choices: ["y", "n"], summary: says });
+      await until("the question", u.shows("[y] yes  [n] no:"));
+      const wanted = ["-// more", ...Array.from({ length: 400 }, (_, i) => `+const x${i} = ${i};`), `+const long = '${"y".repeat(3000)}'; const end = '\\u{200b}'; const last = 1;`];
+      const shown = (q["diff"] as string).split("\n"), screen = u.plain.split("\n");
+      expect(wanted.filter(l => !shown.includes(l)), "in the browser").toEqual([]);
+      expect(wanted.filter(l => !screen.includes(l)), "in the terminal").toEqual([]);
+      expect(u.plain).toContain(`Allow savePlugin: ${says}?`);
+      expect((await b.post("answer", { id: q.id, choice: "a" })).ok, "no always").toBe(false);
+      await b.post("answer", { id: q.id, choice: "y" });
+      await until("the reply", u.shows("Saved."));
+      expect(readFileSync(at(u.opened.root), "utf8")).toContain("const x399 = 399;\n");
+    });
+  });
   test("an answer for a question that was replaced doesn't count for the next one", async () => {
     const two = js("api.writeFile('one.txt', '1');\ntry { api.writeFile('two.txt', '2') } catch (e) {}\n'ok'");
     await steered({ replies: [two, "Done.", two, "Sub done."], before: ({ home }) =>

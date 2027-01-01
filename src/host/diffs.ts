@@ -12,6 +12,11 @@ const MAX_EXACT_LINES = 10_000;
 /** Spec 169: the most characters of a line a diff shows, so that a file of one long line isn't whole in its event and the log. */
 export const MAX_LINE_CHARS = 2_000;
 const CONTEXT = 3;
+/** How much of a diff there is: how many lines, how much of each, and how many unchanged ones around a change. */
+export interface Extent { readonly lines: number; readonly chars: number; readonly context: number }
+const REVIEW: Extent = { lines: MAX_LINES, chars: MAX_LINE_CHARS, context: CONTEXT };
+/** For a question that must leave out no change (spec 268), and for one that shows the unchanged lines too, also of a file without a change. */
+export const UNCUT: Extent = { lines: Infinity, chars: Infinity, context: CONTEXT }, EVERY_LINE: Extent = { ...UNCUT, context: Infinity };
 /** git's line after a last line that has no newline. */
 const NO_NEWLINE = "\\ No newline at end of file";
 /** Marks that last line while diffing, so "a" and "a\n" differ; no text file holds it. */
@@ -21,25 +26,27 @@ const UNTERMINATED = "\0" + NO_NEWLINE;
 interface Change { from: number; to: number; fromNew: number; toNew: number }
 
 /** `before` is null for a new file, `after` for a removed one. */
-export const unified = (path: string, before: string | null, after: string | null, signal?: AbortSignal): Promise<string> =>
-  inSlices(unifying(path, before, after), signal);
+export const unified = (path: string, before: string | null, after: string | null, signal?: AbortSignal, extent?: Extent): Promise<string> =>
+  inSlices(unifying(path, before, after, extent), signal);
 
 /** A file's name on one line, as a line end in it would make the rest look like lines of the diff. */
 export const oneLine = (path: string): string => path.replace(/[\n\r]/g, c => c === "\n" ? "\\n" : "\\r");
 /** The same with places to pause: for `inSlices`, or `atOnce` where the texts are small. */
-export function* unifying(path: string, before: string | null, after: string | null): Generator<void, string> {
-  const a = yield* lines(before), b = yield* lines(after), changes = yield* compare(a, b);
+export function* unifying(path: string, before: string | null, after: string | null, extent = REVIEW): Generator<void, string> {
+  const a = yield* lines(before), b = yield* lines(after), changes = yield* compare(a, b), { lines: most, chars, context } = extent;
+  // A change of nothing at the end, whose context is the file.
+  if (changes.length === 0 && context === Infinity && a.length > 0) changes.push({ from: a.length, to: a.length, fromNew: b.length, toNew: b.length });
   const from = before === null ? "/dev/null" : "a/" + oneLine(path), to = after === null ? "/dev/null" : "b/" + oneLine(path);
   // A new or removed empty file has no lines, but it is still a change.
   if (changes.length === 0) return before === null || after === null ? `--- ${from}\n+++ ${to}\n` : "";
-  const out = [cut("--- " + from), cut("+++ " + to)];
+  const out = [cut("--- " + from, chars), cut("+++ " + to, chars)];
   let total = out.length;
-  const put = (line: string): void => { if (total++ < MAX_LINES) out.push(line); };
+  const put = (line: string): void => { if (total++ < most) out.push(line); };
   const putAll = function* (sign: string, all: string[], start: number, end: number): Generator<void, void> {
     for (let i = start; i < end; i++) {
       if (i % STEP === 0) yield;
       const line = all[i]!, open = line.endsWith(UNTERMINATED);
-      if (total < MAX_LINES) put(cut(sign + (open ? line.slice(0, -UNTERMINATED.length) : line)));
+      if (total < most) put(cut(sign + (open ? line.slice(0, -UNTERMINATED.length) : line), chars));
       else total++;
       if (open) put(NO_NEWLINE);
     }
@@ -47,10 +54,10 @@ export function* unifying(path: string, before: string | null, after: string | n
   for (let i = 0; i < changes.length;) {
     // Changes whose context would touch share a hunk.
     let last = i;
-    while (last + 1 < changes.length && changes[last]!.to + CONTEXT >= changes[last + 1]!.from - CONTEXT) last++;
-    const hunk = changes.slice(i, last + 1), start = Math.max(0, hunk[0]!.from - CONTEXT), end = Math.min(a.length, hunk.at(-1)!.to + CONTEXT);
+    while (last + 1 < changes.length && changes[last]!.to + context >= changes[last + 1]!.from - context) last++;
+    const hunk = changes.slice(i, last + 1), start = Math.max(0, hunk[0]!.from - context), end = Math.min(a.length, hunk.at(-1)!.to + context);
     const added = hunk.reduce((n, c) => n + (c.toNew - c.fromNew) - (c.to - c.from), end - start);
-    put(`@@ -${range(start + 1, end - start)} +${range(Math.max(1, hunk[0]!.fromNew + 1 - CONTEXT), added)} @@`);
+    put(`@@ -${range(start + 1, end - start)} +${range(Math.max(1, hunk[0]!.fromNew + 1 - context), added)} @@`);
     let at = start;
     for (const c of hunk) {
       yield* putAll(" ", a, at, c.from);
@@ -61,15 +68,15 @@ export function* unifying(path: string, before: string | null, after: string | n
     yield* putAll(" ", a, at, end);
     i = last + 1;
   }
-  if (total > MAX_LINES) out.push(`[${total - MAX_LINES} more diff lines]`);
+  if (total > most) out.push(`[${total - most} more diff lines]`);
   return out.join("\n") + "\n";
 }
 /** Where a side of a hunk starts and how many lines it has; git writes a range of one line as "+1", and of none from the line before. */
 const range = (start: number, count: number): string => count === 1 ? String(start) : `${count === 0 ? start - 1 : start},${count}`;
 
-/** A diff line cut after its sign and MAX_LINE_CHARS characters, saying how many more there were. */
-function cut(line: string): string {
-  const keep = MAX_LINE_CHARS + 1;
+/** A diff line cut after its sign and `chars` characters, saying how many more there were. */
+function cut(line: string, chars: number): string {
+  const keep = chars + 1;
   return line.length <= keep ? line : `${line.slice(0, keep)}… [${line.length - keep} more characters]`;
 }
 

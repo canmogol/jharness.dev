@@ -84,7 +84,7 @@ describe("DenyAllSweepTest", () => {
     code: [['{"op":"actions","path":"src/App.java","line":1}']], todos: [[null], ['[{"text":"a","status":"pending"}]']], mode: [[]], oldResult: [["1"]], commands: [[]],
       saveCommand: [["{}"]],
     deleteCommand: [["{}"]], requestMount: [["{}"]], customAgents: [[]], saveAgent: [["{}"]], deleteAgent: [["{}"]], functions: [[]], saveFunction: [["{}"]],
-    deleteFunction: [["{}"]], skills: [[]], skill: [["notes", null], ["notes", '{"file":"a.md"}']], saveSkill: [["{}"]], proposePlan: [["the plan"]],
+    deleteFunction: [["{}"]], skills: [[]], skill: [["notes", null], ["notes", '{"file":"a.md"}']], saveSkill: [["{}"]], savePlugin: [["{}"]], proposePlan: [["the plan"]],
     emit: [['{"type":"note","text":"x"}']],
   };
   test("everyExportedMethodIsRefusedByADenyAllGateAndRunsNothing", async () => {
@@ -97,6 +97,7 @@ describe("DenyAllSweepTest", () => {
       agentChange: change, applyAgentChange: record("applyAgentChange"), functions: record("functions"), functionChange: change,
         applyFunctionChange: record("applyFunctionChange"),
       skills: record("skills"), skill: record("skill"), skillChange: change, applySkillChange: record("applySkillChange"),
+      pluginChange: change, applyPluginChange: record("applyPluginChange"),
     };
     const subagents: Subagents = { spawn: record("spawn"), models: record("models"), agents: record("agents"), stopAgent: record("stopAgent"),
       message: record("message") };
@@ -487,11 +488,11 @@ describe("one call", () => {
   test("the refusals that need no question come before submitted code is loaded", async () => {
     let checked = 0;
     const change = async (): Promise<Fields> => { checked++; return { summary: "save it", path: "p", user: false }; };
-    const planning = { commandChange: change, functionChange: change, agentChange: change, skillChange: change, applyFunctionChange: async () =>
+    const planning = { commandChange: change, functionChange: change, agentChange: change, skillChange: change, pluginChange: change, applyFunctionChange: async () =>
       "{}" } as unknown as Planning;
     const gate = { ...allowAll, precheck: () => ({ allowed: false, reason: "plugin x can't use it", by: null }) },
       calls = ["saveCommand", "deleteCommand", "saveFunction", "deleteFunction",
-      "saveAgent", "deleteAgent", "saveSkill"].map(m => `api.${m}({})`);
+      "saveAgent", "deleteAgent", "saveSkill", "savePlugin"].map(m => `api.${m}({})`);
     for (const r of await fx.each(calls, fx.services(gate, { planning }))) expect(r.error).toBe("permission denied: plugin x can't use it");
     expect(checked).toBe(0);
     const all = new Asked(() => true);

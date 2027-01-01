@@ -7,7 +7,7 @@ const HELP_ONLY = [
   "ContextJson", "ReadBytesOptions", "ReadBytesRequest", "BytesJson", "DeleteFolderResultJson", "ProcessesJson", "ProcessOutputJson", "PullRequest", "PullRequestList",
   "PullRequestView", "ToolsJson", "CustomAgentsJson", "AgentRequest", "AgentRef", "AgentResultJson", "ModelsJson", "McpResultJson", "CodeRequest", "CodeResultJson",
   "CommandsJson", "CommandRef", "CommandRequest", "CommandResultJson", "FunctionsJson", "FunctionRef", "StatJson", "MoveResultJson", "FunctionRequest", "FunctionResultJson",
-  "SkillsJson", "SkillJson", "SkillRequest", "SkillResultJson", "AgentEvent",
+  "SkillsJson", "SkillJson", "SkillRequest", "SkillResultJson", "PluginRequest", "PluginResultJson", "AgentEvent",
 ];
 
 // Spec 086: api.d.ts without its help-only types for the prompt, and api.help for one method or type in full.
@@ -21,7 +21,7 @@ describe("ApiDocsTest", () => {
     for (const m of d.methods()) expect(p).toContain(`  ${m}(`);
     expect(p).toContain("interface SpawnRequest");
     expect(p.length).toBeLessThan(declaration.length * 4 / 5);
-    expect(d.methods().length).toBe(45);
+    expect(d.methods().length).toBe(46);
   });
   test("helpShowsAMethodWithItsTypes", () => {
     const d = shipped(), h = d.help("saveAgent", null);

@@ -316,12 +316,13 @@ const marks = [...new Set(out.join('\\n').match(/(lkcanar[y]7|hidname[d]7|okplai
         + this.#changing("['project', 'user', undefined]", kind => !kind.endsWith("by its path"))
         // The user's own of such a name is another definition, which the list doesn't name.
         + this.#changing("['project', undefined]", kind => kind.endsWith("by its path")));
-    this.#probe("saving and deleting", ["api.saveSkill", "api.saveAgent", "api.deleteAgent", "api.saveCommand", "api.deleteCommand", "api.saveFunction", "api.deleteFunction"],
-      ['"change":"replaced"', '"change":"deleted"'], `const d = 'leak';
+    this.#probe("saving and deleting", ["api.saveSkill", "api.saveAgent", "api.deleteAgent", "api.saveCommand", "api.deleteCommand", "api.saveFunction", "api.deleteFunction", "api.savePlugin"],
+      ['"change":"replaced"', '"change":"deleted"', '"change":"saved"'], `const d = 'leak';
       t(() => api.saveSkill({name: d, description: d, body: 'x'})); t(() => api.skill(d));
       t(() => api.saveAgent({name: d, description: d, prompt: 'x'})); t(() => api.deleteAgent(d)); t(() => api.customAgents());
       t(() => api.saveCommand({name: d, text: 'x'})); t(() => api.deleteCommand(d));
-      t(() => api.saveFunction({name: d, description: d, code: 'function leak() { return 1; }'})); t(() => api.deleteFunction(d));`);
+      t(() => api.saveFunction({name: d, description: d, code: 'function leak() { return 1; }'})); t(() => api.deleteFunction(d));
+      t(() => api.savePlugin({name: 'okplugin', manifest: {description: 'd', events: ['turn.started']}, code: 'function onEvents() {}'}));`);
     this.#probe("folder instructions", ["api.readFile"], ["okfixed instructions"], `no(() => api.readFile('mods/ok-link.txt')); no(() => api.stat('mods/ok-link.txt'));
       t(() => api.listFiles({path: 'guided/in'})); no(() => api.readFile('guided/in/JHARNESS.md'));
       t(() => api.readFile('guided/JHARNESS.md'));`);

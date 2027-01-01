@@ -280,6 +280,7 @@
     "plugins.action": {"required": ["plugin", "action", "kind", "by", "outcome"], "properties": {"action": {"type": "string"}, "by": {"type": "string"}, "kind": {"type": "string"}, "outcome": {"type": "string"}, "plugin": {"type": "string"}}},
     "plugins.toggled": {"required": ["plugin", "on", "by", "reason"], "properties": {"by": {"type": "string"}, "on": {"type": "boolean"}, "plugin": {"type": "string"}, "reason": {"type": "string"}}},
     "plugins.limited": {"required": ["plugin", "limit"], "properties": {"limit": {"type": "string"}, "plugin": {"type": "string"}}},
+    "plugins.saved": {"required": ["name", "scope", "change"], "properties": {"change": {"type": "string"}, "name": {"type": "string"}, "scope": {"type": "string"}}},
     "plugins.unloaded": {"required": ["plugin", "reason", "by"], "properties": {"by": {"type": "string"}, "plugin": {"type": "string"}, "reason": {"type": "string"}}},
     "plugins.reloaded": {"required": ["plugins", "errors", "changes", "by"], "properties": {"by": {"type": "string"}, "changes": {"type": "array"}, "errors": {"type": "object"}, "plugins": {"type": "array"}}},
     "extensions.reloaded": {"required": ["by", "changes", "prompt"], "properties": {"by": {"type": "string"}, "changes": {"type": "array"}, "error": {"type": "string"}, "models": {"type": "object"}, "prompt": {"type": "boolean"}}},

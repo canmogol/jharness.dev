@@ -9,6 +9,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { AgentEngine, RunResult } from "../engine/agentengine.ts";
 import { EventBus } from "../events/bus.ts";
+import { Cancel, Interrupted } from "../events/cancel.ts";
 import { SYSTEM, within } from "../events/clock.ts";
 import type { HostType } from "../events/eventtypes.ts";
 import { write, writing, type Fields } from "../events/json.ts";
@@ -100,6 +101,8 @@ export class LivePlugin implements Budget {
   #shownAt = -Infinity;
 
   readonly #count = { runs: 0, allowed: 0, asked: 0, refused: 0 };
+  /** Settled by its first run: with what that failed with, or null. */
+  readonly #first = Promise.withResolvers<string | null>();
   #failures = 0;
   #refusedQuestions = 0;
   #error = "";
@@ -122,6 +125,8 @@ export class LivePlugin implements Budget {
   get #settings(): SessionParts["settings"]["plugins"] { return this.s.settings.plugins; }
   get #name(): string { return this.plugin.name; }
   get on(): boolean { return this.#on; }
+  /** Whether it was turned off by the user, not by its failures. */
+  get turnedOff(): boolean { return !this.#on && this.#status === "off"; }
   readonly #publish = (type: HostType, body: Fields): void => { this.s.bus.publish(this.#turns.origin(), type, body); };
   readonly #planMode = (): boolean => this.s.permissions?.mode === "plan";
 
@@ -139,6 +144,20 @@ export class LivePlugin implements Budget {
   /** Runs plugin.js and then this. All of it is unattended, so what hooks ask about its calls waits with its own questions. */
   #script(js: string): Promise<RunResult> {
     return Unattended.run(this.agent, () => runJs(this.#engine, `${this.plugin.code}\n${js}`, this.#services), this.#waiter);
+  }
+
+  /**
+   * What its first run, init's, failed with, or null when it went well, was cut off, or there is none; undefined when it isn't over after `ms`, or when the call
+   * that waits for it is.
+   */
+  async firstError(ms: number): Promise<string | null | undefined> {
+    if (!this.#has.includes("init") || !this.#on) return null;
+    const signal = Cancel.current(), over = Promise.withResolvers<void>(), stop = (): void => over.resolve();
+    signal?.addEventListener("abort", stop);
+    let error: string | null | undefined;
+    try { await within(SYSTEM, signal?.aborted ? 0 : ms, Promise.race([this.#first.promise.then(e => { error = e; }), over.promise])); }
+    finally { signal?.removeEventListener("abort", stop); }
+    return error;
   }
 
   // ---- What it is given
@@ -179,6 +198,7 @@ export class LivePlugin implements Budget {
       const ended = Promise.withResolvers<void>(), run = this.#run = { cut: false, ended: ended.promise };
       void this.#go(work, run).catch((e: unknown) => this.#fail(work.entry, "error", (e as Error).message)).finally(() => {
         this.#run = null;
+        this.#first.resolve(this.#error === "" ? null : this.#error);
         ended.resolve();
         this.#soon();
         // What failed there is a listener; the plugin goes on.
@@ -358,6 +378,7 @@ export class LivePlugin implements Budget {
   #drop(): void {
     this.#queue.length = this.#picked.length = this.#dropped = 0;
     this.#init = false;
+    this.#first.resolve(null);
     this.#questions.stop();
     if (this.#run) this.#run.cut = true;
     this.#engine.cancel();
@@ -388,4 +409,18 @@ export class LivePlugin implements Budget {
   get idle(): boolean {
     return !this.#run && !this.#toShow && !this.#looking && (!this.#on || this.#queue.length === 0 && this.#picked.length === 0 && !this.#init);
   }
+}
+/** Loads the plugin as a start would and ends it again; throws what is wrong with it. It ends with the call that it is made in. */
+export async function probe(plugin: Plugin, s: SessionParts): Promise<void> {
+  const p = new LivePlugin(plugin, s, {}), signal = Cancel.current(), stop = (): void => { void p.end(); };
+  signal?.addEventListener("abort", stop);
+  try {
+    if (!signal?.aborted) await p.load();
+  } catch (e) {
+    if (!signal?.aborted) throw e;
+  } finally {
+    signal?.removeEventListener("abort", stop);
+    await p.end();
+  }
+  if (signal?.aborted) throw new Interrupted("interrupted");
 }

@@ -177,6 +177,7 @@ export const HOST_TYPES = {
   "plugins.toggled": ["plugin", "on", "by", "reason"],
   "plugins.limited": ["plugin", "limit"],
   // Spec 175 (D-211): /plugins reload stops a removed or changed plugin, then says what it did.
+  "plugins.saved": ["name", "scope", "change"],
   "plugins.unloaded": ["plugin", "reason", "by"],
   "plugins.reloaded": ["plugins", "errors", "changes", "by"],
   "extensions.reloaded": ["by", "changes", "prompt"],
