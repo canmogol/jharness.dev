@@ -350,3 +350,4 @@ JHarness goes on in TypeScript on Bun (D-310). Rows above that are still open an
 - [x] `/reviewer on|off`: the reviewer's scores can be switched off and on during a session; the rule checks stay on (user, 2026-12-30; spec 257)
 - [x] Colors in `/agents` and `/usage`, and tasks in `/agents` as long as the window allows (user, 2026-12-30; spec 259)
 - [x] `/diffs show|short|hide`: a changed file shows its diff, one line or nothing, at every `/events` level (user, 2026-12-30; spec 260)
+- [ ] The findings of the 0.0.8 release test: a question about a host that Esc leaves standing, and whose wait uses up a web call's time; an MCP server that fails at the start without a word; lines lost when a window changes its size and straight back; 5 seconds of waiting at each JavaScript edit; the message without bubblewrap's AppArmor profile in a system container; and the small ones (spec 265; `findings/v0.0.8.md`)
