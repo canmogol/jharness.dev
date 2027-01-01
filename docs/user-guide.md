@@ -32,7 +32,7 @@ curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/ins
 
 It downloads the newest release for your system, checks it, and puts `jharness` and `jharness-engine` in `~/.local/bin`, with no sudo; keep them together: `jharness` alone can't run the agent's code, and says so at the start. `JHARNESS_VERSION=0.0.7` picks a version, and `JHARNESS_INSTALL_DIR` another folder. The license, the third-party notices and their license texts go to `~/.local/share/doc/jharness` (`share/doc/jharness` beside the install folder, or `JHARNESS_DOC_DIR`). If that folder can't be written, the install still finishes and warns; the files are in the release archive too, with a bill of materials, `sbom.cdx.json`.
 
-**This guide describes the version after 0.0.7.** 0.0.7 and earlier have a third program, `jharness-model-helper`, for the local reviewer. An update removes it when its checksum is that of one we released, and says so; any other file of that name stays, and nothing uses it. The guide of the released version is [at its tag](https://github.com/canmogol/jharness.dev/blob/v0.0.7/docs/user-guide.md).
+**This guide describes 0.0.9 and later.** Until 0.0.9 is out, the command installs 0.0.7, whose guide is [at its tag](https://github.com/canmogol/jharness.dev/blob/v0.0.7/docs/user-guide.md). 0.0.7 and earlier have a third program, `jharness-model-helper`, for the local reviewer. An update removes it when its checksum is that of one we released, and says so; any other file of that name stays, and nothing uses it.
 
 **From 0.0.6 or earlier,** which were Java programs, the same command updates in place. Your settings, tools and sessions in `~/.jharness` stay as they are; [what differs](../product/differences.md) is listed.
 
@@ -80,7 +80,7 @@ It looks for the newest release and installs it where this `jharness` lies, only
 | --- | --- |
 | `jharness update` | Installs the newest release, if it is newer than yours |
 | `jharness update --check` | Only says whether there is a newer one |
-| `jharness update --version 0.0.8` | Installs that release, an older one too |
+| `jharness update --version 0.0.9` | Installs that release, an older one too |
 | `jharness update --rollback` | Puts back what the last update replaced; once more goes forth again. Needs no network |
 | `jharness update --keys` | Prints the IDs of the keys that releases are checked with |
 
@@ -773,8 +773,13 @@ allow localhost:8080
 ```
 
 - **Rules.** `default ask|allow|deny`, then `allow X` or `deny X`, where X is a host, `*.suffix`, an IP or a CIDR, with an optional `:port`. An untrusted project's file counts only for `deny` lines.
+- **No questions.** `default allow` connects to every public host without asking; `deny` lines still hold. The questions are what keeps a harmful package, or an agent misled by a web page, from sending your files to a server you don't know, so set it in one project's file rather than in yours. [examples/network.rules](../examples/network.rules) shows it.
 - **Automatic.** Model endpoints from your profiles are allowed. Loopback and private addresses are denied unless a rule names them.
-- **Asking.** With `default ask`, a new host asks; "always" saves an `allow` line in the project's file. In your home folder that file is your own, so the question says "always for every project". If the project's `.jharness` or its `network.rules` is a link, nothing is saved: the question says "always for this session", and a notice repeats it. Of a trusted project's rules behind a link only the `deny` lines count, and the `default` when it is stricter than your general one; `/network` says so. An answer is saved only where its question said: if the files change while it waits, it counts for this session and a notice says so. In a project you haven't trusted, the saved line counts once you trust it, and the question says that.
+- **Names are looked up last.** To look a name up tells it to the name server of its domain, so a made-up name could carry a piece of a file out. A name that your rules refuse is therefore never looked up, and a new one only after your yes, so the question comes for a name that doesn't exist too. If it then leads to this machine or a private network, it stays blocked, your yes isn't saved, and a notice says so.
+  - **With a line that allows an address,** such as `allow 10.20.0.0/16`, in your file or a trusted project's, names that no line names are looked up first, also with `default deny` and `--offline`, as only that says whether they lead there. To keep them from it, name the hosts instead of the addresses, or the port (`allow 10.20.0.0/16:8080`). A `deny` line for a name still comes first. Only a trusted project's line for an address goes before a `deny` line in your own file, as its file is read first.
+  - **`default allow`** and a wildcard such as `allow *.example.com` look up every name they allow.
+  - **`localhost` and `*.localhost`** always mean this machine (127.0.0.1) and are never looked up.
+- **Asking.** With `default ask`, a new host asks. "once" counts until you quit JHarness; "always" saves an `allow` line in the project's file. In your home folder that file is your own, so the question says "always for every project". If the project's `.jharness` or its `network.rules` is a link, nothing is saved: the question says "always for this session", and a notice repeats it. Of a trusted project's rules behind a link only the `deny` lines count, and the `default` when it is stricter than your general one; `/network` says so. An answer is saved only where its question said: if the files change while it waits, it counts for this session and a notice says so. The same goes for a name that leads to this machine or a private network, as a line for the name would open all of it. In a project you haven't trusted, the saved line counts once you trust it, and the question says that.
 - **`/network`** lists the rules, and `/network allow X`, `deny X`, `remove X` and `reload` change them; `--project` changes the project's file (a trusted project, and not through a link) instead of yours.
 - **Offline.** `jharness --offline` (or `"offline": true`) denies everything no `allow` rule matches, and allows only model endpoints on this machine or your LAN. A cloud model then fails at once: `sonnet at api.anthropic.com isn't allowed in offline mode, …`. Maven runs with `-o`, Gradle with `--offline`, npm and Go from their caches, and git `fetch`, `pull`, `push` and `clone` fail at once.
 - **Refusals are logged.** A request the proxy turns away before its rules (no or wrong proxy credentials, a request it can't read) is logged as `network.refused` with its status and where it went, at most 20 a minute for each status and reason and then one line with how many more there were and up to 3 of the hosts they went to (`hosts`); an allowed host that can't be reached as `network.failed` (a client's own broken request isn't). `jharness log --type network.` shows them.
@@ -876,7 +881,7 @@ allow localhost:8080
 - **Limits.**
   - Responses are read up to 10 MiB and returned up to 200,000 characters (`"http": {"maxResponseBytes": N, "maxChars": N}`).
   - Binary bodies aren't returned.
-  - Calls time out after 30 s (`timeouts.http`, at most `timeouts.httpMax`, 2 min).
+  - Calls time out after 30 s (`timeouts.http`, at most `timeouts.httpMax`, 2 min). The time that a question about the host waits for you counts too.
 - **Privacy.** No secrets or cookies are added. Headers and bodies stay out of the log unless you set `"http": {"logHeaders": true, "logBodies": true}`. Secret headers then show as `[redacted]` unless `"redactSecrets": false`.
 
 ## MCP servers and the reviewer

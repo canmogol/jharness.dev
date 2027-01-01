@@ -162,6 +162,8 @@ export function testsOf(files: ReadonlyMap<string, Module>): Map<string, Map<str
 
 /** What a test file is taken for that CI hasn't measured yet. */
 export const UNKNOWN_MS = 3000;
+/** How long a test file may take without a fault: far more than CI measured. One that it hasn't measured yet may be a long one, and gets as much as those do. */
+export const plainLimit = (known: number | undefined): number => known === undefined ? 5 * 60_000 : 10_000 + 5 * Math.max(5000, known);
 /** Tests that can't run beside another run of themselves, and why. They would fail without a fault, so none is tried with them. */
 export const NOT_BESIDE: ReadonlyMap<string, string> = new Map([
   ["test/process/memoryend.test.ts", "it counts what every JHarness on the machine holds, that of the run beside it too"]]);
@@ -437,7 +439,7 @@ export async function mutants(root: string, files: readonly string[], o: Options
         const ready: (Ready & { readonly run: Run; found: number; spent: number })[] = [];
         await shared(copies, names, async (copy, test) => {
           if (Date.now() > until) return;
-          const first = !plain.has(test), run = plain.get(test) ?? copy.plain(test, 10_000 + 5 * Math.max(5000, known.get(test) ?? UNKNOWN_MS));
+          const first = !plain.has(test), run = plain.get(test) ?? copy.plain(test, plainLimit(known.get(test)));
           plain.set(test, run);
           const r = await run;
           if (first) ms += r.ms;
