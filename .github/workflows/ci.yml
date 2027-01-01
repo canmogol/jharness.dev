@@ -67,7 +67,7 @@ jobs:
         run: actionlint
 
       - name: ruff
-        run: ruff check scripts/*.py scripts/demo/*.py
+        run: ruff check scripts/*.py scripts/demo/*.py scripts/website-flow/*.py
 
       # Bun by its checksum and the packages by bun.lock.
       - name: Bun
@@ -143,10 +143,12 @@ jobs:
           python3 -I scripts/flaky-report-test.py
           python3 -I scripts/flaky-report.py no-retries .
 
+      # Spec 266: what the script refuses that makes the data of the page "JHarness message flow". Nothing is recorded here.
       # Spec 207, D-236: the jharness.dev page in website/ keeps the README's install command, the theme files' names
       # and colors and its own anchors; loads nothing from another host; its CSP hash and size budget hold.
       - name: website check
         run: |
+          python3 -I scripts/website-flow/build-test.py
           python3 -I scripts/website-check-test.py
           python3 -I scripts/website-check.py .
 
