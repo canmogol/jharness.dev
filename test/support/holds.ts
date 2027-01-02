@@ -18,13 +18,15 @@ export function objects(): number {
  * How long anything else on the thread had to wait at most while `work` ran, in milliseconds, the gap after the last turn too; and how
  * many turns the others got. A wait counts for the processor time in it. One of over a second counts whole: that long only a call that
  * blocks the thread takes, which uses none.
+ *
+ * @param onDisk work whose calls each write a file, which a disk may hold up for seconds: only its processor time counts then, however long a wait is
  */
-export async function longestWait(work: () => Promise<unknown>): Promise<{ longest: number; turns: number; took: number }> {
+export async function longestWait(work: () => Promise<unknown>, onDisk = false): Promise<{ longest: number; turns: number; took: number }> {
   const start = performance.now();
   let last = start, longest = 0, turns = 0, over = false, used = process.cpuUsage();
   const look = (): void => {
     const now = performance.now(), all = process.cpuUsage(), gap = now - last;
-    longest = Math.max(longest, gap > 1000 ? gap : worked(gap, used, all));
+    longest = Math.max(longest, gap > 1000 && !onDisk ? gap : worked(gap, used, all));
     last = now;
     used = all;
   };
