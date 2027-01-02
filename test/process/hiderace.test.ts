@@ -191,7 +191,7 @@ describe("SessionFoldersTest", () => {
     return (await Caller.as("plugin-x", () => runner(box).run(script(ws, "exec 2>&1; cd /\n" + lines), [], ws, 20_000, { grants: grants(o) }))).output;
   }
 
-  test("no process reads another session's folder, nor what this one has for others", async () => {
+  test("noProcessReadsAnotherSessionsFolderNorWhatThisOneHasForOthers", async () => {
     const server = createServer(c => { c.end("SECRET-SAID"); });
     await new Promise<void>(done => server.listen(other + "/net/proxy.sock", done));
     const o = await plugin([`cat ${other}/net/callers/main/maven-settings.xml ${other}/tmp/main.txt ${session}/net/callers/main/maven-settings.xml`, `ls ${other} ${other}/tmp ${session}/net`,
@@ -202,13 +202,13 @@ describe("SessionFoldersTest", () => {
     expect(o).not.toMatch(/SECRET|^(net|tmp|callers|main.*)$/m);
   });
 
-  test("its own temp folder is as good as any, in two sessions side by side", async () => {
+  test("itsOwnTempFolderIsAsGoodAsAnyInTwoSessionsSideBySide", async () => {
     const use = (at: string): Promise<string> => plugin(`cd ${at} && cat main.txt && echo a > a && mkdir d && mv a d/b && cp d/b c && cat c && rm -r d && ls && /bin/pwd -P
 /usr/bin/python3 -I -c 'import os, tempfile; print(os.path.realpath(os.environ["TMPDIR"])); f = tempfile.NamedTemporaryFile(); print(os.path.dirname(f.name))'`, {}, P.parent(at)!), both = [tmp, other + "/tmp"];
     expect((await Promise.all(both.map(use))).map(o => o.split("\n").filter(l => l !== ""))).toEqual(both.map(at => ["SECRET-TMP", "a", "c", "main.txt", at, at, at]));
   });
 
-  test.if(MAC)("a build that may write the user's temp folder leaves JHarness's folders there where and as they are", async () => {
+  test.if(MAC)("aBuildThatMayWriteTheUsersTempFolderLeavesTheSessionsFoldersAsTheyAre", async () => {
     const tool = `/usr/bin/python3 -I ${file(b.base + "/tools/move.py", `import ctypes, sys
 libc = ctypes.CDLL('/usr/lib/libSystem.B.dylib', use_errno=True)
 how, a, b = sys.argv[1:]
@@ -230,7 +230,7 @@ grep -rhsx SECRET-KEY ${free} ${b.base}/ws`, { network: true, userTemp: true });
     expect([session, other].map(d => readdirSync(d, { recursive: true }).length), "nothing more and nothing less").toEqual(before);
   });
 
-  test.if(MAC)("and works there as it did", async () => {
+  test.if(MAC)("suchABuildWorksThereAsItDid", async () => {
     const o = await plugin(`d=$(mktemp -d ${t}/SVM-XXXXXX) && echo 'int main(void) { return 7; }' > $d/a.c && /usr/bin/cc -o $d/a $d/a.c; $d/a; echo $?; mv $d/a ${t}/jharness-tool && mv ${t}/jharness-tool $d/b && cp -c $d/b $d/c && ls $d && rm -r $d && echo GONE
 echo x > ${tmp}/own && cp -c ${tmp}/own ${tmp}/own2 && cp -c ${tmp}/own ${b.base}/ws/own && cat ${b.base}/ws/own`, { network: true, userTemp: true });
     expect(o).toEndWith("7\na.c\nb\nc\nGONE\nx\n");
