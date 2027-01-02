@@ -9,7 +9,7 @@ import { AgentStore } from "../../src/agent/agentstore.ts";
 import { CommandRunner } from "../../src/agent/commandrunner.ts";
 import { CommandStore } from "../../src/agent/commandstore.ts";
 import { FunctionLibrary, MAX_FUNCTIONS } from "../../src/agent/functionlibrary.ts";
-import { detail, FunctionStore } from "../../src/agent/functionstore.ts";
+import { FunctionStore } from "../../src/agent/functionstore.ts";
 import * as Plugins from "../../src/agent/pluginlibrary.ts";
 import * as Skills from "../../src/agent/skilllibrary.ts";
 import { SkillLibrary } from "../../src/agent/skilllibrary.ts";
@@ -112,12 +112,12 @@ describe("CustomAgentTest", () => {
 });
 
 describe("AgentsTest", () => {
-  const store = (s: Setup, tools: ReadonlySet<string> | null = null): AgentStore => new AgentStore(s, m => m === "sonnet", () => tools, s.bus, s.origin);
+  const store = (s: Setup, tools: ReadonlySet<string> | null = null): AgentStore => new AgentStore(s, m => m === "sonnet", () => tools, s.bus, s.origin, () => ["maven"]);
   test("an agent is saved, listed, replaced whole and deleted", async () => {
     const s = setup(), a = store(s), at = join(s.workspace, ".jharness/agents/reviewer");
     const save = await a.check('{"name":"reviewer","description":"Reviews changes.","prompt":"Be strict.","tools":["readFile","grep"],"maxSteps":5}', false,
       "main");
-    expect(save.summary).toBe("save the agent reviewer (.jharness/agents/reviewer/)");
+    expect(save.what).toBe("save the agent reviewer (.jharness/agents/reviewer/)");
     for (const says of ["agent.json:", '"maxSteps" : 5', "prompt.md:\nBe strict."]) expect(save.text).toContain(says);
     expect(exists(at), "nothing before the yes").toBe(false);
     expect(JSON.parse(a.apply(save))).toEqual({ agent: "reviewer", change: "saved", path: ".jharness/agents/reviewer/" });
@@ -208,7 +208,7 @@ describe("SkillsTest", () => {
     expect(p, "the body stays out of the prompt").not.toContain("SECRET BODY");
     expect(p, "a skill approves nothing").toContain("not permission");
     expect(p.length).toBeLessThan(4000);
-    expect(Prompt.build({ context: "{}" }).join("").length + p.length).toBeLessThan(29_150);
+    expect(Prompt.build({ context: "{}" }).join("").length + p.length).toBeLessThan(29_350);
   });
   test("a skill is loaded with its files, and only its own", async () => {
     const s = setup(), l = library(s), at = join(s.home, ".jharness/skills/greet"), helpers = "function hello(n) { return 'hello ' + n; }\n";
@@ -246,19 +246,19 @@ describe("SkillsTest", () => {
     const s = setup(), store = new SkillStore(s, s.bus, s.origin), at = join(s.workspace, ".jharness/skills/notes");
     const save = await store.check(JSON.stringify({ name: "notes", description: "write release notes", body: "# Notes\nList the changes.",
       helpers: "function two() { return 2; }" }));
-    expect(save.summary).toBe("save the skill notes (.jharness/skills/notes/)");
+    expect(save.what).toBe("save the skill notes (.jharness/skills/notes/)");
     expect(save.text).toBe("SKILL.md:\n---\nname: notes\ndescription: write release notes\n---\n# Notes\nList the changes.\n\nhelpers.js:\nfunction two() { " +
       "return 2; }");
     expect(store.apply(save)).toContain('"change":"saved"');
     put(s.workspace, "skills/notes/template.md", "kept\n");
     const again = await store.check('{"name":"notes","description":"write release notes, v2","body":"List them.","scope":"project"}');
-    expect(again.summary).toBe("replace the skill notes (.jharness/skills/notes/)");
+    expect(again.what).toBe("replace the skill notes (.jharness/skills/notes/)");
     expect(again.text).toContain("helpers.js: removed");
     expect(store.apply(again)).toContain('"change":"replaced"');
     expect(text(join(at, "SKILL.md"))).toBe("---\nname: notes\ndescription: write release notes, v2\n---\nList them.\n");
     expect(readdirSync(at).sort(), "a save is the whole skill, and other files stay").toEqual(["SKILL.md", "template.md"]);
     expect(s.of("skill.changed").map(e => [e["name"], e["scope"], e["change"]])).toEqual([["notes", "project", "saved"], ["notes", "project", "replaced"]]);
-    expect((await store.check('{"name":"mine","description":"d","body":"b","scope":"user"}')).summary).toBe("save the skill mine (~/.jharness/skills/mine/)");
+    expect((await store.check('{"name":"mine","description":"d","body":"b","scope":"user"}')).what).toBe("save the skill mine (~/.jharness/skills/mine/)");
     expect(exists(join(s.home, ".jharness")), "checking makes nothing").toBe(false);
   });
   test("bad saves are refused", async () => {
@@ -325,9 +325,8 @@ describe("FunctionsTest", () => {
     expect(await l.prompt()).toContain("# Your functions");
     expect(await l.prompt()).toContain("None saved yet");
     const c = await f.check('{"name":"fn.txtFiles","description":"The .txt files, as paths.","code":"function txtFiles() { return []; }"}', false, gate);
-    expect(await detail(c)).toEqual({ path: ".jharness/functions/txtFiles.js", name: "txtFiles", scope: "project",
-      text: "// The .txt files, as paths.\nfunction txtFiles() { return []; }\n",
-      diff: expect.stringContaining("+function txtFiles()") });
+    expect(c).toMatchObject({ name: "txtFiles", scope: "project", text: "// The .txt files, as paths.\nfunction txtFiles() { return []; }\n", diff: expect.stringContaining("+function txtFiles()"),
+      summary: "save fn.txtFiles (.jharness/functions/txtFiles.js), +2 and -0 lines, whose code runs in each block that calls fn.txtFiles" });
     expect(JSON.parse(await f.apply(c))).toEqual({ function: "fn.txtFiles", change: "saved", path: ".jharness/functions/txtFiles.js" });
     expect(text(at)).toBe("// The .txt files, as paths.\nfunction txtFiles() { return []; }\n");
     expect(l.sources(), "in the next block").toEqual([{ name: "txtFiles", code: text(at) }]);
@@ -335,7 +334,7 @@ describe("FunctionsTest", () => {
     expect(JSON.parse(await f.list()).functions).toEqual([{ name: "txtFiles", scope: "project", description: "The .txt files, as paths.",
       signature: "function txtFiles()", path: ".jharness/functions/txtFiles.js" }]);
     const gone = await f.check('{"name":"txtFiles"}', true, gate);
-    expect((await detail(gone))["deleted"]).toBe(true);
+    expect(gone.summary).toBe("delete fn.txtFiles (.jharness/functions/txtFiles.js), +0 and -2 lines");
     expect(await f.apply(gone)).toContain('"change":"deleted"');
     expect(l.sources()).toEqual([]);
     expect(s.of("function.changed").map(e => e["change"])).toEqual(["saved", "deleted"]);
@@ -357,7 +356,7 @@ describe("FunctionsTest", () => {
     const s = setup(), f = store(s);
     put(s.home, "functions/hi.js", "// Says hi.\nfunction hi() { return 'hi'; }\n");
     const c = await f.check('{"name":"hi"}', true, gate);
-    expect([c.scope, c.summary]).toEqual(["user", "delete fn.hi (~/.jharness/functions/hi.js)"]);
+    expect([c.scope, c.what]).toEqual(["user", "delete fn.hi (~/.jharness/functions/hi.js)"]);
     expect(await f.apply(c)).toContain('"change":"deleted"');
     expect(await refusal(f.check('{"name":"hi"}', true, gate))).toBe("there is no function hi");
   });
@@ -478,7 +477,7 @@ describe("CommandTest", () => {
     const store = new CommandStore(s, () => c, async () => { c = await load(s, true); }, s.bus, s.origin),
       check = (q: object, remove = false) => store.check(JSON.stringify(q), remove, gate);
     const save = await check({ name: "c-lint", kind: "js", text: "// Lints.\nfunction run() { return 'x'; }" });
-    expect(save.summary).toBe("save /c-lint (.jharness/commands/lint.js)");
+    expect(save.what).toBe("save /c-lint (.jharness/commands/lint.js)");
     expect(JSON.parse(await store.apply(save))).toEqual({ command: "/c-lint", change: "saved", path: ".jharness/commands/lint.js" });
     expect(JSON.parse(await store.list())).toEqual({ commands: [{ name: "lint", command: "/c-lint", kind: "js", source: "project", description: "Lints." }],
       errors: [] });
@@ -486,7 +485,7 @@ describe("CommandTest", () => {
     expect(await refusal(check({ name: "y", kind: "js", text: "const x = 1" }))).toBe("the command wouldn't load: defines no run(args) function");
     expect(await refusal(check({ name: "y", kind: "sh", text: "x" }))).toContain('"kind" is md');
     const gone = await check({ name: "lint" }, true);
-    expect([gone.summary, gone.text]).toEqual(["delete /c-lint (.jharness/commands/lint.js)", "// Lints.\nfunction run() { return 'x'; }"]);
+    expect([gone.what, gone.text]).toEqual(["delete /c-lint (.jharness/commands/lint.js)", "// Lints.\nfunction run() { return 'x'; }"]);
     expect(await store.apply(gone)).toContain('"change":"deleted"');
     expect(c.commands.size).toBe(0);
     expect(await refusal(check({ name: "lint", scope: "user" }, true))).toBe("there is no user command lint");
@@ -638,9 +637,9 @@ describe("ProjectLinksTest", () => {
 });
 test("a home that is the workspace: a save for the project is named as the user's", async () => {
   const s = setup(), at = { ...s, workspace: s.home };
-  expect((await new SkillStore(at, s.bus, s.origin).check('{"name":"x","description":"d","body":"b"}')).summary).toBe("save the skill x " +
+  expect((await new SkillStore(at, s.bus, s.origin).check('{"name":"x","description":"d","body":"b"}')).what).toBe("save the skill x " +
     "(~/.jharness/skills/x/)");
-  expect((await new AgentStore(at, () => true, () => null, s.bus, s.origin).check('{"name":"x","description":"d"}', false, "main")).scope).toBe("user");
+  expect((await new AgentStore(at, () => true, () => null, s.bus, s.origin, () => []).check('{"name":"x","description":"d"}', false, "main")).scope).toBe("user");
 });
 /** `n` empty files. */
 const many = (at: string, n: number, name: (i: number) => string): void => { dir(at); for (let i = 0; i < n; i++) writeFileSync(join(at, name(i)), ""); };
@@ -729,8 +728,7 @@ test("a skill's helpers.js that is a link isn't removed", async () => {
   const s = setup(), store = new SkillStore(s, s.bus, s.origin), real = file(join(s.tmp, "real.js"), "mine");
   put(s.workspace, "skills/x/SKILL.md", skill("x", "d", "Old."));
   link(join(s.workspace, ".jharness/skills/x/helpers.js"), real);
-  const c = await store.check('{"name":"x","description":"d","body":"b"}');
-  expect(await refusal(() => store.apply(c))).toBe("helpers.js is a link; JHarness doesn't change it");
+  expect(await refusal(store.check('{"name":"x","description":"d","body":"b"}'))).toBe("helpers.js is a link; JHarness doesn't change it");
   expect([text(real), isLink(join(s.workspace, ".jharness/skills/x/helpers.js"))]).toEqual(["mine", true]);
 });
 test("who asks while the files are read gets what they are after that", async () => {

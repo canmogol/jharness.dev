@@ -23,7 +23,7 @@ const either = (yes: Level, no: Level, when: (b: Fields) => boolean): Rule => b 
 const RULES = new Map<string, Rule>(Object.entries({
   // Spec 180: a refused api.code edit needs the user to see it. Spec 164: so do checks still failing when the turn ends.
   none: ["model.delta", "model.thinking_delta", "model.completed", "model.error", "model.retry", "cost.limit_reached", "time.limit_reached", "turn.started",
-    "question.waiting", "permission.asked", "subagent.waiting", "file.changed", "folder.deleted", "todo.updated", "plan.proposed", "plan.mode",
+    "question.waiting", "permission.asked", "subagent.waiting", "subagent.delivered", "file.changed", "folder.deleted", "todo.updated", "plan.proposed", "plan.mode",
     "permission.mode", "instructions.changed", "prompt.attached", "git.credentials_needed", "review.failed", "review.check", "reviewer.toggled",
     "context.compact_failed", "context.let_go", "session.log_notice", "session.state_failed", "session.crashed", "secrets.short", "process.unlisted", "result",
     "code.refused", "checks.still_failing"],
@@ -45,6 +45,8 @@ for (const [type, rule] of Object.entries<Rule>({
   "process.started": either("steps", "all", b => truthy(b["background"])),
   // Spec 247: agent code's own end is the error of its step.
   "memory.stopped": either("all", "none", b => b["what"] === "agent code"),
+  // Spec 270: one of the project's is a file that changed, perhaps without a question.
+  "function.changed": either("none", "all", b => has(b["diff"])),
   "turn.completed": either("steps", "none", b => b["stopReason"] === "done" && !has(b["notice"])),
   "instructions.loaded": either("steps", "all", b => has(b["folder"])),
   "lsp.stopped": b => ["crashed", "limit", "start_failed"].includes(b["reason"] as string) ? "none" : b["reason"] === "idle" ? "steps" : "all",

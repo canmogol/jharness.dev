@@ -316,6 +316,34 @@
     "reason": "The client is gone then, so the server's connection ends within a second anyway, and what is written to the client fails unseen"
   },
   {
+    "file": "src/net/forges.ts",
+    "in": "forges",
+    "within": "for (const [host, kind] of [...hosts].sort(([a], [b]) => «a < b» ? -1 : 1)) {",
+    "fault": "((a) <= (b))",
+    "reason": "No two hosts have the same name here, as they were a map's keys"
+  },
+  {
+    "file": "src/net/github.ts",
+    "in": "lastPage",
+    "within": "if (open < 0 || «close < 0» || !part.slice(close + 1).replaceAll(\" \", \"\").includes(';rel=\"last\"')) continue;",
+    "fault": "((close) <= (0))",
+    "reason": "The > is looked for behind the <, so it is never the first character; without a < the part is passed over already"
+  },
+  {
+    "file": "src/net/github.ts",
+    "in": "lastPage",
+    "within": "if (open < 0 || close < 0 || !part.slice(«close + 1»).replaceAll(\" \", \"\").includes(';rel=\"last\"')) continue;",
+    "fault": "((close) - (1))",
+    "reason": "Two characters more at the front, the second of them the >, and what is looked for has none"
+  },
+  {
+    "file": "src/net/gitremote.ts",
+    "in": "hostOf",
+    "within": "return «host.length <= MAX» && host.split(\".\").every(l => /^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$/.test(l)) ? host : no(\"the remote's host isn't a host name\");",
+    "fault": "((host.length) < (MAX))",
+    "reason": "The whole URL is no longer than that, and a host stands in it with a : at least"
+  },
+  {
     "file": "src/net/networkrules.ts",
     "in": "indexOf",
     "within": "if («known») return known;",

@@ -38,7 +38,7 @@ export const word = (a: Answer): string => a === "once" ? "yes" : a === "always"
 /** So many ended questions are remembered, for an answer that comes late. */
 const REMEMBERED = 64;
 /** A question's text is shown whole up to this; the user can't judge more. */
-const LONGEST = 256 * 1024;
+export const LONGEST = 256 * 1024;
 /** How long a terminal that reads may take to get a question; how often one that doesn't is looked at; and how often a question is shown anew. */
 const OUT_MS = 20, LOOK_MS = 100, TRIES = 5;
 
@@ -254,12 +254,14 @@ export class TerminalPrompter {
   }
   /** All that the question says before its choices. */
   #show(t: Ticket): void {
-    const { out, styler } = this, { op } = t, detail: Fields = op.detail ?? {}, diff = asText(detail["diff"]), say = (s: string): void => out.write(s + "\n");
+    const { out, styler } = this, { op } = t, detail: Fields = op.detail ?? {}, diff = asText(detail["diff"]), say = (s: string): void => out.write(s + "\n"),
+      // One that doesn't say how wide it is is as wide as they all once were.
+      columns = this.reader.terminal.columns || 80;
     // The user always sees whose question it is.
     if (t.who !== "main" && t.who !== this.announced) say(escape(t.who) + " asks:");
     out.write("\n");
     if (diff !== "") {
-      out.write(styler.diff(shortened(diff)));
+      out.write(styler.diff(shortened(diff), columns));
       this.#shown = { who: t.who, path: asText(detail["path"]) };
     }
     if (op.api === "proposePlan") return;
@@ -267,8 +269,11 @@ export class TerminalPrompter {
     const review = asText(at(detail, "review", "reason"));
     if (review !== "") say(styler.dim(wrapText("Reviewer: " + escape(review), this.reader.terminal.columns)));
     // Spec 069: the whole file as it will be written.
-    const file = op.kind === "config" ? asText(detail["text"]) : "", line = styler.dim("┄".repeat(20));
-    if (file !== "") say(`${line}\n${safe(shortened(file).replace(/\n$/, ""))}\n${line}`);
+    const file = op.kind === "config" && !("diff" in detail) ? asText(detail["text"]) : "", line = styler.dim("┄".repeat(20));
+    if (file !== "") say(`${line}\n${styler.file(shortened(file).replace(/\n$/, ""), columns)}\n${line}`);
+    // What JHarness itself says of the change (spec 268).
+    const note = asText(detail["note"]);
+    if (note !== "") say(wrapText(escape(note), columns));
     say(`Allow ${escape(op.api)}: ${escape(op.summary)}?`);
   }
 }

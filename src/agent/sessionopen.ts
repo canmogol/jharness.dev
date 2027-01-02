@@ -41,7 +41,7 @@ import { ProcessRunner } from "../process/runner.ts";
 import { search as makeSearch } from "../process/search.ts";
 import * as Tools from "../process/tooldefinitions.ts";
 import { FilePolicy } from "../security/filepolicy.ts";
-import { modeOf, noPrompter, PermissionEngine, stricter, Unattended, type PermissionGate, type Prompter } from "../security/permissions.ts";
+import { BACKGROUND_ALWAYS, modeOf, NOBODY_ALWAYS, noPrompter, PermissionEngine, stricter, Unattended, type PermissionGate, type Prompter } from "../security/permissions.ts";
 import { ProjectRules } from "../security/projectrules.ts";
 import { Workspace } from "../security/workspace.ts";
 import type { AgentDefinition } from "./agentdefinition.ts";
@@ -61,7 +61,9 @@ import { memoryNotice } from "./memorynotice.ts";
 import { MountStore, tooWide } from "./mountstore.ts";
 import { Opening } from "./opening.ts";
 import { PlanState } from "./planstate.ts";
+import { probe } from "./pluginrun.ts";
 import { plugins } from "./pluginrunner.ts";
+import { PluginStore } from "./pluginstore.ts";
 import { Protection } from "./protection.ts";
 import { cantWork, instructionsEvent, Session } from "./session.ts";
 import { forges, gitTokens, mcpSecrets, reviewerKey, startProxy, tellShortSecrets } from "./sessionnetwork.ts";
@@ -421,13 +423,17 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
     return caller.startsWith(pluginAgent("")) ? { answer: "deny" } : real(op);
   });
   s.mounts = new MountStore(at, files, bus, origin, note => plans.addNote(note));
+  const toolsOf = (who: string): ReadonlySet<string> | null => who === "main" ? agent?.tools ?? null : s.subagents?.tools(who) ?? null;
+  const holds = interactive && settings.agent.backgroundQuestions === "wait", unasked = (who: string): string | null => permissions?.modeFor(who) === "plan" ? "plan mode is read-only"
+    : prompter === null ? NOBODY_ALWAYS : Unattended.active() && !holds ? BACKGROUND_ALWAYS : null;
   Object.assign(plans.stores, {
     commands: new CommandStore(definitions, () => s.commands(), async () => s.forgetCommands(), bus, origin),
     // Spec 080: the session's custom agent for main, a subagent's own for a subagent.
-    agents: new AgentStore(definitions, m => models.profiles.all.has(m),
-      who => who === "main" ? agent?.tools ?? null : s.subagents?.tools(who) ?? null, bus, origin),
+    agents: new AgentStore(definitions, m => models.profiles.all.has(m), toolsOf, bus, origin, () => s.tools.tools.keys()),
     mounts: s.mounts, functions: new FunctionStore(definitions, functions, s.checkFunction, bus, origin),
     skills, skillStore: new SkillStore(definitions, bus, origin),
+    plugins: new PluginStore({ at: definitions, disabled: settings.plugins.disabled, plugins: () => s.plugins, off: s.pluginsOff, probe: p => probe(p, s), unasked, tools: () => s.tools.tools.keys(), toolsOf,
+      bus, origin }),
   } satisfies PlanState["stores"]);
   return s;
 }

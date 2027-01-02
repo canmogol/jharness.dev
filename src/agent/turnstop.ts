@@ -102,7 +102,7 @@ export class TurnStop {
       case "process.completed": if (this.#phase === "process") this.#phase = "code"; break;
       // Spec 186: a question asked on the terminal at once publishes only permission.asked.
       case "question.waiting": case "permission.asked": {
-        const api = asText(b["api"]), summary = asText(b["summary"]);
+        const api = asText(b["api"]), summary = asText(b["told"], asText(b["summary"]));
         this.#phase = "question";
         // As the user saw it: Allow writeFile: write a.txt (4 bytes).
         this.#summary = isBlank(api) ? summary : `Allow ${api}${isBlank(summary) ? "" : ": " + summary}`;

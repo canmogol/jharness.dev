@@ -31,6 +31,17 @@ describe("a line of its own", () => {
       expect(all.filter(l => l === ""), "no empty line comes with it").toHaveLength(1);
     }
   });
+  test("another speaker's line above a live prompt, where the reply's last line waits for its end", async () => {
+    const u: Ui = new Ui({ keys: [() => u.tui.reader.reading, () => {
+      Speaker.as("main", () => { u.tui.stream("The reply\nits last"); u.tui.flushPending(); });
+      Speaker.as("sub-1", () => u.tui.ownLine("beside it"));
+      Speaker.as("main", () => u.tui.ownLine("after it"));
+      return true;
+    }, "/exit\r"] });
+    await u.run();
+    const all = shown(u), at = all.indexOf("The reply");
+    expect(all.slice(at, at + 4), "no empty line for a line that isn't on the screen").toEqual(["The reply", "beside it", "its last", "after it"]);
+  });
   test("the reason that code didn't run, and why the reviewer asks, break at words", async () => {
     const u = new Ui({ input: "go\n/exit\n", columns: 50 }), sc = await u.run({ replies: ["```\napi.readFile('x')\n```", "```\napi.readFile('x')\n```", "```\napi.readFile('x')\n```"] });
     expect(sc).toContain("[no_action: the last reply's code didn't run: a\ncode block with no js label]");

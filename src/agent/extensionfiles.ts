@@ -138,13 +138,16 @@ export function text(dir: Folder, name: string, max: number, words: Words): stri
 
 /** The most of a file that a question about it shows. */
 const MAX_SHOWN = 256 * 1024;
-/** A plain file's text for a question, or null when it isn't there or isn't text. */
-export function toShow(dir: Folder, name: string): string | null {
-  const a = look(dir, name);
-  if (!a?.isFile) return null;
-  if (a.size > MAX_SHOWN) return `(${grouped(a.size)} bytes, too many to show)`;
-  try { return text(dir, name, MAX_SHOWN, { irregular: "", large: "" }); }
-  catch { return null; }
+/** What a file has before a change: its text, or why that can't be shown; neither for one that isn't there. */
+export interface Was { readonly text: string | null; readonly why: string | null }
+/** The same of a file in an open folder; something else than a plain file is refused, as no change is made to it. */
+export function was(dir: Folder | null, name: string): Was {
+  const a = dir && notOther(dir, name);
+  if (!dir || !a) return { text: null, why: null };
+  const large = `it has ${grouped(a.size)} bytes`;
+  if (a.size > MAX_SHOWN) return { text: null, why: large };
+  try { return { text: text(dir, name, MAX_SHOWN, { irregular: "it isn't a regular file", large, bytes: "it isn't UTF-8 text" }), why: null }; }
+  catch (e) { return { text: null, why: (e as Error).message }; }
 }
 
 /** What a path is and when it last changed, so that a change of any kind shows; a link itself. */
@@ -205,6 +208,8 @@ export class Watched<T> {
 
 // ---- Changes that the user said yes to
 
+export const CHANGED = "the files changed while the user read the question, so nothing was done; ask again";
+
 /**
  * The folder at `names` below `base`, for a change: none of them may be a link, so a write can't land elsewhere. Missing ones are made with `create`; else the
  * answer is null.
@@ -240,27 +245,65 @@ export function isFile(path: string): boolean {
 /** Refuses a name that something else than a plain file has. */
 export function notOther(dir: Folder, name: string): Attributes | null {
   const a = look(dir, name);
-  if (a && !a.isFile) throw new Error(name + " isn't a regular file");
+  if (a && !a.isFile) throw new Error(a.isLink ? name + " is a link; JHarness doesn't change it" : name + " isn't a regular file");
   return a;
 }
-/** Writes the file in one step: a new one beside it is renamed over it. */
-export function put(dir: Folder, name: string, content: string, permissions = 0o644): void {
-  notOther(dir, name);
+/** A new file beside `name` with this text. */
+function beside(dir: Folder, name: string, content: string, permissions: number): string {
   const tmp = `.${name}-${randomBytes(8).toString("hex")}.tmp`;
   using f = dir.createNew(tmp, 0o600);
-  let moved = false;
   try {
     f.write(utf8(content));
     dir.setPermissions(tmp, permissions, f.attributes().key);
-    dir.rename(tmp, name);
-    moved = true;
-  } finally { if (!moved) try { dir.deleteFile(tmp); } catch { /* the reason thrown above says more */ } }
+    return tmp;
+  } catch (e) { gone(dir, tmp); throw e; }
 }
-/** Removes a file, a link itself or an empty folder when it is there. */
-export function removeIfThere(dir: Folder, name: string): void {
-  const a = look(dir, name);
-  if (a?.isFolder) dir.deleteFolder(name);
-  else if (a) dir.deleteFile(name);
+/** Removes what is only in the way; the reason for that says more than one why it can't be. */
+function gone(dir: Folder, name: string): void { try { dir.deleteFile(name); } catch { /* as said above */ } }
+/** Writes the file in one step: a new one beside it is renamed over it. */
+export function put(dir: Folder, name: string, content: string, permissions = 0o644): void {
+  notOther(dir, name);
+  const tmp = beside(dir, name, content, permissions);
+  try { dir.rename(tmp, name); }
+  catch (e) { gone(dir, tmp); throw e; }
+}
+/** The permissions that a file had, but that others may write it: then it wouldn't load. */
+const kept = (a: Attributes | null): number => (a?.permissions ?? 0o644) & ~0o002;
+/**
+ * Writes all of the files or none, each with the permissions that it had; null removes one. The new texts are written first. Then the old files are renamed aside,
+ * and back when a new one can't take its place, which needs no room on the disk. Whoever looks in between finds the first file missing, and never one old and one
+ * new.
+ */
+export function putAll(dir: Folder, files: ReadonlyMap<string, string | null>): void {
+  const [[name, content] = ["", null]] = files;
+  if (files.size === 1 && content !== null) return put(dir, name, content, kept(notOther(dir, name)));
+  const fresh = new Map<string, string>(), aside = new Map<string, string>(), placed: string[] = [];
+  try {
+    for (const [name, content] of files) {
+      const a = notOther(dir, name);
+      if (content !== null) fresh.set(name, beside(dir, name, content, kept(a)));
+    }
+    for (const name of files.keys()) if (look(dir, name) !== null) {
+      const old = `.${name}-${randomBytes(8).toString("hex")}.old`;
+      dir.rename(name, old);
+      aside.set(name, old);
+    }
+    for (const [name, tmp] of [...fresh].reverse()) {
+      dir.rename(tmp, name);
+      fresh.delete(name);
+      placed.push(name);
+    }
+  } catch (e) {
+    for (const tmp of fresh.values()) gone(dir, tmp);
+    try {
+      for (const name of placed) if (!aside.has(name)) dir.deleteFile(name);
+      for (const [name, old] of [...aside].reverse()) dir.rename(old, name);
+    } catch (back) {
+      throw new Error(`${(e as Error).message}; and the old files can't be put back: ${(back as Error).message}. They are beside it as ${[...aside.values()].join(" and ")}`, { cause: e });
+    }
+    throw e;
+  }
+  for (const old of aside.values()) gone(dir, old);
 }
 
 // ---- Requests of the model

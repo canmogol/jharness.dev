@@ -210,19 +210,20 @@ test("a text over 10 MB is refused before anyone is asked", async () => {
 });
 
 test("a change of the setup whose second check outlasts the run isn't made", async () => {
-  const done: string[] = [], asked = { scope: "user", path: "/x" };
-  for (const over of [false, true]) for (const kind of ["commands", "agents", "functions", "skillStore", "mounts"] as const) {
+  const done: string[] = [], asked = { scope: "user", path: "/x", fingerprint: "f" };
+  for (const over of [false, true]) for (const kind of ["commands", "agents", "functions", "skillStore", "plugins", "mounts"] as const) {
     const stop = new AbortController(), p = new PlanState(fx.bus, null, null, false), check = async (): Promise<object> => { if (over) stop.abort();
-      return { scope: "user" }; };
+      return { scope: "user", fingerprint: "f" }; };
     p.stores[kind] = { check: kind === "mounts" ? () => "/x" : check, list: async () => { await check(); return []; }, defaultScope: () => "user",
       apply: async () => { done.push(kind); return "{}"; }, add: async () => { done.push(kind); return { scope: "user", said: "" }; } } as never;
     const go = { commands: () => p.applyCommandChange("{}", false, null as never, asked), agents: () => p.applyAgentChange("{}", false, "main", asked),
       functions: () => p.applyFunctionChange("{}", false, null as never, asked), skillStore: () => p.applySkillChange("{}", asked),
+      plugins: () => p.applyPluginChange("{}", "main", asked),
       mounts: () => p.applyMount('{"path":"/x","reason":"r"}', asked) }[kind], r = Cancel.by(stop.signal, go);
     if (over) await expect(r, kind).rejects.toThrow("interrupted");
     else await r;
   }
-  expect(done).toEqual(["commands", "agents", "functions", "skillStore", "mounts"]);
+  expect(done).toEqual(["commands", "agents", "functions", "skillStore", "plugins", "mounts"]);
 });
 
 describe("an answer that comes too late", () => {

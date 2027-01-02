@@ -15,12 +15,15 @@ import { isBlank, strip } from "../events/paths.ts";
 import { asBool, asCount, asInt, asText, at, items } from "../net/jsonfields.ts";
 import { url } from "../process/buildoperations.ts";
 import { changeLine } from "./changeline.ts";
+import { pieces } from "./commandstyle.ts";
+import { finishedLine, type Finished } from "./finishedline.ts";
 import { GitLookups } from "./gitlookups.ts";
 import { Unseen, type Styler } from "./styler.ts";
 import { ALL, nameIn, nameOf } from "./talking.ts";
 import { escape, text as safe } from "./terminalsafe.ts";
 import { count, type Tui } from "./tui.ts";
 import { RESET, width } from "./width.ts";
+import { wrapColored } from "./wrap.ts";
 
 /** The errors of a step that Esc stopped: the turn's notice says that it was. */
 const STOPPED_WORDS = ["Context execution was cancelled.", "interrupted"];
@@ -104,6 +107,9 @@ export class EventPrinter {
   readonly userStarted = new Set<string>();
   /** The name of each agent's run that isn't over. */
   readonly #started = new Map<string, string>();
+  /** Spec 269: whether main's turn started by itself, and the subagents whose last end printed a line of its own. */
+  #auto = false;
+  readonly #told = new Set<string>();
   #tierNoticed = false;
   readonly #lookups = new GitLookups();
   /** The last line said that a reply was ended; its step's line follows without a gap. */
@@ -118,6 +124,8 @@ export class EventPrinter {
     const { tui } = this, { screen } = tui, { type, agent, body: b } = e;
     // Each call ends with this, after its changes, whether it made them or not.
     if (type === "api.call") tui.prompter.forget(agent);
+    if (type === "turn.started" && agent === "main") this.#auto = asBool(b["auto"]);
+    if (type === "subagent.completed") this.#told.delete(agent);
     screen.statusLine?.onEvent(e);
     screen.follow(e);
     if (screen.plugins?.onEvent(e)) screen.statusLine?.request();
@@ -196,6 +204,14 @@ export class EventPrinter {
         const stop = text("stopReason"), l = `▸ ${who}${stop} after ${count(asInt(b["steps"]), "step")}${stop === "done" && "error" in b ? ": " + text("error") : ""}`;
         if (flushed) gap();
         if (stop === "done") step(l); else error(l);
+        this.#told.add(agent);
+        break;
+      }
+      case "subagent.delivered": {
+        const names = texts(b["agents"]), labels = tui.screen.subagents.labels(names), ended = new Map(items(b["ended"]).map(x => [asText(at(x, "agent")), x]));
+        const all = names.map((n, i): Finished => ({ label: labels[i]!, status: asText(at(ended.get(n), "status")), steps: asInt(at(ended.get(n), "steps")),
+          told: this.#told.has(n) }));
+        say(wrapColored(pieces(s, finishedLine(all, this.#auto)), tui.terminal.columns));
         break;
       }
       case "subagent.closed": {
@@ -255,7 +271,8 @@ export class EventPrinter {
         this.#refused(b, "");
         break;
       case "folder.deleted": step(`▸ ${who}deleted folder ${text("path")}/ (${count(asInt(b["files"]), "file")})`); break;
-      case "file.changed": {
+      // Spec 270: a project's function is decided like a write, and shows like one; the user's own has no diff here, as its question showed it.
+      case "file.changed": case "function.changed": {
         const diff = text("diff");
         if (tui.diffs === "short") {
           const l = changeLine(b, who, tui.terminal.columns, tui.terminal.grouping);

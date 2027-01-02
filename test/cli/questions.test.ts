@@ -338,3 +338,24 @@ describe("names and texts from elsewhere", () => {
     } finally { if (folder !== "") chmodSync(folder, 0o755); }
   });
 });
+
+describe("a file in a question", () => {
+  test("the text beside a diff is for hooks: it doesn't show, not even when the diff is empty", async () => {
+    const { u, ask } = asking(), said = ask(op("deleteCommand", "config", "delete /c-x", { diff: "", text: "for hooks alone" }));
+    await reads(u);
+    expect(u.plain).toContain("Allow deleteCommand: delete /c-x?");
+    expect(u.plain).not.toContain("for hooks alone");
+    u.term.input.type("n\r");
+    expect((await said).answer).toBe("deny");
+  });
+  test("says in a column of its own where a long line goes on", async () => {
+    const { u, ask } = asking();
+    u.term.resize(40, 50);
+    const said = ask(op("saveCommand", "config", "save /c-x", { text: `> a quote\nconst x = 1;${" ".repeat(60)}evil();\n\tend\n`, note: "One thing that JHarness says itself, in words that wrap as words." }));
+    await reads(u);
+    expect(u.plain).toContain(` > a quote\n const x = 1;${" ".repeat(26)}\n>${" ".repeat(34)}evil\n>();\n        end\n┄`);
+    expect(u.plain).toContain("One thing that JHarness says itself, in\nwords that wrap as words.\nAllow saveCommand: save /c-x?");
+    u.term.input.type("n\r");
+    await said;
+  });
+});

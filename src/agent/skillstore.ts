@@ -6,20 +6,23 @@ import * as P from "../events/paths.ts";
 import { inSlices } from "../events/slices.ts";
 import { asText } from "../net/jsonfields.ts";
 import { together } from "./agentstore.ts";
+import { ask, checkCode, HIDES, hidesUsers, unchanged, type Asked } from "./askedchange.ts";
 import { refuse, type Definitions } from "./denieddefinitions.ts";
-import { defaultScope, folder, forChange, isFile, look, notOther, put, removeIfThere, request, scopeOf, writable, type Scope } from "./extensionfiles.ts";
+import { defaultScope, folder, forChange, isFile, look, putAll, request, scopeOf, was, writable, type Scope, type Was } from "./extensionfiles.ts";
 import * as Skills from "./skilllibrary.ts";
 
 /** A checked save. */
-export interface Change {
+export interface Change extends Asked {
   readonly name: string;
   readonly scope: Scope;
-  /** The files to write; helpers.js is absent to remove it. */
-  readonly files: ReadonlyMap<string, string>;
-  /** What the question shows. */
+  /** The files after it; null for helpers.js that goes. */
+  readonly files: ReadonlyMap<string, string | null>;
+  /** The whole skill as one text, for hooks. */
   readonly text: string;
-  readonly summary: string;
+  /** What is done to what. */
+  readonly what: string;
   readonly path: string;
+  readonly before: ReadonlyMap<string, Was>;
 }
 
 export class SkillStore {
@@ -54,27 +57,26 @@ export class SkillStore {
     if (read.description !== description) throw new Error('"description" doesn\'t read back the same; leave out the quotes around it');
     if (!P.isBlank(helpers)) {
       if (utf8(helpers).length > Skills.MAX_HELPERS_BYTES) throw new Error(`"helpers" is larger than ${Skills.MAX_HELPERS_BYTES / 1024} KB`);
+      checkCode("helpers.js", helpers);
       files.set("helpers.js", helpers.endsWith("\n") ? helpers : helpers + "\n");
     }
     refuse(await this.#denied(scope, name, files), "skill", name);
     using dir = this.#folder(scope, name, false);
-    const exists = dir !== null && (look(dir, "SKILL.md")?.isFile ?? false), removes = exists && !files.has("helpers.js") && look(dir, "helpers.js") !== null,
-      path = Skills.path({ scope, name });
-    return { name, scope, files, text: P.strip(together(files) + (removes ? "\n\nhelpers.js: removed" : "")),
-      summary: `${exists ? "replace" : "save"} the skill ${name} (${path})`, path };
+    const before = new Map(Skills.FILES.map(f => [f as string, was(dir, f)])), exists = dir !== null && look(dir, "SKILL.md") !== null, removes = exists && !files.has("helpers.js") && look(dir, "helpers.js") !== null,
+      path = Skills.path({ scope, name }), what = `${exists ? "replace" : "save"} the skill ${name} (${path})`;
+    const all = new Map(Skills.FILES.map(f => [f as string, files.get(f) ?? null])), hides = !exists && scope === "project"
+      && await hidesUsers(this.at, "skills", [[name + "/SKILL.md", () => this.#denied("user", name, new Set())]]);
+    const then = `${hides ? HIDES : ""}, which agents follow for a task that it fits${files.has("helpers.js") ? ", and whose helpers.js runs in their blocks" : ""}`;
+    return { name, scope, files: all, text: P.strip(together(files) + (removes ? "\n\nhelpers.js: removed" : "")), what, path, before,
+      ...await ask([...all].map(([f, after]) => ({ path: path + f, before: before.get(f)!, after })), what, then, scope) };
   }
 
   /** After the user's yes: writes the files, and says what happened, as JSON. */
-  apply({ name, scope, files, path }: Change): string {
+  apply({ name, scope, files, path, before }: Change): string {
     using dir = this.#folder(scope, name, true)!;
     const change = look(dir, "SKILL.md") ? "replaced" : "saved";
-    notOther(dir, "SKILL.md");
-    for (const f of Skills.FILES) {
-      const t = files.get(f);
-      if (t !== undefined) put(dir, f, t);
-      else if (look(dir, f)?.isLink) throw new Error(f + " is a link; JHarness doesn't change it");
-      else removeIfThere(dir, f);
-    }
+    unchanged(f => was(dir, f), before);
+    putAll(dir, files);
     this.bus.publish(this.origin(), "skill.changed", { name, scope, change });
     return write({ skill: name, change, path });
   }

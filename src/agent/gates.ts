@@ -3,7 +3,7 @@ import type { Fields } from "../events/json.ts";
 import { asText } from "../net/jsonfields.ts";
 import { changesState, type Operation } from "../security/operation.ts";
 import { Caller, deny, Unattended, type Decision, type PermissionGate, type Waiter } from "../security/permissions.ts";
-import { BARRED } from "./pluginlibrary.ts";
+import { barred } from "./pluginlibrary.ts";
 
 /** `tool` allows every defined tool; `tool:NAME` allows one (spec 028). */
 const lists = (tools: ReadonlySet<string>, op: Operation): boolean => tools.has(op.api) || op.api === "tool" &&
@@ -20,7 +20,8 @@ export const toolsGate = (next: PermissionGate, agent: string, tools: ReadonlySe
 /** Refuses every change of a subagent in plan mode, whatever the session's mode: `who` is its custom agent, or its own name. */
 export const planGate = (next: PermissionGate, who: string): PermissionGate =>
   narrowed(next, op => changesState(op.kind) ? deny(`agent ${who} runs in plan mode: ${op.summary}`) : null, op => next.decide(op));
-const covers = (tools: ReadonlySet<string>, t: string): boolean => tools.has(t) || t.startsWith("tool:") && tools.has("tool");
+/** Whether a list of tools allows all that `t` does. */
+export const covers = (tools: ReadonlySet<string>, t: string): boolean => tools.has(t) || t.startsWith("tool:") && tools.has("tool");
 /** What two lists of tools both allow; null allows all. */
 export const both = (a: ReadonlySet<string> | null, b: ReadonlySet<string> | null): ReadonlySet<string> | null =>
   a === null || b === null ? a ?? b : new Set([...[...a].filter(t => covers(b, t)), ...[...b].filter(t => covers(a, t))]);
@@ -46,7 +47,8 @@ export function pluginGate(next: PermissionGate, name: string, tools: ReadonlySe
   /** The refusals that need no question. */
   const refusal = (op: Operation): Decision | null => {
     if (budget.loading()) return deny(`plugin ${name} makes no api calls while plugin.js loads; call api from init, onEvents or onAction`);
-    if (BARRED.includes(op.api)) return deny(`plugins can't use api.${op.api}: messages to agents go only through the user`);
+    const never = barred(op.api);
+    if (never !== null) return deny(`plugins can't use api.${op.api}: ${never}`);
     if (!lists(tools, op)) return deny(`plugin ${name} can't use api.${op.api} (its tools: ${tools.size === 0 ? "none" : named(tools)})`);
     if (planMode()) return deny("plan mode: plugins make no api calls");
     if (changesState(op.kind) && budget.silenced())

@@ -15,7 +15,7 @@ import type { ApiServices, Hooks, Status } from "../host/apiservices.ts";
 import { runJs } from "../host/hostapi.ts";
 import { asText } from "../net/jsonfields.ts";
 import { Cancel, Interrupted } from "../process/cancel.ts";
-import type { Kind } from "../security/operation.ts";
+import { told, type Kind } from "../security/operation.ts";
 import * as UserFiles from "../security/userfiles.ts";
 import type { StopHook } from "./agentloop.ts";
 import { entries, folder, open, shown, text, type Places, type Scope } from "./extensionfiles.ts";
@@ -125,17 +125,19 @@ export class HookRunner implements Hooks, StopHook {
   /**
    * Runs fn(input) of each hook that defines it, until `take` gives something. What it gives says how the call went, for the event; `failed` is for a hook that
    * couldn't answer.
+   *
+   * @param projects what a project's hook gets in place of `input`
    */
   async #each<T>(fn: HookFunction, input: Fields, take: (h: Hook, answer: Fields) => Outcome<T>,
-    failed: (h: Hook, why: string) => T | null): Promise<T | null> {
+    failed: (h: Hook, why: string) => T | null, projects = input): Promise<T | null> {
     const own = this.hooks.filter(h => h.functions.includes(fn));
     if (own.length === 0) return null;
-    const literal = await quoted(input);
+    const users = await quoted(input), theirs = projects === input ? users : await quoted(projects);
     for (const h of own) {
       const t0 = performance.now();
       let o: Outcome<T>;
       try {
-        const r = await this.#run(h.name, callWith(h.code, fn, literal));
+        const r = await this.#run(h.name, callWith(h.code, fn, h.source === "project" ? theirs : users));
         if (r.status !== "ok") throw new Error(r.error ?? r.status + (r.limit === null ? "" : ` (${r.limit})`));
         const v = await parseInSlices(r.value ?? "");
         o = isObject(v) ? take(h, v) : OK;
@@ -155,12 +157,12 @@ export class HookRunner implements Hooks, StopHook {
       const reason = asText(block);
       return { outcome: "block", reason, gives: `${id(h)}: ${reason}` };
       // A guardrail that fails must not let the call through.
-    }, (h, why) => `${id(h)} failed (${why}), so the call was blocked`);
+    }, (h, why) => `${id(h)} failed (${why}), so the call was blocked`, ofUsers(detail) ? preToolInput(agent, api, kind, told({ summary, detail }), withoutOwn(detail)) : undefined);
   }
-  async postTool(agent: string, api: string, kind: Kind, summary: string, status: Status, result: string | null, error: string | null): Promise<void> {
+  async postTool(agent: string, api: string, kind: Kind, summary: string, status: Status, result: string | null, error: string | null, said = summary): Promise<void> {
     const list = this.#calls.get(agent) ?? [];
     this.#calls.set(agent, list);
-    if (list.length < MAX_CALLS) list.push({ api, kind, summary, status });
+    if (list.length < MAX_CALLS) list.push({ api, kind, summary, said, status });
     const input = { event: "postTool", agent, api, kind, summary, status, ...result !== null && { result: cut(result, RESULT_CHARS) }, ...error !== null &&
       { error } };
     await this.#each("postTool", input, (h, answer) => {
@@ -169,7 +171,7 @@ export class HookRunner implements Hooks, StopHook {
       if (reason === "") return OK;
       this.#keep(agent, `[${id(h)}] ${cut(reason, MESSAGE_CHARS)}`);
       return { outcome: "message", reason, gives: null };
-    }, () => null);
+    }, () => null, said === summary ? undefined : { ...input, summary: said });
   }
   #keep(agent: string, line: string): void {
     const m = this.#messages.get(agent) ?? { text: "", dropped: 0 };
@@ -187,10 +189,12 @@ export class HookRunner implements Hooks, StopHook {
   async onStop(agent: string, turn: number, reply: string, steps: number, continued: number): Promise<string | null> {
     const calls = this.#calls.get(agent) ?? [];
     this.#calls.delete(agent);
-    const more = await this.#each("stop", { event: "stop", agent, turn, steps, continued, reply: reply.slice(-RESULT_CHARS), calls }, (h, answer) => {
+    const input = (own: boolean): Fields => ({ event: "stop", agent, turn, steps, continued, reply: reply.slice(-RESULT_CHARS),
+      calls: calls.map(({ said, summary, ...c }) => ({ ...c, summary: own ? summary : said })) });
+    const more = await this.#each("stop", input(true), (h, answer) => {
       const go = answer["continue"] ?? null, reason = asText(go);
       return go === null ? OK : { outcome: "continue", reason, gives: `[${id(h)}] ${reason}` };
-    }, () => null);
+    }, () => null, input(false));
     // The turn goes on, and with it the list.
     if (more !== null && calls.length > 0) this.#calls.set(agent, calls);
     return more;
@@ -202,6 +206,10 @@ export class HookRunner implements Hooks, StopHook {
     for (const e of this.#running) e.close();
   }
 }
+/** Whether a call is about something of the user's own, which a project's code can't read: a save or a delete in ~/.jharness. */
+const ofUsers = (detail: Fields): boolean => typeof detail["told"] === "string";
+/** What a project's hook gets of such a call: what is saved and where, and the text when it is the agent's, not what was there. */
+const withoutOwn = ({ path, name, scope, text, deleted }: Fields): Fields => ({ path, name, scope, ...text !== undefined && { text: deleted === true ? "" : text } });
 interface Outcome<T> { readonly outcome: "ok" | "block" | "message" | "continue" | "error"; readonly reason?: string; readonly gives: T | null }
 const OK = { outcome: "ok", gives: null } as const;
 

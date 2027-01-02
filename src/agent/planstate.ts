@@ -7,13 +7,14 @@ import { isBlank, strip } from "../events/paths.ts";
 import type { Planning } from "../host/planning.ts";
 import { asText, at } from "../net/jsonfields.ts";
 import type { Mode, PermissionEngine, PermissionGate, Prompter } from "../security/permissions.ts";
-import * as Agents from "./agentstore.ts";
+import { detailOf, type Asked } from "./askedchange.ts";
 import type { AgentStore } from "./agentstore.ts";
 import type { CommandStore } from "./commandstore.ts";
-import { request } from "./extensionfiles.ts";
-import * as Functions from "./functionstore.ts";
+import { CHANGED, request } from "./extensionfiles.ts";
+import { path as functionPath } from "./functionlibrary.ts";
 import type { FunctionStore } from "./functionstore.ts";
 import { WHERE, type MountStore, type Scope } from "./mountstore.ts";
+import type { PluginStore } from "./pluginstore.ts";
 import type { SkillLibrary } from "./skilllibrary.ts";
 import type { SkillStore } from "./skillstore.ts";
 import { guide } from "./systemprompt.ts";
@@ -42,9 +43,9 @@ export interface Stores {
   functions?: FunctionStore;
   skills?: SkillLibrary;
   skillStore?: SkillStore;
+  plugins?: PluginStore;
 }
 const there = <T>(store: T | undefined, otherwise: string): T => { if (store === undefined) throw new Error(otherwise + " in this session"); return store; };
-const CHANGED = "the files changed while the user read the question, so nothing was done; ask again";
 /** The request with the scope the question named, so that the second check can't choose another. */
 const as = (json: string | null, asked: Fields): string => write({ ...parseObject(json ?? ""), scope: asText(asked["scope"]) });
 /** Throws once the run that asked is over: a yes that comes later, or a check that took long, changes nothing any more. */
@@ -217,34 +218,40 @@ export class PlanState implements Planning {
     return write({ path, scope, result: said });
   }
 
+  /** The change as it is now, if it is still the one that the question showed, to the letter. Its code ran for the first check. */
+  async #same<T extends Asked & { readonly scope: string }>(now: Promise<T>, asked: Fields): Promise<T> {
+    const c = keepsTo(await now, asked);
+    if (c.fingerprint !== asText(asked["fingerprint"])) throw new Error(CHANGED);
+    return c;
+  }
   #commands(): CommandStore { return there(this.stores.commands, "commands are not available"); }
   async commands(): Promise<string> { return this.#commands().list(); }
   async commandChange(json: string | null, remove: boolean, gate: PermissionGate): Promise<Fields> {
-    const { path, name, scope, text, summary } = await this.#commands().check(json, remove, gate);
-    return { path, name, scope, text, summary };
+    const c = await this.#commands().check(json, remove, gate);
+    return { ...detailOf(c), text: c.text, ...remove && { deleted: true }, summary: c.summary };
   }
   async applyCommandChange(json: string | null, remove: boolean, gate: PermissionGate, asked: Fields): Promise<string> {
-    return this.#commands().apply(keepsTo(await this.#commands().check(as(json, asked), remove, gate), asked));
+    return this.#commands().apply(await this.#same(this.#commands().check(as(json, asked), remove, gate, false), asked));
   }
 
   #agents(): AgentStore { return there(this.stores.agents, "custom agents are not available"); }
   async customAgents(): Promise<string> { return this.#agents().list(); }
   async agentChange(json: string | null, remove: boolean, caller: string): Promise<Fields> {
     const c = await this.#agents().check(json, remove, caller);
-    return { ...Agents.detail(c), summary: c.summary };
+    return { ...detailOf(c), text: c.text, ...remove && { deleted: true }, summary: c.summary };
   }
   async applyAgentChange(json: string | null, remove: boolean, caller: string, asked: Fields): Promise<string> {
-    return this.#agents().apply(keepsTo(await this.#agents().check(as(json, asked), remove, caller), asked));
+    return this.#agents().apply(await this.#same(this.#agents().check(as(json, asked), remove, caller), asked));
   }
 
   #functions(): FunctionStore { return there(this.stores.functions, "functions are not available"); }
   async functions(): Promise<string> { return this.#functions().list(); }
   async functionChange(json: string | null, remove: boolean, gate: PermissionGate): Promise<Fields> {
     const c = await this.#functions().check(json, remove, gate);
-    return { ...await Functions.detail(c), summary: c.summary, user: c.scope === "user" };
+    return { ...detailOf({ ...c, path: functionPath(c) }), text: c.text ?? c.before.text, ...remove && { deleted: true }, summary: c.summary, user: c.scope === "user" };
   }
   async applyFunctionChange(json: string | null, remove: boolean, gate: PermissionGate, asked: Fields): Promise<string> {
-    return this.#functions().apply(keepsTo(await this.#functions().check(as(json, asked), remove, gate), asked));
+    return this.#functions().apply(await this.#same(this.#functions().check(as(json, asked), remove, gate, false), asked));
   }
 
   #skills(): SkillLibrary { return there(this.stores.skills, "skills are not available"); }
@@ -253,8 +260,16 @@ export class PlanState implements Planning {
   async skill(agent: string, name: string, file: string | null): Promise<string> { return this.#skills().load(agent, name, file); }
   async skillChange(json: string | null): Promise<Fields> {
     const c = await this.#skillStore().check(json);
-    return { ...Agents.detail(c), summary: c.summary };
+    return { ...detailOf(c), text: c.text, summary: c.summary };
   }
-  async applySkillChange(json: string | null, asked: Fields): Promise<string> { return this.#skillStore().apply(keepsTo(await this.#skillStore().check(as(json,
-    asked)), asked)); }
+  async applySkillChange(json: string | null, asked: Fields): Promise<string> { return this.#skillStore().apply(await this.#same(this.#skillStore().check(as(json, asked)), asked)); }
+
+  #plugins(): PluginStore { return there(this.stores.plugins, "plugins can't be changed"); }
+  async pluginChange(json: string | null, caller: string): Promise<Fields> {
+    const c = await this.#plugins().check(json, caller);
+    return { ...detailOf(c), summary: c.summary };
+  }
+  async applyPluginChange(json: string | null, caller: string, asked: Fields): Promise<string> {
+    return this.#plugins().apply(await this.#same(this.#plugins().check(as(json, asked), caller, false), asked));
+  }
 }

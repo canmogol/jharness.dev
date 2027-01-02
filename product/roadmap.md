@@ -357,4 +357,7 @@ JHarness goes on in TypeScript on Bun (D-310). Rows above that are still open an
 - [ ] The findings of the 0.0.8 release test: a question about a host that Esc leaves standing, and whose wait uses up a web call's time; an MCP server that fails at the start without a word; lines lost when a window changes its size and straight back; 5 seconds of waiting at each JavaScript edit; the message without bubblewrap's AppArmor profile in a system container; and the small ones (spec 265; `findings/v0.0.8.md`)
 - [x] Two more pages on jharness.dev: "JHarness message flow", recorded with 0.0.9, and "How JHarness is built", in the website's design with color in the diagrams (user, 2027-01-01; D-319, spec 266)
 - [x] `/extensions reload` also reads the model profiles and their keys, and says in one line what changed (user, 2027-01-01; D-320, spec 267)
+- [x] `api.savePlugin`: the agent saves a plugin, or the fix of one, after a yes to the full change, and the plugin starts again (user, 2027-01-01; D-321, spec 268)
+- [x] The line that says that the main agent goes on with its subagents' replies names them and how each ended, in the terminal and the browser view, also when the replies come with the user's message (user, 2027-01-01; spec 269)
+- [x] The questions of `saveCommand`, `saveAgent`, `saveSkill` and `saveFunction` show all that they save and say what it may do, as that of `savePlugin` does (the review of spec 268; spec 270)
 - [x] A clone is made where no other process writes, and then moved into the workspace (spec 271)

@@ -426,6 +426,30 @@ interface SkillRequest {
 /** @help {"skill": string, "change": "saved" | "replaced", "path": string} */
 type SkillResultJson = string;
 
+/** @help
+ * One plugin: name (a-z, 0-9, "-") is its folder. manifest is its whole plugin.json: description (one line), events (types
+ * such as "turn.completed", "file.*" or "*"), tools (the api methods its code may call, none by default, within yours).
+ * code is its whole plugin.js, at most 64 KB, with onEvents(events, state) or onAction(id, state), and init(ctx) if it
+ * needs one; or oldText and newText replace one place in it, as api.editFile does (project plugins only). What you leave out
+ * stays as it is; a new plugin needs manifest and code. scope "project" (default): .jharness/plugins/NAME/, which you can
+ * read; "user": ~/.jharness/plugins/NAME/, for every project. Needs a trusted project.
+ */
+interface PluginRequest {
+  name: string;
+  manifest?: { description: string; events: string[]; tools?: string[] };
+  code?: string;
+  oldText?: string;
+  newText?: string;
+  scope?: "project" | "user";
+}
+
+/** @help
+ * {"plugin": string, "change": "saved" | "replaced", "path": string, "state": "started" | "starting" (init still runs) |
+ * "off" (the user turned it off, and it stays off) | "not loaded", "error"?: why it isn't loaded, or what init failed with}.
+ * Later errors show only to the user.
+ */
+type PluginResultJson = string;
+
 /** @help type must start with "agent." or "custom."; at most 64 KB */
 interface AgentEvent {
   type: string;
@@ -585,6 +609,8 @@ declare const api: {
   skill(name: string | { name: string; file?: string }, options?: { file: string }): SkillJson;
   /** Creates or replaces a skill; always asks the user, showing it whole. */
   saveSkill(request: SkillRequest): SkillResultJson;
+  /** Saves or fixes a plugin and starts it; always asks the user. */
+  savePlugin(request: PluginRequest): PluginResultJson;
   /** Records an event in the session log; returns its id. */
   emit(event: AgentEvent | string): string;
 };

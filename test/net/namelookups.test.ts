@@ -1,6 +1,8 @@
 // A lookup tells a name to whoever runs the name server of its domain, so it can carry a piece of a file out. The rules and the user come first.
-import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
+import dns from "node:dns/promises";
 import { existsSync, readFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { literal, text, type Address } from "../../src/net/address.ts";
 import { systemResolver, type Options } from "../../src/net/egressproxy.ts";
 import { decide, parse, rule, type NetworkRules, type Rule } from "../../src/net/networkrules.ts";
@@ -160,6 +162,17 @@ describe("a name that no rule knows is looked up after a yes", () => {
     });
     expect([await ends(s, "api.test"), await ends(s, "other.test")]).toEqual(["10.0.0.5", "blocked"]);
   });
+  // The host went inside, and a line for its domain came meanwhile: /network allow wouldn't open it.
+  test("a deny line for the whole domain that came while the question waited is named", async () => {
+    let general = "";
+    const s = await start("", {
+      rules: () => ({ general: parse(general, "general"), project: parse("", "project"), trusted: true }), resolve: names({ "data.evil.test": ["10.0.0.5"] }).resolve,
+      prompter: async () => { general = "deny *.evil.test"; s.proxy.reload(); return { answer: "once" }; },
+    });
+    expect(await ends(s, "data.evil.test")).toBe("blocked");
+    expect(s.of("session.log_notice").map(e => e.body["notice"])).toEqual(["data.evil.test:443 stays blocked, and your yes wasn't kept: data.evil.test leads to an"
+      + " internal address (10.0.0.5), which your rules deny: deny *.evil.test (general:1)"]);
+  });
 });
 
 describe("several at once", () => {
@@ -247,6 +260,22 @@ describe("what is looked up before a question or a refusal", () => {
       const asks = looks && !("offline" in more) && !general.includes("deny");
       expect(s.of("network.asked").length, what).toBe(asks ? 1 : 0);
     }
+  });
+  test("one without an address is blocked where the rules refuse its name, and the event says why", async () => {
+    const n = names(), s = await start("", { ...rulesOf("default deny\nallow 10.20.0.0/16"), resolve: n.resolve });
+    expect([await ends(s, "git.corp.test"), n.asked]).toEqual(["blocked", ["git.corp.test"]]);
+    expect(reason(s, "network.blocked")).toEqual(["cannot resolve git.corp.test"]);
+  });
+  test("the system is asked for every address of a name, and never for this machine's", async () => {
+    const all = [{ address: PUBLIC, family: 4 }, { address: "10.0.0.5", family: 4 }, { address: "fd00::1", family: 6 }];
+    const lookup = spyOn(dns, "lookup").mockImplementation((async (_: string, o: { all?: boolean }) => o.all ? all : all[0]) as unknown as typeof dns.lookup);
+    // What took `lookup` by its name sees the stand-in only after this.
+    syncBuiltinESMExports();
+    try {
+      expect((await systemResolver("api.test")).map(text)).toEqual([PUBLIC, "10.0.0.5", "fd00:0:0:0:0:0:0:1"]);
+      expect((await systemResolver("app.localhost")).map(text)).toEqual(["127.0.0.1"]);
+      expect(lookup.mock.calls as unknown[]).toEqual([["api.test", { all: true, order: "ipv4first" }]]);
+    } finally { lookup.mockRestore(); syncBuiltinESMExports(); }
   });
   test("addresses and this machine's names need no name server, and are refused without a question", async () => {
     const s = await start("", { prompter: always("always"), resolve: async h => [literal(/localhost/i.test(h) ? "127.0.0.1" : h)] });

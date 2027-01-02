@@ -11,6 +11,7 @@ import { CommandStore } from "../../src/agent/commandstore.ts";
 import * as Change from "../../src/agent/extensionchange.ts";
 import { allErrors, DefinitionDeny, type Definitions } from "../../src/agent/denieddefinitions.ts";
 import * as Folders from "../../src/agent/folderinstructions.ts";
+import { unified } from "../../src/host/diffs.ts";
 import * as Functions from "../../src/agent/functionlibrary.ts";
 import * as FunctionStores from "../../src/agent/functionstore.ts";
 import * as Head from "../../src/agent/githead.ts";
@@ -429,7 +430,9 @@ function scene(): object {
 }
 async function step(s: any, home: string, ws: string, trusted: boolean, bus: EventBus): Promise<string> {
   const at: Definitions = { home, workspace: ws, trusted, deny: new DefinitionDeny({ deny: s.deny ?? [] }) }, origin = () => main(1), arg: string | null = s.arg?.replaceAll("BASE", base) ?? null;
-  const agents = new AgentStores.AgentStore(at, m => m === "m", a => a === "narrow" ? new Set(["readFile", "grep"]) : null, bus, origin);
+  const agents = new AgentStores.AgentStore(at, m => m === "m", a => a === "narrow" ? new Set(["readFile", "grep"]) : null, bus, origin, () => []);
+  // What 0.0.6 asks with: later questions show more (spec 270).
+  const asked = ({ path, name, scope, text, what }: { path: string; name: string; scope: string; text: string; what: string }): string => write({ path, name, scope, text }) + what;
   const commands = (): Promise<CommandRunner> => CommandRunner.load(at, () => { throw new Error("no script runs here"); }, new EventBus("quiet"), origin);
   switch (s.do) {
     case "agents": return [await agents.list(), ...await Agents.describe(home, ws, trusted, "a"),
@@ -437,7 +440,7 @@ async function step(s: any, home: string, ws: string, trusted: boolean, bus: Eve
       ...(await Agents.find(home, ws, trusted, at.deny)).map(f => `${f.name} ${f.source} ${f.ignored} ${f.denied !== null}`),
       ...await Promise.all(["a", "b", "none"].flatMap(n => [true, false].map(user => tried(async () => (await Agents.resolve(home, ws, trusted, n, at.deny, user)).source))))].join("\n");
     case "agent": { const c = await agents.check(arg, s.remove, s.narrow ? "narrow" : "main");
-      return write(AgentStores.detail(c)) + c.summary + agents.apply(c); }
+      return asked(c) + agents.apply(c); }
     case "skills": {
       const l = new Skills.SkillLibrary(at, bus, origin);
       let b = await l.list() + await l.prompt() + list(await Skills.projectSkills(home, ws));
@@ -445,12 +448,13 @@ async function step(s: any, home: string, ws: string, trusted: boolean, bus: Eve
         () => l.invoke(n, " x ")]) b += "\n" + await tried(f);
       return b + l.helpers("main").map(h => `\n${h.name}${h.code}`).join("") + map(allErrors(await l.read()));
     }
-    case "skill": { const st = new SkillStore(at, bus, origin), c = await st.check(arg); return write(AgentStores.detail(c)) + c.summary + st.apply(c); }
+    case "skill": { const st = new SkillStore(at, bus, origin), c = await st.check(arg); return asked(c) + st.apply(c); }
     case "functions": case "function": {
       const l = new Functions.FunctionLibrary(at), st = new FunctionStores.FunctionStore(at, l, async () => "function", bus, origin);
       if (s.do === "functions") return await st.list() + await l.prompt() + list(await l.describe()) + map(allErrors(await l.read()));
       const c = await st.check(arg, s.remove, allowAll);
-      return write(await FunctionStores.detail(c)) + c.summary + await st.apply(c);
+      const path = Functions.path(c), { name, scope, before: { text: before }, text } = c;
+      return write({ path, name, scope, text: text ?? before, ...scope === "project" && { diff: await unified(path, before, text ?? ""), ...text === null && { deleted: true } } }) + c.what + await st.apply(c);
     }
     case "commands": {
       const r = await commands();
@@ -461,8 +465,8 @@ async function step(s: any, home: string, ws: string, trusted: boolean, bus: Eve
     case "command": {
       let r = await commands();
       const st = new CommandStore(at, () => r, async () => { r = await commands(); }, bus, origin),
-        { path, name, scope, text, summary, ...c } = await st.check(arg, s.remove, allowAll);
-      return write({ path, name, scope, text }) + summary + await st.apply({ path, name, scope, text, summary, ...c });
+        c = await st.check(arg, s.remove, allowAll);
+      return asked(c) + await st.apply(c);
     }
     case "plugins": {
       const l = await Plugins.load(at, ["off"]);

@@ -49,7 +49,7 @@ describe("SystemPromptTest", () => {
       'api.git({op: "commit"', "One `js` block per reply",
       "reply without any code block", '"branch":"main"', "help(name: string | { name: string }): string;"]) expect(p).toContain(says);
     for (const no of ["{{", "Project instructions", "interface AgentRequest"]) expect(p).not.toContain(no);
-    expect(p.length, "the system prompt grew").toBeLessThan(25_650);
+    expect(p.length, "the system prompt grew").toBeLessThan(25_800);
   });
   test("memoryFilesGoInUnderTheirHeadingsAndAreCut", () => {
     const p = Prompt.build({ context: "{}", files: [{ name: "JHARNESS.md", text: "Run tests with mvn -q." }], userMd: "Answer briefly." }).join("");
@@ -158,7 +158,7 @@ describe("PlanTest", () => {
     p.stores.skills = new SkillLibrary(s, s.bus, s.origin);
     p.stores.skillStore = new SkillStore(s, s.bus, s.origin);
     const { summary, ...asked } = await p.skillChange(q);
-    expect(summary).toBe("save the skill x (.jharness/skills/x/)");
+    expect(summary).toStartWith("save the skill x (.jharness/skills/x/), +5 and -0 lines, ");
     // The project's folder becomes the user's own while the question waits.
     dir(s.home, ".jharness");
     link(join(s.workspace, ".jharness"), join(s.home, ".jharness"));
@@ -177,7 +177,7 @@ describe("a change keeps to what the user said yes to", () => {
     const p = planOf(s, null), c = await CommandRunner.load(s, runs(), s.bus, s.origin);
     p.stores.functions = new FunctionStore(s, new FunctionLibrary(s), async () => "function", s.bus, s.origin);
     p.stores.commands = new CommandStore(s, () => c, async () => {}, s.bus, s.origin);
-    p.stores.agents = new AgentStore(s, () => true, () => null, s.bus, s.origin);
+    p.stores.agents = new AgentStore(s, () => true, () => null, s.bus, s.origin, () => []);
     p.stores.mounts = new MountStore(s, new FilePolicy(new Workspace(s.workspace), { home: s.home }), s.bus, s.origin, () => {});
     return p;
   }
@@ -563,6 +563,7 @@ describe("TurnStopTest", () => {
     // Spec 186: a question asked on the terminal at once, and one let go to the terminal from waiting.
     expect(says("permission.asked", { ...q("write g.txt (4 bytes)"), kind: "write" })).toBe(waited("write g.txt (4 bytes)"));
     expect(says("permission.decided", { api: "writeFile", kind: "write", allowed: true })).toBe(ran);
+    expect(says("permission.asked", { ...q("save the plugin x, +3 and -1 lines"), told: "save the plugin x", kind: "config" }), "this goes into turn.completed, which plugins read").toBe(waited("save the plugin x"));
     says("question.waiting", q("write b.txt (1 bytes)"));
     expect(says("question.wait_ended", { api: "writeFile", outcome: "asked" })).toBe(waited("write b.txt (1 bytes)"));
     // Once the stop came, what it ends doesn't move where the turn stood.

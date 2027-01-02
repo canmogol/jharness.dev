@@ -3,6 +3,7 @@
 //
 // Three things run beside each other: `#loop`, which reads the prompt and runs commands; `#work`, which runs the main agent's turns one after another; and the
 // events of all agents. Only `#loop` reads the terminal, but for the questions that it lets ask meanwhile.
+import { summaries } from "../security/operation.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ConfigError } from "../config/check.ts";
 import { AA } from "../config/theme.ts";
@@ -297,7 +298,7 @@ export class Tui {
       this.keyName = key.name;
     }
     prompter.onWaiting = op => {
-      s.publish("question.waiting", { api: op.api, summary: op.summary });
+      s.publish("question.waiting", { api: op.api, ...summaries(op) });
       // In the main chat the question takes the prompt at once; what was typed comes back after it (spec 067).
       if (this.talking === null) this.#wakeForQuestion();
     };
@@ -620,7 +621,6 @@ export class Tui {
   async #autoTurn(s: Session): Promise<boolean> {
     if (!this.#wantsAutoTurn(s)) return false;
     this.#autoRun++;
-    this.step("▸ the main agent goes on with the finished subagents' replies (Esc stops it)");
     const r = await this.#turn(s, null);
     if (r === null) { this.#autoRun--; return false; }
     // Esc stops the chain until the user writes again.
@@ -788,11 +788,13 @@ export class Tui {
   lineOpen = false;
   /** Whose reply's last line came without its end, with nothing printed since. */
   #mid: string | null = null;
+  /** Whether that line is on the screen already, as in /follow sub-N, and doesn't wait above a prompt for its end. */
+  #midShown = false;
   /**
    * Whether what is printed now would go on in that line: `lineOpen` forgets it at the first event that shows. Above a live prompt each speaker's line waits by
    * itself, so there another's is no matter.
    */
-  get midLine(): boolean { return this.#mid !== null && (this.#mid === Speaker.now() || !this.#out.lines); }
+  get midLine(): boolean { return this.#mid !== null && (this.#mid === Speaker.now() || this.#midShown || !this.#out.lines); }
 
   newTurn(): void { this.styler.reset(); this.lineOpen = false; }
   stream(delta: string): void {
@@ -815,6 +817,7 @@ export class Tui {
     this.raw(shown.join("\n"));
     this.lineOpen = true;
     this.#mid = Speaker.now();
+    this.#midShown = !this.#out.lines;
     return true;
   }
   thinking(text: string): void {

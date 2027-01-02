@@ -207,7 +207,7 @@ export class GitRuns {
   }
   /**
    * Runs a git that goes to a remote and writes in the repository's folder, after the same last look as a local write has: a newer git may start a program that
-   * other settings name. What changes once it has started doesn't matter, as it has read them.
+   * other settings name. What changes once it has started doesn't matter: it has read them, and what it starts itself runs no hooks.
    */
   reaches(argv: readonly string[], timeoutMs: number, o: RunOptions): Promise<ProcessResult> {
     return this.#looking(this.run(argv, timeoutMs, { ...WORK, ...o, beforeStart: () => this.#stillThere() }));

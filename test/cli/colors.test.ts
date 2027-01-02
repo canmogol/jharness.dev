@@ -203,6 +203,8 @@ describe("ThemeStyleTest", () => {
     expect(s.error("bad")).toBe(`${paint(0xff5555)}bad${RESET}`);
     expect(s.dim("quiet")).toBe(`${paint(0x6272a4)}quiet${RESET}`);
     expect(s.diff("+a\n-b")).toBe(`${paint(0x50fa7b)}+a${RESET}\n${paint(0xff5555)}-b${RESET}`);
+    expect(s.diff("@@ -1 +1,2 @@\n-a\n+++x.y, evil(); // b/g\n+c\n"), "code that looks like a file's head is added code").toContain(`${paint(0x50fa7b)}+++x.y, evil(); // b/g${RESET}`);
+    expect(s.diff(`+${"x".repeat(100)}`, 80)).toBe(`${paint(0x50fa7b)}+${"x".repeat(78)}${RESET}\n${paint(0x50fa7b)}>${"x".repeat(22)}${RESET}`);
     expect(s.line(""), "an empty line stays empty").toBe("");
     expect(s.warn("w")).toBe(`${paint(0xffb86c)}w${RESET}`);
     expect(themed(DRACULA, true, false).step("x")).toStartWith(ESC + "38;5;");

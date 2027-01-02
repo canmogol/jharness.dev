@@ -27,6 +27,8 @@ export class GatedModel extends ModelProvider {
     if (!c) throw new Error(`no model call of ${agent} waits; waiting: ${this.waiting.join(", ")}`);
     c.answer.resolve(text);
   }
+  /** The agent's call that waits fails. */
+  fail(agent: string, why: string): void { this.#waiting.get(agent)!.answer.reject(new ModelException(why)); }
   override cancel(): void { this.#waiting.get(this.origin().agent)?.answer.reject(new ModelException("cancelled")); }
   override forAgent(origin: () => Origin): ModelProvider { return new GatedModel(this.bus, origin, this.of ?? this); }
   override async stream(request: ChatRequest, onDelta: OnDelta): Promise<ChatReply> {

@@ -228,6 +228,28 @@ function jharnessWaitsRow(w, later) {
   return { text: text.filter(Boolean).join(" · "), next, show: a.name };
 }
 
+// Spec 269: what subagents go by that have just ended, by the terminal's rule: a custom agent's name, or sub-N where it has none, or where another one that works
+// or ended with it has the same.
+function jharnessFinishedLabels(names, working, tagNames) {
+  const all = [...new Set([...working, ...names])].map(n => tagNames.get(n));
+  return names.map(n => { const own = tagNames.get(n); return own && all.filter(x => x === own).length === 1 ? own : n; });
+}
+
+// Spec 269: whose replies the main agent got and how each ended, in the terminal's words without its key and its command: parts of a line, `bad` for one that
+// failed. `auto`: the turn started by itself, and not with the user's message.
+function jharnessFinishedLine(all, auto) {
+  const failures = { error: "failed", max_steps: "out of steps", no_action: "no result" }, failed = a => Object.hasOwn(failures, a.status), most = 4;
+  const named = all.length > most ? all.filter(failed).concat(all.filter(a => !failed(a))).slice(0, most) : all;
+  const parts = named.map(a => {
+    const how = failed(a) ? failures[a.status] : a.status.replace(/_/g, " ");
+    return { text: a.label + (how && " (" + how + (a.steps > 0 ? ", " + a.steps + " step" + (a.steps === 1 ? "" : "s") : "") + ")"), bad: failed(a) };
+  });
+  if (all.length > most) parts.push({ text: all.length - most + " more", bad: false });
+  const replies = all.length === 1 ? "its reply" : "their replies";
+  return parts.flatMap((p, i) => i === 0 ? [p] : [{ text: i === parts.length - 1 ? " and " : ", ", bad: false }, p])
+    .concat({ text: " finished; the main agent " + (auto ? "goes on with " + replies : "reads " + replies + " with your message"), bad: false });
+}
+
 // Spec 263: what the header says of the main agent: it works, it is idle, or it waits for subagents and goes on by itself.
 function jharnessMainState(busy, queued, w) {
   if (busy) return "working" + (queued ? ", " + queued + " queued" : "");
@@ -531,6 +553,41 @@ function jharnessPolls(fetchState, controller, later) {
   return p;
 }
 
+// Spec 268: whether a file is program code, or a setting of JHarness's (spec 270). There the letters of every script stand in the order of the text, as right-to-left
+// ones could reorder code. In all other files they read as they are written.
+function jharnessCode(path) {
+  return /(^|\/)\.jharness\/.*\.json$/i.test(path) || /\.([cm]?[jt]sx?|java|kts?|scala|groovy|gradle|clj[cs]?|pyi?|rb|php|p[lm]|lua|r|jl|go|rs|c|h|cc|cpp|cxx|hh|hpp|hxx|mm?|cs|fsx?|vb|swift|dart|zig|nim|d|exs?|[eh]rl|hs|mli?|elm|sh|bash|zsh|fish|ps1|bat|cmd|sql|graphql|proto|vue|svelte|astro|s?css|less|asm|s|wat|sol|tf|hcl|cmake|mk|vim|el|lisp|scm|rkt)$/i.test(path)
+    || /(^|\/)(makefile|dockerfile|containerfile|jenkinsfile|rakefile|gemfile|justfile|vagrantfile|gradlew|mvnw|cmakelists\.txt)$/i.test(path);
+}
+
+// Each line of a diff with its class, by where it stands and not by how it looks, as kinds() in src/host/diffs.ts says it, and whether it is code.
+function jharnessDiffLines(text) {
+  let code = true;
+  return jharnessDiffKinds(text).map(({ line, cls, file }) => {
+    if (file && !line.endsWith(" /dev/null")) code = jharnessCode(line.slice(6));
+    return { line, cls, code };
+  });
+}
+
+function jharnessDiffKinds(text) {
+  let old = 0, fresh = 0;
+  return String(text).split("\n").map(line => {
+    const head = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line), sign = line[0];
+    if (head) { old = Number(head[1] === undefined ? 1 : head[1]); fresh = Number(head[2] === undefined ? 1 : head[2]); return { line, cls: "hunk" }; }
+    const fold = /^\[… ([\d,]+) blank lines (added|removed|unchanged) …\]$/.exec(line), many = fold ? Number(fold[1].replace(/,/g, "")) : 1;
+    const kind = fold ? fold[2] : sign === "+" ? "added" : sign === "-" ? "removed" : sign === " " ? "unchanged" : "";
+    if (old <= 0 && fresh <= 0 && /^(---|\+\+\+) /.test(line)) return { line, cls: "", file: true };
+    if (kind) {
+      if (kind !== "added") old -= many;
+      if (kind !== "removed") fresh -= many;
+      return { line, cls: kind === "added" ? "add" : kind === "removed" ? "del" : "" };
+    }
+    if (/^\[\d+ more diff lines\]$/.test(line)) old = fresh = 0;
+    else if (sign === "[") old = fresh = Infinity;
+    return { line, cls: "" };
+  });
+}
+
 // Spec 128: the plugins pane's data, kept from events. plugins maps a name to {line, badge, rows, actions, status, error};
 // returns true when the pane must be drawn again. Only plugins.* events change it.
 function jharnessPluginApply(plugins, ev) {
@@ -641,6 +698,8 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
   const eventsSel = document.getElementById("events");
   const agents = new Map(); // subagent -> its custom agent, from subagent.started
   const tagNames = new Map(); // subagent -> the name its lines are tagged with, as in the terminal
+  const working = new Set(); // the subagents whose turn isn't over
+  let autoTurn = false; // whether the main agent's turn started by itself
   let turnBox = null;
   let turnNo = -1;
   const replies = new Map(); // agent -> element streaming its reply
@@ -734,13 +793,10 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
     return add(ev, node);
   }
 
-  function diff(text) {
+  // In a question code is marked as such.
+  function diff(text, asked) {
     const pre = el("pre");
-    for (const line of String(text).split("\n")) {
-      const cls = line.startsWith("+++") || line.startsWith("---") ? "" : line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : line.startsWith("@@") ? "hunk" : "";
-      const span = el("span", cls, line + "\n");
-      pre.appendChild(span);
-    }
+    for (const { line, cls, code } of jharnessDiffLines(text)) pre.appendChild(el("span", (cls + (asked && code ? " code" : "")).trim(), line + "\n"));
     return pre;
   }
 
@@ -1355,7 +1411,7 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
         step(ev, (ev.fork ? "forked from " : "resumed ") + ev.from + ": " + ev.turns + " turns, " + ev.messages + " messages");
         break;
       case "turn.started":
-        if ((ev.agent || "main") === "main") { watched.turn = ev.turn; watchStatus(); }
+        if ((ev.agent || "main") === "main") { watched.turn = ev.turn; autoTurn = ev.auto === true; watchStatus(); }
         replies.delete(ev.agent);
         add(ev, el("div", "prompt", ev.prompt));
         break;
@@ -1417,23 +1473,44 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
         step(ev, "changed " + ev.path);
         if (ev.diff) add(ev, diff(ev.diff));
         break;
+      // Spec 270: one of the project's is decided like a write, and shows like one.
+      case "function.changed":
+        if (!ev.path) break;
+        step(ev, "changed " + ev.path);
+        if (ev.diff) add(ev, diff(ev.diff));
+        break;
       case "process.completed":
         step(ev, ev.executable + " exited " + ev.exitCode + " in " + ev.durationMs + " ms" + (ev.timedOut ? " (timed out)" : ""),
           jharnessProgramFailed(ev) ? "bad" : "");
         break;
       case "subagent.started": {
+        working.add(ev.agent);
         // Spec 140: the watch link names the model it runs, from the event's resolved profile and model id.
         const m = jharnessModelName(ev.model, ev.modelId).title;
         onMain(step(ev, "started" + (ev.background ? " in the background" : "") + (m ? " on " + m : "") + ": " + cut(ev.task, 200) + " (Agent: " + ev.agent + " shows its steps)"));
         break;
       }
       case "subagent.continued":
+        working.add(ev.agent);
         onMain(step(ev, "continued" + (ev.background ? " in the background" : "") + ": " + cut(ev.message, 200) + " (Agent: " + ev.agent + " shows its steps)"));
         break;
       case "subagent.closed":
         step(ev, "closed by " + (ev.by === "user" ? "the user" : ev.by === "agent" ? "the agent" : "JHarness") + (ev.reason ? " (" + cut(ev.reason, 100) + ")" : ""));
         break;
+      case "subagent.delivered": {
+        // Spec 269. Its level is given here, as logs from before it have another one; they don't say how each ended either.
+        const names = Array.isArray(ev.agents) ? ev.agents : [], ended = Array.isArray(ev.ended) ? ev.ended : [];
+        const all = jharnessFinishedLabels(names, working, tagNames).map((label, i) => {
+          const a = ended.find(x => x.agent === names[i]) || {};
+          return { label, status: String(a.status || ""), steps: Number(a.steps) || 0 };
+        });
+        const node = el("div", "step", "▸ ");
+        node.append(...jharnessFinishedLine(all, autoTurn).map(p => el("span", p.bad ? "bad" : "", p.text)));
+        add(ev, node, "none");
+        break;
+      }
       case "subagent.completed":
+        working.delete(ev.agent);
         step(ev, ev.stopReason + " after " + count(ev.steps, "step") + (ev.stopReason === "done" && ev.error ? ": " + ev.error : ""), ev.stopReason === "done" ? "" : "bad");
         break;
       case "context.compacted":
@@ -1642,8 +1719,11 @@ function jharnessFollowing(following, moved, gap, up, pulled) {
       const card = el("div", "question");
       card.appendChild(el("div", "q-title", (q.agent || q.who ? (q.agent || q.who) + " asks: " : "") + "Allow " + q.api + ": " + q.summary + "?"));
       if (q.review) card.appendChild(el("div", "step ask", "Reviewer: " + q.review));
-      if (q.text) card.appendChild(el("pre", "", q.text));
-      if (q.diff) card.appendChild(diff(q.diff));
+      if (q.text) {
+        const pre = card.appendChild(el("pre"));
+        for (const line of q.text.split("\n")) pre.appendChild(el("span", "", line + "\n"));
+      }
+      if (q.diff) card.appendChild(diff(q.diff, true));
       const row = el("div", "row");
       const labels = { y: q.choices.length === 2 ? "Yes" : "Once", a: "Always " + (q.always || "for this project"), n: "No" };
       for (const c of q.choices) {
