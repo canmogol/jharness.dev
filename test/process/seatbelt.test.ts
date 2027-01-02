@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { MACH_ALLOWED, seatbeltProfile } from "../../src/process/seatbelt.ts";
-import { cleanUp, file } from "../support/help.ts";
+import { OperationException } from "../../src/process/operationexception.ts";
+import { grants, NO_GRANTS, policy, ProxyRoute } from "../../src/process/policy.ts";
+import { keychains, MACH_ALLOWED, quote, seatbeltProfile } from "../../src/process/seatbelt.ts";
+import * as RealPath from "../../src/events/realpath.ts";
+import { cleanUp, dir, file, link } from "../support/help.ts";
 import { box, MAC, output, policyOf, PYTHON, sandbox } from "../support/sandbox.ts";
 
 afterEach(cleanUp);
@@ -36,5 +39,68 @@ describe("MachServicesTest", () => {
     for (const n of OUTSIDE) expect(o.find(l => l.endsWith(" " + n))).toStartWith("refused ");
     expect(o).toContain("FOUND com.apple.cfprefsd.agent"); // a listed service stays reachable
     expect(o).toContain("FOUND com.apple.system.opendirectoryd.libinfo");
+  });
+});
+
+/**
+ * What macOS would answer by a profile: the last rule that names the operation and the path decides, a rule that names no path is for all of them, and what no
+ * rule names is refused. Only a clone isn't, as far as the run may read and write.
+ */
+function judge(profile: string): (operation: string, path: string) => boolean {
+  const rules = profile.split("\n").map(l => /^\((allow|deny) ((?:[a-z-]+\*?(?: |(?=\))))+)(.*)\)$/.exec(l)).filter(m => m !== null)
+    .map(([, answer, operations, names]) => ({ answer: answer === "allow", operations: operations!.trim().split(" "),
+      names: Array.from(names!.matchAll(/\((subpath|literal) "((?:[^"\\]|\\.)*)"\)|\(.*?"\)/g), m => ({ kind: m[1], path: m[2]?.replace(/\\(.)/g, "$1") })) }));
+  return (operation, path) => rules.findLast(r => r.operations.some(o => o.endsWith("*") ? operation.startsWith(o.slice(0, -1)) : o === operation)
+    && (r.names.length === 0 || r.names.some(n => n.path === path || n.kind === "subpath" && path.startsWith(n.path + "/"))))?.answer ?? operation === "file-clone";
+}
+const READ = "file-read-data", WRITE = "file-write-data", MOVE = "file-write-unlink", CLONE = "file-clone";
+
+describe("what a run may do on macOS", () => {
+  test("with nothing hidden it reads all, and writes, moves and clones in its workspace and temp folder only", () => {
+    const b = box(), may = judge(seatbeltProfile(policy(b.ws, b.childTmp, [])));
+    for (const f of [b.ws + "/src/a.ts", b.childTmp + "/a"]) for (const op of [READ, WRITE, MOVE, CLONE]) expect(may(op, f), `${op} ${f}`).toBe(true);
+    for (const f of ["/etc/hosts", b.home + "/a.txt"]) expect([READ, WRITE, MOVE].map(op => may(op, f)), f).toEqual([true, false, false]);
+    for (const f of [b.ws, b.childTmp]) expect([may(WRITE, f), may(MOVE, f)], "the folder itself stays where it is").toEqual([true, false]);
+    for (const f of [b.ws + "/.jharness/settings.json", b.ws + "/.jharness"]) expect([may(READ, f), may(WRITE, f), may(MOVE, f)], f).toEqual([true, false, false]);
+    expect([READ, WRITE, CLONE].map(op => may(op, keychains() + "/login.keychain-db")), "the keychain").toEqual([false, false, false]);
+  });
+
+  test("what is hidden is neither read, written nor cloned, by its own path, where its link leads, or with a folder above it", () => {
+    const b = box(), key = file(b.ws + "/conf/secrets/prod.key"), real = file(b.base + "/dotfiles/npmrc");
+    link(b.home + "/.npmrc", real);
+    dir(b.home, ".ssh");
+    const may = judge(seatbeltProfile(policyOf(b, ["*.key"])));
+    for (const f of [key, real, b.home + "/.npmrc", b.home + "/.ssh/id_ed25519"]) for (const op of [READ, WRITE, CLONE]) expect(may(op, f), `${op} ${f}`).toBe(false);
+    for (const d of [b.ws + "/conf/secrets", b.ws + "/conf", b.ws, b.home, b.base, b.base + "/dotfiles", "/"]) expect([may(READ, d), may(CLONE, d)], d).toEqual([true, false]);
+    for (const d of [b.ws + "/conf/secrets", b.ws + "/conf"]) expect([may(WRITE, d), may(MOVE, d), may(MOVE, d + "/b.txt")], d).toEqual([true, false, true]);
+    for (const d of [b.ws + "/src", b.home + "/plain"]) expect(may(CLONE, d), d).toBe(true);
+  });
+
+  test("another caller's folder at the proxy stays shut, and its own is open only with the network", () => {
+    const b = box(), net = dir(b.tmp, "net"), route = new ProxyRoute(4321, net + "/proxy.sock", "jharness", "x", "plugin-x"), own = route.callerDir + "/maven-settings.xml";
+    for (const network of [true, false]) {
+      const may = judge(seatbeltProfile(policy(b.ws, b.childTmp, []), grants({ network }), route));
+      expect([READ, WRITE].map(op => may(op, own)), `network ${network}`).toEqual([network, false]);
+      for (const f of [route.callersDir, route.callersDir + "/main/maven-settings.xml"]) expect([READ, WRITE, CLONE].map(op => may(op, f)), f).toEqual([false, false, false]);
+      for (const d of [net, b.tmp]) expect(may(CLONE, d), d).toBe(false);
+    }
+  });
+
+  test("a run without the workspace neither reads nor clones it", () => {
+    const b = box(), may = judge(seatbeltProfile(policy(b.ws, b.childTmp, []), grants({ noWorkspace: true }), null, { hideWorkspace: true }));
+    for (const op of [READ, WRITE, CLONE]) expect([b.ws, b.ws + "/a.ts"].map(f => may(op, f)), op).toEqual([false, false]);
+    expect([may(CLONE, b.tmp), may(READ, b.tmp + "/other"), may(WRITE, b.childTmp + "/a")]).toEqual([false, true, true]);
+  });
+
+  test("a path that can stand for any other names nothing in a profile, but for the run's own open files", () => {
+    RealPath.forTests({ top: "/", volume: "/no-volume", same: () => false, key: () => null });
+    try {
+      const b = box();
+      for (const p of ["/.vol/16777220/2", "/.nofollow/etc", "/.file/id=6571367.1"]) {
+        expect(() => quote(p), p).toThrow(OperationException);
+        expect(() => seatbeltProfile(policy(b.ws, b.childTmp, []), { ...NO_GRANTS, writable: [p] }), p).toThrow(`the OS sandbox can't name ${p}; use its plain path`);
+      }
+      expect(quote("/dev/fd/3")).toBe('"/dev/fd/3"');
+    } finally { RealPath.forTests(null); }
   });
 });

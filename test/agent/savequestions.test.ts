@@ -128,6 +128,9 @@ describe("what the questions show", () => {
     expect((await of("y".repeat(70_000) + "\nend\n"))[0].at(-1)).toBe("[… 1 more line goes …]");
     const [last] = await of("y".repeat(70_000));
     expect([last.length, last.at(-1)], "no line more").toEqual([2, "[… 13,190 more characters go …]"]);
+    // A letter outside the first 65,536 is one character, two columns wide: 19 in each of 1,495 rows. None is cut in half.
+    const [far] = await of("💻".repeat(40_000) + "\n");
+    expect(far).toEqual(["-" + "💻".repeat(1495 * 19), "[… 11,595 more characters go …]"]);
     // Nine characters stand for two of the file's, and count as two; none is cut in its middle.
     const [hidden] = await of("a\u200b".repeat(20_000) + "\n"), pairs = hidden[0]!.split("a\\u{200b}").length - 1, half = hidden[0]!.endsWith("a") ? 1 : 0;
     expect(hidden).toEqual(["-" + "a\\u{200b}".repeat(pairs) + "a".repeat(half), `[… ${(40_000 - 2 * pairs - half).toLocaleString("en-US")} more characters go …]`]);
