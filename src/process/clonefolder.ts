@@ -1,9 +1,9 @@
 // Spec 271: where git makes a clone: a folder of this clone's own, in which no other process that JHarness starts can write. The finished clone goes from there
 // to its place in the workspace, where every process writes.
 import { randomUUID } from "node:crypto";
-import { chmodSync, chownSync, closeSync, mkdirSync, openSync, rmSync, statSync, writeFileSync, type Stats } from "node:fs";
+import { chmodSync, chownSync, closeSync, fstatSync, mkdirSync, openSync, rmSync, statSync, writeFileSync, type Stats } from "node:fs";
 import * as F from "../events/files.ts";
-import { hostId, isHost, lock } from "../events/libc.ts";
+import { hostId, hostOf, lock } from "../events/libc.ts";
 import * as P from "../events/paths.ts";
 import { alone } from "../events/privatefile.ts";
 import { code, FileError, Folder, type OpenFile, type Takes } from "../events/safefs.ts";
@@ -93,6 +93,8 @@ function belongs(path: string, { gid, mode }: Stats): void {
 
 /** Beside each folder a file, which its JHarness has locked as long as it runs. It names the machine, as a lock may hold on that one alone in a shared home. */
 const LOCK = ".lock", OURS = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.lock$/;
+/** Longer than any clone takes: a copy of this machine may share its home, and its locks may not reach here. */
+const A_DAY = 86_400_000;
 /** Removes what a JHarness that is gone has left, and nothing else: not what another machine made, or what nobody can say of whether it is in use. */
 export async function sweep(state: string): Promise<void> {
   const clones = clonesIn(state);
@@ -102,7 +104,8 @@ export async function sweep(state: string): Promise<void> {
     let file: OpenFile | null = null;
     try {
       file = dir.forReading(n, dir.attributes(n).key);
-      if (isHost(file.read(0, 200).toString()) && lock(file.fd) === "ours") return [{ n, file }];
+      const whose = hostOf(file.read(0, 200).toString()), old = Date.now() - fstatSync(file.fd).mtimeMs > A_DAY;
+      if ((whose === "this start" || whose !== null && old) && lock(file.fd) === "ours") return [{ n, file }];
     } catch (e) { if (code(e) === "") throw e; } // no file, or not ours to read
     file?.close();
     return [];
@@ -158,7 +161,7 @@ export async function put(made: string, root: string, as: string, ms: number): P
 function below(e: FileError): string {
   if (FULL.includes(e.code)) return what(e);
   return e.code === "EEXIST" ? "two of its names are one on the disk of the workspace, or something came into it"
-    : `a file of it can't be written on the disk of the workspace (${e.code})`;
+    : `a file of it can't be copied (${e.code})`;
 }
 async function copy(from: Folder, name: string, into: Folder, as: string, ms: number): Promise<void> {
   const work = from.copyingInto(name, into, as), end = performance.now() + ms;

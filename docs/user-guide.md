@@ -1156,7 +1156,7 @@ Other files in `~/.jharness/`:
 | `trusted.json` | Your trust answers per folder |
 | `protected-files` | What the agent and processes never see, and what is open again ([Protected files](#permissions-and-trust)); `projects/PROJECT/protected-files` for one project |
 | `protected-files-notified.json` | What you were told about it |
-| `clones/` | Clones that git is making; what a JHarness that was killed left there goes at a later start |
+| `clones/` | Clones that git is making; what a JHarness that was killed left there goes at a later start, but on another machine with the same home it stays |
 | `sessions/`, `projects/`, `checkpoints/`, `crash/` | Logs and saved conversations, saved approvals and prompt history per project, undo copies, crash reports |
 
 The local reviewer's model is in `~/.cache/jharness/models/` (`jharness models remove laya` deletes it, and the `kernels` folder that 0.0.7 and earlier made there).

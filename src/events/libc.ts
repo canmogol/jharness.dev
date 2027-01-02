@@ -341,6 +341,8 @@ export const macProcess = {
   },
 };
 
+/** An identity, and not what stands for none, such as `uninitialized` or zeros. */
+const ID = /^(?![0-]*$)[0-9a-f-]{32,36}$/;
 let host: string | null = null;
 /**
  * What tells this machine from others that may share a disk with it, in words: on Linux what stays until the next start, and what stays longer where there is
@@ -350,12 +352,18 @@ export function hostId(): string {
   if (host !== null) return host;
   if (process.platform !== "darwin") {
     const read = (p: string): string => { try { return readFileSync(p, "utf8").trim(); } catch { return ""; } };
-    return host = [read("/proc/sys/kernel/random/boot_id"), read("/etc/machine-id")].filter(id => /^[0-9a-f-]{32,36}$/.test(id)).join(" ") + "\n";
+    return host = [read("/proc/sys/kernel/random/boot_id"), read("/etc/machine-id")].map(id => ID.test(id) ? id : "-").join(" ") + "\n";
   }
   // gethostuuid(uuid_t, const struct timespec *), as a Mac's name changes with the network it is in.
   const { symbols } = dlopen("/usr/lib/libSystem.B.dylib", { gethostuuid: { args: ["ptr", "ptr"], returns: "i32" } });
   const id = Buffer.alloc(16), wait = new BigInt64Array([1n, 0n]);
   return host = (symbols.gethostuuid(ptr(id), ptr(wait)) === 0 ? id.toString("hex") : hostname()) + "\n";
 }
-/** Whether `id` is of this machine: one word of it is. */
-export const isHost = (id: string): boolean => { const mine = hostId().split(/\s+/).filter(Boolean); return id.split(/\s+/).some(w => mine.includes(w)); };
+/**
+ * Whose words these of `hostId` are: this machine's since its last start; this one's before that, or a copy's that has its /etc/machine-id; or neither. A Mac's
+ * own identity is its hardware's, which no other has.
+ */
+export function hostOf(id: string): "this start" | "this machine or a copy" | null {
+  const [start = "", machine = ""] = id.trim().split(" "), [ours, mine = "-"] = hostId().trim().split(" ");
+  return ID.test(start) && start === ours ? "this start" : ID.test(machine) && machine === mine ? "this machine or a copy" : null;
+}

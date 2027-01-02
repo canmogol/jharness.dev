@@ -5,7 +5,7 @@ import type { Fields } from "../../src/events/json.ts";
 import { sessionPolicy } from "../../src/process/policy.ts";
 import { otherDiskForTests } from "../../src/process/clonefolder.ts";
 import { HOOK_EVENTS } from "../../src/process/gitrequest.ts";
-import { commitFile, identity, ok, sh } from "../support/git.ts";
+import { commitFile, GIT, HOST_ENV, identity, ok, sh } from "../support/git.ts";
 import { GitServer } from "../support/gitserver.ts";
 import { cleanUp, dir, file, MAC, temp } from "../support/help.ts";
 import { runner, script } from "../support/sandbox.ts";
@@ -114,6 +114,14 @@ describe("while a clone runs", () => {
     };
     const TRUST = `[http]\n\tsslCAInfo = ${ca}\n`;
     for (const cond of [`gitdir:${ws}/`, `gitdir/i:${ws.toUpperCase()}/`, "gitdir:c/", `gitdir:${ws}/c/.git`]) expect((await clone(TRUST, cond)).code, cond).toBe(0);
+    // What talks to the server works in the workspace, for the new repository; git's older than 2.54 know no such condition.
+    for (const cond of [`worktree:${ws}`, `worktree:${ws}/`, `worktree:${ws}/c`, `worktree:${ws}/c/`, "worktree:**", `worktree:${ws.slice(0, ws.lastIndexOf("/"))}/`, `worktree/i:${ws.toUpperCase()}`]) {
+      const user = file(at + "/asks", `[includeIf "${cond}"]\n\tpath = ${file(at + "/trust", TRUST)}\n`);
+      rmSync(ws + "/c", { recursive: true, force: true });
+      sh(ws, "init", "-q", "c");
+      const inPlace = Bun.spawnSync([GIT.path, "config", "--get", "http.sslCAInfo"], { cwd: ws, env: { ...HOST_ENV, GIT_CONFIG_GLOBAL: user, GIT_DIR: ws + "/c/.git" } }).exitCode === 0;
+      expect((await clone(TRUST, cond)).code === 0, cond).toBe(inPlace);
+    }
     // A condition for another folder doesn't count, nor one for the folder that the clone is made in.
     for (const cond of [`gitdir:${ws}/other/`, "gitdir:clones/**", "gitdir:clone/"]) expect((await clone(TRUST, cond)).said, cond).toContain("certificate");
     expect((await clone(`${TRUST}[url "${srv.url("a/x.git")}"]\n\tinsteadOf = ${srv.url()}\n`)).asked.every(q => q.startsWith("/a/x.git/"))).toBeTrue();

@@ -1,6 +1,6 @@
 // Spec 271: settings that the user's files include for some folders only count in a clone as if git made it in its place, though it makes it elsewhere.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { bareGit, type Bare, type Instead } from "../support/baregit.ts";
 import { commitFile, GIT, HOST_ENV, repository, sh } from "../support/git.ts";
 import { cleanUp, dir, file, Gen, link, temp } from "../support/help.ts";
@@ -81,13 +81,31 @@ describe("settings by folder", () => {
     }
     expect(turns, "or this compares nothing").toBeWithin(20, 41);
   });
-  test("without any, git gets what it always gets, after one look at each file", async () => {
-    file(home + "/inc", "[t]\n\tn = 1\n");
-    file(home + "/.gitconfig", sees + "[include]\n\tpath = inc\n[includeIf \"onbranch:main\"]\n\tpath = nowhere\n");
-    const b = jharness();
-    await b.git.run(CLONE);
-    expect(b.ran.find(r => r.work)!.env["GIT_CONFIG_GLOBAL"]).toBeUndefined();
-    expect(b.ran.length).toBe(3);
+  test("without any, git gets what it always gets, whatever is in the files, after one look", async () => {
+    for (let i = 0; i < 12; i++) file(`${home}/inc${i}`, `[t]\n\tn = ${i}\n${i < 11 ? `[include]\n\tpath = ${i % 9 === 8 ? "nowhere" : "inc" + (i + 1)}\n` : ""}`);
+    const many = Array.from({ length: 4 }, (_, i) => `[include]\n\tpath = inc${i * 3}\n`).join(""), circle = `[includeIf "onbranch:else"]\n\tpath = .gitconfig\n`, latin = Buffer.from("[include]\n\tpath = ~/caf\xe9\n", "latin1");
+    for (const [what, text, looks] of [["many", many, 1], ["a circle that git doesn't walk", circle, 3], ["a path that isn't text", latin, 1], ["both", Buffer.concat([latin, Buffer.from(circle)]), 3]] as const) {
+      writeFileSync(home + "/.gitconfig", Buffer.concat([Buffer.from(sees), Buffer.from(text as string)]));
+      const b = jharness(), r = await b.git.run(CLONE);
+      expect(r.exitCode, what + r.output).toBe(0);
+      expect(b.ran.find(r => r.work)!.env["GIT_CONFIG_GLOBAL"], what).toBeUndefined();
+      expect(b.ran.length, what).toBeLessThanOrEqual(looks + 1);
+      rmSync(ws + "/new", { recursive: true });
+    }
+  });
+  test("a mistake in a file is told by git, with its line", async () => {
+    file(home + "/.gitconfig", "[user]\n\tname = x\n[t\n");
+    const r = await jharness().git.run(CLONE);
+    expect(r.exitCode).toBe(128);
+    expect(r.output).toContain(`bad config line 3 in file ${home}/.gitconfig`);
+    // A circle that every git here runs into.
+    file(home + "/.gitconfig", `[includeIf "gitdir:~/work/"]\n\tpath = inc\n[include]\n\tpath = .gitconfig\n`);
+    expect((await jharness().git.run(CLONE)).output).toContain("exceeded maximum include depth");
+  });
+  test("a file may begin with a byte order mark, and have the line ends of Windows", async () => {
+    file(home + "/inc", "\ufeff[t]\r\n\tn = 1\r\n");
+    file(home + "/.gitconfig", `\ufeff[includeIf "gitdir:~/work/"] ; why\r\n\tpath = inc\r\n${sees}`);
+    expect((await jharness().git.run(CLONE)).exitCode).toBe(0);
     expect(readFileSync(ws + "/new/c/seen.set", "utf8")).toContain("t.n=1");
   });
   test("a copy is this clone's alone, is told by the user's own name, and goes", async () => {
@@ -108,8 +126,8 @@ describe("settings by folder", () => {
     expect(JSON.stringify(b.events) + JSON.stringify(b.ran)).not.toContain("SECRET");
   });
   test("what can't be told for sure refuses the clone and names the file", async () => {
-    const IF = '[includeIf "gitdir:~/work/"]\n\tpath = inc\n', f = home + "/.gitconfig", says = async (text: string | (() => void), instead?: Instead): Promise<string> => {
-      if (typeof text === "string") file(f, text); else text();
+    const IF = '[includeIf "gitdir:~/work/"]\n\tpath = inc\n', f = home + "/.gitconfig", says = async (text: string | Buffer | (() => void), instead?: Instead): Promise<string> => {
+      if (typeof text === "function") text(); else writeFileSync(f, text);
       const b = jharness(instead), e = await failure(() => b.git.run(CLONE, () => false));
       expect([e.constructor.name, existsSync(ws + "/new"), readdirSync(b.home + "/.jharness/clones"), b.ran.some(r => r.work)], e.message).toEqual(["OperationException", false, [], false]);
       const end = ", so what it sets for some folders only (includeIf) can't be told for a clone; the user can change that file, or clone in a terminal";
@@ -122,17 +140,20 @@ describe("settings by folder", () => {
       [`${IF}[t]\n\ta = b \\\n${IF}`, "has an include in line 5 after a line that goes on"],
       [`${IF}[includeIf "gitdir/i:/[A]/"]\n\tpath = inc\n`, "has a condition gitdir/i: with a ["],
       [`${IF}# ${"x".repeat(1 << 20)}\n`, "is over 1 MB"],
-      ["[t\n" + IF, "can't be read by git"],
+      [`${IF}[includeIf "onbranch:else"]\n\tpath = .gitconfig\n`, "includes itself"],
+      [Buffer.concat([Buffer.from(IF), Buffer.from("[include]\n\tpath = ~/caf\xe9\n", "latin1")]), "includes a path that isn't valid text"],
+      [Buffer.concat([Buffer.from(IF), Buffer.from("[includeIf \"gitdir:~caf\xe9/\"]\n\tpath = inc\n", "latin1")]), "has a condition that isn't valid text"],
     ] as const) expect(await says(text)).toBe("~/.gitconfig " + why);
-    expect(await says(IF, r => r.args.includes("--includes") ? { exitCode: 1 } : undefined)).toBe("~/.gitconfig has conditions that this git can't tell for another folder (it takes git 2.36)");
-    expect(await says(() => { file(f, IF); file(home + "/inc", "[include]\n\tpath = inc\n"); })).toBe("~/inc is included over more than 6 levels");
-    if (process.getuid!() !== 0) expect(await says(() => { file(home + "/inc", "[t]\n"); file(f, IF); }, r => { if (r.args.includes("--includes")) chmodSync(f, 0o200); })).toBe("~/.gitconfig can't be read");
+    expect(await says(IF, r => r.args.includes("^jharness\\.") ? { exitCode: 1 } : undefined)).toBe("~/.gitconfig has conditions that this git can't tell for another folder (it takes git 2.36)");
+    expect(await says(() => { file(f, IF); for (let i = 0; i < 12; i++) file(`${home}/inc${i || ""}`, `[include]\n\tpath = inc${i + 1}\n`); })).toBe("~/inc8 is included over more than 9 levels");
+    expect(await says(() => { file(home + "/inc", "[t\n"); })).toBe("~/inc can't be read by git");
+    if (process.getuid!() !== 0) expect(await says(() => { file(home + "/inc", "[t]\n"); file(f, IF); }, r => { if (r.args.includes("^jharness\\.")) chmodSync(f, 0o200); })).toBe("~/.gitconfig can't be read");
   });
   test("nothing but a plain file is read, and nobody waits for it", async () => {
     file(home + "/.gitconfig", `[includeIf "gitdir:~/work/"]\n\tpath = inc\n`);
     file(home + "/inc", `[includeIf "gitdir:~/work/"]\n\tpath = nowhere\n`);
     // In place of the file, right before JHarness reads it.
-    const b = jharness(r => { if (r.args.includes("--includes")) { Bun.spawnSync(["/bin/rm", home + "/inc"]); mkfifo(home + "/inc"); } });
+    const b = jharness(r => { if (r.args.includes("^jharness\\.")) { Bun.spawnSync(["/bin/rm", home + "/inc"]); mkfifo(home + "/inc"); } });
     expect((await failure(() => b.git.run(CLONE))).message).toContain("/inc can't be read");
   });
   test("`~` is where the home really is", async () => {

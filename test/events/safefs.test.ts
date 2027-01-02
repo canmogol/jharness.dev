@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
 import { chmodSync, closeSync, constants, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Attributes, code, FLAGS, Folder, NotAFile, NotTheFileChecked, type OpenFile, place } from "../../src/events/safefs.ts";
@@ -537,6 +538,15 @@ describe("copyingInto", () => {
     expect(readdirSync(top + "/to/new").length).toBe(N);
     expect(await inSlices(gone)).toBeTrue();
   });
+  test.skipIf(MAC)("names that aren't text keep their bytes in a folder of any size", async () => {
+    const top = temp(), tree = Buffer.from(dir(top, "from/tree") + "/"), N = 3000;
+    for (let i = 0; i < N; i++) writeFileSync(Buffer.concat([tree, Buffer.from(`caf\xe9-${"n".repeat(30)}-${i}`, "latin1")]), String(i));
+    using a = Folder.open(top + "/from");
+    using b = Folder.open(dir(top, "to"));
+    await inSlices(a.copyingInto("tree", b, "new"));
+    const names = (d: string): string[] => readdirSync(d, { encoding: "buffer" }).map(n => n.toString("latin1")).sort();
+    expect(names(top + "/to/new")).toEqual(names(top + "/from/tree"));
+  });
   test("can be given up in the middle, and leaves no descriptor open", async () => {
     const top = temp(), fds = (): number => readdirSync(MAC ? "/dev/fd" : "/proc/self/fd").length;
     tree(top + "/from/tree");
@@ -554,6 +564,20 @@ describe("copyingInto", () => {
   });
 });
 describe("deletingIn", () => {
+  test.skipIf(ROOT)("a folder that can't be read stays, with what is around it, and the answer says so", () => {
+    const top = temp(), shut = dir(top, "x/shut");
+    file(shut + "/in");
+    file(top + "/x/beside");
+    using a = Folder.open(top);
+    chmodSync(shut, 0o300);
+    expect([finish(a.deletingIn("x")), readdirSync(top + "/x")]).toEqual([false, ["shut"]]);
+    // One that lets itself be opened, and then not be read.
+    chmodSync(shut, 0o500);
+    const spy = spyOn(fs, "fchmodSync").mockImplementation(() => { throw Object.assign(new Error("EPERM"), { code: "EPERM" }); });
+    try { expect(finish(a.deletingIn("x"))).toBeFalse(); } finally { spy.mockRestore(); }
+    expect(isThere(shut + "/in")).toBeTrue();
+    chmodSync(shut, 0o700);
+  });
   test("removes one name of an open folder, wherever its path leads, and the folder stays open", () => {
     const top = temp(), to = dir(top, "to");
     file(to + "/x/y/z");

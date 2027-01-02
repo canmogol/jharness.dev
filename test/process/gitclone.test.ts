@@ -1,9 +1,10 @@
 // Spec 271: git makes a clone in a folder of its own, and JHarness puts it in its place. Here with the real git and no sandbox; gitclonebox.test.ts has both.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
-import { chmodSync, chownSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, chownSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { hostId, isHost } from "../../src/events/libc.ts";
+import { diskForTests } from "../../src/events/files.ts";
+import { hostId, hostOf } from "../../src/events/libc.ts";
 import { Folder } from "../../src/events/safefs.ts";
 import { Cancel, Interrupted } from "../../src/process/cancel.ts";
 import { make, NotPlaced, otherDiskForTests, put, sweep } from "../../src/process/clonefolder.ts";
@@ -360,7 +361,7 @@ describe("a disk that does less, or more, than that of ~/.jharness", () => {
     mkdirSync(from + "/c");
     mkfifo(from + "/c/secret.key");
     const e = await failure(() => put(from + "/c", ws, "c", 10_000));
-    expect([e.constructor, e.message, readdirSync(ws)]).toEqual([NotPlaced, "a file of it can't be written on the disk of the workspace (EFTYPE)", []]);
+    expect([e.constructor, e.message, readdirSync(ws)]).toEqual([NotPlaced, "a file of it can't be copied (EFTYPE)", []]);
     rmSync(from + "/c/secret.key");
     file(from + "/c/a", "x");
     // A disk that keeps no permissions.
@@ -371,6 +372,9 @@ describe("a disk that does less, or more, than that of ~/.jharness", () => {
   test("the look at a disk says what it does, and leaves nothing", () => {
     using d = Folder.open(ws);
     expect(d.takes()).toEqual({ modes: true, links: true, oneCase: existsSync(ws.toUpperCase()), oneSpelling: MAC });
+    // A disk that takes names for one that differ by case, as FAT does; macOS looks by a call of its own.
+    diskForTests(p => p.replace(/\/NAME$/, "/name"));
+    try { expect(d.takes().oneCase).toBe(!MAC || existsSync(ws.toUpperCase())); } finally { diskForTests(null); }
     const no = (code: string) => (): never => { throw Object.assign(new Error(code), { code }); };
     const modes = spyOn(fs, "fchmodSync"), links = spyOn(fs, "symlinkSync");
     try {
@@ -425,11 +429,24 @@ describe("what a session left that was killed", () => {
     await sweep(home + "/.jharness");
     expect(left(home).sort()).toEqual(stays);
   });
-  test("a machine is known by what stays until the next start, and longer where there is such a thing", () => {
-    const mine = hostId().trim().split(" ");
-    expect(mine[0]).toMatch(/^[0-9a-f-]{32,36}$/);
-    for (const m of mine) expect([isHost(m + "\n"), isHost(`another ${m}`)]).toEqual([true, true]);
-    for (const no of ["", "\n", " ", hostname(), "another"]) expect(isHost(no), no).toBeFalse();
+  test("a machine is known by its start, and longer by an identity that a copy may share", async () => {
+    const [start = "", machine = "-"] = hostId().trim().split(" "), NONE = ["", "-", "uninitialized", "0".repeat(32), "00000000-0000-0000-0000-000000000000", hostname()];
+    expect(start).toMatch(/^[0-9a-f-]{32,36}$/);
+    const other = "f".repeat(32);
+    for (const second of [machine, other, ...NONE]) expect(hostOf(`${start} ${second}\n`), second).toBe("this start");
+    for (const first of [other, ...NONE.slice(1)]) {
+      expect(hostOf(`${first} ${machine}\n`), first).toBe(machine === "-" ? null : "this machine or a copy");
+      for (const second of [other, ...NONE]) expect(hostOf(`${first} ${second}\n`), `${first} ${second}`).toBeNull();
+    }
+    if (machine === "-") return;
+    const home = temp(), clones = dir(home, ".jharness/clones"), [young, old] = ["a", "b"].map(c => c.repeat(8) + "-0000-4000-8000-000000000000") as [string, string], day = Date.now() / 1000 - 86_400;
+    for (const [name, at] of [[young, day + 600], [old, day - 600]] as const) {
+      file(`${clones}/${name}/x`);
+      file(`${clones}/${name}.lock`, `${other} ${machine}\n`);
+      utimesSync(`${clones}/${name}.lock`, at, at);
+    }
+    await sweep(home + "/.jharness");
+    expect(left(home).sort(), "what may be a copy's clone stays for a day").toEqual([young, young + ".lock"]);
   });
   test("no folder there, or a link, is nothing to do", async () => {
     const home = temp(), out = dir(tmp, "out");

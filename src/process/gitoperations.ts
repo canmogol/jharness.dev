@@ -795,7 +795,7 @@ export class GitOperations {
     try {
       let r: ProcessResult;
       const { settingsFiles = [".config/git/config", ".gitconfig"].map(f => P.resolve(userHome(), f)) } = this.#o;
-      const g = runs(), settings = await turned(g.apart("clone", g.checkTime, []), settingsFiles, own.path, place, own.settings);
+      const g = runs(), settings = await turned(g.apart("clone", g.checkTime, []), settingsFiles, own.path, root, place, own.settings);
       if (settings !== null) named = settings.named;
       const file = settings?.file ?? (this.#o.settingsFiles?.length === 1 ? this.#o.settingsFiles[0] : undefined);
       const args = [...own.disks?.there.links === false ? ["-c", "core.symlinks=false"] : [], ...plan.args];
