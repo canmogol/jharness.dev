@@ -1013,11 +1013,11 @@ describe("Checkpoints", () => {
   });
   test("an undo of large files leaves the thread free", async () => {
     await shrunk(16);
-    const start = performance.now(), { longest, turns } = await longestWait(async () => expect((await cp.restore(0, false)).done).toBe(true), true), took = performance.now() - start;
+    const { longest, turns } = await longestWait(async () => expect((await cp.restore(0, false)).done).toBe(true), true);
     expect(readFileSync(at("b5")).equals(BIG)).toBe(true);
-    // One file is written in one call, and the others wait their turn. So half of the time, and at least what `fair` gives; what the disk takes isn't counted.
+    // One file is written in one call, some 20 ms of work, and the others wait their turn; all in one turn take over 150. What the disk takes isn't counted.
     expect(turns).toBeGreaterThan(5);
-    expect(longest).toBeLessThan(Math.max(100, took / 2));
+    expect(longest).toBeLessThan(100);
   });
 
   /** A file of `size` bytes that takes no room. */

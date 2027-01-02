@@ -26,7 +26,6 @@
   "src/process/reviewbudget.ts": {"share": 0.666, "seconds": 332, "tests": "a6033d54"},
   "src/process/runner.ts": {"seconds": 7581},
   "src/process/search.ts": {"share": 0.798, "seconds": 7228, "tests": "f9053673"},
-  "src/process/seatbelt.ts": {"share": 1, "seconds": 185, "tests": "9a31d286"},
   "src/process/serverjson.ts": {"share": 1, "seconds": 281, "tests": "9221cc2d"},
   "src/process/serverpipe.ts": {"share": 0.815, "seconds": 577, "tests": "b6b11272"},
   "src/process/tooldefinitions.ts": {"share": 0.781, "seconds": 5236, "tests": "db13e73b"},
