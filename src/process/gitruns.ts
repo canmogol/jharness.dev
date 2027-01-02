@@ -198,9 +198,12 @@ export class GitRuns {
   readsFiles(argv: readonly string[]): Promise<ProcessResult> {
     return this.#looking(this.run(argv, this.checkTime, { beforeStart: () => this.#stillThere() }));
   }
-  /** Runs a git that goes to a remote and writes in the repository's folder. It starts no filter, and gets what was checked of the settings, so others don't stop it. */
+  /**
+   * Runs a git that goes to a remote and writes in the repository's folder, after the same last look as a local write has: a newer git may start a program that
+   * other settings name. What changes once it has started doesn't matter, as it has read them.
+   */
   reaches(argv: readonly string[], timeoutMs: number, o: RunOptions): Promise<ProcessResult> {
-    return this.#looking(this.run(argv, timeoutMs, { ...WORK, ...o, beforeStart: () => this.#samePlace() }));
+    return this.#looking(this.run(argv, timeoutMs, { ...WORK, ...o, beforeStart: () => this.#stillThere() }));
   }
   /** Runs git update-ref, which changes the repository but starts no filter, so other settings don't stop it: it may have to move a branch back. */
   movesRef(...args: readonly string[]): Promise<ProcessResult> {
