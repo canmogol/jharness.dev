@@ -472,8 +472,8 @@ describe.if(LINUX)("what processes hold", () => {
       }
       await beside(mark);
       expect(theirs()).toBeWithin(60, 80);
-      await Bun.sleep(100);
-      expect(count([own]).leaving, "its dead child only waits to be asked about").toBeFalse();
+      // At any one look some other process of this machine may be just going. Its dead child, which only waits to be asked about, would be there at every one.
+      await until("a look with nothing that is going", () => !count([own]).leaving);
     } finally { ends.forEach(end => end()); }
     await until("their end", () => count([started[0]!.pid]).theirs === 0);
   });
