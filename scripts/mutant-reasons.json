@@ -442,6 +442,188 @@
     "reason": "It only says whether paths are taken literally, and this command has none"
   },
   {
+    "file": "src/process/serverjson.ts",
+    "in": "isInt",
+    "within": "export const isInt = (v: Json): v is Num => v instanceof Num && v.integral && «v.text.length < 12» && Number(v.text) >= INT_MIN && Number(v.text) <= INT_MAX;",
+    "fault": "((v.text.length) <= (12))",
+    "reason": "A whole number of 12 characters has 11 digits or more, too many for 32 bits"
+  },
+  {
+    "file": "src/process/serverjson.ts",
+    "in": "decoding",
+    "within": "if («bytes.length <= CHUNK») return d.decode(bytes);",
+    "fault": "((bytes.length <= CHUNK), false)",
+    "reason": "In pieces it gives the same text, with a pause more"
+  },
+  {
+    "file": "src/process/serverjson.ts",
+    "in": "decoding",
+    "within": "if («bytes.length <= CHUNK») return d.decode(bytes);",
+    "fault": "((bytes.length) < (CHUNK))",
+    "reason": "As one piece of several it gives the same text, with a pause more"
+  },
+  {
+    "file": "src/process/serverjson.ts",
+    "in": "decoding",
+    "within": "for (let from = 0; «from < bytes.length»; from += CHUNK) {",
+    "fault": "((from) <= (bytes.length))",
+    "reason": "An empty piece more at the end adds nothing to the text"
+  },
+  {
+    "file": "src/process/serverjson.ts",
+    "in": "plainDigits",
+    "within": "return «point > 0» ? `${sign}${digits.slice(0, point)}.${digits.slice(point)}` : `${sign}0.${\"0\".repeat(-point)}${digits}`;",
+    "fault": "((point) >= (0))",
+    "reason": "A double has an exponent only from 7 up or from -4 down, so its point never stands right before its first digit"
+  },
+  {
+    "file": "src/process/serverjson.ts",
+    "in": "cleanNumber",
+    "within": "if («n.integral || text.endsWith(\"Infinity\")») return n;",
+    "fault": "((n.integral || text.endsWith(\"Infinity\")), false)",
+    "reason": "A number without a point has no digits for plainDigits, so nothing is found in them and the number itself is given"
+  },
+  {
+    "file": "src/process/serverjson.ts",
+    "in": "cleanNumber",
+    "within": "if («n.integral || text.endsWith(\"Infinity\")») return n;",
+    "fault": "((n.integral) && (text.endsWith(\"Infinity\")))",
+    "reason": "A number without a point has no digits for plainDigits, so nothing is found in them and the number itself is given"
+  },
+  {
+    "file": "src/process/serverjson.ts",
+    "in": "cleaning",
+    "within": "if («live.length === 0») return v;",
+    "fault": "((live.length === 0), false)",
+    "reason": "With no secret to look for, what comes out is equal to what went in"
+  },
+  {
+    "file": "src/process/serverjson.ts",
+    "in": "cleaning.due",
+    "within": "if («(size += n) < CHUNK» && ++steps < STEP) return false;",
+    "fault": "((size += n) <= (CHUNK))",
+    "reason": "It only pauses at other moments or more often, and what comes out is the same"
+  },
+  {
+    "file": "src/process/serverjson.ts",
+    "in": "cleaning.due",
+    "within": "if («(size += n) < CHUNK && ++steps < STEP») return false;",
+    "fault": "(((size += n) < CHUNK && ++steps < STEP), false)",
+    "reason": "It only pauses at other moments or more often, and what comes out is the same"
+  },
+  {
+    "file": "src/process/serverjson.ts",
+    "in": "cleaning.due",
+    "within": "if ((size += n) < CHUNK && «++steps < STEP») return false;",
+    "fault": "((++steps) <= (STEP))",
+    "reason": "It only pauses at other moments or more often, and what comes out is the same"
+  },
+  {
+    "file": "src/process/serverjson.ts",
+    "in": "cleaning.due",
+    "within": "if ((size += n) < CHUNK && ++steps < STEP) return «false»;",
+    "fault": "true",
+    "reason": "It only pauses at other moments or more often, and what comes out is the same"
+  },
+  {
+    "file": "src/process/serverjson.ts",
+    "in": "cleaning.text",
+    "within": "const text = (s: string): Generator<void, string> | string => «s.length <= CHUNK» ? small(s) : long(s);",
+    "fault": "((s.length) < (CHUNK))",
+    "reason": "A text of exactly one piece comes out the same either way, with a pause more"
+  },
+  {
+    "file": "src/process/serverjson.ts",
+    "in": "cleaning.of",
+    "within": "if («due(typeof y === \"string\" ? y.length : 0)») yield;",
+    "fault": "((due(typeof y === \"string\" ? y.length : 0)), true)",
+    "reason": "It only pauses at other moments or more often, and what comes out is the same"
+  },
+  {
+    "file": "src/process/serverjson.ts",
+    "in": "cleaning.of",
+    "within": "const z = typeof y === \"string\" && «y.length <= CHUNK» ? small(y) : typeof y === \"boolean\" || y === null ? y : yield* of(y);",
+    "fault": "((y.length) < (CHUNK))",
+    "reason": "A text of exactly one piece comes out the same either way, with a pause more"
+  },
+  {
+    "file": "src/process/serverjson.ts",
+    "in": "cleaning.of",
+    "within": "const z = typeof y === \"string\" && y.length <= CHUNK ? small(y) : «typeof y === \"boolean\" || y === null» ? y : yield* of(y);",
+    "fault": "((typeof y === \"boolean\") && (y === null))",
+    "reason": "The other way gives a boolean or a null as it is, too"
+  },
+  {
+    "file": "src/process/serverjson.ts",
+    "in": "finding",
+    "within": "for (const x of list) { if (is(x)) return x; if («++steps % STEP === 0») yield; }",
+    "fault": "((++steps % STEP) !== (0))",
+    "reason": "It only pauses more often, and the same entry is found"
+  },
+  {
+    "file": "src/process/serverjson.ts",
+    "in": "finding",
+    "within": "for (const x of list) { if (is(x)) return x; if («++steps % STEP === 0») yield; }",
+    "fault": "((++steps % STEP === 0), true)",
+    "reason": "It only pauses more often, and the same entry is found"
+  },
+  {
+    "file": "src/process/streamredactor.ts",
+    "in": "StreamRedactor.#step",
+    "within": "if («reach > 0») covered = new Uint8Array(n).fill(1, 0, reach);",
+    "fault": "((reach > 0), true)",
+    "reason": "With nothing carried over no character is marked, and the text comes out as it does without marks"
+  },
+  {
+    "file": "src/process/streamredactor.ts",
+    "in": "StreamRedactor.#step",
+    "within": "if («reach > 0») covered = new Uint8Array(n).fill(1, 0, reach);",
+    "fault": "((reach) >= (0))",
+    "reason": "With nothing carried over no character is marked, and the text comes out as it does without marks"
+  },
+  {
+    "file": "src/process/streamredactor.ts",
+    "in": "StreamRedactor.#step",
+    "within": "marked = «i + x.length»;",
+    "fault": "((i) - (x.length))",
+    "reason": "It only spares marking the same characters twice"
+  },
+  {
+    "file": "src/process/streamredactor.ts",
+    "in": "StreamRedactor.#step",
+    "within": "if («i < h») reach = Math.max(reach, i + x.length);",
+    "fault": "((i) <= (h))",
+    "reason": "An occurrence that starts right there is found again at the start of what waits, and covers the same characters"
+  },
+  {
+    "file": "src/process/streamredactor.ts",
+    "in": "StreamRedactor.#step",
+    "within": "const secret = covered[from]!, next = covered.indexOf(secret ? 0 : 1, from), to = «next < 0» || next > h ? h : next;",
+    "fault": "((next) <= (0))",
+    "reason": "A run ends after its first character at the earliest, so never at 0"
+  },
+  {
+    "file": "src/process/streamredactor.ts",
+    "in": "StreamRedactor.#step",
+    "within": "const secret = covered[from]!, next = covered.indexOf(secret ? 0 : 1, from), to = next < 0 || «next > h» ? h : next;",
+    "fault": "((next) >= (h))",
+    "reason": "When the two are equal either is the same end"
+  },
+  {
+    "file": "src/process/streamredactor.ts",
+    "in": "StreamRedactor.#heldBack",
+    "within": "for (let k = Math.min(p.length, «this.#secrets[0]!.length - 1»); k > 0; k--)",
+    "fault": "((this.#secrets[0]!.length) + (1))",
+    "reason": "Only a secret longer than such an end counts, and none is longer than the longest"
+  },
+  {
+    "file": "src/process/streamredactor.ts",
+    "in": "StreamRedactor.#heldBack",
+    "within": "for (let k = Math.min(p.length, this.#secrets[0]!.length - 1); «k > 0»; k--)",
+    "fault": "((k) >= (0))",
+    "reason": "No secret starts with what stands behind the end, so the 0 that follows is given"
+  },
+  {
     "file": "src/process/walksearch.ts",
     "in": "WalkSearch.#within",
     "within": "if («performance.now() > end») throw new OperationException(`the search timed out after ${Math.floor(this.#timeoutMs / 1000)} s`);",

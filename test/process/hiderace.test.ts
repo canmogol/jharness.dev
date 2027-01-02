@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, readFileSync, statSync } from "node:fs";
 import type { ChildSandbox } from "../../src/process/childsandbox.ts";
-import { grants, NO_GRANTS, type Grants } from "../../src/process/policy.ts";
+import { grants, NO_GRANTS, ProxyRoute, type Grants } from "../../src/process/policy.ts";
 import type { ProcessRunner } from "../../src/process/runner.ts";
-import { cleanUp, dir, file } from "../support/help.ts";
+import { Caller } from "../../src/security/permissions.ts";
+import { cleanUp, dir, file, link } from "../support/help.ts";
 import { box, MAC, policyOf, runner, sandbox, script, type Box } from "../support/sandbox.ts";
 
 afterEach(cleanUp);
@@ -96,18 +97,35 @@ true`)).not.toContain("SECRET-KEY");
     expect(readFileSync(key, "utf8")).toBe("SECRET-KEY\n");
   });
 
+  /** A program that clones a folder and says whether it could. */
+  const clone = (): string => `/usr/bin/python3 -I ${file(b.tmp + "/tools/clone.py", `import ctypes, sys
+libc = ctypes.CDLL('/usr/lib/libSystem.B.dylib')
+print(('CLONED ' if libc.clonefile(sys.argv[1].encode(), sys.argv[2].encode(), 0) == 0 else 'REFUSED ') + sys.argv[1])
+`)}`;
   // clonefile(2) of a folder that holds a hidden file, or of the workspace itself, made a copy under a new path that Seatbelt let the
   // child read. (cp -c -R clones file by file, which Seatbelt already refused.)
   test.if(MAC)("aChildCantCloneAFolderThatHoldsAHiddenFile", async () => {
     secrets("conf/secrets");
-    const tool = file(b.tmp + "/tools/clone.py", `import ctypes, sys
-libc = ctypes.CDLL('/usr/lib/libSystem.B.dylib')
-print(('CLONED ' if libc.clonefile(sys.argv[1].encode(), sys.argv[2].encode(), 0) == 0 else 'REFUSED ') + sys.argv[1])
-`);
     const o = await run([["/conf/secrets", b.ws + "/c1", "/prod.key"], ["/conf", b.ws + "/c2", "/secrets/prod.key"], ["", b.childTmp + "/wsclone", "/conf/secrets/prod.key"]]
-      .map(([from, to, key]) => `/usr/bin/python3 -I ${tool} ${b.ws}${from} ${to}\ncat ${to}${key} 2>/dev/null`).join("\n") + "\ntrue");
+      .map(([from, to, key]) => `${clone()} ${b.ws}${from} ${to}\ncat ${to}${key} 2>/dev/null`).join("\n") + "\ntrue");
     expect(o.split("REFUSED ").length).toBe(4);
     expect(o).not.toContain("SECRET-KEY");
+  });
+
+  // Whatever a run can't read: also another caller's folder at the proxy, the workspace when it has none, and where a hidden link leads.
+  test.if(MAC)("aCloneBringsNothingThatTheRunCantRead", async () => {
+    const net = dir(b.tmp, "net"), of = new ProxyRoute(4321, net + "/proxy.sock", "jharness", "MAIN"), ws = dir(b.tmp, "projects/ws"), tool = clone();
+    for (const f of [of.settingsFile, ws + "/a.txt", b.base + "/dotfiles/npmrc"]) file(f, "SECRET-KEY\n");
+    link(b.home + "/.npmrc", b.base + "/dotfiles/npmrc");
+    file(b.base + "/plain/a.txt", "PLAIN\n");
+    const box = (await sandbox(policyOf({ ...b, ws }))).withProxy(of, []).withCallers(c => "OF-" + c);
+    const clones = async (from: string, path: string, g: Grants): Promise<string> => (await Caller.as("plugin-x", () => runner(box).run(
+      script(b.tmp + "/scripts", `to=$(mktemp -d ${b.childTmp}/c-XXXX)/c\n${tool} ${from} $to && cat $to/${path} 2>/dev/null\ncat ${from}/${path} 2>/dev/null\ntrue`), [], b.childTmp, 20_000, { grants: g }))).output;
+    const all = [[net, "callers/main/maven-settings.xml", grants({ network: true })], [net, "callers/main/maven-settings.xml", NO_GRANTS],
+      [b.tmp + "/projects", "ws/a.txt", grants({ noWorkspace: true })], [b.base + "/dotfiles", "npmrc", NO_GRANTS]] as const, got: string[] = [];
+    for (const [from, path, g] of all) got.push(await clones(from, path, g));
+    expect(got).toEqual(all.map(([from]) => `REFUSED ${from}\n`));
+    expect(await clones(b.base + "/plain", "a.txt", NO_GRANTS), "any other folder").toBe(`CLONED ${b.base}/plain\nPLAIN\nPLAIN\n`);
   });
 
   // On macOS a child moved the workspace into its temp folder, read the hidden files under the new path, wrote into the project's
