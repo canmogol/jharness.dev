@@ -582,6 +582,167 @@
     "reason": "It only says whether paths are taken literally, and this command has none"
   },
   {
+    "file": "src/process/otherspellings.ts",
+    "in": "Name.constructor",
+    "within": "for (let at = 0, end; «at <= path.length»; at = end + 1) {",
+    "fault": "((at) < (path.length))",
+    "reason": "git names no path that is empty, or that starts or ends with a slash"
+  },
+  {
+    "file": "src/process/otherspellings.ts",
+    "in": "Name.constructor",
+    "within": "if («end < 0») end = path.length;",
+    "fault": "((end) <= (0))",
+    "reason": "git names no path that is empty, or that starts or ends with a slash"
+  },
+  {
+    "file": "src/process/otherspellings.ts",
+    "in": "OtherSpellings.added",
+    "within": "let asBefore = «true»;",
+    "fault": "false",
+    "reason": "It only spares keeping the hash of the same folder twice"
+  },
+  {
+    "file": "src/process/otherspellings.ts",
+    "in": "OtherSpellings.added",
+    "within": "asBefore &&= «i < this.#before.length - 1» && this.#before[i] === k;",
+    "fault": "((i) <= (this.#before.length - 1))",
+    "reason": "A folder that is an added name too is found by that name"
+  },
+  {
+    "file": "src/process/otherspellings.ts",
+    "in": "OtherSpellings.added",
+    "within": "asBefore &&= i < «this.#before.length - 1» && this.#before[i] === k;",
+    "fault": "((this.#before.length) + (1))",
+    "reason": "A folder that is an added name too is found by that name, and behind the last there is none"
+  },
+  {
+    "file": "src/process/otherspellings.ts",
+    "in": "OtherSpellings.added",
+    "within": "else if («!asBefore») this.#folders.add(h.value);",
+    "fault": "((!asBefore), true)",
+    "reason": "It only spares keeping the hash of the same folder twice"
+  },
+  {
+    "file": "src/process/otherspellings.ts",
+    "in": "OtherSpellings.#risk",
+    "within": "if («i === name.keys.length - 1») this.#places.set(key, true); else if (!this.#places.has(key)) this.#places.set(key, false);",
+    "fault": "((i === name.keys.length - 1), true)",
+    "reason": "What it keeps or looks at more is at no entry at risk, and so never asked for"
+  },
+  {
+    "file": "src/process/otherspellings.ts",
+    "in": "OtherSpellings.#risk",
+    "within": "if (i === name.keys.length - 1) this.#places.set(key, true); else if (!this.#places.has(key)) this.#places.set(key, «false»);",
+    "fault": "true",
+    "reason": "What it keeps or looks at more is at no entry at risk, and so never asked for"
+  },
+  {
+    "file": "src/process/otherspellings.ts",
+    "in": "OtherSpellings.replacing",
+    "within": "if («entry === undefined») return; // nothing at risk in there",
+    "fault": "((entry === undefined), false)",
+    "reason": "What it keeps or looks at more is at no entry at risk, and so never asked for"
+  },
+  {
+    "file": "src/process/otherspellings.ts",
+    "in": "OtherSpellings.replacing",
+    "within": "if («i < size && !entry») continue;",
+    "fault": "((i < size && !entry), false)",
+    "reason": "What it keeps or looks at more is at no entry at risk, and so never asked for"
+  },
+  {
+    "file": "src/process/otherspellings.ts",
+    "in": "Hash.next",
+    "within": "for (const s of [\"/\", key]) for (let i = 0; «i < s.length»; i++) {",
+    "fault": "((i) <= (s.length))",
+    "reason": "It is as good a number for a path: the same for equal ones, and another for others"
+  },
+  {
+    "file": "src/process/otherspellings.ts",
+    "in": "Hash.value",
+    "within": "get value(): number { return «(this.#a >>> 0) * 2 ** 21 + (this.#b >>> 11)»; }",
+    "fault": "(((this.#a >>> 0) * 2 ** 21) - (this.#b >>> 11))",
+    "reason": "It is as good a number for a path: the same for equal ones, and another for others"
+  },
+  {
+    "file": "src/process/otherspellings.ts",
+    "in": "Hashes",
+    "within": "#sorted = «true»;",
+    "fault": "false",
+    "reason": "Sorting once more changes nothing"
+  },
+  {
+    "file": "src/process/otherspellings.ts",
+    "in": "Hashes.has",
+    "within": "if («!this.#sorted») this.#all.subarray(0, this.#size).sort();",
+    "fault": "((!this.#sorted), true)",
+    "reason": "Sorting once more changes nothing"
+  },
+  {
+    "file": "src/process/otherspellings.ts",
+    "in": "Hashes.has",
+    "within": "this.#sorted = «true»;",
+    "fault": "false",
+    "reason": "Sorting once more changes nothing"
+  },
+  {
+    "file": "src/process/otherspellings.ts",
+    "in": "Hashes.has",
+    "within": "return «low < this.#size» && this.#all[low] === h;",
+    "fault": "((low) <= (this.#size))",
+    "reason": "Behind the last stands a 0 or nothing, and no path's hash is 0 but by a chance of one in 2 to the power of 53"
+  },
+  {
+    "file": "src/process/rootallowlist.ts",
+    "in": "RootAllowlist.of",
+    "within": "for (const [name, v] of Object.entries(o.env ?? {}).sort(([x], [y]) => «x < y» ? -1 : 1)) {",
+    "fault": "((x) <= (y))",
+    "reason": "No two variables have the same name"
+  },
+  {
+    "file": "src/process/rootallowlist.ts",
+    "in": "Builder.program",
+    "within": "if («slash > 0») this.add(a.slice(0, slash), \"path entry\");",
+    "fault": "((slash > 0), true)",
+    "reason": "What stands before the first slash is no absolute path, so it brings nothing in"
+  },
+  {
+    "file": "src/process/rootallowlist.ts",
+    "in": "Builder.program",
+    "within": "if («slash > 0») this.add(a.slice(0, slash), \"path entry\");",
+    "fault": "((slash) >= (0))",
+    "reason": "What stands before the first slash is no absolute path, so it brings nothing in"
+  },
+  {
+    "file": "src/process/rootallowlist.ts",
+    "in": "walk",
+    "within": "if («!seen.has(next)») seen.set(next, target);",
+    "fault": "((!seen.has(next)), true)",
+    "reason": "A link says the same however often it is read"
+  },
+  {
+    "file": "src/process/runner.ts",
+    "in": "Child.notStarted",
+    "within": "if («performance.now() < end») continue;",
+    "fault": "((performance.now()) <= (end))",
+    "reason": "The time is over at its last instant or a moment later"
+  },
+  {
+    "file": "src/process/runner.ts",
+    "in": "askThenKill",
+    "within": "if («performance.now() >= end») {",
+    "fault": "((performance.now()) > (end))",
+    "reason": "The time is over at its last instant or a moment later"
+  },
+  {
+    "file": "src/process/runner.ts",
+    "in": "askThenKill",
+    "within": "if («asked») pause = 4;",
+    "fault": "((asked), true)",
+    "reason": "It only says how soon the next look comes, within a tenth of a second"
+  },
+  {
     "file": "src/process/serverjson.ts",
     "in": "isInt",
     "within": "export const isInt = (v: Json): v is Num => v instanceof Num && v.integral && «v.text.length < 12» && Number(v.text) >= INT_MIN && Number(v.text) <= INT_MAX;",
