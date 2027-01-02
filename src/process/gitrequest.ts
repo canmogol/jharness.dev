@@ -27,6 +27,11 @@ const PRINTED = set(
   "diff.statGraphWidth=0", "diff.statNameWidth=0", "diff.algorithm=default", "diff.indentHeuristic=true", "diff.suppressBlankEmpty=false",
   "diff.submodule=short", "log.date=default", "log.decorate=false", "log.abbrevCommit=false", "log.showRoot=true", "log.follow=false",
   "log.diffMerges=separate", "i18n.logOutputEncoding=UTF-8", "fetch.output=full");
+/** Every event for which git 2.56 may start a hook, from its githooks page. */
+const HOOK_EVENTS = (
+  "applypatch-msg commit-msg fsmonitor-watchman p4-changelist p4-post-changelist p4-pre-submit p4-prepare-changelist post-applypatch post-checkout "
+  + "post-commit post-index-change post-merge post-receive post-rewrite post-update pre-applypatch pre-auto-gc pre-commit pre-merge-commit pre-push "
+  + "pre-rebase pre-receive prepare-commit-msg proc-receive push-to-checkout reference-transaction sendemail-validate update").split(" ");
 /**
  * Spec 216: the prefix on every call without --literal-pathspecs, for one that leaves hidden paths out with :(exclude) pathspecs; every
  * path of the request then gets :(literal).
@@ -43,7 +48,12 @@ export const HARDENING_MAGIC: readonly string[] = [
     // program name makes git run nothing for it.
     "gpg.program=", "gpg.ssh.program=", "gpg.x509.program=",
     // No submodule recursion, no background maintenance.
-    "submodule.recurse=false", "gc.auto=0", "maintenance.auto=false"),
+    "submodule.recurse=false", "gc.auto=0", "maintenance.auto=false",
+    // core.hooksPath is for the files in a hooks folder. Gits from 2.54 on also take hooks from the settings, and from 2.55 on have a switch for each event,
+    // but none for all: an event that a later git brings stays on. And it is the switch of an event only while no hook has the event's name. So this is for
+    // the user's own hooks, which the agent's git doesn't run either. A repository that names one is refused (gitconfig.ts), and looked at again right
+    // before git starts.
+    ...HOOK_EVENTS.map(e => `hook.${e}.enabled=false`)),
   "--no-pager",
 ];
 /** The prefix on every other call, with literal pathspecs (spec 015). */

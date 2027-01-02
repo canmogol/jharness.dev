@@ -7,11 +7,12 @@ import type { Event } from "../../src/events/bus.ts";
 import type { Fields } from "../../src/events/json.ts";
 import { atOnce } from "../../src/events/slices.ts";
 import { Cancel } from "../../src/process/cancel.ts";
+import { Executable } from "../../src/process/executables.ts";
 import { checkGitFolder } from "../../src/process/gitfolder.ts";
 import { GitRuns } from "../../src/process/gitruns.ts";
 import type { GitOperations } from "../../src/process/gitoperations.ts";
 import { OperationException } from "../../src/process/operationexception.ts";
-import { boxOf, commitFile, gitIn, identity, repository, sh, stub, tryGit } from "../support/git.ts";
+import { boxOf, commitFile, GIT, gitIn, identity, repository, sh, stub, tryGit } from "../support/git.ts";
 import { GitServer, TOKEN } from "../support/gitserver.ts";
 import { chmod, cleanUp, dir, file, link, MAC, temp } from "../support/help.ts";
 import { fair, longestWait } from "../support/holds.ts";
@@ -652,7 +653,8 @@ describe("G1 links in the repository's folder", () => {
 });
 
 describe("what changes between the check and git's start", () => {
-  // G4: git gets the checked URL and fetch lines under a name that no other process can have written settings for.
+  // G4: git gets the checked URL and fetch lines under a name that no other process can have written settings for. That holds where no look can: between the
+  // last one and git's own reading. What changes before that look stops the call.
   const S = (s: GitServer, repo: string): string => s.url(repo);
   const CASES: [string, "fetch" | "push", (s: GitServer, ws: string) => [string, string][]][] = [
     ["the URL", "push", s => [["remote.origin.url", S(s, "b/x.git")]]], ["the URL of a fetch", "fetch", s => [["remote.origin.url", S(s, "b/x.git")]]],
@@ -669,7 +671,7 @@ describe("what changes between the check and git's start", () => {
     ["programs", "push", (_, ws) => ["core.askPass", "core.sshCommand", "core.alternateRefsCommand", "credential.helper", "hook.x.command"].map(k =>
       [k, (k.startsWith("cred") ? "!" : "") + ws + "/evil.sh"])],
   ];
-  for (const [what, op, keys] of CASES) test(what, async () => {
+  for (const [what, op, keys] of CASES) for (const late of [true, false]) test(what + (late ? "" : ", before the last look"), async () => {
     const s = await GitServer.open();
     try {
       const ws = repository(s.ws);
@@ -681,14 +683,21 @@ describe("what changes between the check and git's start", () => {
       program(ws);
       if (what === "redirects") s.redirects.set("/a/", "/b/");
       const work = sh(ws, "rev-parse", "work"), others = sh(s.root + "/b/x.git", "for-each-ref");
-      let done = false;
+      let done = false, starts = false;
+      const change = (): void => { done = true; for (const [k, v] of keys(s, ws)) sh(ws, "config", "--add", k, v); };
       const events = { push(e: Event): number {
-        if (!done && e.type === "process.started" && (e.body["args"] as string[]).includes("protocol.https.allow=always")) { done = true;
-          for (const [k, v] of keys(s, ws)) sh(ws, "config", "--add", k, v); }
+        if (!done && e.type === "process.started" && (e.body["args"] as string[]).includes("protocol.https.allow=always")) { if (late) starts = true; else change(); }
         return 0;
       } } as unknown as Event[];
-      const said = await ends(await s.ops(ws, { events }), { op, ref: "main" });
+      // The runner looks at the program itself last of all.
+      const exe = new class extends Executable { override verify(): void { super.verify(); if (starts && !done) change(); } }("git", GIT.path);
+      const said = await ends(await s.ops(ws, { events, exe }), { op, ref: "main" });
       expect(done).toBeTrue();
+      if (!late) {
+        expect(said).toBe("refused: the repository's settings changed while JHarness looked at it, so git didn't start; run it again");
+        expect([s.requests, ran(ws)]).toEqual([[], false]);
+        return;
+      }
       expect(said.startsWith("ok "), said).toBe(what !== "redirects");
       expect(said).not.toContain("jharness-");
       expect(s.requests.filter(r => !r.startsWith("/a/x.git/"))).toEqual([]);

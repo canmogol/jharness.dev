@@ -124,6 +124,8 @@ type Agrees = (acts: Question, ff?: FastForward | null) => Promise<void>;
 /** A network operation, checked and resolved. */
 interface Plan extends Question {
   readonly op: string;
+  /** The runs that checked the repository, for the rest of the call: what comes after is compared with what they saw. A clone's checked none. */
+  readonly runs: GitRuns;
   /** Null for a clone. */
   readonly remote: string | null;
   readonly url: string;
@@ -564,11 +566,13 @@ export class GitOperations {
   async #pull(plan: Plan, hidden: HidesPath | null, t: number, closing: GitClosing): Promise<ProcessResult> {
     const f = await this.#network(plan, t, () => closing.fetches());
     if (f.exitCode !== 0) return f;
-    const g = this.#runs(plan.op), to = await this.#fetchedToMerge(g);
+    const g = plan.runs, none = await g.checkFolder(hidden);
+    if (none) answered(none);
+    const to = await this.#fetchedToMerge(g);
     const switcher = this.#switcher(g, hidden);
     await switcher.refuseConfigChange(to, "pulling from " + plan.remote!, "pull");
     const empty = await g.commitOf("HEAD") === null ? await g.headRef() : null;
-    closing.movesTo(to);
+    closing.movesTo(to, empty !== null);
     // On a branch without a commit git's merge writes over ignored files whatever it is told; switch doesn't. And -c refuses when the branch got a
     // commit meanwhile.
     if (empty?.startsWith("refs/heads/")) return switcher.first(empty.slice("refs/heads/".length), to, t, closing);
@@ -667,7 +671,7 @@ export class GitOperations {
     this.#refuseOffline(op);
     if (op === "clone") {
       const url = args.at(-2)!, text = `git clone ${url} into ${args.at(-1)}`;
-      return { op, remote: null, url, args, text, terms: text, ownVerify: true, alias: "", settings: [], track: null };
+      return { op, runs: this.#runs(op), remote: null, url, args, text, terms: text, ownVerify: true, alias: "", settings: [], track: null };
     }
     const g = this.#runs(op), remote = Request.remote(req), all = await g.settings(t);
     const bad = refused(all, await this.#known(op)), ownVerify = all.some(s => !s.own && s.section === "http" && s.name === "sslverify");
@@ -689,7 +693,7 @@ export class GitOperations {
     const current = head?.startsWith(HEADS) ? head.slice(HEADS.length) : null,
       upstream = values.findLast(s => s.section === "branch" && s.sub === current && s.name === "remote")?.value;
     const given = typeof req["ref"] === "string" ? req["ref"] : null, planned = {
-      op, remote, url, ownVerify, alias, track: null, settings: [
+      op, runs: g, remote, url, ownVerify, alias, track: null, settings: [
         [`remote.${alias}.url`, at], [`url.${url}.insteadOf`, at], [`url.${url}.pushInsteadOf`, at], ...copied(values, remote, alias),
         // Newer gits would make a refs/remotes/ALIAS/HEAD.
         [`remote.${alias}.followRemoteHEAD`, "never"],
@@ -745,7 +749,7 @@ export class GitOperations {
   async #network(plan: Plan, t: number, begins: () => void, req: Fields = {}, hidden: HidesPath | null = null): Promise<ProcessResult> {
     const { op, url, remote, alias } = plan;
     this.#runner.sandbox.mustRun("git");
-    const route = this.#runner.sandbox.route() ?? no(`git ${op} needs the egress proxy, and this session has none`), g = this.#runs(op);
+    const route = this.#runner.sandbox.route() ?? no(`git ${op} needs the egress proxy, and this session has none`), g = plan.runs;
     const filters = op === "clone" ? [] : await g.filtersOff(t),
       config = [...this.networkConfig(route, url, { remote: remote && alias, ownVerify: plan.ownVerify }), ...plan.settings], auth = this.#authorization(url);
     const env = {
@@ -761,7 +765,7 @@ export class GitOperations {
     // A clone makes a folder in the workspace; the others write in git's own alone.
     const may = { ...remote === null ? LOCAL : await g.gitOnly(), network: true };
     const r = await this.#runner.retryingProxyRefusals(this.#git.name, t, r => r.full.includes(refused) || proxyRefused(r.full, route.port),
-      left => g.run([...HARDENING, ...NETWORK, ...filters, ...plan.args], left, { ...WORK, env, grants: may, secrets, onStart: begins }));
+      left => g.reaches([...HARDENING, ...NETWORK, ...filters, ...plan.args], left, { env, grants: may, secrets, onStart: begins }));
     if (remote === null) return r;
     const named = (x: string): string => x.replaceAll(alias + "://url", url).replaceAll(alias, remote),
       done = { ...r, output: named(r.output), full: named(r.full) };

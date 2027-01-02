@@ -100,6 +100,8 @@ function standing({ branch, from, to, upstream }: FastForward, now: string | nul
   if (now === from) return `${branch} was left at ${was}.`;
   return `${branch} is now ${now === null ? "gone" : "at " + brief(now)}${now === to ? ` (${upstream})` : ""}; it was at ${was}.`;
 }
+/** As git says it. */
+const SWITCHED = "Switched to branch", NEW = "Switched to a new branch";
 const commits = (n: number): string => `${n} commit${n === 1 ? "" : "s"}`;
 
 export class GitSwitch {
@@ -256,22 +258,22 @@ export class GitSwitch {
     const no = target === null ? null : await this.#refusal(target, "switching to " + branch, "switch");
     if (no !== null) throw new OperationException(no + await this.#updateHint(branch));
     closing.switchesTo(branch);
-    return this.#go(from === null ? ["--no-guess", branch] : ["-c", branch, "--track", from], branch, target, from !== null, timeoutMs, closing);
+    return this.#go(from === null ? ["--no-guess", branch] : ["-c", branch, "--track", from], branch, target, from !== null ? NEW : SWITCHED, timeoutMs, closing);
   }
   /** Makes a branch at the current commit and switches to it. */
   create(branch: string, timeoutMs: number, closing: GitClosing): Promise<ProcessResult> {
     closing.makesBranch(branch);
-    return this.#go(["-c", branch], branch, null, true, timeoutMs, closing);
+    return this.#go(["-c", branch], branch, null, NEW, timeoutMs, closing);
   }
   /** Makes the first commit of a branch that has none: this one, which is checked. */
   first(branch: string, to: string, timeoutMs: number, closing: GitClosing): Promise<ProcessResult> {
-    return this.#go(["--no-track", "-c", branch, to], branch, to, true, timeoutMs, closing);
+    return this.#go(["--no-track", "-c", branch, to], branch, to, "Already on", timeoutMs, closing);
   }
   /**
    * git switch, which ends by listing the changed files. With a repository nested in this one that would run its programs, so git then says nothing and the
    * list is made here, without looking into it.
    */
-  async #go(args: readonly string[], branch: string, target: string | null, made: boolean, timeoutMs: number, closing: GitClosing): Promise<ProcessResult> {
+  async #go(args: readonly string[], branch: string, target: string | null, done: string, timeoutMs: number, closing: GitClosing): Promise<ProcessResult> {
     const g = this.#g, command = ["switch", KEEP_IGNORED];
     if ((await g.nested(target)).length === 0) return g.changeFiles([...command, ...args], timeoutMs, closing);
     const r = await g.changeFiles([...command, "--quiet", ...args], timeoutMs, closing);
@@ -279,7 +281,7 @@ export class GitSwitch {
     // The switch is made, whether or not the list is.
     const changed = await orElse(() => g.local(["diff", "--name-status", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty",
       "HEAD", "--"], g.checkTime), null);
-    return prefixed(r, `${changed?.exitCode === 0 ? changed.output : ""}Switched to ${made ? "a new branch" : "branch"} '${branch}'\n`);
+    return prefixed(r, `${changed?.exitCode === 0 ? changed.output : ""}${done} '${branch}'\n`);
   }
   async #updateHint(branch: string): Promise<string> {
     try {
@@ -322,7 +324,7 @@ export class GitSwitch {
       throw new GitSaid(branch + " changed while it was being fast-forwarded; nothing was switched (", u.exitCode, u.output, u.truncated, ")");
     closing.switchesTo(branch, true);
     let s: ProcessResult;
-    try { s = await this.#go(["--no-guess", branch], branch, to, false, timeoutMs, closing); }
+    try { s = await this.#go(["--no-guess", branch], branch, to, SWITCHED, timeoutMs, closing); }
     catch (e) {
       // No more git may run then.
       if (e instanceof Interrupted) throw e;
