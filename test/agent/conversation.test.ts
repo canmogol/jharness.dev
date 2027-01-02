@@ -127,12 +127,12 @@ describe("UndoTest", () => {
     expect(s.of("checkpoints.pruned")).toEqual([{ sessions: 1, bytes: 5, days: 7 }]);
   });
   test("a start removes what a killed JHarness left of its clones", async () => {
-    const tmp = temp(), clones = dir(tmp, "home/.jharness/clones"), left = file(clones + "/a/c/.git/config", "");
-    for (const [name, by] of [["a", hostId()], ["b", "another-machine 0123\n"]] as const) file(`${clones}/${name}.lock`, by);
+    const tmp = temp(), clones = dir(tmp, "home/.jharness/clones"), [a, b] = ["a", "b"].map(c => c.repeat(8) + "-0000-4000-8000-000000000000") as [string, string], left = file(`${clones}/${a}/clone/c/.git/config`, "");
+    for (const [name, by] of [[a, hostId()], [b, "another-machine 0123\n"]] as const) file(`${clones}/${name}.lock`, by);
     await using s = await open({ ...at(tmp), gate: allowAll });
     expect(s.home).toBe(join(tmp, "home"));
-    await until("it to go", () => !existsSync(left) && !existsSync(clones + "/a.lock"));
-    expect(existsSync(clones + "/b.lock"), "another machine's stays").toBeTrue();
+    await until("it to go", () => !existsSync(left) && !existsSync(`${clones}/${a}.lock`));
+    expect(existsSync(`${clones}/${b}.lock`), "another machine's stays").toBeTrue();
   });
   test("userEditBlocksUndo", async () => {
     await using s = await open({ gate: allowAll, before: p => { file(join(p.root, "a.txt"), "v0"); }, replies: [js("api.writeFile('a.txt', 'v1')"), "done"] });

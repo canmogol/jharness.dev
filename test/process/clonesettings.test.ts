@@ -135,6 +135,13 @@ describe("settings by folder", () => {
     const b = jharness(r => { if (r.args.includes("--includes")) { Bun.spawnSync(["/bin/rm", home + "/inc"]); mkfifo(home + "/inc"); } });
     expect((await failure(() => b.git.run(CLONE))).message).toContain("/inc can't be read");
   });
+  test("`~` is where the home really is", async () => {
+    file(home + "/inc", "[t]\n\tn = 1\n");
+    file(home + "/.gitconfig", sees + `[includeIf "gitdir:~/work/"]\n\tpath = ~/inc\n`);
+    const b = bareGit(ws, { far, userHome: link(tmp + "/linked", home) });
+    expect((await b.git.run(CLONE)).exitCode).toBe(0);
+    expect(readFileSync(ws + "/new/c/seen.set", "utf8")).toContain("t.n=1");
+  });
   test("JHarness's own settings still win", async () => {
     file(home + "/inc", "[core]\n\thooksPath = /evil\n[http]\n\tproxy = http://else/\n");
     file(home + "/.gitconfig", `[filter "sees"]\n\tsmudge = "'${GIT.path}' config --get core.hooksPath; '${GIT.path}' config --get http.proxy"\n[includeIf "gitdir:~/work/"]\n\tpath = inc\n`);

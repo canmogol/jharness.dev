@@ -91,11 +91,15 @@ const LINUX: Calls = {
   readlink: (dir, name) => fs.readlinkSync(inside(dir, name), { encoding: "buffer" }),
   symlink: (dir, name, leads) => { fs.symlinkSync(leads, inside(dir, name)); },
   remove: (dir, name, folder) => (folder ? fs.rmdirSync : fs.unlinkSync)(inside(dir, name)),
-  parts: own => linuxParts(own, b => { const s = b.toString(); return Buffer.from(s).equals(b) ? s : Buffer.from(b); }),
+  parts: own => linuxParts(own, b => named(Buffer.from(b))),
 };
+/** A name as text, or its bytes where they are none. */
+function named(b: Buffer): Name { const s = b.toString(); return Buffer.from(s).equals(b) ? s : b; }
 const at: Calls = MAC ? macAt : LINUX;
 /** Its names a part at a time, by an own descriptor, as reading them moves its place in it. */
 const partsOf = (dir: number): Generator<Name[]> => at.parts(at.open(dir, ".", O.DIRECTORY | ALWAYS));
+/** All of them at once. */
+const listed = (dir: number): Name[] => MAC ? [...partsOf(dir)].flat() : fs.readdirSync(`/proc/self/fd/${dir}`, { encoding: "buffer" }).map(named);
 /** All of them, with a pause after each part, before anything in the folder changes, which some file systems' listings don't bear. */
 function* listing(dir: number): Generator<void, Name[]> {
   const all: Name[][] = [];
@@ -231,7 +235,7 @@ export class Folder implements Disposable {
   /** Every name in it, read at once; one that isn't valid text is given with U+FFFD in it, and opens nothing. */
   names(): string[] { return this.listed().map(([name]) => name); }
   /** The same, each with whether the name is valid text. */
-  listed(): [name: string, isText: boolean][] { return tried(".", () => [...partsOf(this.#still())].flat()).map(n => [String(n), typeof n === "string"]); }
+  listed(): [name: string, isText: boolean][] { return tried(".", () => listed(this.#still())).map(n => [String(n), typeof n === "string"]); }
   /** The same a part at a time, about a thousand, for a folder that may hold any number: its reader may stop or pause after each. */
   *parts(): Generator<string[]> {
     const parts = tried(".", () => partsOf(this.#still()));
