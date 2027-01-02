@@ -88,7 +88,7 @@ function belongs(path: string, { gid, mode }: Stats): void {
   try {
     chownSync(path, process.getuid!(), gid);
     if (!mac) chmodSync(path, 0o2700);
-  } catch (e) { if (code(e) !== "EPERM") throw e; } // the user isn't in that group
+  } catch (e) { if (!["EPERM", "EINVAL"].includes(code(e))) throw e; } // the user isn't in that group, or this container doesn't know it
 }
 
 /** Beside each folder a file, which its JHarness has locked as long as it runs. It names the machine, as a lock may hold on that one alone in a shared home. */

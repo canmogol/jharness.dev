@@ -1,6 +1,6 @@
-// Spec 271: settings that the user's files include for some folders only (includeIf "gitdir:~/work/"). git makes a clone in another folder than its own, so it gets
-// copies of those files, in which each such condition is turned to the folder that the clone is made in when it holds for the clone's place, and is left out when it
-// doesn't. git itself says what holds and what includes what; nothing else of a file is read or changed, as it can hold secrets, and none of its text is logged.
+// Spec 271: settings that the user's files include for some folders only (includeIf "gitdir:~/work/"). git makes a clone in another folder than its own, so it
+// gets copies of those files, in which each such condition is turned to the folder that the clone is made in when it holds for the clone's place, and is left out
+// when it doesn't. git itself says what holds and what includes what; nothing else of a file is changed, as it can hold secrets, and none of its text is logged.
 import { realpathSync, writeFileSync } from "node:fs";
 import * as F from "../events/files.ts";
 import * as P from "../events/paths.ts";
@@ -24,7 +24,12 @@ interface Settings { readonly file: string; readonly includes: readonly Include[
 const FOLDER = /^(gitdir|worktree)(\/i)?:/;
 const HEADER = /^\s*\[(?:include|includeif\s+"((?:[^"\\]|\\.)*)")\s*\]\s*(?:[#;].*)?$/i, PATH = /^\s*path\s*(?:=|$)/i;
 
-export interface Turned { /** What git gets as GIT_CONFIG_GLOBAL. */ readonly file: string; /** git's words with the user's own files in place of the copies. */ readonly named: (words: string) => string }
+export interface Turned {
+  /** What git gets as GIT_CONFIG_GLOBAL. */
+  readonly file: string;
+  /** git's words with the user's own files in place of the copies. */
+  readonly named: (words: string) => string;
+}
 /**
  * @param tops the user's own files, in git's order
  * @param own where git makes the clone, and `place` where it goes; both as `worktree`
@@ -33,7 +38,8 @@ export interface Turned { /** What git gets as GIT_CONFIG_GLOBAL. */ readonly fi
  */
 export async function turned(git: Git, tops: readonly string[], own: string, place: string, folder: string): Promise<Turned | null> {
   const refuse = (file: string, why: string): never => {
-    throw new OperationException(`${file} ${why}, so what it sets for some folders only (includeIf) can't be told for a clone; the user can change that file, or clone in a terminal`);
+    throw new OperationException(`${file} ${why}, so what it sets for some folders only (includeIf) can't be told for a clone; `
+      + "the user can change that file, or clone in a terminal");
   };
   const ask = async (args: readonly string[], file: string): Promise<string> => {
     const r = await git.run(true, args);
@@ -116,7 +122,8 @@ export async function turned(git: Git, tops: readonly string[], own: string, pla
     for (const [n, line] of lines.entries()) {
       const header = HEADER.exec(line);
       if (header === null) {
-        if (!/^\s*[#;]/.test(line) && /\[\s*include(?:if)?\b/i.test(line)) refuse(s.file, `has an include in line ${n + 1} that doesn't stand on a line of its own`);
+        if (!/^\s*[#;]/.test(line) && /\[\s*include(?:if)?\b/i.test(line))
+          refuse(s.file, `has an include in line ${n + 1} that doesn't stand on a line of its own`);
         out.push(line);
         continue;
       }
@@ -136,10 +143,12 @@ export async function turned(git: Git, tops: readonly string[], own: string, pla
     }
     const file = write(out.join("\n"));
     originals.set(file, s.file);
-    if (left.length > 0 || await ask(["config", "-f", file, ...PATHS.slice(1)], s.file) !== expected.join("")) refuse(s.file, "has includes that git reads otherwise");
+    if (left.length > 0 || await ask(["config", "-f", file, ...PATHS.slice(1)], s.file) !== expected.join(""))
+      refuse(s.file, "has includes that git reads otherwise");
     return file;
   };
   let first = "";
   for (const s of all) first += `[include]\n\tpath = ${quoted(bytesOf(s.turns ? await copy(s) : s.file))}\n`;
-  return { file: write(first), named: words => [...originals].reduce((w, [c, o]) => w.replace(new RegExp(RegExp.escape(c) + "(?![0-9])", "g"), () => o), words) };
+  const whole = (c: string): RegExp => new RegExp(RegExp.escape(c) + "(?![0-9])", "g");
+  return { file: write(first), named: words => [...originals].reduce((w, [c, o]) => w.replace(whole(c), () => o), words) };
 }

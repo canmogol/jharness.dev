@@ -246,7 +246,9 @@ describe("where it is made", () => {
   });
   // In a team's folder, what is new belongs to the team.
   test("what is made in a folder with a group of its own belongs to that group", async () => {
-    const gid = process.getgroups!().find(g => g !== process.getgid!()) ?? process.getgid!(), team = dir(ws, "team");
+    const team = dir(ws, "team"), mine = process.getgid!();
+    // A group that isn't the user's first, where there is one that a file may have.
+    const gid = process.getgroups!().find(g => { try { chownSync(team, process.getuid!(), g); return g !== mine; } catch { return false; } }) ?? mine;
     chownSync(team, process.getuid!(), gid);
     chmodSync(team, 0o2775);
     const all = (at: string): string[] => readdirSync(at, { recursive: true }).map(n => { const { gid, mode } = lstatSync(`${at}/${String(n)}`); return `${String(n)} ${gid} ${(mode & 0o7777).toString(8)}`; }).filter(l => !l.includes("objects/")).sort();
@@ -369,6 +371,16 @@ describe("a disk that does less, or more, than that of ~/.jharness", () => {
   test("the look at a disk says what it does, and leaves nothing", () => {
     using d = Folder.open(ws);
     expect(d.takes()).toEqual({ modes: true, links: true, oneCase: existsSync(ws.toUpperCase()), oneSpelling: MAC });
+    const no = (code: string) => (): never => { throw Object.assign(new Error(code), { code }); };
+    const modes = spyOn(fs, "fchmodSync"), links = spyOn(fs, "symlinkSync");
+    try {
+      modes.mockImplementation(() => {});
+      links.mockImplementation(no("EPERM"));
+      // macOS makes links by a call of its own, which no test can stand in for.
+      expect(d.takes()).toMatchObject({ modes: false, links: MAC });
+      modes.mockImplementation(no("EIO"));
+      expect(() => d.takes()).toThrow("EIO");
+    } finally { modes.mockRestore(); links.mockRestore(); }
     expect(readdirSync(ws)).toEqual([]);
   });
 });
