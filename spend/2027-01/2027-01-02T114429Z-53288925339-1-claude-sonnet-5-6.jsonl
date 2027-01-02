@@ -1,0 +1,52 @@
+{"model": "claude-sonnet-5-6", "task": "add-contact-email", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.72, "reserveUsd": 2.28, "at": "2027-01-02T11:45:20Z"}
+{"model": "claude-sonnet-5-6", "task": "add-contact-email", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.046518, "known": true, "countedUsd": 0.046518, "at": "2027-01-02T11:45:26Z"}
+{"model": "claude-sonnet-5-6", "task": "add-median", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.6735, "reserveUsd": 2.28, "at": "2027-01-02T11:45:26Z"}
+{"model": "claude-sonnet-5-6", "task": "add-median", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.011855, "known": true, "countedUsd": 0.011855, "at": "2027-01-02T11:45:31Z"}
+{"model": "claude-sonnet-5-6", "task": "add-retries-option", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.6616, "reserveUsd": 2.28, "at": "2027-01-02T11:45:31Z"}
+{"model": "claude-sonnet-5-6", "task": "add-retries-option", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.021823, "known": true, "countedUsd": 0.021823, "at": "2027-01-02T11:45:40Z"}
+{"model": "claude-sonnet-5-6", "task": "casebook-lock-codes", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.6398, "reserveUsd": 2.28, "at": "2027-01-02T11:45:40Z"}
+{"model": "claude-sonnet-5-6", "task": "casebook-lock-codes", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.189103, "known": true, "countedUsd": 0.189103, "at": "2027-01-02T11:46:19Z"}
+{"model": "claude-sonnet-5-6", "task": "compaction-long-log", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.4507, "reserveUsd": 2.28, "at": "2027-01-02T11:46:19Z"}
+{"model": "claude-sonnet-5-6", "task": "compaction-long-log", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.023365, "known": true, "countedUsd": 0.023365, "at": "2027-01-02T11:46:28Z"}
+{"model": "claude-sonnet-5-6", "task": "find-mailer", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.4273, "reserveUsd": 2.28, "at": "2027-01-02T11:46:28Z"}
+{"model": "claude-sonnet-5-6", "task": "find-mailer", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.01206, "known": true, "countedUsd": 0.01206, "at": "2027-01-02T11:46:33Z"}
+{"model": "claude-sonnet-5-6", "task": "fix-csv-quotes", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.4153, "reserveUsd": 2.28, "at": "2027-01-02T11:46:33Z"}
+{"model": "claude-sonnet-5-6", "task": "fix-csv-quotes", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.016121, "known": true, "countedUsd": 0.016121, "at": "2027-01-02T11:46:40Z"}
+{"model": "claude-sonnet-5-6", "task": "fix-date-parse", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.3992, "reserveUsd": 2.28, "at": "2027-01-02T11:46:40Z"}
+{"model": "claude-sonnet-5-6", "task": "fix-date-parse", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.015043, "known": true, "countedUsd": 0.015043, "at": "2027-01-02T11:46:46Z"}
+{"model": "claude-sonnet-5-6", "task": "fix-pagination", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.3841, "reserveUsd": 2.28, "at": "2027-01-02T11:46:46Z"}
+{"model": "claude-sonnet-5-6", "task": "fix-pagination", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.01292, "known": true, "countedUsd": 0.01292, "at": "2027-01-02T11:46:52Z"}
+{"model": "claude-sonnet-5-6", "task": "gradle-missing-resource", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.3712, "reserveUsd": 2.28, "at": "2027-01-02T11:46:52Z"}
+{"model": "claude-sonnet-5-6", "task": "gradle-missing-resource", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.019858, "known": true, "countedUsd": 0.019858, "at": "2027-01-02T11:47:01Z"}
+{"model": "claude-sonnet-5-6", "task": "inventory-fix-and-report", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.3513, "reserveUsd": 2.28, "at": "2027-01-02T11:47:01Z"}
+{"model": "claude-sonnet-5-6", "task": "inventory-fix-and-report", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.013653, "known": true, "countedUsd": 0.013653, "at": "2027-01-02T11:47:07Z"}
+{"model": "claude-sonnet-5-6", "task": "large-repo-npe", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.3377, "reserveUsd": 2.28, "at": "2027-01-02T11:47:07Z"}
+{"model": "claude-sonnet-5-6", "task": "large-repo-npe", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.016252, "known": true, "countedUsd": 0.016252, "at": "2027-01-02T11:47:14Z"}
+{"model": "claude-sonnet-5-6", "task": "large-repo-question", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.3214, "reserveUsd": 2.28, "at": "2027-01-02T11:47:14Z"}
+{"model": "claude-sonnet-5-6", "task": "large-repo-question", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.026794, "known": true, "countedUsd": 0.026794, "at": "2027-01-02T11:47:19Z"}
+{"model": "claude-sonnet-5-6", "task": "large-repo-rule-bug", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.2946, "reserveUsd": 2.28, "at": "2027-01-02T11:47:19Z"}
+{"model": "claude-sonnet-5-6", "task": "large-repo-rule-bug", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.053864, "known": true, "countedUsd": 0.053864, "at": "2027-01-02T11:47:31Z"}
+{"model": "claude-sonnet-5-6", "task": "maven-compile-error", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.2408, "reserveUsd": 2.28, "at": "2027-01-02T11:47:31Z"}
+{"model": "claude-sonnet-5-6", "task": "maven-compile-error", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.020513, "known": true, "countedUsd": 0.020513, "at": "2027-01-02T11:47:43Z"}
+{"model": "claude-sonnet-5-6", "task": "mcp-exchange-rate", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.2203, "reserveUsd": 2.28, "at": "2027-01-02T11:47:43Z"}
+{"model": "claude-sonnet-5-6", "task": "mcp-exchange-rate", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.021949, "known": true, "countedUsd": 0.021949, "at": "2027-01-02T11:47:49Z"}
+{"model": "claude-sonnet-5-6", "task": "npm-failing-test", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.1983, "reserveUsd": 2.28, "at": "2027-01-02T11:47:49Z"}
+{"model": "claude-sonnet-5-6", "task": "npm-failing-test", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.020927, "known": true, "countedUsd": 0.020927, "at": "2027-01-02T11:47:59Z"}
+{"model": "claude-sonnet-5-6", "task": "npm-test-script", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.1774, "reserveUsd": 2.28, "at": "2027-01-02T11:47:59Z"}
+{"model": "claude-sonnet-5-6", "task": "npm-test-script", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.013341, "known": true, "countedUsd": 0.013341, "at": "2027-01-02T11:48:05Z"}
+{"model": "claude-sonnet-5-6", "task": "rename-function", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.164, "reserveUsd": 2.28, "at": "2027-01-02T11:48:05Z"}
+{"model": "claude-sonnet-5-6", "task": "rename-function", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.01942, "known": true, "countedUsd": 0.01942, "at": "2027-01-02T11:48:12Z"}
+{"model": "claude-sonnet-5-6", "task": "round-money", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.1446, "reserveUsd": 2.28, "at": "2027-01-02T11:48:12Z"}
+{"model": "claude-sonnet-5-6", "task": "round-money", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.01791, "known": true, "countedUsd": 0.01791, "at": "2027-01-02T11:48:21Z"}
+{"model": "claude-sonnet-5-6", "task": "shipping-economy", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.1267, "reserveUsd": 2.28, "at": "2027-01-02T11:48:21Z"}
+{"model": "claude-sonnet-5-6", "task": "shipping-economy", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.01466, "known": true, "countedUsd": 0.01466, "at": "2027-01-02T11:48:27Z"}
+{"model": "claude-sonnet-5-6", "task": "split-util-module", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.1121, "reserveUsd": 2.28, "at": "2027-01-02T11:48:27Z"}
+{"model": "claude-sonnet-5-6", "task": "split-util-module", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.021806, "known": true, "countedUsd": 0.021806, "at": "2027-01-02T11:48:35Z"}
+{"model": "claude-sonnet-5-6", "task": "subagents-find-ports", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.0902, "reserveUsd": 2.28, "at": "2027-01-02T11:48:35Z"}
+{"model": "claude-sonnet-5-6", "task": "subagents-find-ports", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.032792, "known": true, "countedUsd": 0.032792, "at": "2027-01-02T11:48:48Z"}
+{"model": "claude-sonnet-5-6", "task": "subagents-two-modules", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.0575, "reserveUsd": 2.28, "at": "2027-01-02T11:48:48Z"}
+{"model": "claude-sonnet-5-6", "task": "subagents-two-modules", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.03865, "known": true, "countedUsd": 0.03865, "at": "2027-01-02T11:49:04Z"}
+{"model": "claude-sonnet-5-6", "task": "todo-cli-commands", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.0188, "reserveUsd": 2.28, "at": "2027-01-02T11:49:04Z"}
+{"model": "claude-sonnet-5-6", "task": "todo-cli-commands", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.01733, "known": true, "countedUsd": 0.01733, "at": "2027-01-02T11:49:12Z"}
+{"model": "claude-sonnet-5-6", "task": "tracker-long-subagent", "run": "2027-01-02T11:45:20Z-2822", "event": "start", "limitUsd": 2.0015, "reserveUsd": 2.28, "at": "2027-01-02T11:49:12Z"}
+{"model": "claude-sonnet-5-6", "task": "tracker-long-subagent", "run": "2027-01-02T11:45:20Z-2822", "event": "end", "costUsd": 0.765643, "known": true, "countedUsd": 0.765643, "at": "2027-01-02T11:54:11Z"}
