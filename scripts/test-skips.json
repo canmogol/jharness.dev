@@ -199,6 +199,21 @@
     "systems": [
       "macos"
     ],
+    "reason": "Asks what only Linux has: bubblewrap with its bridge and its /proc, AppArmor, system call filters, and what it says where there is no Seatbelt",
+    "tests": [
+      "test/process/sandboxchecks.test.ts: a sandbox is there only when it has shown it > nor where a rule isn't known to keep a process out of a folder by its path",
+      "test/process/sandboxchecks.test.ts: a sandbox is there only when it has shown it > the project's folder is there before anything runs, so that nothing else can be put in its place",
+      "test/process/sandboxchecks.test.ts: a sandbox is there only when it has shown it > a refused /proc is shared in a container only",
+      "test/process/sandboxchecks.test.ts: a check with a shared /proc",
+      "test/process/sandboxchecks.test.ts: what it refuses to put together > the bridge is told which folder and program were checked, and gets its credentials or nothing runs",
+      "test/process/sandboxchecks.test.ts: what a failed run is told of > paths that are there and that its root lacks, and never a hidden one, the home or one above it",
+      "test/process/sandboxchecks.test.ts: what holds JHarness > a filter or a profile, whose it is, and nothing else"
+    ]
+  },
+  {
+    "systems": [
+      "macos"
+    ],
     "reason": "What is said when bubblewrap is old or can't start; macOS has none",
     "tests": [
       "test/cli/headless.test.ts: MainTest > anOldBubblewrapIsSaidOnStderr",

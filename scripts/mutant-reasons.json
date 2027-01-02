@@ -393,6 +393,164 @@
     "reason": "An empty path gives no part instead of an empty one, and neither is a test's"
   },
   {
+    "file": "src/process/childsandbox.ts",
+    "in": "ask",
+    "within": "if («binds && clears») return { binds: null, engine: null };",
+    "fault": "((binds && clears), false)",
+    "reason": "With both there the longer way says null for each, too"
+  },
+  {
+    "file": "src/process/childsandbox.ts",
+    "in": "notStarted",
+    "within": "return (c !== null && «exitCode > 0» ? heldBack(c, clip(output)) : null) ?? `bubblewrap did not start a process (exit ${exitCode}): ${clip(output)}` + NAMESPACES;",
+    "fault": "((exitCode) >= (0))",
+    "reason": "It is asked only of a bubblewrap that failed or never came to start anything, and no such one ends with 0"
+  },
+  {
+    "file": "src/process/childsandbox.ts",
+    "in": "ChildSandbox.detect.attempt",
+    "within": "if («box.proc !== \"shared\"») {",
+    "fault": "((box.proc !== \"shared\"), false)",
+    "reason": "It only spares putting together once more what comes before the command of a check"
+  },
+  {
+    "file": "src/process/childsandbox.ts",
+    "in": "ChildSandbox.detect.attempt",
+    "within": "if («wrapper === undefined») {",
+    "fault": "((wrapper === undefined), true)",
+    "reason": "It only spares putting together once more what comes before the command of a check"
+  },
+  {
+    "file": "src/process/childsandbox.ts",
+    "in": "ChildSandbox.detect.attempt",
+    "within": "using l = atOnce(box.#launch([TRUE], p.workspace, probing, {}, null, «false»));",
+    "fault": "true",
+    "reason": "Without descriptors to bind by it isn't looked at"
+  },
+  {
+    "file": "src/process/childsandbox.ts",
+    "in": "ChildSandbox.detect.attempt",
+    "within": "if (i >= STARTS) return { ...r, lost, never: «true» };",
+    "fault": "false",
+    "reason": "One that was lost is told as such before it is asked whether it ever ran"
+  },
+  {
+    "file": "src/process/childsandbox.ts",
+    "in": "ChildSandbox.detect",
+    "within": "if («m === \"bubblewrap\"») void lacks();",
+    "fault": "((m === \"bubblewrap\"), true)",
+    "reason": "It only says how early bubblewrap is asked what it offers, once for the whole program"
+  },
+  {
+    "file": "src/process/childsandbox.ts",
+    "in": "ChildSandbox.detect",
+    "within": "if («m === \"bubblewrap\"») await lacks();",
+    "fault": "((m === \"bubblewrap\"), true)",
+    "nth": "1 of 2",
+    "reason": "It only says how early bubblewrap is asked what it offers, once for the whole program"
+  },
+  {
+    "file": "src/process/childsandbox.ts",
+    "in": "ChildSandbox.detect",
+    "within": "if («m === \"bubblewrap\"») void lacks();",
+    "fault": "((m === \"bubblewrap\"), false)",
+    "reason": "It only says how early bubblewrap is asked what it offers, once for the whole program"
+  },
+  {
+    "file": "src/process/childsandbox.ts",
+    "in": "ChildSandbox.detect",
+    "within": "if («m === \"bubblewrap\"») await lacks();",
+    "fault": "((m === \"bubblewrap\"), false)",
+    "nth": "1 of 2",
+    "reason": "It only says how early bubblewrap is asked what it offers, once for the whole program"
+  },
+  {
+    "file": "src/process/childsandbox.ts",
+    "in": "ChildSandbox.detect",
+    "within": "if («m === \"bubblewrap\"») void lacks();",
+    "fault": "((m) !== (\"bubblewrap\"))",
+    "reason": "It only says how early bubblewrap is asked what it offers, once for the whole program"
+  },
+  {
+    "file": "src/process/childsandbox.ts",
+    "in": "ChildSandbox.detect",
+    "within": "if («m === \"bubblewrap\"») await lacks();",
+    "fault": "((m) !== (\"bubblewrap\"))",
+    "nth": "1 of 2",
+    "reason": "It only says how early bubblewrap is asked what it offers, once for the whole program"
+  },
+  {
+    "file": "src/process/childsandbox.ts",
+    "in": "ChildSandbox.detect",
+    "within": "if («!ours()») return unavailable(NOT_OURS);",
+    "fault": "((!ours()), false)",
+    "reason": "The same is asked once more before the sandbox is given out"
+  },
+  {
+    "file": "src/process/childsandbox.ts",
+    "in": "ChildSandbox.detect",
+    "within": "if («m === \"bubblewrap\"») await lacks();",
+    "fault": "((m === \"bubblewrap\"), true)",
+    "nth": "2 of 2",
+    "reason": "It only says how early bubblewrap is asked what it offers, once for the whole program"
+  },
+  {
+    "file": "src/process/childsandbox.ts",
+    "in": "ChildSandbox.detect",
+    "within": "try { rmSync(outside, { force: «true» }); } catch { /* where it was written, that is reported above */ }",
+    "fault": "false",
+    "reason": "An error for want of the file is let go, too"
+  },
+  {
+    "file": "src/process/childsandbox.ts",
+    "in": "ChildSandbox.wrap",
+    "within": "return atOnce(this.#launch(argv, cwd, g, env, null, «false»)).argv;",
+    "fault": "true",
+    "reason": "Without descriptors to bind by it isn't looked at"
+  },
+  {
+    "file": "src/process/childsandbox.ts",
+    "in": "ChildSandbox.prepare",
+    "within": "if («this.mechanism !== \"bubblewrap\"») return inSlices(this.#launch(argv, cwd, g, env, null, false));",
+    "fault": "((this.mechanism !== \"bubblewrap\"), false)",
+    "reason": "No run of Seatbelt's takes a descriptor, and what bubblewrap offers is then only asked in vain"
+  },
+  {
+    "file": "src/process/childsandbox.ts",
+    "in": "ChildSandbox.prepare",
+    "within": "if (this.mechanism !== \"bubblewrap\") return inSlices(this.#launch(argv, cwd, g, env, null, «false»));",
+    "fault": "true",
+    "reason": "Without descriptors to bind by it isn't looked at"
+  },
+  {
+    "file": "src/process/childsandbox.ts",
+    "in": "ChildSandbox.unlisted",
+    "within": "while («end > 1» && \".-\".includes(m[1]![end - 1]!)) end--;",
+    "fault": "((end) >= (1))",
+    "reason": "Of a slash alone nothing is left then, and that is no path that is there"
+  },
+  {
+    "file": "src/process/childsandbox.ts",
+    "in": "volumeType",
+    "within": "if («on < 0» || open < on + 4 || !line.endsWith(\")\")) continue;",
+    "fault": "((on) <= (0))",
+    "reason": "A line of mount's begins with a device"
+  },
+  {
+    "file": "src/process/childsandbox.ts",
+    "in": "volumeType",
+    "within": "if (on < 0 || «open < on + 4» || !line.endsWith(\")\")) continue;",
+    "fault": "((open) <= (on + 4))",
+    "reason": "A folder has its slash at that place, so nothing else begins there"
+  },
+  {
+    "file": "src/process/confined.ts",
+    "in": "heldBack",
+    "within": "const ours = c.apparmor?.split(\"//&\").includes(\"jharness\") ?? «false», named = c.apparmor === null ? \"\" : ` (\\`${c.apparmor}\\`)`;",
+    "fault": "true",
+    "reason": "Without a profile both ways lead to the same words"
+  },
+  {
     "file": "src/process/gitoperations.ts",
     "in": "GitOperations.#ran",
     "within": ".withoutHiddenNames(r, «op === \"switch\" && !Request.bool(req, \"create\")» && typeof req[\"branch\"] === \"string\" ? req[\"branch\"] : null, closing.folder);",
