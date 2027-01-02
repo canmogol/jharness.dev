@@ -435,6 +435,139 @@
     "reason": "No other product's adapter takes a name with a ~, and without /scm/~ the second look at the URL is the same as the first"
   },
   {
+    "file": "src/process/gitoutputfilter.ts",
+    "in": "GitOutputFilter.#repository",
+    "within": "const r = await this.#git.run(«true», [\"rev-parse\", \"--show-toplevel\", \"--show-prefix\"]);",
+    "fault": "false",
+    "reason": "It only says whether paths are taken literally, and this command has none"
+  },
+  {
+    "file": "src/process/gitoutputfilter.ts",
+    "in": "GitOutputFilter.#repository",
+    "within": "if («r.exitCode === 128 && !r.timedOut») this.#words.top = this.#root;",
+    "fault": "((r.exitCode === 128 && !r.timedOut), false)",
+    "reason": "The words' own look for the repository gives the same answer, and then the same folder"
+  },
+  {
+    "file": "src/process/gitoutputfilter.ts",
+    "in": "GitOutputFilter.count",
+    "within": "const r = await this.#git.run(«true», listing);",
+    "fault": "false",
+    "reason": "It only says whether paths are taken literally, and this command has none"
+  },
+  {
+    "file": "src/process/gitoutputfilter.ts",
+    "in": "GitOutputFilter.withoutHiddenNames",
+    "within": "const all = r.full, cut = cutOff(r, all), same = «!r.truncated» && r.output === all, isEnd = !r.fullTruncated && all.endsWith(r.output);",
+    "fault": "(!!(r.truncated))",
+    "reason": "The whole text is then checked a second time, which gives the same lines; and an output that was cut is never the whole text"
+  },
+  {
+    "file": "src/process/gitoutputfilter.ts",
+    "in": "GitOutputFilter.withoutHiddenNames",
+    "within": "const at = all.length - r.output.length, whole = !r.truncated || isEnd && «at > 0» && all[at - 1] === \"\\n\";",
+    "fault": "((at) >= (0))",
+    "reason": "Nothing stands before the first character, so the line break isn't there either"
+  },
+  {
+    "file": "src/process/gitoutputfilter.ts",
+    "in": "GitOutputFilter.diff",
+    "within": "const hide = await this.#hiddenOf(await this.#git.run(true, listing(a)), \"git diff\"), run = hide.size === 0 ? a : excluding(a, hide, «false»);",
+    "fault": "true",
+    "reason": "git diff takes the two options that this adds, and does nothing with them"
+  },
+  {
+    "file": "src/process/gitoutputfilter.ts",
+    "in": "GitOutputFilter.#hash",
+    "within": "const r = inTime(await this.#git.run(«true», [\"rev-parse\", \"--verify\", \"--quiet\", rev]), LOOKING), h = P.strip(r.stdout.toString());",
+    "fault": "false",
+    "reason": "It only says whether paths are taken literally, and this command has none"
+  },
+  {
+    "file": "src/process/gitoutputfilter.ts",
+    "in": "GitOutputFilter.show",
+    "within": "const hide = await this.#hiddenOf(await this.#git.run(«true», list), \"git show\");",
+    "fault": "false",
+    "reason": "It only says whether paths are taken literally, and this command has none"
+  },
+  {
+    "file": "src/process/gitoutputfilter.ts",
+    "in": "GitOutputFilter.show",
+    "within": "if (hide.size === 0) return this.#printed(\"git show\", this.#git.run(«true», a, true));",
+    "fault": "false",
+    "reason": "It only says whether paths are taken literally, and this command has none"
+  },
+  {
+    "file": "src/process/gitoutputfilter.ts",
+    "in": "GitOutputFilter.#showPath",
+    "within": "if (type === \"blob\") return this.#printed(\"git show\", this.#git.run(«true», withRev(args, rev, h!), true));",
+    "fault": "false",
+    "reason": "It only says whether paths are taken literally, and this command has none"
+  },
+  {
+    "file": "src/process/gitoutputfilter.ts",
+    "in": "GitOutputFilter.#showPath",
+    "within": "const r = await this.#git.run(«true», [\"ls-tree\", \"-z\", h!], true);",
+    "fault": "false",
+    "reason": "It only says whether paths are taken literally, and this command has none"
+  },
+  {
+    "file": "src/process/gitoutputfilter.ts",
+    "in": "GitOutputFilter.#folder",
+    "within": "if («tab < 0») throw new OperationException(\"git ls-tree printed an entry that can't be read, so nothing is shown\");",
+    "fault": "((tab) <= (0))",
+    "reason": "git puts the mode before the tab of every entry"
+  },
+  {
+    "file": "src/process/gitoutputfilter.ts",
+    "in": "GitOutputFilter.#type",
+    "within": "const r = inTime(await this.#git.run(«true», [\"cat-file\", \"-t\", rev]), LOOKING), t = P.strip(r.stdout.toString());",
+    "fault": "false",
+    "reason": "It only says whether paths are taken literally, and this command has none"
+  },
+  {
+    "file": "src/process/gitoutputfilter.ts",
+    "in": "GitOutputFilter.commits",
+    "within": "const at = rev.lastIndexOf(\"^\"), suffix = «at >= 0» && /^\\^(!|@|-[0-9]*)$/.test(rev.slice(at)) ? rev.slice(at) : \"\";",
+    "fault": "((at) > (0))",
+    "reason": "A rev that is nothing but such an ending names no commit, with it and without"
+  },
+  {
+    "file": "src/process/gitoutputfilter.ts",
+    "in": "withRev",
+    "within": "const dash = args.indexOf(\"--\"), at = args.slice(0, «dash < 0» ? args.length : dash).lastIndexOf(rev);",
+    "fault": "((dash) <= (0))",
+    "reason": "An operation's name comes first in the arguments, so this never stands at 0"
+  },
+  {
+    "file": "src/process/gitoutputfilter.ts",
+    "in": "withRev",
+    "within": "if («at < 0») throw new Error(\"rev not in the arguments\");",
+    "fault": "((at) <= (0))",
+    "reason": "An operation's name comes first in the arguments, so this never stands at 0"
+  },
+  {
+    "file": "src/process/gitoutputfilter.ts",
+    "in": "colon",
+    "within": "for (let i = 0; «i < rev.length»; i++) {",
+    "fault": "((i) <= (rev.length))",
+    "reason": "There is no character behind the last, and so none of these"
+  },
+  {
+    "file": "src/process/gitoutputfilter.ts",
+    "in": "excluding",
+    "within": "const dash = args.indexOf(\"--\"), [before, paths] = «dash < 0» ? [args, []] : [args.slice(0, dash), args.slice(dash + 1)];",
+    "fault": "((dash) <= (0))",
+    "reason": "An operation's name comes first in the arguments, so this never stands at 0"
+  },
+  {
+    "file": "src/process/gitrequest.ts",
+    "in": "cloneUrl",
+    "within": "catch (e) { if («e instanceof Uri.UriError») return no(\"\\\"url\\\" is not a valid URL: \" + e.message); throw e; }",
+    "fault": "((e instanceof Uri.UriError), true)",
+    "reason": "Reading a text as a URL ends in no other error"
+  },
+  {
     "file": "src/process/gitruns.ts",
     "in": "GitRuns.topFolder",
     "within": "const r = answered(await this.apart(\"rev-parse\", this.checkTime, []).run(«true», [\"rev-parse\", \"--show-toplevel\"]));",
