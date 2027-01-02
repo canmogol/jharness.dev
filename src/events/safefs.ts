@@ -76,7 +76,8 @@ interface Calls {
   readlink(dir: number, name: Name): Name;
   symlink(dir: number, name: Name, leads: Name): void;
   remove(dir: number, name: Name, folder: boolean): void;
-  list(dir: number): Name[];
+  /** The names in the folder that `own` is open on, a part at a time; closes `own`. */
+  parts(own: number): Generator<Name[]>;
 }
 const inside = (dir: number, name: Name): Name => typeof name === "string" ? onDisk(`/proc/self/fd/${dir}/${name}`) : Buffer.concat([Buffer.from(`/proc/self/fd/${dir}/`), name]);
 const LINUX: Calls = {
@@ -90,13 +91,32 @@ const LINUX: Calls = {
   readlink: (dir, name) => fs.readlinkSync(inside(dir, name), { encoding: "buffer" }),
   symlink: (dir, name, leads) => { fs.symlinkSync(leads, inside(dir, name)); },
   remove: (dir, name, folder) => (folder ? fs.rmdirSync : fs.unlinkSync)(inside(dir, name)),
-  list: dir => fs.readdirSync(`/proc/self/fd/${dir}`, { encoding: "buffer" }).map(b => { const s = b.toString(); return Buffer.from(s).equals(b) ? s : b; }),
+  parts: own => linuxParts(own, b => { const s = b.toString(); return Buffer.from(s).equals(b) ? s : Buffer.from(b); }),
 };
-const at: Calls = MAC ? {
-  ...macAt as Omit<Calls, "list">,
-  // An own descriptor, as reading the list moves its place in it.
-  list: dir => macAt.list(macAt.open(dir, ".", O.DIRECTORY | ALWAYS)),
-} : LINUX;
+const at: Calls = MAC ? macAt : LINUX;
+/** Its names a part at a time, by an own descriptor, as reading them moves its place in it. */
+const partsOf = (dir: number): Generator<Name[]> => at.parts(at.open(dir, ".", O.DIRECTORY | ALWAYS));
+/** All of them, with a pause after each part, before anything in the folder changes, which some file systems' listings don't bear. */
+function* listing(dir: number): Generator<void, Name[]> {
+  const all: Name[][] = [];
+  for (const part of partsOf(dir)) { all.push(part); yield; }
+  return all.flat();
+}
+/** Sets permissions, where the file system keeps any. */
+function keeps(fd: number, permissions: number): void {
+  try { fs.fchmodSync(fd, permissions); }
+  catch (e) { if (!["EPERM", "ENOTSUP", "EOPNOTSUPP", "EINVAL"].includes(code(e))) throw e; }
+}
+/** What a file system does with names and files, as git finds it out (setup.c). */
+export interface Takes {
+  /** Whether it keeps who may run a file. */
+  readonly modes: boolean;
+  readonly links: boolean;
+  /** Whether names that differ by case alone are one. */
+  readonly oneCase: boolean;
+  /** macOS: whether two spellings of one letter are one; else false. */
+  readonly oneSpelling: boolean;
+}
 
 let shown = MAC;
 /**
@@ -211,12 +231,11 @@ export class Folder implements Disposable {
   /** Every name in it, read at once; one that isn't valid text is given with U+FFFD in it, and opens nothing. */
   names(): string[] { return this.listed().map(([name]) => name); }
   /** The same, each with whether the name is valid text. */
-  listed(): [name: string, isText: boolean][] { return tried(".", () => at.list(this.#still())).map(n => [String(n), typeof n === "string"]); }
+  listed(): [name: string, isText: boolean][] { return tried(".", () => [...partsOf(this.#still())].flat()).map(n => [String(n), typeof n === "string"]); }
   /** The same a part at a time, about a thousand, for a folder that may hold any number: its reader may stop or pause after each. */
   *parts(): Generator<string[]> {
-    const own = tried(".", () => MAC ? macAt.open(this.#still(), ".", O.DIRECTORY | ALWAYS)
-      : fs.openSync(`/proc/self/fd/${this.#still()}`, O.DIRECTORY | ALWAYS));
-    try { yield* MAC ? macAt.parts(own) : linuxParts(own); }
+    const parts = tried(".", () => partsOf(this.#still()));
+    try { for (const part of parts) yield part.map(String); }
     catch (e) { throw failed(".", e); }
   }
 
@@ -265,25 +284,27 @@ export class Folder implements Disposable {
     this.#one(from);
     other.#one(to);
     const open: { source: Folder; copy: Folder; names: Name[] }[] = [], piece = Buffer.allocUnsafe(1 << 20);
-    const enter = (source: Folder, name: Name, into: Folder, as: Name): void => {
+    function* enter(source: Folder, name: Name, into: Folder, as: Name): Generator<void, void> {
+      watch?.();
       const own = new Folder(at.open(source.fd, name, O.DIRECTORY | O.NOFOLLOW | ALWAYS));
       try {
         at.mkdir(into.fd, as, 0o700);
         watch?.();
         const copy = new Folder(at.open(into.fd, as, O.DIRECTORY | O.NOFOLLOW | ALWAYS));
         open.push({ source: own, copy, names: [] });
-        if (at.list(copy.fd).length > 0) throw new NotTheFileChecked(String(as));
-        open.at(-1)!.names = at.list(own.fd);
+        for (const part of partsOf(copy.fd)) if (part.length > 0) throw new NotTheFileChecked(String(as));
+        open.at(-1)!.names = yield* listing(own.fd);
       } catch (e) { own.close(); throw e; }
-    };
+    }
     let now: Name = to;
     try {
-      enter(this, from, other, to);
+      yield* enter(this, from, other, to);
       for (let here = open.at(-1); here !== undefined; here = open.at(-1)) {
         yield;
         const name = here.names.pop(), { source, copy } = here;
         if (name === undefined) {
-          fs.fchmodSync(copy.fd, source.attributes().permissions);
+          // It keeps the setgid bit that it may have from the folder above.
+          keeps(copy.fd, source.attributes().permissions | copy.attributes().mode & 0o2000);
           open.pop();
           source.close();
           copy.close();
@@ -291,18 +312,36 @@ export class Folder implements Disposable {
         }
         now = name;
         const a = attributesOf(at.stat(source.fd, name));
-        if (a.isFolder) enter(source, name, copy, name);
+        if (a.isFolder) yield* enter(source, name, copy, name);
         else if (a.isLink) at.symlink(copy.fd, name, at.readlink(source.fd, name));
         else if (a.isFile) {
+          watch?.();
           using read = new OpenFile(at.open(source.fd, name, O.NOFOLLOW | ALWAYS));
           using write = new OpenFile(at.open(copy.fd, name, O.WRONLY | O.CREAT | O.EXCL | O.NOFOLLOW | O.CLOEXEC, 0o600));
           const next = (): number => fs.readSync(read.fd, piece, 0, piece.length, null);
           for (let n = next(); n > 0; n = next()) { write.write(piece.subarray(0, n)); yield; }
-          fs.fchmodSync(write.fd, a.permissions);
+          keeps(write.fd, a.permissions);
         } else throw new NotAFile(String(name), a.kind);
       }
     } catch (e) { throw e instanceof FileError ? e : failed(String(now), e); }
     finally { for (const { source, copy } of open) { source.close(); copy.close(); } }
+  }
+
+  /** What its file system does, tried in a folder of a name that nobody has, which goes again. */
+  takes(): Takes {
+    const name = ".jharness-" + crypto.randomUUID();
+    this.createFolder(name);
+    try {
+      using look = this.folder(name);
+      using file = look.createNew("name");
+      const { mode } = file.attributes();
+      keeps(file.fd, (mode ^ 0o100) & 0o777);
+      const modes = file.attributes().mode !== mode && (mode & 0o100) === 0;
+      let links = true;
+      try { at.symlink(look.fd, "link", "name"); } catch { links = false; }
+      if (MAC) look.createNew("\u00e9").close();
+      return { modes, links, oneCase: look.#has("NAME"), oneSpelling: MAC && look.#has("e\u0301") };
+    } finally { for (const _ of this.deletingIn(name)); }
   }
 
   /** Removes a name (not a folder's), a link itself. */
@@ -361,12 +400,12 @@ export class Folder implements Disposable {
       return true;
     } catch (e) { return goneFor(e); }
   }
-  /** Every name in it, read whole before the first is deleted, which some file systems' listings don't bear; null when it can't be read. */
-  #namesToDelete(): Name[] | null {
+  /** Every name in it; null when it can't be read. */
+  *#namesToDelete(): Generator<void, Name[] | null> {
     try {
       // What a read-only folder of the user's holds (a Go module cache's) can't be deleted before.
       if (!(this.attributes().mode & 0o200)) fs.fchmodSync(this.fd, 0o700);
-      return at.list(this.fd);
+      return yield* listing(this.fd);
     } catch (e) {
       if (code(e) === "") throw e;
       return null;
@@ -403,8 +442,10 @@ export class Folder implements Disposable {
         if (name !== undefined) {
           const got = here.folder.#deleteOrEnter(name);
           if (got instanceof Folder) {
-            const names = got.#namesToDelete();
-            open.push({ folder: got, name: name as string, names: names ?? [], all: names !== null });
+            const inside: typeof open[number] = { folder: got, name: name as string, names: [], all: false };
+            open.push(inside);
+            const names = yield* got.#namesToDelete();
+            if (names !== null) [inside.names, inside.all] = [names, true];
           } else if (!got) here.all = false;
           continue;
         }

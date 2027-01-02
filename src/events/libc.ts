@@ -253,7 +253,6 @@ export const macAt = {
       yield names;
     } finally { c.closedir(d); }
   },
-  list: (own: number): string[] => [...macAt.parts(own)].flat(),
 };
 
 let linux: ReturnType<typeof openLinux> | null = null;
@@ -270,12 +269,12 @@ const LINUX_ERRNO: Record<number, string> = {
   122: "EDQUOT",
 };
 /** `struct linux_dirent64`: the entry's length, and where the name starts, which ends with a zero. */
-const RECLEN = 16, LINUX_NAME = 19;
+const RECLEN = 16, LINUX_NAME = 19, DOT = Buffer.from("."), DOTS = Buffer.from("..");
 /**
- * Linux: the names in the folder `own` is open on, without "." and "..", a part at a time, one with bytes that aren't UTF-8 with U+FFFD in it; closes `own`.
+ * Linux: the names in the folder `own` is open on, without "." and "..", a part at a time, each made of its bytes by `made`; closes `own`.
  * All of node:fs, opendir too, reads a folder whole before it gives the first name: half a second for a million.
  */
-export function* linuxParts(own: number): Generator<string[]> {
+export function* linuxParts<T>(own: number, made: (bytes: Buffer) => T): Generator<T[]> {
   const { c, errno } = linux ??= openLinux(), b = Buffer.alloc(32 * 1024);
   try {
     for (;;) {
@@ -286,10 +285,10 @@ export function* linuxParts(own: number): Generator<string[]> {
         throw Object.assign(new Error(`getdents64 failed (errno ${e})`), { code: LINUX_ERRNO[e] ?? "E" + e, errno: e });
       }
       if (n === 0) return;
-      const names: string[] = [];
+      const names: T[] = [];
       for (let at = 0; at < n; at += b.readUInt16LE(at + RECLEN)) {
-        const name = b.toString("utf8", at + LINUX_NAME, b.indexOf(0, at + LINUX_NAME));
-        if (name !== "." && name !== "..") names.push(name);
+        const name = b.subarray(at + LINUX_NAME, b.indexOf(0, at + LINUX_NAME));
+        if (!name.equals(DOT) && !name.equals(DOTS)) names.push(made(name));
       }
       yield names;
     }
@@ -343,16 +342,20 @@ export const macProcess = {
 };
 
 let host: string | null = null;
-/** What tells this machine from others that may share a disk with it. A container counts as one. */
+/**
+ * What tells this machine from others that may share a disk with it, in words: on Linux what stays until the next start, and what stays longer where there is
+ * such a thing. Containers share the first with their machine, and its locks too.
+ */
 export function hostId(): string {
   if (host !== null) return host;
   if (process.platform !== "darwin") {
-    let id = "";
-    try { id = readFileSync("/etc/machine-id", "utf8").trim(); } catch { /* a container may have none */ }
-    return host = `${hostname()} ${id}\n`;
+    const read = (p: string): string => { try { return readFileSync(p, "utf8").trim(); } catch { return ""; } };
+    return host = [read("/proc/sys/kernel/random/boot_id"), read("/etc/machine-id")].filter(id => /^[0-9a-f-]{32,36}$/.test(id)).join(" ") + "\n";
   }
   // gethostuuid(uuid_t, const struct timespec *), as a Mac's name changes with the network it is in.
   const { symbols } = dlopen("/usr/lib/libSystem.B.dylib", { gethostuuid: { args: ["ptr", "ptr"], returns: "i32" } });
   const id = Buffer.alloc(16), wait = new BigInt64Array([1n, 0n]);
   return host = (symbols.gethostuuid(ptr(id), ptr(wait)) === 0 ? id.toString("hex") : hostname()) + "\n";
 }
+/** Whether `id` is of this machine: one word of it is. */
+export const isHost = (id: string): boolean => { const mine = hostId().split(/\s+/).filter(Boolean); return id.split(/\s+/).some(w => mine.includes(w)); };

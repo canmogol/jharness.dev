@@ -36,7 +36,7 @@ export const PORT = ROUTE.port;
  */
 class BareRunner extends ProcessRunner {
   readonly ran: Ran[] = [];
-  constructor(workspace: string, readonly instead: Instead, readonly far: string, readonly user: string, home: string, session: string) {
+  constructor(workspace: string, readonly instead: Instead, readonly far: string, readonly user: string | null, readonly userHome: string, home: string, session: string) {
     const bus = new EventBus("s-bare"), events: Event[] = [];
     bus.subscribe(e => { events.push(e); });
     super(bus, () => main, 30_000, { policy: sessionPolicy(workspace, session + "/tmp", home), mustRun: () => {}, route: () => ROUTE } as unknown as ChildSandbox);
@@ -54,7 +54,7 @@ class BareRunner extends ProcessRunner {
       return { code: said.timedOut ? -1 : said.exitCode ?? 0, out: failed ? none : all, err: failed ? all : none, timedOut: said.timedOut ?? false, cut: said.cut ?? false, pieces: said.pieces };
     }
     const near = (s: string): string => s.replaceAll(FAR, `file://${this.far}/`), net = o.grants?.network === true;
-    const env = Object.fromEntries(Object.entries({ ...HOST_ENV, GIT_CONFIG_GLOBAL: this.user, ...o.env }).map(([k, v]) => [k, net ? near(v) : v]));
+    const env = Object.fromEntries(Object.entries({ ...HOST_ENV, HOME: this.userHome, GIT_CONFIG_GLOBAL: this.user, ...o.env }).filter((e): e is [string, string] => e[1] !== null).map(([k, v]) => [k, net ? near(v) : v]));
     const p = Bun.spawnSync([GIT.path, ...net ? args.map(near) : args], { cwd, env: { ...env, ...net && { GIT_ALLOW_PROTOCOL: "file" } }, stdin: "ignore", stderr: "pipe" });
     const back = (b: Buffer): Buffer => net ? Buffer.from(b.toString().replaceAll(`file://${this.far}/`, FAR)) : b;
     return { code: p.exitCode ?? -1, out: back(p.stdout), err: back(p.stderr), timedOut: false, cut: false };
@@ -71,11 +71,14 @@ class BareRunner extends ProcessRunner {
 }
 export interface Bare { readonly git: GitOperations; /** One call's runs, for what no call of its own shows. */ readonly runs: () => GitRuns; readonly ran: Ran[]; readonly events: Event[]; /** The home of its session, where ~/.jharness is. */ readonly home: string }
 interface Setup extends Partial<GitOptions> { readonly instead?: Instead; readonly far?: string; /** The file with the user's own settings. */ readonly user?: string;
+  /** The home that git sees, whose own settings files it reads then. */
+  readonly userHome?: string;
   /** Its home and its session's temp folder, for a test of where things are. */
   readonly home?: string; readonly session?: string }
 /** Git operations in `ws` by such a runner. */
-export function bareGit(ws: string, { instead = () => {}, far = "/nonexistent", user = "/dev/null", home = temp(), session = temp(), ...o }: Setup = {}): Bare {
-  const r = new BareRunner(ws, instead, far, user, home, session);
+export function bareGit(ws: string, { instead = () => {}, far = "/nonexistent", user, userHome, home = temp(), session = temp(), ...o }: Setup = {}): Bare {
+  const r = new BareRunner(ws, instead, far, user ?? (userHome === undefined ? "/dev/null" : null), userHome ?? "/nonexistent", home, session);
   const w = new Workspace(ws);
-  return { git: new GitOperations(r, GIT, w, { timeoutMs: 60_000, forges: forges(), ...o }), runs: () => new GitRuns(r, GIT, w, "status", 60_000), ran: r.ran, events: r.events, home };
+  return { git: new GitOperations(r, GIT, w, { timeoutMs: 60_000, forges: forges(),
+    settingsFiles: userHome === undefined ? [user ?? "/dev/null"] : [userHome + "/.config/git/config", userHome + "/.gitconfig"], ...o }), runs: () => new GitRuns(r, GIT, w, "status", 60_000), ran: r.ran, events: r.events, home };
 }

@@ -124,8 +124,8 @@ describe("CommandExecutionTest", () => {
 
   // Spec 017: the proxy and tokens reach git as GIT_CONFIG_* entries.
   test("gitNetworkEnvironmentUsesOnlyNamedVariables", () => {
-    for (const n of ["GIT_ASKPASS", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_KEY_12", "npm_config_offline"]) checkEnv({ [n]: "x" });
-    for (const n of ["GIT_CONFIG_KEY_", "GIT_CONFIG_KEY_123", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_SSH_COMMAND", "GIT_SSL_NO_VERIFY", "GIT_TRACE"])
+    for (const n of ["GIT_ASKPASS", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_KEY_12", "GIT_CONFIG_GLOBAL", "npm_config_offline"]) checkEnv({ [n]: "x" });
+    for (const n of ["GIT_CONFIG_KEY_", "GIT_CONFIG_KEY_123", "GIT_CONFIG_SYSTEM", "GIT_SSH_COMMAND", "GIT_SSL_NO_VERIFY", "GIT_TRACE"])
       expect(() => checkEnv({ [n]: "x" }), n).toThrow(RangeError);
   });
 

@@ -3,7 +3,7 @@ import { chmodSync, closeSync, constants, lstatSync, mkdirSync, readdirSync, rea
 import { join } from "node:path";
 import { type Attributes, code, FLAGS, Folder, NotAFile, NotTheFileChecked, type OpenFile, place } from "../../src/events/safefs.ts";
 import { atOnce as finish, inSlices } from "../../src/events/slices.ts";
-import { atOnce, bits, codeOf, isThere, mkfifo, text, thrown, watching } from "../support/files.ts";
+import { atOnce, bits, codeOf, isLink, isThere, mkfifo, text, thrown, watching } from "../support/files.ts";
 import { cleanUp, dir, file, link, MAC, temp } from "../support/help.ts";
 import { swapper } from "../support/swapper.ts";
 import { until } from "../support/until.ts";
@@ -490,8 +490,52 @@ describe("copyingInto", () => {
     using b = Folder.open(dir(top, "to"));
     const before = fds();
     for (const [name, meanwhile, says] of [["filled", (p: string): void => { file(p + "/theirs"); }, "ESTALE"], ["swapped", (p: string): void => { rmdirSync(p); symlinkSync(out, p); }, "ENOTDIR"]] as const)
-      watching(() => { meanwhile(`${top}/to/${name}`); }, () => { expect(codeOf(() => { finish(a.copyingInto("tree", b, name)); }), name).toBe(says); });
+      watching(() => { const p = `${top}/to/${name}`; if (isThere(p) && !isLink(p) && readdirSync(p).length === 0) meanwhile(p); }, () => { expect(codeOf(() => { finish(a.copyingInto("tree", b, name)); }), name).toBe(says); });
     expect([readdirSync(out), readdirSync(top + "/to/filled"), fds()]).toEqual([[], ["theirs"], before]);
+  });
+  // The clone's own folder may be the user's alone, but a program of theirs works in it.
+  test("nothing in the tree is opened through a link that came after the look", () => {
+    const top = temp(), from = dir(top, "from/tree"), swap = (name: string) => (): void => {
+      if (!isThere(from + "/" + name) || isThere(from + "/was")) return;
+      renameSync(from + "/" + name, from + "/was");
+      symlinkSync(from + "/was", from + "/" + name);
+    };
+    using a = Folder.open(top + "/from");
+    using b = Folder.open(dir(top, "to"));
+    for (const [name, path, says] of [["f", "f", "ELOOP"], ["d", "d/x", "ENOTDIR"]] as const) {
+      file(`${from}/${path}`, "x");
+      const work = a.copyingInto("tree", b, name);
+      work.next();
+      watching(swap(name), () => { expect(codeOf(() => { finish(work); })).toBe(says); });
+      rmSync(from, { recursive: true });
+    }
+  });
+  test("what is copied is closed to others until it is done", () => {
+    const top = temp(), from = top + "/from/tree", modes = new Set<string>();
+    file(from + "/d/large", "0123456789".repeat(300_000));
+    chmodSync(from + "/d/large", 0o666);
+    for (const d of [from, from + "/d"]) chmodSync(d, 0o777);
+    using a = Folder.open(top + "/from");
+    using b = Folder.open(dir(top, "to"));
+    for (const _ of a.copyingInto("tree", b, "new")) for (const p of ["", "/d", "/d/large"])
+      if (isThere(top + "/to/new" + p)) modes.add(`${p} ${(lstatSync(top + "/to/new" + p).mode & 0o777).toString(8)}`);
+    expect([...modes].filter(m => !m.endsWith("00")), "but for what is done").toEqual(["/d/large 666", "/d 777"]);
+    expect([...modes].filter(m => m.endsWith("00"))).toEqual([" 700", "/d 700", "/d/large 600"]);
+  });
+  test("a folder of many names is read with pauses, to be copied and to be deleted", async () => {
+    const top = temp(), N = 5000;
+    for (let i = 0; i < N; i++) writeFileSync(`${dir(top, "from/tree")}/${i}`, "");
+    using a = Folder.open(top + "/from");
+    using b = Folder.open(dir(top, "to"));
+    const work = a.copyingInto("tree", b, "new");
+    for (let i = 0; i < 4; i++) work.next();
+    expect(b.names().length && readdirSync(top + "/to/new").length, "it still reads").toBe(0);
+    await inSlices(work);
+    expect(readdirSync(top + "/to/new").length).toBe(N);
+    const gone = b.deletingIn("new");
+    for (let i = 0; i < 4; i++) gone.next();
+    expect(readdirSync(top + "/to/new").length).toBe(N);
+    expect(await inSlices(gone)).toBeTrue();
   });
   test("can be given up in the middle, and leaves no descriptor open", async () => {
     const top = temp(), fds = (): number => readdirSync(MAC ? "/dev/fd" : "/proc/self/fd").length;

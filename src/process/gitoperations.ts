@@ -7,6 +7,7 @@ import * as Uri from "../config/uri.ts";
 import { write, type Fields } from "../events/json.ts";
 import * as F from "../events/files.ts";
 import * as P from "../events/paths.ts";
+import type { Takes } from "../events/safefs.ts";
 import { inSlices, pacer } from "../events/slices.ts";
 import { fullName, target, type Forge, type ForgeRepo } from "../net/forge.ts";
 import { find, type Forges } from "../net/forges.ts";
@@ -16,6 +17,8 @@ import { PathError, type Workspace } from "../security/workspace.ts";
 import { callTimeout } from "./calltimeout.ts";
 import { Cancel, Interrupted } from "./cancel.ts";
 import * as CloneFolder from "./clonefolder.ts";
+import { turned } from "./clonesettings.ts";
+import { userHome } from "./hostpaths.ts";
 import type { Executable } from "./executables.ts";
 import { setup, shownRepo, suggestedSecret } from "./forge.ts";
 import { GitClosing, killed, type Ended, type Head, type Left, type Repository } from "./gitclosing.ts";
@@ -46,6 +49,8 @@ export interface GitOptions {
   readonly secretNames?: Readonly<Record<string, string>>;
   /** More GIT_CONFIG_* entries for network operations. Only tests pass any (a CA file for their local HTTPS server); sessions never do. */
   readonly extraConfig?: readonly (readonly [string, string])[];
+  /** The user's own settings files, when they aren't those in the home. Only tests pass any; one alone git gets as the only one. */
+  readonly settingsFiles?: readonly string[];
   /** Spec 172: the built-in git hosts and the user's git.hosts, for pull requests. */
   readonly forges: Forges;
   /** For tests on a disk that tells names apart: as on one that takes other names for one. */
@@ -140,6 +145,7 @@ interface Plan extends Question {
   readonly track: string | null;
   /** Whether the user's own settings say how certificates are checked. */
   readonly ownVerify: boolean;
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 /** Spec 216: ops whose output names changed files (`create mode ...`, `M\tpath`), with no file text. */
@@ -188,6 +194,14 @@ const onNewLine = (text: string, lines: string): string => text + (lines === "" 
 const suffixed = (r: ProcessResult, lines: string, exitCode = r.exitCode): ProcessResult =>
   ({ ...r, exitCode, output: onNewLine(r.output, lines), full: onNewLine(r.full, lines) });
 const firstWere = (n: number, done: string): string => `The first ${n === 1 ? "file was" : count(n, "file") + " were"} ${done}.\n`;
+/** What git sets in a new repository by what its file system does, where the clone's place does otherwise than where it was made. */
+function ofDisk(disks: CloneFolder.CloneFolder["disks"]): (readonly [string, string | null])[] {
+  if (disks === null) return [];
+  const { here, there } = disks;
+  const other = (k: keyof Takes, key: string, value: string | null): [string, string | null][] => here[k] === there[k] ? [] : [[key, value]];
+  return [...other("modes", "core.filemode", String(there.modes)), ...other("links", "core.symlinks", there.links ? null : "false"),
+    ...other("oneCase", "core.ignorecase", there.oneCase ? "true" : null), ...other("oneSpelling", "core.precomposeunicode", String(there.oneSpelling))];
+}
 const isHttps = (url: string): boolean => /^https:\/\//i.test(url);
 /** A URL fit to show: any user:password@ before the host is dropped. */
 export function withoutUserInfo(url: string): string {
@@ -757,7 +771,7 @@ export class GitOperations {
     const as = plan.args.at(-1)!, { root } = this.#workspace, place = P.resolve(root, as);
     const own = await CloneFolder.make(this.#runner.sandbox.policy, place), made = P.resolve(own.path, as);
     closing.clones(place, as);
-    const runs = (most?: number): GitRuns => this.#runs("clone", most, { root: own.path }, { ...LOCAL, noWorkspace: true, ...own.grants });
+    const runs = (most?: number): GitRuns => this.#runs("clone", most, { root: own.path }, { ...LOCAL, noWorkspace: true, own: own.all });
     /** Whether it could, when there was something to put there. */
     const put = async (done: boolean, g: GitRuns, ms: number): Promise<boolean> => {
       if (!F.isRealDirectory(made)) return true;
@@ -767,6 +781,7 @@ export class GitOperations {
         // What may be written and where that leads was asked when the call began, which may be long ago.
         mayPlace();
         if (this.cloneTarget(req) !== as) no(as + " leads elsewhere by now");
+        for (const [k, v] of ofDisk(own.disks)) await g.sets(made, k, v);
         await CloneFolder.put(made, root, as, ms);
       } catch (e) {
         if (!(e instanceof OperationException || e instanceof PathError)) throw e;
@@ -776,17 +791,25 @@ export class GitOperations {
       closing.placed(got);
       return true;
     };
-    let still = null as Promise<void> | null;
+    let still = null as Promise<void> | null, named = (words: string): string => words;
     try {
       let r: ProcessResult;
-      try { r = await this.#network({ ...plan, runs: runs() }, t, () => closing.begins()); }
+      const { settingsFiles = [".config/git/config", ".gitconfig"].map(f => P.resolve(userHome(), f)) } = this.#o;
+      const g = runs(), settings = await turned(g.apart("clone", g.checkTime, []), settingsFiles, own.path, place, own.settings);
+      if (settings !== null) named = settings.named;
+      const file = settings?.file ?? (this.#o.settingsFiles?.length === 1 ? this.#o.settingsFiles[0] : undefined);
+      const args = [...own.disks?.there.links === false ? ["-c", "core.symlinks=false"] : [], ...plan.args];
+      try { r = await this.#network({ ...plan, runs: g, args, ...file !== undefined && { env: { GIT_CONFIG_GLOBAL: file } } }, t, () => closing.begins()); }
       catch (e) {
         still = endAfter(e);
         // For who stopped it, what there is counts, as after any other end.
         if (still === null) await Cancel.aside(() => put(false, runs(AFTER_A_STOP), AFTER_A_STOP));
         throw e;
       }
-      const there = (x: string): string => x.replaceAll(own.path, root), g = runs(), could = await put(r.exitCode === 0, g, g.stepTime(t));
+      const there = (x: string): string => named(x).replaceAll(own.path, root);
+      const collided = own.disks?.here.oneCase === true && !own.disks.there.oneCase && r.full.includes("the following paths have collided");
+      if (collided) closing.notPlaced("it has names that differ by case alone, and ~/.jharness is on a disk where they are one");
+      const could = !collided && await put(r.exitCode === 0, g, g.stepTime(t));
       // What git said of a clone that is gone helps nobody, and its files aren't there any more to tell which words name a hidden one.
       if (!could) return { ...r, output: "", full: "", truncated: false, fullTruncated: false, exitCode: r.exitCode || 1 };
       return { ...r, output: there(r.output), full: there(r.full) };
@@ -804,7 +827,7 @@ export class GitOperations {
     const filters = op === "clone" ? [] : await g.filtersOff(t),
       config = [...this.networkConfig(route, url, { remote: remote && alias, ownVerify: plan.ownVerify }), ...plan.settings], auth = this.#authorization(url);
     const env = {
-      ...op === "clone" ? ENV : g.env, GIT_ASKPASS: "", GIT_ALLOW_PROTOCOL: "https", ...remote === null || op === "push" ? {}
+      ...op === "clone" ? ENV : g.env, ...plan.env, GIT_ASKPASS: "", GIT_ALLOW_PROTOCOL: "https", ...remote === null || op === "push" ? {}
         : { GIT_REFLOG_ACTION: plan.args.filter(a => a !== "--no-prune-tags").join(" ").replace(alias, remote) },
       GIT_CONFIG_COUNT: String(config.length),
       ...Object.fromEntries(config.flatMap(([k, v], i) => [["GIT_CONFIG_KEY_" + i, k], ["GIT_CONFIG_VALUE_" + i, v]])),

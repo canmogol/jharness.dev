@@ -431,6 +431,15 @@ export class GitRuns {
     }, "unknown");
   }
 
+  /** Sets, or with null takes out, a setting of the repository in this folder, which only this git's run can write. */
+  async sets(folder: string, key: string, value: string | null): Promise<void> {
+    const set = value === null ? ["--unset-all", key] : ["--replace-all", key, value];
+    const r = await this.#runner.run(this.#git, [...HARDENING, "--git-dir=.git", "config", "--local", ...set], folder, this.checkTime,
+      { ...this.#own, env: ENV });
+    // 5: there was none to take out.
+    if (r.exitCode !== 0 && !(value === null && r.exitCode === 5)) throw new OperationException(`git couldn't set ${key} in it`);
+  }
+
   /** The object a full ref name has, a tag's own when it is one, or null when there is no such ref. */
   async objectOf(ref: string): Promise<string | null> {
     const r = await this.asked("rev-parse", "--verify", "--quiet", ref);

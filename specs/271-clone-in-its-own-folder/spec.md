@@ -19,12 +19,9 @@ Status: Draft · Phase: Bun · Created: 2027-01-02
 
 ## Design
 
-**Where git clones.** The first of these on the file system of the workspace:
+**Where git clones.** In a new folder in `~/.jharness/clones/`, always. No process may write in `~/.jharness`, and on Linux none sees it. This one git gets its own folder there, and nothing else of it. It gets no workspace: it can write in its folder alone. In a folder that hands on its group, the new one has that group too.
 
-1. A new folder in `~/.jharness/clones/`. No process may write in `~/.jharness`, and on Linux none sees it. This one git gets its own folder there, and nothing else of it.
-2. A new folder beside the session's temp folder, as for the sockets of a server.
-
-When neither is on that file system, it is the first. git gets no workspace: it can write in its folder alone.
+**Settings by folder.** The user's settings can include files for some folders only (`includeIf "gitdir:…"`), and git decides by the folder that it works in. So when a file has such a condition, git gets a copy of it in which the condition is turned to the folder that the clone is made in when it holds for the clone's place, and left out when it doesn't. git itself says what holds: its conditions on a remote's address compare in the same way, and take any path. Nothing else of a file changes, and what can't be told for sure refuses the clone. The copies are this run's alone and go with it.
 
 **What is left behind.** Beside each folder in `clones/` is a file that its JHarness keeps locked, with the machine's identity. When a session starts, it removes the folders whose lock is free and that this machine made. Another machine's stay, as a lock may not reach across a shared home, and so does one that nobody can tell about.
 
@@ -42,10 +39,10 @@ When neither is on that file system, it is the first. git gets no workspace: it 
 | --- | --- |
 | AC-01 | While a clone runs, nothing of it is in the workspace, and no other process that JHarness starts can write in its folder, on Linux and macOS, nor read it on Linux |
 | AC-02 | What other processes write into the workspace while a clone runs, at each request that the server gets, isn't in the clone and starts no program in it. The same for a fetch, pull and push, with every setting that can name a program |
-| AC-03 | The finished clone is the one that git makes in the workspace today: files, modes, links, settings, branches, words and exit code, compared on random repositories and with the user's filters. But for settings included by folder, below |
+| AC-03 | The finished clone is the one that git makes in the workspace today: files, modes, links, settings, branches, words and exit code, compared on random repositories and with the user's filters. Settings that the user includes by folder count as in the clone's place |
 | AC-04 | Nothing that came to the new folder's place is replaced or followed: a file, a link, a folder with something in it, and a link in place of a folder above it. The call says so, and nothing is left of the clone |
 | AC-05 | Out of time or stopped with Esc, before, in and after the checkout and while JHarness moves or copies: what is told is what is there, in the words of today. An unfinished clone is removed |
-| AC-06 | On another file system the copy has the same files, modes and links; it can be stopped; the first one is removed whatever happens |
+| AC-06 | On another file system the copy has the same files, modes and links; it has the settings that git gives one on that disk; it can be stopped; the first one is removed whatever happens |
 | AC-07 | What a session that was killed left in `~/.jharness/clones/` is removed at a later start, and nothing that another session still uses |
 | AC-08 | git's words name the folder in the workspace, never the one that it was made in, and no hidden file |
 | AC-09 | A clone on the same file system takes no longer than before, by more than 50 ms |
@@ -55,8 +52,9 @@ When neither is on that file system, it is the first. git gets no workspace: it 
 
 | Limit | Why |
 | --- | --- |
-| On another file system a clone needs its room twice for a moment, and git has looked at the first one: whether names differ by case alone there, say | To ask git again in the workspace would put it where others write |
-| Settings that the user's `~/.gitconfig` includes by the repository's folder (`includeIf "gitdir:…"`) don't count during the checkout, only after the move | git compares the folder that it works in. The user guide says what to run |
+| On another file system a clone needs its room twice for a moment, and names that differ by case alone need two disks that tell them apart | JHarness looks at both disks and sets what git would, but a file that one disk can't hold is lost |
+| A clone with settings by folder needs git 2.36; a `gitdir/i:` condition with a `[` is refused | Without the first git can't be asked; the second it reads by rules of its own |
+| Default access control lists of the clone's place aren't handed on | git makes the clone elsewhere |
 | A process that JHarness didn't start, as the same user, can write everywhere | As everywhere in JHarness |
 | In a fetch, refs are written in `.git` of the workspace, as they have to be | F-35 |
 

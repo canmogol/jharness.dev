@@ -3,17 +3,17 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import type { Fields } from "../../src/events/json.ts";
 import { sessionPolicy } from "../../src/process/policy.ts";
+import { otherDiskForTests } from "../../src/process/clonefolder.ts";
 import { HOOK_EVENTS } from "../../src/process/gitrequest.ts";
 import { commitFile, identity, ok, sh } from "../support/git.ts";
 import { GitServer } from "../support/gitserver.ts";
-import { cleanUp, dir, file, temp } from "../support/help.ts";
-import { OTHER_DISK } from "../support/otherdisk.ts";
+import { cleanUp, dir, file, MAC, temp } from "../support/help.ts";
 import { runner, script } from "../support/sandbox.ts";
 
 setDefaultTimeout(180_000);
 let srv: GitServer, ws: string;
 beforeEach(async () => { srv = await GitServer.open(); ws = srv.ws; });
-afterEach(() => { srv.close(); cleanUp(); });
+afterEach(() => { otherDiskForTests(null); srv.close(); cleanUp(); });
 const clones = (): string => srv.sandbox.policy.state! + "/clones", made = (): string[] => existsSync(clones()) ? readdirSync(clones()).filter(n => !n.endsWith(".lock")) : [];
 const into = (name: string): Fields => ({ op: "clone", url: srv.url(), dir: name });
 /** Every kind of setting that names a program, each of which leaves a line in `ran`. */
@@ -39,7 +39,7 @@ describe("while a clone runs", () => {
   test("nothing of it is in the workspace, and no other process gets at it", async () => {
     const seen: unknown[] = [], tries = runner(srv.sandbox);
     srv.beforeAnswer = async () => {
-      const [name] = made(), at = `${clones()}/${name}`, exe = script(ws, `t() { "$@" > /dev/null 2>&1 && echo "$1 yes" || echo "$1 no"; }
+      const [name] = made(), at = `${clones()}/${name}/clone`, exe = script(ws, `t() { "$@" > /dev/null 2>&1 && echo "$1 yes" || echo "$1 no"; }
         t ls '${at}'; t cat '${at}/c/.git/config'; t touch '${at}/new'; t mkdir '${at}/c/x'; t ls '${clones()}'; exit 0`, "other");
       const there = existsSync(at + "/c/.git"), r = await tries.run(exe, [], ws, 30_000);
       seen.push([there, existsSync(ws + "/c"), r.full]);
@@ -85,10 +85,43 @@ describe("while a clone runs", () => {
     await ok(await srv.ops(home, { sandbox: box }), into("src/c"));
     expect([readFileSync(home + "/src/c/README.md", "utf8"), readdirSync(home + "/.jharness/clones")]).toEqual(["seed\n", []]);
   });
-  test.if(OTHER_DISK !== null)("from another file system it is copied", async () => {
-    const p = srv.sandbox.policy, far = temp(OTHER_DISK!), box = await srv.boxFor(sessionPolicy(far, p.tmp, temp()));
-    await ok(await srv.ops(far, { sandbox: box }), into("c"));
-    expect([readFileSync(far + "/c/README.md", "utf8"), sh(far + "/c", "status", "--porcelain")]).toEqual(["seed\n", ""]);
+  test("to another file system it is copied", async () => {
+    otherDiskForTests({});
+    await ok(await srv.ops(), into("c"));
+    expect([readFileSync(ws + "/c/README.md", "utf8"), sh(ws + "/c", "status", "--porcelain"), made()]).toEqual(["seed\n", "", []]);
+  });
+  // A program of the user's own that runs in the checkout.
+  test("a filter copies files of the clone in every way that it may elsewhere", async () => {
+    const seed = ws + "/../seed";
+    commitFile(seed, ".gitattributes", "*.txt filter=copies\n");
+    commitFile(seed, "a.txt", "small\n");
+    sh(seed, "push", "-q", srv.root + "/repo.git", "main");
+    const way = MAC ? "cp -c" : "cp --reflink=auto";
+    await ok(await srv.ops(ws, { extraConfig: [srv.trusts, ["filter.copies.smudge", `mkdir -p .git/kept/d && cat > .git/kept/d/x && ${way} .git/kept/d/x .git/kept/y && ${way} -R .git/kept/d .git/kept/e && cat .git/kept/e/x .git/kept/y`]] }), into("c"));
+    expect(readFileSync(ws + "/c/a.txt", "utf8")).toBe("small\nsmall\n");
+  });
+  test("settings by folder reach the server as from the clone's place", async () => {
+    const seed = ws + "/../seed", [, ca] = srv.trusts;
+    commitFile(seed, ".gitattributes", "*.txt filter=up\n");
+    commitFile(seed, "a.txt", "a\n");
+    sh(seed, "push", "-q", srv.root + "/repo.git", "main");
+    // Outside of any home, where the sandbox lets git read: beside the certificate.
+    const at = ca.slice(0, ca.lastIndexOf("/")), ran = ws + "/ran", clone = async (text: string, cond = `gitdir:${ws}/`): Promise<{ code: number; said: string; asked: string[] }> => {
+      const inc = file(at + "/inc", text), user = file(at + "/user", `[includeIf "${cond}"]\n\tpath = ${inc}\n`), n = srv.requests.length;
+      rmSync(ws + "/c", { recursive: true, force: true });
+      const r = await (await srv.ops(ws, { extraConfig: [], settingsFiles: [user] })).run(into("c"), () => false);
+      return { code: r.exitCode, said: r.output, asked: srv.requests.slice(n) };
+    };
+    const TRUST = `[http]\n\tsslCAInfo = ${ca}\n`;
+    for (const cond of [`gitdir:${ws}/`, `gitdir/i:${ws.toUpperCase()}/`, "gitdir:c/", `gitdir:${ws}/c/.git`]) expect((await clone(TRUST, cond)).code, cond).toBe(0);
+    // A condition for another folder doesn't count, nor one for the folder that the clone is made in.
+    for (const cond of [`gitdir:${ws}/other/`, "gitdir:clones/**", "gitdir:clone/"]) expect((await clone(TRUST, cond)).said, cond).toContain("certificate");
+    expect((await clone(`${TRUST}[url "${srv.url("a/x.git")}"]\n\tinsteadOf = ${srv.url()}\n`)).asked.every(q => q.startsWith("/a/x.git/"))).toBeTrue();
+    // The token that JHarness has for this address counts more than a header of the user's, and no helper is asked.
+    const own = await clone(`${TRUST}[http]\n\textraHeader = Authorization: Basic b3RoZXI=\n[credential]\n\thelper = "!touch ${ran}"\n`);
+    expect([own.code, existsSync(ran)]).toEqual([0, false]);
+    expect((await clone(`${TRUST}[user]\n\temail = work@x\n[core]\n\tautocrlf = true\n[filter "up"]\n\tsmudge = tr a-z A-Z\n`)).code).toBe(0);
+    expect([readFileSync(ws + "/c/a.txt", "utf8"), readFileSync(ws + "/c/README.md", "utf8"), readFileSync(ws + "/c/.git/logs/HEAD", "utf8").includes("<work@x>")]).toEqual(["A\r\n", "seed\r\n", true]);
   });
 });
 

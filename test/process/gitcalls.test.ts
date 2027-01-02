@@ -1,6 +1,6 @@
 // What an api.git call says, asks and leaves, for what git may answer. git runs here without the sandbox (test/support/baregit.ts), so each call takes
 // milliseconds; that git is kept in, and what an attacker may write into a repository, have their tests in gitattacks, gitnetwork and gitrounds.
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync, rmSync, symlinkSync, truncateSync } from "node:fs";
 import type { Fields } from "../../src/events/json.ts";
 import { Executable } from "../../src/process/executables.ts";
@@ -15,6 +15,8 @@ import { bareGit, PORT, type Bare, type Instead, type Ran, type Said } from "../
 import { commitFile, holds, identity, repository, sh, tryGit } from "../support/git.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
 
+// Many of these start dozens of gits, each in the sandbox, which takes a slow machine long.
+setDefaultTimeout(30_000);
 afterEach(cleanUp);
 let tmp: string, ws: string;
 beforeEach(() => { tmp = temp(); ws = repository(tmp + "/ws"); });

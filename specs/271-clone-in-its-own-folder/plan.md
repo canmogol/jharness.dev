@@ -21,6 +21,7 @@ Spec: `spec.md` · Status: Draft · Created: 2027-01-02
 | --- | --- |
 | The folder: where, made, removed, leftovers of other sessions | New, `src/process/clonefolder.ts`. A file that the session holds locked (`lock` in `src/events/libc.ts`) tells its own from a dead one's, and `hostId` another machine's. `sessionopen.ts` removes the dead ones, and nothing waits for that |
 | One run's own folder in `~/.jharness` | `Grants.own` in `policy.ts`. `bubblewrap.ts` binds it after the covers, `seatbelt.ts` allows it after the deny. Refused unless it is a real folder directly in `clones/` |
+| Settings by folder | New, `src/process/clonesettings.ts`: what the user's files include, by `git config`; which conditions hold, by git's `hasconfig:` on the clone's path; the copies, read back by git |
 | The clone's run | `gitoperations.ts` `#network`: `noWorkspace`, `own`, and the folder as git's current one, with the same arguments. So git's words are the same |
 | What is left | `cloneIn` looks at the folder that git made, before the move. `GitClosing` hears whether it came to its place (`placed`, `notPlaced`); the words have the one in the workspace |
 | The move | `Folder` in `safefs.ts`: folders above, one by one; `moveInto` between two open folders (`renameat2` and `renameatx_np` in `libc.ts`, which replace nothing). `git.ts` of the host gives `mayPlace`, which asks the file policy again |
@@ -46,7 +47,6 @@ Esc in 2 ends git as today. Esc in 4 ends a copy, and removes what was copied. A
 | A rename that replaces an empty folder | Only where the file system has no rename that refuses. It holds nothing |
 | `~/.jharness` is a link, or on another file system than the home | The folder's own file system counts, by its real path |
 | The disk is full in the copy | What was copied is removed; the call says it |
-| A clone of some gigabytes in a temp folder that is memory | The home comes first |
 | The move of a folder that the sandbox's walk knows | The walk starts anew after a clone, as today |
 
 ## Measured (T001)

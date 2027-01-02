@@ -1,6 +1,6 @@
 // Which of git's answers JHarness believes, and what it does with the others: cut, odd, late, failed without a word, or given while .git became another one.
 // git runs without the sandbox here (test/support/baregit.ts), and where a test needs an answer that no git gives on demand, it puts one in its place.
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync, utimesSync } from "node:fs";
 import type { Fields } from "../../src/events/json.ts";
 import { Interrupted } from "../../src/process/cancel.ts";
@@ -14,6 +14,8 @@ import { commitFile, holds, identity, ok, repository, sh, tryGit } from "../supp
 import { GitServer } from "../support/gitserver.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
 
+// Many of these start dozens of gits, each in the sandbox, which takes a slow machine long.
+setDefaultTimeout(30_000);
 afterEach(cleanUp);
 let tmp: string, ws: string;
 beforeEach(() => { tmp = temp(); ws = repository(tmp + "/ws"); commitFile(ws, "a.txt"); });

@@ -1,9 +1,12 @@
 // Spec 271: git makes a clone in a folder of its own, and JHarness puts it in its place. Here with the real git and no sandbox; gitclonebox.test.ts has both.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { hostId } from "../../src/events/libc.ts";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
+import { chmodSync, chownSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
+import { hostId, isHost } from "../../src/events/libc.ts";
+import { Folder } from "../../src/events/safefs.ts";
 import { Cancel, Interrupted } from "../../src/process/cancel.ts";
-import { make, NotPlaced, put, sweep } from "../../src/process/clonefolder.ts";
+import { make, NotPlaced, otherDiskForTests, put, sweep } from "../../src/process/clonefolder.ts";
 import type { Left } from "../../src/process/gitclosing.ts";
 import { OperationException } from "../../src/process/operationexception.ts";
 import { sessionPolicy } from "../../src/process/policy.ts";
@@ -11,14 +14,14 @@ import { StillRunning, StoppedRunning, type ProcessResult } from "../../src/proc
 import { PathError } from "../../src/security/workspace.ts";
 import { bareGit, type Ran, type Said } from "../support/baregit.ts";
 import { commitFile, GIT, HOST_ENV, repository, sh, tryGit } from "../support/git.ts";
-import { cleanUp, dir, file, Gen, MAC, temp } from "../support/help.ts";
-import { OTHER_DISK } from "../support/otherdisk.ts";
+import { mkfifo } from "../support/files.ts";
+import { cleanUp, dir, file, Gen, MAC, mode, temp } from "../support/help.ts";
 import { build, VISIBLE } from "../support/randomrepo.ts";
 import { failure } from "../support/sandbox.ts";
 import { until } from "../support/until.ts";
 
 setDefaultTimeout(120_000);
-afterEach(cleanUp);
+afterEach(() => { otherDiskForTests(null); cleanUp(); });
 const SRC = import.meta.dir + "/../../src";
 let tmp: string, ws: string, far: string;
 beforeEach(() => {
@@ -64,7 +67,7 @@ describe("a clone", () => {
     }
   });
   test("is nowhere in the workspace until it is done", async () => {
-    const seen: string[][] = [], b = bareGit(ws, { far, instead: r => { seen.push(readdirSync(ws)); expect(r.cwd).toStartWith(b.home + "/.jharness/clones/"); } });
+    const seen: string[][] = [], b = bareGit(ws, { far, instead: r => { if (!r.work) return; seen.push(readdirSync(ws)); expect(r.cwd).toStartWith(b.home + "/.jharness/clones/"); } });
     expect((await b.git.run({ ...CLONE, dir: "a/b/c" })).exitCode).toBe(0);
     expect(seen).toEqual([[]]);
     expect(readFileSync(ws + "/a/b/c/d/a.txt", "utf8")).toBe("a\n");
@@ -172,10 +175,11 @@ describe("what came to its place meanwhile", () => {
     expect(await no("one/two/c")).toBe("c is gone");
     expect([readdirSync(ws).sort(), readdirSync(out)]).toEqual([["file", "link", "locked", "n"], []]);
   });
-  test.if(MAC)("a name that differs by case is the same one here", async () => {
-    const r = await during("c", () => { dir(ws, "C"); });
-    expect(r.output).toStartWith("The clone was made, but couldn't be put in its place: ");
-    expect(readdirSync(ws + "/C")).toEqual([]);
+  test("a name that differs by case is the same one where the disk says so", async () => {
+    const b = bareGit(ws, { far, instead: r => { if (r.work) dir(ws, "C"); } }), r = await b.git.run(CLONE, () => false), one = existsSync(ws.toUpperCase());
+    expect(r.exitCode).toBe(one ? 1 : 0);
+    if (one) expect(r.output).toStartWith("The clone was made, but couldn't be put in its place: ");
+    expect([readdirSync(ws + "/C"), readdirSync(ws).sort()]).toEqual([[], one ? ["C"] : ["C", "c"]]);
   });
 });
 
@@ -230,14 +234,35 @@ describe("a clone whose git can't be ended", () => {
 });
 
 describe("where it is made", () => {
-  test("in ~/.jharness, on the file system of the workspace", async () => {
-    const home = temp(), p = sessionPolicy(ws, temp() + "/tmp", home), f = await make(p, ws + "/a/b/c");
-    expect(f.path).toStartWith(home + "/.jharness/clones/");
-    expect(f.grants).toEqual({ own: f.path });
+  test("in ~/.jharness, closed to every other user, and it goes with all that is in it", async () => {
+    const home = temp(), f = await make(sessionPolicy(ws, temp() + "/tmp", home), ws + "/a/b/c");
+    expect([f.all, f.path, f.settings].map(p => p.replace(/[0-9a-f-]{36}/, "ID"))).toEqual(["", "/clone", "/settings"].map(p => home + "/.jharness/clones/ID" + p));
+    expect([f.all, f.path, f.settings].map(mode)).toEqual(["700", "700", "700"]);
+    expect(f.disks).toBeNull();
     file(f.path + "/a/b", "x");
     chmodSync(f.path + "/a", 0o555);
     await f.close();
     expect(left(home)).toEqual([]);
+  });
+  // In a team's folder, what is new belongs to the team.
+  test("what is made in a folder with a group of its own belongs to that group", async () => {
+    const gid = process.getgroups!().find(g => g !== process.getgid!()) ?? process.getgid!(), team = dir(ws, "team");
+    chownSync(team, process.getuid!(), gid);
+    chmodSync(team, 0o2775);
+    const all = (at: string): string[] => readdirSync(at, { recursive: true }).map(n => { const { gid, mode } = lstatSync(`${at}/${String(n)}`); return `${String(n)} ${gid} ${(mode & 0o7777).toString(8)}`; }).filter(l => !l.includes("objects/")).sort();
+    for (const disk of [null, {}]) {
+      otherDiskForTests(disk);
+      const b = bareGit(ws, { far });
+      expect((await b.git.run({ ...CLONE, dir: "team/new/c" })).exitCode).toBe(0);
+      const { args } = b.ran.find(r => r.work)!;
+      dir(team, "plain");
+      const p = Bun.spawnSync([GIT.path, ...args.slice(0, -2), `file://${far}/x.git`, "team/plain/c"], { cwd: ws, env: { ...HOST_ENV, GIT_ALLOW_PROTOCOL: "file" } });
+      expect(p.exitCode, String(p.stderr)).toBe(0);
+      expect(all(team + "/new")).toEqual(all(team + "/plain"));
+      if (!MAC) expect(statSync(team + "/new/c/d").mode & 0o2000).toBe(0o2000);
+      expect(statSync(team + "/new/c/d/a.txt").gid).toBe(gid);
+      for (const n of ["new", "plain"]) rmSync(`${team}/${n}`, { recursive: true });
+    }
   });
   test("what can't be made says so, and without the path", async () => {
     const home = temp();
@@ -246,31 +271,21 @@ describe("where it is made", () => {
     expect(e).toBeInstanceOf(OperationException);
     expect(e.message).toBe("can't make a folder for the clone: EEXIST");
   });
-  test.if(OTHER_DISK !== null)("beside the session's temp folder when that alone is on it, else in ~/.jharness", async () => {
-    const home = temp(OTHER_DISK!), here = temp(), there = temp(OTHER_DISK!);
-    const a = await make(sessionPolicy(ws, here + "/tmp", home), ws + "/c");
-    expect(a.path).toStartWith(here + "/clone-");
-    expect([a.grants, (statSync(a.path).mode & 0o777).toString(8)]).toEqual([{ writable: [a.path] }, "700"]);
-    await a.close();
-    const b = await make(sessionPolicy(ws, there + "/tmp", home), ws + "/c");
-    expect(b.path).toStartWith(home + "/.jharness/clones/");
-    await b.close();
-    expect([...left(home, here), ...readdirSync(there)]).toEqual([]);
-  });
 });
 
-describe.if(OTHER_DISK !== null)("a clone on another file system", () => {
-  const disks = (): { home: string; session: string } => ({ home: temp(OTHER_DISK!), session: temp(OTHER_DISK!) });
+// A rename is refused here as between two disks.
+describe("a clone on another file system", () => {
+  beforeEach(() => { otherDiskForTests({}); });
   test("is copied, with its files, modes and links, and the first one goes", async () => {
-    const seed = tmp + "/seed", d = disks();
+    const seed = tmp + "/seed", b = bareGit(ws, { far });
     file(seed + "/run.sh", "#!/bin/sh\n");
     chmodSync(seed + "/run.sh", 0o755);
     symlinkSync("d/a.txt", seed + "/link");
     sh(seed, "add", ".");
     sh(seed, "commit", "-q", "-m", "more");
     sh(seed, "push", "-q", far + "/x.git", "HEAD");
-    const r = await bareGit(ws, { far, ...d }).git.run({ ...CLONE, dir: "new/c" });
-    expect([r.exitCode, left(d.home, d.session)]).toEqual([0, []]);
+    const r = await b.git.run({ ...CLONE, dir: "new/c" });
+    expect([r.exitCode, left(b.home)]).toEqual([0, []]);
     sh(tmp, "clone", "-q", far + "/x.git", tmp + "/plain");
     const files = (at: string): string[] => all(at).filter(l => !l.startsWith("./.git/"));
     expect(files(ws + "/new/c")).toEqual(files(tmp + "/plain"));
@@ -278,7 +293,7 @@ describe.if(OTHER_DISK !== null)("a clone on another file system", () => {
     expect(sh(ws + "/new/c", "status", "--porcelain")).toBe("");
   });
   test("replaces nothing, and a copy that fails leaves nothing", async () => {
-    const from = temp(OTHER_DISK!);
+    const from = temp();
     for (let i = 0; i < 400; i++) file(`${from}/c/d${i % 20}/${i}`, "x");
     file(ws + "/c", "theirs");
     expect((await failure(() => put(from + "/c", ws, "c", 10_000))).message).toBe("c is there by now");
@@ -294,12 +309,67 @@ describe.if(OTHER_DISK !== null)("a clone on another file system", () => {
     expect(all(ws + "/a/new")).toEqual(all(from + "/c"));
   });
   test("stopped with Esc in the copy: nothing was cloned, and both are gone", async () => {
-    const d = disks(), stop = new AbortController(), lefts: Left[] = [];
+    const b = bareGit(ws, { far }), stop = new AbortController(), lefts: Left[] = [];
     // Right before the copy starts.
-    const e = await Cancel.by(stop.signal, () => failure(() => bareGit(ws, { far, ...d }).git.run(CLONE, () => false, null, null, l => { lefts.push(l); }, () => { stop.abort(); })));
+    const e = await Cancel.by(stop.signal, () => failure(() => b.git.run(CLONE, () => false, null, null, l => { lefts.push(l); }, () => { stop.abort(); })));
     expect(e).toBeInstanceOf(Interrupted);
     expect(lefts).toMatchObject([{ stopped: true, files: false, agent: "c isn't there: nothing was cloned." }]);
-    expect([readdirSync(ws), left(d.home, d.session)]).toEqual([[], []]);
+    expect([readdirSync(ws), left(b.home)]).toEqual([[], []]);
+  });
+});
+
+describe("a disk that does less, or more, than that of ~/.jharness", () => {
+  const core = (at: string): string[] => sh(at, "config", "--local", "--get-regexp", "^core\\.").split("\n").filter(l => !/repositoryformat|bare|logall/.test(l)).sort();
+  test("the clone has the settings that git gives one there, and plain files for links where there are none", async () => {
+    symlinkSync("d/a.txt", tmp + "/seed/link");
+    sh(tmp + "/seed", "add", ".");
+    sh(tmp + "/seed", "commit", "-q", "-m", "link");
+    sh(tmp + "/seed", "push", "-q", far + "/x.git", "HEAD");
+    const usual = (await bareGit(ws, { far }).git.run({ ...CLONE, dir: "usual" }), core(ws + "/usual")), more = usual.filter(l => !/filemode|ignorecase|symlinks|precompose/.test(l)), mac = (v: string): string[] => MAC ? ["core.precomposeunicode " + v] : [];
+    const USUAL = { modes: true, links: true, oneCase: MAC, oneSpelling: MAC };
+    for (const [there, says] of [[{}, usual], [{ modes: false, links: false }, [...more, "core.filemode false", "core.symlinks false", ...MAC ? ["core.ignorecase true"] : [], ...mac("true")]],
+      [{ oneCase: !MAC }, [...more, "core.filemode true", ...MAC ? [] : ["core.ignorecase true"], ...mac("true")]]] as const) {
+      otherDiskForTests({ here: USUAL, there: { ...USUAL, ...there } });
+      const b = bareGit(ws, { far });
+      expect((await b.git.run(CLONE)).exitCode).toBe(0);
+      expect(core(ws + "/c")).toEqual([...says].sort());
+      expect([lstatSync(ws + "/c/link").isSymbolicLink(), sh(ws + "/c", "status", "--porcelain"), b.ran.length]).toEqual([!("links" in there), "", 2 + Object.keys(there).length]);
+      rmSync(ws + "/c", { recursive: true });
+    }
+  });
+  test("names that are one on one of the two disks are told", async () => {
+    otherDiskForTests({ here: { oneCase: true } });
+    const warns = (r: Ran): Said | undefined => { if (!r.work) return undefined; sh(r.cwd, "clone", "-q", far + "/x.git", "c"); return { output: "warning: the following paths have collided (e.g. case-sensitive paths\n" }; };
+    const b = bareGit(ws, { far, instead: warns }), r = await b.git.run(CLONE, () => false);
+    expect([r.exitCode, readdirSync(ws), left(b.home)]).toEqual([1, [], []]);
+    expect(r.output).toStartWith("The clone was made, but couldn't be put in its place: it has names that differ by case alone, and ~/.jharness is on a disk where they are one.");
+  });
+  test("a home that keeps less than the clone's place is refused before anything is downloaded", async () => {
+    for (const [here, what] of [[{ modes: false }, "permissions"], [{ links: false }, "links"]] as const) {
+      otherDiskForTests({ here });
+      const b = bareGit(ws, { far });
+      await expect(b.git.run(CLONE)).rejects.toThrow(`can't clone here: ~/.jharness, where a clone is made, is on a disk without ${what}, and this folder isn't`);
+      expect([b.ran.some(r => r.work), left(b.home)]).toEqual([false, []]);
+    }
+  });
+  test("why a file of it can't be copied is told without its name", async () => {
+    const from = temp(), spy = spyOn(fs, "fchmodSync");
+    otherDiskForTests({});
+    mkdirSync(from + "/c");
+    mkfifo(from + "/c/secret.key");
+    const e = await failure(() => put(from + "/c", ws, "c", 10_000));
+    expect([e.constructor, e.message, readdirSync(ws)]).toEqual([NotPlaced, "a file of it can't be written on the disk of the workspace (EFTYPE)", []]);
+    rmSync(from + "/c/secret.key");
+    file(from + "/c/a", "x");
+    // A disk that keeps no permissions.
+    spy.mockImplementation(() => { throw Object.assign(new Error("EPERM"), { code: "EPERM" }); });
+    try { await put(from + "/c", ws, "c", 10_000); } finally { spy.mockRestore(); }
+    expect(readFileSync(ws + "/c/a", "utf8")).toBe("x");
+  });
+  test("the look at a disk says what it does, and leaves nothing", () => {
+    using d = Folder.open(ws);
+    expect(d.takes()).toEqual({ modes: true, links: true, oneCase: existsSync(ws.toUpperCase()), oneSpelling: MAC });
+    expect(readdirSync(ws)).toEqual([]);
   });
 });
 
@@ -326,28 +396,41 @@ describe("what a session left that was killed", () => {
   });
   test("stays when another machine made it, or nobody can tell", async () => {
     const home = temp(), clones = dir(home, ".jharness/clones");
-    const held = (name: string, by: string | null): void => { file(`${clones}/${name}/x`); if (by !== null) writeFileSync(`${clones}/${name}.lock`, by); };
-    held("ours", hostId());
-    held("theirs", "another-machine 0123\n");
-    held("empty", "");
-    held("none", null);
-    writeFileSync(clones + "/alone.lock", hostId());
+    const id = (n: number): string => `0000000${n}-0000-4000-8000-000000000000`, held = (name: string, by: string | null): void => { file(`${clones}/${name}/x`); if (by !== null) writeFileSync(`${clones}/${name}.lock`, by); };
+    // Names that JHarness doesn't give, and what isn't a plain file, are nobody's leftovers; the rest goes all the same.
+    for (const odd of ["ours", id(9).toUpperCase().replace("0", "A"), id(8) + ".x"]) held(odd, hostId());
+    writeFileSync(clones + "/.lock", hostId());
+    mkdirSync(`${clones}/${id(1)}.lock`);
+    mkfifo(`${clones}/${id(2)}.lock`);
+    symlinkSync(clones + "/.lock", `${clones}/${id(3)}.lock`);
+    for (const n of [1, 2, 3]) file(`${clones}/${id(n)}/x`);
+    held(id(4), "another-machine 0123\n");
+    held(id(5), "");
+    held(id(6), null);
+    const stays = left(home).sort();
+    held(id(7), hostId());
+    writeFileSync(`${clones}/${id(0)}.lock`, hostId());
     await sweep(home + "/.jharness");
-    expect(left(home).sort()).toEqual(["empty", "empty.lock", "none", "theirs", "theirs.lock"]);
-    expect(hostId()).toMatch(/^\S.*\n$/);
+    expect(left(home).sort()).toEqual(stays);
+  });
+  test("a machine is known by what stays until the next start, and longer where there is such a thing", () => {
+    const mine = hostId().trim().split(" ");
+    expect(mine[0]).toMatch(/^[0-9a-f-]{32,36}$/);
+    for (const m of mine) expect([isHost(m + "\n"), isHost(`another ${m}`)]).toEqual([true, true]);
+    for (const no of ["", "\n", " ", hostname(), "another"]) expect(isHost(no), no).toBeFalse();
   });
   test("no folder there, or a link, is nothing to do", async () => {
     const home = temp(), out = dir(tmp, "out");
     await sweep(home + "/.jharness");
-    file(out + "/a.lock", hostId());
+    file(out + "/00000000-0000-4000-8000-000000000000.lock", hostId());
     dir(home, ".jharness");
     symlinkSync(out, home + "/.jharness/clones");
     await sweep(home + "/.jharness");
-    expect(existsSync(out + "/a.lock")).toBeTrue();
+    expect(existsSync(out + "/00000000-0000-4000-8000-000000000000.lock")).toBeTrue();
   });
   test("a lock that is a link isn't followed", async () => {
     const home = temp(), clones = dir(home, ".jharness/clones"), out = file(tmp + "/out", hostId());
-    symlinkSync(out, clones + "/a.lock");
+    symlinkSync(out, clones + "/00000000-0000-4000-8000-000000000000.lock");
     await sweep(home + "/.jharness");
     await until("the sweep", () => existsSync(out));
     expect(readFileSync(out, "utf8")).toBe(hostId());

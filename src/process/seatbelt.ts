@@ -130,7 +130,7 @@ export function seatbeltProfile(p: Policy, g: Grants = NO_GRANTS, route: ProxyRo
   if (alone !== null) {
     const above: string[] = [];
     for (let d = P.parent(alone); d !== null && d !== "/"; d = P.parent(d)) above.push(d);
-    s += `(allow file-read-metadata${literals(above)})\n(allow file-read* file-write*${subpaths([alone])})\n(deny file-write-unlink${literals([alone])})\n`;
+    s += `(allow file-read-metadata${literals(above)})\n(allow file-read* file-write* file-clone${subpaths([alone])})\n(deny file-write-unlink${literals([alone])})\n`;
   }
   return s;
 }
