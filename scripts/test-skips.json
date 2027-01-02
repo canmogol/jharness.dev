@@ -99,6 +99,7 @@
       "test/process/hiderace.test.ts: HideRaceTest > aChildCantCloneAFolderThatHoldsAHiddenFile",
       "test/process/hiderace.test.ts: HideRaceTest > aCloneBringsNothingThatTheRunCantRead",
       "test/process/hiderace.test.ts: SessionFoldersTest > aBuildThatMayWriteTheUsersTempFolderLeavesTheSessionsFoldersAsTheyAre",
+      "test/process/hiderace.test.ts: SessionFoldersTest > theCheckAtTheStartWritesWhereNothingOfASessionsIs",
       "test/process/hiderace.test.ts: SessionFoldersTest > suchABuildWorksThereAsItDid",
       "test/process/outside.test.ts: OutsideProcessesTest > tools",
       "test/process/seatbelt.test.ts: MachServicesTest > aChildLooksUpOnlyTheListedServices",

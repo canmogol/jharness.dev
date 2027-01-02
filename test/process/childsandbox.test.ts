@@ -1215,7 +1215,9 @@ test.if(process.platform === "linux")("why no agent code can run is known when b
 });
 
 describe("the checks at the start", () => {
-  const checksLeft = (): string[] => [b.ws + "/.jharness", dirname(b.childTmp)].flatMap(d => existsSync(d) ? readdirSync(d) : []).filter(n => n.startsWith("jharness-probe-"));
+  // As a session has it: its temp folder in a folder of its own, in the temp folder that all share.
+  beforeEach(() => { b = { ...b, childTmp: dir(b.tmp, "session/tmp") }; });
+  const checksLeft = (): string[] => [b.ws + "/.jharness", b.tmp, dirname(b.childTmp)].flatMap(d => existsSync(d) ? readdirSync(d) : []).filter(n => n.startsWith("jharness-probe-"));
   const command = (argv: readonly string[]): readonly string[] => argv.slice(argv.lastIndexOf("--") + 1);
   const isWrite = (argv: readonly string[]): boolean => command(argv)[0]!.endsWith("/touch");
 
