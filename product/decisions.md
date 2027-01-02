@@ -2215,7 +2215,7 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User requests, 2026-12-02; the user split them from spec 079 and accepted the recommended options while away. Specifying 080-model-agents. Changes D-102 (custom agents may be written by the model); follows D-064, D-071, D-112.
 
-**Amended by spec 270** (2027-01-01): the question's last line names the agent's model, mode and methods, or what it gains; its `tool:NAME` entries have to name tools that there are; its files are written all or none.
+**Amended by spec 270** (2027-01-01): the question's last line names the agent's model, mode, steps, code and methods, or what it gains; its `tool:NAME` entries have to name tools that there are; its files are written all or none.
 
 ---
 

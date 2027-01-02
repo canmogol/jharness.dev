@@ -281,7 +281,7 @@ describe("AgentsTest", () => {
       js("api.deleteAgent('reviewer')"), "done"] });
     all(s.asked(1), '"change":"saved"', ".jharness/agents/reviewer/");
     const [saved, replaced] = configs(s.ask);
-    expect(saved!["summary"], "auto mode still asks").toBe("save the agent reviewer (.jharness/agents/reviewer/), +6 and -0 lines, which may call readFile, grep");
+    expect(saved!["summary"], "auto mode still asks").toBe("save the agent reviewer (.jharness/agents/reviewer/), +6 and -0 lines, with up to 5 steps, which may call readFile, grep");
     all(String(saved!["text"]), "agent.json:", '"maxSteps" : 5', "prompt.md:\nBe strict.");
     expect(s.asked(2)).toContain("reviewer project grep+help+oldResult+readContext+readFile 5 true");
     expect(s.asked(3)).toContain("Looked.");
