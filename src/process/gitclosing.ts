@@ -159,6 +159,7 @@ export class GitClosing {
   /** Where HEAD goes: to this branch, or with its branch to this commit. */
   #branch: string | null = null;
   #commit: string | null = null;
+  #first = false;
   #fromElsewhere = false;
   #makes = false;
   /** Before a commit; undefined for another op. */
@@ -191,8 +192,12 @@ export class GitClosing {
   }
   /** A step that makes this branch at the current commit and moves HEAD to it; it changes no file. */
   makesBranch(branch: string): void { this.switchesTo(branch); this.#makes = true; }
-  /** A step that moves HEAD, and its branch, to this commit, once all files are changed. */
-  movesTo(commit: string): void { [this.#writes, this.#begun, this.#commit] = [true, false, commit]; }
+  /**
+   * A step that moves HEAD, and its branch, to this commit, once all files are changed.
+   *
+   * @param first whether the branch has no commit yet: it is on HEAD already, and all the same everything is to be done
+   */
+  movesTo(commit: string, first = false): void { [this.#writes, this.#begun, this.#commit, this.#first] = [true, false, commit, first]; }
   /** A commit on top of this, with this message. */
   commitsOn(head: Head | null, message: string): void { [this.#writes, this.#before, this.#message] = [true, head, message]; }
   /** Steps that each stage, unstage or restore some files: `word` is "staged", "unstaged" or "restored". */
@@ -246,7 +251,7 @@ export class GitClosing {
   /** What a call that ended by itself, with this result of git's or none, may have done to files that /undo has no copy of. */
   ended(r: Ended | null): Left {
     const none = r !== null && this.#op !== "restore"
-      && (r.exitCode === 0 ? THERE_ALREADY.test(firstLine(r.full)) : !r.timedOut && !killed(r) && !this.inDoubt(r));
+      && (r.exitCode === 0 ? !this.#first && THERE_ALREADY.test(firstLine(r.full)) : !r.timedOut && !killed(r) && !this.inDoubt(r));
     return { op: this.#op, stopped: false, files: this.#begun && this.#changesFiles && !none, user: "", agent: "" };
   }
   /** Whether the step changes files that /undo has no copy of. */

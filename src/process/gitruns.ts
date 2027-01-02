@@ -129,7 +129,7 @@ export class GitRuns {
   }
   /**
    * Refuses the call when git's own folder would lead its writes elsewhere (gitfolder.ts). The message names no file that `hidden` hides. The local writes
-   * after it start only while that folder is in its place.
+   * after it start only while that folder is in its place. A second check in a call also refuses when it isn't the folder of the first.
    *
    * @returns null, or git's answer when there is no repository: a write has to end with that, as one that is there a moment later was never checked
    */
@@ -137,7 +137,7 @@ export class GitRuns {
     const git = P.resolve(this.#cwd, ".git"), before = placeOf(git), f = await this.#found();
     if (!("dir" in f)) return f;
     const paths = [git, f.dir, f.common], place = placeOf(...paths);
-    if (placeOf(git) !== before) throw new OperationException(MOVED);
+    if (placeOf(git) !== before || this.#checked !== null && this.#checked.place !== place) throw new OperationException(MOVED);
     let worktree: string | null = null;
     // When .git becomes such a one only now, the check refuses for want of this.
     if (asksWorktree(f, this.#cwd)) {
@@ -197,6 +197,13 @@ export class GitRuns {
   /** Runs git for a check that reads files in the working tree, for which it may start a filter: none that `argv` doesn't turn off. */
   readsFiles(argv: readonly string[]): Promise<ProcessResult> {
     return this.#looking(this.run(argv, this.checkTime, { beforeStart: () => this.#stillThere() }));
+  }
+  /**
+   * Runs a git that goes to a remote and writes in the repository's folder, after the same last look as a local write has: a newer git may start a program that
+   * other settings name. What changes once it has started doesn't matter: it has read them, and what it starts itself runs no hooks.
+   */
+  reaches(argv: readonly string[], timeoutMs: number, o: RunOptions): Promise<ProcessResult> {
+    return this.#looking(this.run(argv, timeoutMs, { ...WORK, ...o, beforeStart: () => this.#stillThere() }));
   }
   /** Runs git update-ref, which changes the repository but starts no filter, so other settings don't stop it: it may have to move a branch back. */
   movesRef(...args: readonly string[]): Promise<ProcessResult> {
