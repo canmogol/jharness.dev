@@ -1,6 +1,7 @@
 // What the OS sandbox is told: a session's policy, and what one run may do beyond it.
 import type { Checked } from "./checked.ts";
 import { inspect } from "node:util";
+import * as F from "../events/files.ts";
 import { DenyList, type Current } from "../security/denylist.ts";
 import * as HiddenHome from "../security/hiddenhome.ts";
 import { LinkedFiles } from "../security/linkedfiles.ts";
@@ -123,17 +124,31 @@ export interface Grants {
    * temp folder.
    */
   readonly noWorkspace: boolean;
+  /**
+   * Spec 271: a folder of this run alone in `clonesIn` the policy's state folder, which no other child sees on Linux or writes anywhere; it is writable, and
+   * all around it stays hidden.
+   */
+  readonly own: string | null;
   readonly reads: Reads;
   readonly confined: Confined;
   /** What the run was checked with and any process in the workspace could swap: compared right before the start, and on Linux in the sandbox by the bridge. */
   readonly checked: Checked | null;
+}
+/** Where such folders are, by its real path. */
+export const clonesIn = (state: string): string => P.resolve(realOrAbsolute(state), "clones");
+/** The run's own folder, once it is known to be one: a real folder right in `clonesIn`. Anything else would open more of ~/.jharness than it. */
+export function ownFolder(p: Policy, g: Grants): string | null {
+  if (g.own === null) return null;
+  if (p.state === null || P.parent(g.own) !== clonesIn(p.state) || realOrAbsolute(g.own) !== g.own || !F.isRealDirectory(g.own))
+    throw new RangeError(g.own + " is no folder of one run's own");
+  return g.own;
 }
 /** Whether the bridge starts the program (Linux). */
 export const bridged = (g: Grants): boolean => g.network || g.serves !== 0 || g.checked !== null;
 /** Grants of these alone. */
 export function grants(some: Partial<Grants> = {}): Grants {
   const g: Grants = {
-    writable: [], network: false, loopback: false, serves: 0, serveSocket: null, userTemp: false, noWorkspace: false,
+    writable: [], network: false, loopback: false, serves: 0, serveSocket: null, userTemp: false, noWorkspace: false, own: null,
     reads: NO_READS, confined: NOT_CONFINED, checked: null, ...some,
   };
   if (g.loopback && !g.network) throw new RangeError("loopback needs network");

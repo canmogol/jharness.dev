@@ -1,6 +1,32 @@
 # Changelog
 
-<!-- last-commit: d5bdee5f1d6fd41d3c71f750323142223a298a31 -->
+<!-- last-commit: 529454481d908b06d0bd92fe9d6dccf264512cd6 -->
+
+## 2027-01-02 · Calls of git hold to what was checked
+
+- A whole `fetch`, `pull` or `push` holds to the repository that was checked at its start, and looks at its folder and its settings once more right before git goes to the remote. A repository that lies inside yours is treated alike in every call. These are security fixes; what they close is said with the next release.
+- A clone is made in `~/.jharness/clones/`, where no other process of the workspace writes, and moved into the workspace when it is complete. So the new folder appears at the end, and one that was stopped before leaves nothing. Settings that your `~/.gitconfig` has for some folders only count as before, with git 2.36 or later; the guide names the rare cases in which such a clone is refused. This is a security fix, too.
+- On macOS a child process can't copy a whole folder that holds what it can't read, whatever that is. Before, this was so for hidden files. A security fix as well.
+- **Hooks that your own `~/.gitconfig` names (`hook.NAME.command`) no longer run in the agent's git.** The guide always said so, but gits from 2.54 on ran them. 2.54 itself can't switch them off. So a scan for secrets before a commit, or the upload of `git lfs`, is yours to do; the guide says how.
+- When git works through many files in groups and stops on its way, the agent reads what was done already. A commit that made nothing, as something else was staged meanwhile, says why.
+- Fix: after a first `pull` into an empty repository, `/diff` no longer says that no files changed.
+
+## 2027-01-02 · Questions that show all of it
+
+- New: `api.savePlugin`. The agent can save a plugin, or the fix of one, and the plugin starts again. You see the whole code, each event and each `api` method that the plugin would gain, and only your yes writes it, in every mode. An agent that found the fault in a plugin couldn't save the fix before.
+- The questions for saved commands, agents, skills and functions show as much: every line that changes, with blank lines folded so that nothing is pushed out of sight, how many lines come and go, what an agent may do, and when saved code runs. Of a long text that is deleted you see the beginning, each file that goes, and how much more there is.
+- A function that the agent saves in the project shows its diff like any other file.
+- In the terminal JHarness breaks long lines of a diff itself, and each next row begins with `>`. Added lines are green also when they begin with `++`.
+- A project's hook gets less of your own files: not their old text, nor what a plugin of yours may do. Your own hooks get everything.
+
+## 2027-01-01 · Who finished, and new models without a new start
+
+- The line that says that the main agent goes on names the subagents that finished and how each ended, in the terminal and the browser view: `▸ sub-2 (done, 14 steps) and jack (failed) finished; the main agent goes on with their replies (Esc stops it)`.
+- `/extensions reload` also reads the model profiles, their prices and their keys, and says in one line what changed.
+
+## 2027-01-01 · Very long replies
+
+- A reply of several megabytes no longer holds JHarness up for a quarter of a second now and then, takes much less memory while it comes in, and Esc ends its reading at once. 0.0.9 isn't affected by the first.
 
 ## 2027-01-01 · Git's own lookups, fewer and quieter
 
