@@ -98,11 +98,40 @@ describe("what the questions show", () => {
     const c = await check(s, "command", { name: "x" }, true);
     expect([last(c), diffOf(c)]).toEqual(["delete /c-x (.jharness/commands/x.md), +0 and -52 lines", "--- a/.jharness/commands/x.md\n+++ /dev/null\n@@ -1,52 +0,0 @@\n-Old.\n[… 50 blank lines removed …]\n-End.\n"]);
     const long = await check(s, "agent", { name: "x" }, true), lines = diffOf(long).split("\n");
-    expect([last(long), long["note"]]).toEqual(["delete the agent x (.jharness/agents/x/), +0 and -2,001 lines", undefined]);
+    expect([last(long), long["note"]]).toEqual(["delete the agent x (.jharness/agents/x/), +0 and -2,001 lines", ".jharness/agents/x/agent.json goes as a whole, 1 line. .jharness/agents/x/prompt.md goes as a whole, 2,000 lines."]);
     // The heads and hunks of both files take seven rows, and the last one is for those that aren't shown.
     expect([lines.filter(l => l === "-;").length, lines.slice(-2), rowsIn(diffOf(long), 40)]).toEqual([1491, ["[… 509 more lines go …]", ""], 1500]);
     for (const [kind, asked] of [["command", c], ["agent", long], ["function", await check(s, "function", { name: "x" }, true)]] as const) expect((await apply(s, kind, { name: "x" }, asked, true))["change"]).toBe("deleted");
     for (const kind of ["commands", "agents", "functions"]) expect(readdirSync(join(s.root, ".jharness", kind))).toEqual([]);
+  });
+  test("a long delete names each file that goes, also one that its rows don't reach", async () => {
+    await using s = await session({ before: p => {
+      for (const [f, text] of [["agent.json", '{"description": "d"}'], ["prompt.md", "p\n".repeat(1600)], ["helpers.js", "var guard;\n".repeat(3000)]] as const) put(p.root, "agents/x/" + f, text);
+    } });
+    const c = await check(s, "agent", { name: "x" }, true), goes = (f: string, lines: string): string => `.jharness/agents/x/${f} goes as a whole, ${lines}.`;
+    expect(diffOf(c)).not.toContain("guard");
+    expect(c["note"]).toBe([goes("agent.json", "1 line"), goes("prompt.md", "1,600 lines"), goes("helpers.js", "3,000 lines")].join(" "));
+  });
+  test("a long delete ends by its rows at 40 columns, and a line longer than they are shows as far as they go", async () => {
+    await using s = await session();
+    const of = async (text: string): Promise<[string[], number, unknown]> => {
+      put(s.root, "commands/x.md", text);
+      const c = await check(s, "command", { name: "x" }, true);
+      return [diffOf(c).split("\n").slice(3, -1), rowsIn(diffOf(c), 40), c["note"]];
+    };
+    // 45 characters are two rows at 40 columns, and one at 80.
+    const wide = "w".repeat(45), [two, used, note] = await of(`${wide}\n`.repeat(1000));
+    expect([two.filter(l => l === "-" + wide).length, two.at(-1), used, note]).toEqual([748, "[… 252 more lines go …]", 1500, undefined]);
+    // The first row has the sign and 38 characters, the next ones the mark and 38.
+    const [long, all] = await of("short\n" + "y".repeat(70_000) + "\nend\nend\n");
+    expect([long.slice(0, 1), long[1]!.length, long.slice(2), all]).toEqual([["-short"], 1 + 1494 * 38, ["[… 13,228 more characters go …]", "[… 2 more lines go …]"], 1500]);
+    expect((await of("y".repeat(70_000) + "\nend\n"))[0].at(-1)).toBe("[… 1 more line goes …]");
+    const [last] = await of("y".repeat(70_000));
+    expect([last.length, last.at(-1)], "no line more").toEqual([2, "[… 13,190 more characters go …]"]);
+    // Nine characters stand for two of the file's, and count as two; none is cut in its middle.
+    const [hidden] = await of("a\u200b".repeat(20_000) + "\n"), pairs = hidden[0]!.split("a\\u{200b}").length - 1, half = hidden[0]!.endsWith("a") ? 1 : 0;
+    expect(hidden).toEqual(["-" + "a\\u{200b}".repeat(pairs) + "a".repeat(half), `[… ${(40_000 - 2 * pairs - half).toLocaleString("en-US")} more characters go …]`]);
+    expect(pairs * 9, "as many as the rows hold").toBeWithin(1494 * 38 - 9, 1495 * 38 + 1);
   });
   test("code with a line end that doesn't look like one is refused", async () => {
     await using s = await session();

@@ -65,13 +65,30 @@ export const fingerprint = (...all: readonly unknown[]): string => createHash("s
 export interface FileChange { readonly path: string; readonly before: Was; readonly after: string | null }
 /** How many lines go in these lines of a diff, folded ones too. */
 const going = (lines: readonly string[]): number => kinds(lines).reduce((n, k, i) => n + (k !== "removed" ? 0 : Number(/^\[… ([\d,]+) /.exec(lines[i]!)?.[1]?.replaceAll(",", "") ?? 1)), 0);
-/** The first rows of a diff of what goes, and how many more lines go. That row can't be imitated, as each line of a file begins with its sign. */
-function top(shown: string): string {
-  const all = shown.split("\n");
-  let kept = 0;
-  for (let used = 1; kept < all.length; kept++) if ((used += rows(all[kept]!)) > MAX_ROWS) break;
-  return `${all.slice(0, kept).join("\n")}\n[… ${grouped(going(all) - going(all.slice(0, kept)))} more lines go …]\n`;
+/**
+ * The first rows of a folded diff of what goes, and how much more goes. Those last rows can't be imitated, as each line of a file begins with its sign. A line
+ * that has more rows than there is room for shows as far as they go, so that a long one doesn't hide itself.
+ */
+function top(diff: string): string {
+  const all = diff.split("\n"), out: string[] = [];
+  // One row is for the lines that don't show, and one for the rest of a line.
+  let room = MAX_ROWS - 1, at = 0;
+  for (; at < all.length; at++) {
+    const line = visible(all[at]!), n = rows(line);
+    if (n > room) break;
+    out.push(line);
+    room -= n;
+  }
+  if (kinds(all)[at] === "removed" && room > 1) {
+    const line = Array.from(all[at]!);
+    let fits = 0;
+    for (let over = line.length; over - fits > 1;) { const half = (fits + over) >> 1; if (rows(visible(line.slice(0, half).join(""))) < room) fits = half; else over = half; }
+    if (fits > 1) { out.push(visible(line.slice(0, fits).join("")), `[… ${more(line.length - fits, "character")} …]`); at++; }
+  }
+  const lines = going(all) - going(all.slice(0, at));
+  return `${out.join("\n")}\n${lines > 0 ? `[… ${more(lines, "line")} …]\n` : ""}`;
 }
+const more = (n: number, what: string): string => `${grouped(n)} more ${what}${n === 1 ? " goes" : "s go"}`;
 /** How many lines a file has, in words. */
 function count(text: string): string {
   const n = text.split("\n").length - (text.endsWith("\n") || text === "" ? 1 : 0);
@@ -92,19 +109,22 @@ export async function ask(files: readonly FileChange[], what: string, then: stri
     return out;
   };
   const whole = await diff(files, false), notes = files.flatMap(({ path, before }) => before.why === null ? [] : [`What ${path} has now can't be shown: ${before.why}.`]);
+  const gone = (): string[] => files.flatMap(({ path, before: { text }, after }) => after === null && text !== null ? [`${path} goes as a whole, ${count(text)}.`] : []);
   let shown = visible(folded(whole)), tooLong: string | null = null;
   if (rows(shown) > MAX_ROWS) {
     const kept = files.filter(f => f.after !== null);
-    if (kept.length === 0) shown = top(shown);
-    else {
+    if (kept.length === 0) {
+      shown = top(folded(whole));
+      // The rows may end before a file that goes too. One alone is in the last line, with its lines.
+      if (files.length > 1) notes.push(...gone());
+    } else {
       const fresh = visible(folded(await diff(kept, true))), n = rows(fresh);
       if (n > MAX_ROWS) {
         tooLong = `the text is too long to show the user whole (${grouped(n)} rows at ${COLUMNS} columns; the limit is ${grouped(MAX_ROWS)}); make it shorter`;
         if (!unasked) throw new Error(tooLong);
       }
       shown = fresh;
-      notes.push("The new text shows whole. The lines that go aren't shown, as both together are too long.",
-        ...files.flatMap(({ path, before: { text }, after }) => after === null && text !== null ? [`${path} goes as a whole, ${count(text)}.`] : []));
+      notes.push("The new text shows whole. The lines that go aren't shown, as both together are too long.", ...gone());
     }
   }
   const summary = `${what}${scope === "user" ? " for every project" : ""}, ${size(whole)}${then}`, note = notes.join(" ");

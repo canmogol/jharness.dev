@@ -52,7 +52,7 @@ An agent's `tool:NAME` has to name a tool that there is, as in a plugin; the oth
 
 **What the agent reads of the user's own.** It can't read the files of a command or an agent in `~/.jharness`. So a refusal, and the events that plugins get, name the kind, the name and the path, not the number of lines or what is gained. No other answer depends on the old text: whether the question is too long is decided by the new one alone.
 
-**Deleting** (`deleteCommand`, `deleteAgent`, `deleteFunction`) gives nobody rights, but its question can hide what goes in the same way. It shows the lines that go like this too, with their number. It is never refused for its length: its first rows show, up to the limit, and the last one says how many lines more go, `[… 2,508 more lines go …]`. It can't be imitated, as each line of a file stands behind its sign.
+**Deleting** (`deleteCommand`, `deleteAgent`, `deleteFunction`) gives nobody rights, but its question can hide what goes in the same way. It shows the lines that go like this too, with their number. It is never refused for its length: its first rows show, up to the limit, and the last one says how many lines more go, `[… 2,508 more lines go …]`. A line that is longer than the room left shows as far as it goes, and a row says how many characters more, `[… 13,228 more characters go …]`. When an agent's files are cut so, a sentence names each that goes as a whole, with its lines. These rows can't be imitated, as each line of a file stands behind its sign.
 
 **Right-to-left text in the browser.** Since spec 268 everything below `.jharness/` stood in the order of its letters, so a Hebrew skill read backwards. Now that holds for program code and, below `.jharness/`, for `.json`. Prose reads as it is written.
 
