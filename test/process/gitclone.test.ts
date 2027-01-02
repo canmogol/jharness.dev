@@ -43,9 +43,11 @@ describe("a clone", () => {
   const still = (root: string): string[] => all(root).filter(l => !l.startsWith("./.git/index ")).map(l => l.startsWith("./.git/logs/") ? l.replace(/> \d+ /g, "> T ") : l);
   test("is the one that git makes in the workspace, with the user's filters, in its words", async () => {
     const user = file(tmp + "/user", "[filter \"up\"]\n\tsmudge = sed s/^/+/\n\tclean = sed s/^+//\n\trequired\n[core]\n\tautocrlf = input\n[init]\n\tdefaultBranch = trunk\n");
+    // Where two of the names are one file, or without the user's filters, what git says of a file depends on the moment.
+    const names = MAC ? VISIBLE.filter(n => n !== "A.txt" && n === n.normalize("NFC")) : VISIBLE;
     for (let i = 0; i < 25; i++) {
       const g = new Gen(7000 + i), repo = `${tmp}/r${i}`;
-      build(repo, g, VISIBLE, "");
+      build(repo, g, names, "");
       if (g.below(2) === 0) { rmSync(repo + "/.gitattributes", { force: true }); file(repo + "/.gitattributes", "*.txt filter=up\n"); }
       for (const args of [["add", "-A"], ["commit", "-q", "--allow-empty", "-m", "all"]]) tryGit(repo, args);
       sh(tmp, "clone", "-q", "--bare", repo, `${far}/r${i}.git`);
@@ -57,7 +59,7 @@ describe("a clone", () => {
       expect([r.exitCode, near(r.output)], String(i)).toEqual([p.exitCode ?? -1, String(p.stderr) + String(p.stdout)]);
       if (r.exitCode !== 0) { expect(existsSync(`${at}/${name}`)).toBe(existsSync(`${plain}/${name}`)); continue; }
       expect(still(`${at}/${name}`).map(near), String(i)).toEqual(still(`${plain}/${name}`).map(near));
-      for (const ask of [["ls-files", "--stage", "-v"], ["status", "--porcelain"]]) expect(sh(`${at}/${name}`, ...ask)).toBe(sh(`${plain}/${name}`, ...ask));
+      for (const ask of [["ls-files", "--stage", "-v"], ["-c", "include.path=" + user, "status", "--porcelain"]]) expect(sh(`${at}/${name}`, ...ask)).toBe(sh(`${plain}/${name}`, ...ask));
       expect(left(b.home)).toEqual([]);
     }
   });
@@ -99,8 +101,8 @@ describe("what came to its place meanwhile", () => {
     const r = await b.git.run({ ...CLONE, dir: as }, () => false, null, null, l => { lefts.push(l); }, may);
     expect(left(b.home), "nothing is left of the clone").toEqual([]);
     expect(r.exitCode).toBe(1);
-    expect(r.output).toStartWith("Cloning into ");
-    return { ...r, output: r.output.slice(r.output.indexOf("\n") + 1) };
+    expect(r.full, "git's words on a clone that is gone").toBe(r.output);
+    return r;
   }
   test("isn't replaced or followed", async () => {
     const out = dir(tmp, "out");

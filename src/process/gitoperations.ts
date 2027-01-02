@@ -787,7 +787,9 @@ export class GitOperations {
         throw e;
       }
       const there = (x: string): string => x.replaceAll(own.path, root), g = runs(), could = await put(r.exitCode === 0, g, g.stepTime(t));
-      return { ...r, output: there(r.output), full: there(r.full), exitCode: could ? r.exitCode : r.exitCode || 1 };
+      // What git said of a clone that is gone helps nobody, and its files aren't there any more to tell which words name a hidden one.
+      if (!could) return { ...r, output: "", full: "", truncated: false, fullTruncated: false, exitCode: r.exitCode || 1 };
+      return { ...r, output: there(r.output), full: there(r.full) };
     } finally {
       // What can't be removed now goes when a later session starts.
       if (still === null) await own.close(); else void still.then(() => own.close()).catch(() => {});
