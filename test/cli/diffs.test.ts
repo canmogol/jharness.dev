@@ -74,6 +74,19 @@ describe("what a change prints", () => {
     for (const b of bodies) u.event(agent, "file.changed", b);
     return u.screen.replace(/^· \[.*\n/gm, "");
   };
+  test("a saved function of the project's shows as a file that was written, and the user's own doesn't", () => {
+    const b: Fields = { name: "f", scope: "project", change: "saved", ...EDIT, path: ".jharness/functions/f.js" };
+    for (const diffs of ["show", "short", "hide"]) {
+      const u = new Ui({ input: "" }), [as, own] = ["function.changed", "file.changed"].map(type => { const v = new Ui({ input: "" }); v.tui.setEvents("none"); v.tui.diffs = diffs; v.event("main", type, b); return v.screen; });
+      expect(as, diffs).toBe(own);
+      expect(as!.includes("functions/f.js") || as!.includes("+"), diffs).toBe(diffs !== "hide");
+      u.tui.setEvents("none");
+      u.tui.diffs = diffs;
+      const before = u.screen;
+      u.event("main", "function.changed", { name: "f", scope: "user", change: "saved" });
+      expect(u.screen).toBe(before);
+    }
+  });
   test("each choice, at each level and in each view", () => {
     for (const level of EVENT_LEVELS) for (const [following, agent, who] of [[null, "main", ""], ["sub-1", "sub-1", "[sub-1] "], ["all", "sub-1", "[sub-1] "],
       ["all", "main", ""]] as const) {

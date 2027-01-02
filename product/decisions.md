@@ -1993,6 +1993,8 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User requests, 2026-12-01. Specifying 069-modes-and-commands. Changes D-041 (the mode's name) and D-074 (command names, discovery).
 
+**Amended by spec 270** (2027-01-01): the question before a save shows a diff of the whole file with what goes, says how much and what for, and has at most 1,500 rows at 40 columns; a longer text is refused. Deletes show the same.
+
 ---
 
 ## D-103 — Alt+Backspace stops at /
@@ -2188,6 +2190,8 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 
 **Source.** User requests, 2026-12-02; the user chose commands for users only, the split into 079 (functions) and 080 (agents), and project saves decided like a file write. The file calls, request objects, split lists, refs and comment descriptions were added in the review of PR #144, at the user's request. Specifying 079-model-functions. Follows D-005, D-074, D-102.
 
+**Amended by spec 270** (2027-01-01): the question about a function shows all of its code, also unchanged lines. Who decides stays as it is. A project's function that is saved without a question shows in the main view as a written file does.
+
 ---
 
 ## D-113 — Agents the model writes, and follow-ups for subagents
@@ -2210,6 +2214,8 @@ Covering these in JSON would need per-operation kinds, secret injection, output 
 **Rejected.** Asking like a write for project agents (an agent's prompt and helpers steer every later spawn, so they're configuration, as commands are). Switching a subagent between foreground and background on a follow-up (its gate was built for how it started). Reopening closed subagents (their isolate and conversation are gone).
 
 **Source.** User requests, 2026-12-02; the user split them from spec 079 and accepted the recommended options while away. Specifying 080-model-agents. Changes D-102 (custom agents may be written by the model); follows D-064, D-071, D-112.
+
+**Amended by spec 270** (2027-01-01): the question's last line names the agent's model, mode, steps, code and methods, or what it gains; its `tool:NAME` entries have to name tools that there are; its files are written all or none.
 
 ---
 
@@ -2949,6 +2955,8 @@ It doesn't run for each pull request.
 **Rejected.** The whole skill in the prompt (the cost D-119 cut). Helpers defined in every block whether or not the skill was loaded (top-level code would run unasked). Saving a project skill like a file write (it steers every later session, like a custom agent). Reading a skill's files with `api.readFile` (a user skill is outside the workspace; a call scoped to the folder reads nothing else). A setting for the listing's caps (constants, like functions' limits).
 
 **Source.** User, 2026-12-09: "Yes, good plan, start spec 122". Specifying 122-skills. Follows D-011, D-063, D-112, D-113, D-119.
+
+**Amended by spec 270** (2027-01-01): the question shows a diff of the whole skill with what goes, and has at most 1,500 rows at 40 columns.
 
 ## D-158 — TUI fixes from release test round 2
 

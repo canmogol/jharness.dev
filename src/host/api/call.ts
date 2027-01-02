@@ -13,7 +13,7 @@ import { reason } from "../../events/files.ts";
 import { CHUNK, chunkEnd, inSlices } from "../../events/slices.ts";
 import { Interrupted } from "../../events/cancel.ts";
 import type { Target } from "../../security/filepolicy.ts";
-import { summaries, type Kind } from "../../security/operation.ts";
+import { summaries, told, type Kind } from "../../security/operation.ts";
 import { Caller, type Decision } from "../../security/permissions.ts";
 import type { ApiServices, Status } from "../apiservices.ts";
 import { NotPlain } from "../plainfiles.ts";
@@ -106,7 +106,7 @@ export class Call {
     const ended = async (status: Status, result: string | null, error: string | null, more: Fields = {}): Promise<void> => {
       this.publish("api.call", { api, status, ...said, ...this.#late && { late: true }, ...this.#about, ...more });
       // These hooks only watch: one that fails changes nothing that was done, and none runs in the name of a run that is over.
-      if (hooks) await this.asking(() => hooks.postTool(agent, api, kind, summary, status, result, error)).catch(() => {});
+      if (hooks) await this.asking(() => hooks.postTool(agent, api, kind, summary, status, result, error, told({ summary, detail }))).catch(() => {});
     };
     if (hooks) {
       // Before the gate, so that a blocked call asks nobody (spec 034).

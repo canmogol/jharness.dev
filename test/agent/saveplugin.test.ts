@@ -3,7 +3,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { LivePlugin } from "../../src/agent/pluginrun.ts";
-import { MAX_ROWS } from "../../src/agent/pluginstore.ts";
+import { MAX_ROWS } from "../../src/agent/askedchange.ts";
 import { MAX_SHOWN } from "../../src/cli/browsercontrol.ts";
 import { LONGEST } from "../../src/cli/prompter.ts";
 import type { Fields } from "../../src/events/json.ts";

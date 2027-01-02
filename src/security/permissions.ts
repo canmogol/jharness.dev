@@ -182,6 +182,9 @@ export class PermissionEngine implements PermissionGate {
   }
   /** @param review the reviewer's verdict, when it is the one that asks */
   async #ask(op: Operation, review: Verdict | null = null): Promise<Decision> {
+    // Only now is it known that someone has to read it (spec 270).
+    const long = op.detail?.["tooLong"];
+    if (typeof long === "string") return deny(`${long}: ${told(op)}`);
     this.#publish("permission.asked", { api: op.api, kind: op.kind, ...summaries(op) });
     const { answer, by = null } = await this.#prompter(op);
     // Nobody waits for the answer any more, so an "always" saves no rule: the question it was given to went with its run.

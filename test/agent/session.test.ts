@@ -158,7 +158,7 @@ describe("PlanTest", () => {
     p.stores.skills = new SkillLibrary(s, s.bus, s.origin);
     p.stores.skillStore = new SkillStore(s, s.bus, s.origin);
     const { summary, ...asked } = await p.skillChange(q);
-    expect(summary).toBe("save the skill x (.jharness/skills/x/)");
+    expect(summary).toStartWith("save the skill x (.jharness/skills/x/), +5 and -0 lines, ");
     // The project's folder becomes the user's own while the question waits.
     dir(s.home, ".jharness");
     link(join(s.workspace, ".jharness"), join(s.home, ".jharness"));
@@ -177,7 +177,7 @@ describe("a change keeps to what the user said yes to", () => {
     const p = planOf(s, null), c = await CommandRunner.load(s, runs(), s.bus, s.origin);
     p.stores.functions = new FunctionStore(s, new FunctionLibrary(s), async () => "function", s.bus, s.origin);
     p.stores.commands = new CommandStore(s, () => c, async () => {}, s.bus, s.origin);
-    p.stores.agents = new AgentStore(s, () => true, () => null, s.bus, s.origin);
+    p.stores.agents = new AgentStore(s, () => true, () => null, s.bus, s.origin, () => []);
     p.stores.mounts = new MountStore(s, new FilePolicy(new Workspace(s.workspace), { home: s.home }), s.bus, s.origin, () => {});
     return p;
   }

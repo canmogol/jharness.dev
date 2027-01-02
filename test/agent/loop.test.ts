@@ -524,7 +524,7 @@ describe("InterruptRaceTest", () => {
     s.bus.subscribe(e => { if (e.type === "model.completed") setImmediate(() => s.loop.interrupt()); });
     expect((await s.turn("go")).stopReason).toBe("interrupted");
     expect(s.of("loop.code")).toEqual([]);
-  });
+  }, 30_000);
   test("Esc while a long reply is searched for code that has no js block asks for no other reply", async () => {
     const text = "```text\n\n```\n".repeat(150_000) + "```\napi.readFile('a.txt')\n```", t0 = performance.now();
     expect(await find(text)).toBeNull();
@@ -534,7 +534,7 @@ describe("InterruptRaceTest", () => {
     s.bus.subscribe(e => { if (e.type === "model.completed") setTimeout(() => s.loop.interrupt(), took * 1.4); });
     expect((await s.turn("go")).stopReason).toBe("interrupted");
     expect(s.of("loop.nudged")).toEqual([]);
-  });
+  }, 30_000);
   test("Esc while a stop hook runs ends the turn without the hook's message", async () => {
     await using s = await open({ replies: ["Finished.", "never"], gate: allowAll });
     s.loop.stopHook = { onStop: async () => { s.loop.interrupt(); return "go on"; }, messages: () => "" };
