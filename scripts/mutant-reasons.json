@@ -561,6 +561,13 @@
     "reason": "An operation's name comes first in the arguments, so this never stands at 0"
   },
   {
+    "file": "src/process/gitoutputfilter.ts",
+    "in": "listing",
+    "within": "[\"diff\", \"--name-only\", \"-z\", \"--no-renames\", ...args.slice(1).filter(a => «!a.startsWith(\"--stat\") && a !== \"--no-color\"»)];",
+    "fault": "((!a.startsWith(\"--stat\")) || (a !== \"--no-color\"))",
+    "reason": "git takes --name-only over --stat, and a listing has no colors"
+  },
+  {
     "file": "src/process/gitrequest.ts",
     "in": "cloneUrl",
     "within": "catch (e) { if («e instanceof Uri.UriError») return no(\"\\\"url\\\" is not a valid URL: \" + e.message); throw e; }",
