@@ -265,7 +265,7 @@ What the agent saves of these kinds is used later, perhaps often, after one yes.
 - **Too long** is refused: more than 1,500 rows at 40 columns. (A project's function that is saved without a question has no such limit.) When only the old and the new text together are longer, the new one shows whole and a sentence says that the lines that go don't, and which files go as a whole. A plugin that is there is then yours to change.
 - **After your yes** what you saw is written, all files or none. When one changed while you read, nothing is.
 - **Your own in `~/.jharness`:** the agent can't read the files of your commands, agents and plugins. A refusal and the events that plugins get name only what was to be saved and where.
-- **A delete** shows what goes in the same way; of a long text the first rows, and how many lines more go.
+- **A delete** shows what goes in the same way; of a long text the first rows, and how many lines more go; of an agent also the name of each file.
 
 A hook finds the diff in `call.detail.diff` and, but for plugins, the plain text in `call.detail.text`: of an agent or a skill all files one after the other, each under its name. When the save or delete is in your `~/.jharness`, a project's hook gets no diff and a shorter `summary`, and for a delete an empty `text`, so that it can't read what you have there; your own hooks get all.
 

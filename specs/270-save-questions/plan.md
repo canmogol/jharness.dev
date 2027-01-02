@@ -59,3 +59,4 @@ Spec: `spec.md` · Status: Done · Created: 2027-01-01
 | A project's hook read the old text of the user's own files in the diff | Not the diff, and nothing else that tells of it |
 | A long project function was refused where nobody is asked | Only where someone is |
 | A command's and a function's file lost its mode | It keeps it |
+| A long delete named no file that its rows didn't reach, and showed nothing of a line longer than they are | Each file is named, and the line shows as far as the rows go |
