@@ -236,11 +236,15 @@ export class Folder implements Disposable {
     this.#one(to);
     tried(from, () => at.rename(this.fd, from, to));
   }
-  /** Moves `from` into another open folder of the same file system, under a name that nothing has there; follows neither. EEXIST when something has it. */
-  moveInto(from: string, other: Folder, to: string): void {
+  /**
+   * Moves `from` into another open folder of the same file system, under a name that nothing has there; follows neither. EEXIST when something has it.
+   *
+   * @param renames the rename that replaces nothing; a test gives that of a system without one
+   */
+  moveInto(from: string, other: Folder, to: string, renames: Calls["moveNew"] = (...a) => { at.moveNew(...a); }): void {
     this.#one(from);
     other.#one(to);
-    try { at.moveNew(this.fd, from, other.fd, to); }
+    try { renames(this.fd, from, other.fd, to); }
     catch (e) {
       if (!["ENOSYS", "EINVAL", "ENOTSUP"].includes(code(e))) throw failed(to, e);
       // Without such a rename one right after a look. It still replaces nothing but an empty folder by a folder.
@@ -265,11 +269,12 @@ export class Folder implements Disposable {
       const own = new Folder(at.open(source.fd, name, O.DIRECTORY | O.NOFOLLOW | ALWAYS));
       try {
         at.mkdir(into.fd, as, 0o700);
+        watch?.();
         const copy = new Folder(at.open(into.fd, as, O.DIRECTORY | O.NOFOLLOW | ALWAYS));
         open.push({ source: own, copy, names: [] });
         if (at.list(copy.fd).length > 0) throw new NotTheFileChecked(String(as));
         open.at(-1)!.names = at.list(own.fd);
-      } catch (e) { if (open.at(-1)?.source !== own) own.close(); throw e; }
+      } catch (e) { own.close(); throw e; }
     };
     let now: Name = to;
     try {
@@ -384,11 +389,7 @@ export class Folder implements Disposable {
   /** The same for one name in this open folder, which stays open. */
   *deletingIn(name: string): Generator<void, boolean> {
     this.#one(name);
-    try { return yield* new Folder(at.open(this.fd, ".", O.DIRECTORY | ALWAYS)).#deleting(name); }
-    catch (e) {
-      if (code(e) === "") throw e;
-      return !this.#has(name);
-    }
+    return yield* new Folder(tried(name, () => at.open(this.fd, ".", O.DIRECTORY | ALWAYS))).#deleting(name);
   }
   /** Closes this folder at its end. */
   *#deleting(top: string): Generator<void, boolean> {

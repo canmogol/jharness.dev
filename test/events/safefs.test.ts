@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, closeSync, constants, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Attributes, code, FLAGS, Folder, NotAFile, NotTheFileChecked, type OpenFile, place } from "../../src/events/safefs.ts";
 import { atOnce as finish, inSlices } from "../../src/events/slices.ts";
@@ -385,6 +385,28 @@ describe("moveInto", () => {
     expect(codeOf(() => { a.moveInto("gone", b, "x"); })).toBe("ENOENT");
     for (const odd of ["", "..", "a/b"]) for (const [f, t] of [[odd, "x"], ["tree", odd]] as const) expect(codeOf(() => { a.moveInto(f, b, t); }), JSON.stringify([f, t])).toBe("EINVAL");
   });
+  test("without such a rename it looks right before a plain one", () => {
+    const top = temp(), no = (c: string) => (): void => { throw Object.assign(new Error(c), { code: c }); };
+    using a = Folder.open(dir(top, "from"));
+    using b = Folder.open(dir(top, "to"));
+    for (const c of ["ENOSYS", "EINVAL", "ENOTSUP"]) {
+      dir(top, "from/tree");
+      for (const make of [(p: string): void => { mkdirSync(p); }, (p: string): void => { symlinkSync("nowhere", p); }]) {
+        make(top + "/to/new");
+        expect(codeOf(() => { a.moveInto("tree", b, "new", no(c)); }), c).toBe("EEXIST");
+        expect(isThere(top + "/from/tree")).toBeTrue();
+        rmSync(top + "/to/new", { recursive: true });
+      }
+      a.moveInto("tree", b, "new", no(c));
+      expect([isThere(top + "/from/tree"), isThere(top + "/to/new")]).toEqual([false, true]);
+      rmSync(top + "/to/new", { recursive: true });
+    }
+    dir(top, "from/tree");
+    for (const c of ["EXDEV", "EACCES", "ENOENT"]) expect(codeOf(() => { a.moveInto("tree", b, "new", no(c)); })).toBe(c);
+    expect(isThere(top + "/to/new"), "another error is the answer").toBeFalse();
+    b.close();
+    expect(codeOf(() => { a.moveInto("tree", b, "new", no("ENOSYS")); })).toBe("ECLOSED");
+  });
   // Its parent's path leads elsewhere by then.
   test("goes into the folder that is held open, wherever its path leads", () => {
     const top = temp(), to = dir(top, "to"), out = dir(top, "out");
@@ -460,6 +482,16 @@ describe("copyingInto", () => {
       expect(codeOf(() => { finish(work); }), name).toBe("EEXIST");
     }
     expect([readdirSync(out), readFileSync(out + "/x", "utf8")]).toEqual([["x"], "theirs"]);
+  });
+  test("a folder that somebody fills or swaps right after it was made is not filled", () => {
+    const top = temp(), out = dir(top, "out"), fds = (): number => readdirSync(MAC ? "/dev/fd" : "/proc/self/fd").length;
+    file(top + "/from/tree/x", "mine");
+    using a = Folder.open(top + "/from");
+    using b = Folder.open(dir(top, "to"));
+    const before = fds();
+    for (const [name, meanwhile, says] of [["filled", (p: string): void => { file(p + "/theirs"); }, "ESTALE"], ["swapped", (p: string): void => { rmdirSync(p); symlinkSync(out, p); }, "ENOTDIR"]] as const)
+      watching(() => { meanwhile(`${top}/to/${name}`); }, () => { expect(codeOf(() => { finish(a.copyingInto("tree", b, name)); }), name).toBe(says); });
+    expect([readdirSync(out), readdirSync(top + "/to/filled"), fds()]).toEqual([[], ["theirs"], before]);
   });
   test("can be given up in the middle, and leaves no descriptor open", async () => {
     const top = temp(), fds = (): number => readdirSync(MAC ? "/dev/fd" : "/proc/self/fd").length;
