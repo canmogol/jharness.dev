@@ -79,4 +79,40 @@ describe.if(LINUX)("ReadsDescriptorsTest", () => {
     expect(flags(d) & constants.O_DIRECTORY).not.toBe(0);
     expect(flags(file(d + "/f.txt")) & constants.O_DIRECTORY).toBe(0);
   });
+
+  test("only a whole plain path is opened, and the reason is the real one", () => {
+    for (const p of ["/", "relative", "", d + "/", d + "/../d", d + "//x"]) expect(() => open(p), p).toThrow(`cannot bind ${p} into the run: it isn't a plain path, so nothing runs`);
+// No link's fault.
+    expect(() => open(`${d}/${"x".repeat(300)}/f.txt`)).toThrow(/into the run: (?!a link|it is).*so nothing runs/);
+  });
+
+  test("as many as the limit leaves room for, and no more", () => {
+    for (const n of [1, 10, 2000]) expect([tooFewDescriptors(n, 3 + 2 * n + 256), tooFewDescriptors(n, 2 + 2 * n + 256)], String(n)).toEqual([null, expect.stringContaining(`reads back ${n} paths`)]);
+    // In a process with a limit of its own: 20 need 299.
+    const code = `const { ReadsDescriptors } = await import(${JSON.stringify(import.meta.dir + "/../../src/process/readsdescriptors.ts")});
+      const fds = new ReadsDescriptors(); let n = 0, why = ""; try { for (; n < 100; n++) fds.bind(${JSON.stringify(d)}); } catch (e) { why = e.message; } console.log(JSON.stringify([n, why]));`;
+    const p = Bun.spawnSync(["/bin/sh", "-c", 'ulimit -n 299 && exec "$0" -e "$1"', process.execPath, code], { env: { PATH: "/usr/bin:/bin" }, cwd: d });
+    expect(JSON.parse(p.stdout.toString() || JSON.stringify(p.stderr.toString()))).toEqual([20, tooFewDescriptors(21, 299)]);
+  });
+
+  test("never more than a run may hide or read back, each by a descriptor of its own", () => {
+    using fds = new ReadsDescriptors();
+    for (let i = 0; i < MAX_HIDDEN_FILES; i++) fds.bind(d);
+    expect(() => fds.bind(d)).toThrow("this run reads back more than 2000 paths (reads, processes.readable and deny-listed workspace files); the OS sandbox can't bind them all safely, so nothing runs");
+    expect(new Set(fds.descriptors).size).toBe(MAX_HIDDEN_FILES);
+  });
+
+  test("another descriptor goes before all of them or not at all, and stays its maker's", () => {
+    const own = open(d);
+    try {
+      const fds = new ReadsDescriptors();
+      expect([fds.first(own), fds.any, fds.bind(d), fds.any]).toEqual([3, false, ["--ro-bind-fd", "4", d], true]);
+      expect(() => fds.first(own)).toThrow("not the first");
+      fds.close();
+      expect(readdirSync("/proc/self/fd")).toContain(String(own));
+      using late = new ReadsDescriptors();
+      late.bind(d);
+      expect(() => late.first(own)).toThrow("not the first");
+    } finally { closeSync(own); }
+  });
 });
