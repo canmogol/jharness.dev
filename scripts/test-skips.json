@@ -97,6 +97,7 @@
       "test/cli/headless.test.ts: MainProcessBlockTest > aRunningSessionShowsNeitherItsEnvironmentNorItsArguments",
       "test/config/processblock.test.ts: ProcessBlockTest > nothingOfTheEnvironmentOrArgumentsIsLeft",
       "test/process/hiderace.test.ts: HideRaceTest > aChildCantCloneAFolderThatHoldsAHiddenFile",
+      "test/process/hiderace.test.ts: HideRaceTest > aCloneBringsNothingThatTheRunCantRead",
       "test/process/outside.test.ts: OutsideProcessesTest > tools",
       "test/process/seatbelt.test.ts: MachServicesTest > aChildLooksUpOnlyTheListedServices",
       "test/security/suite.test.ts: SecuritySuiteTest: sandbox escape > ESC-08 on macOS, a trusted repo's npm test script reads the keychain"

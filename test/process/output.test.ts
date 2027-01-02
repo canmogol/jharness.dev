@@ -207,6 +207,17 @@ describe("StreamRedactorTest", () => {
       [["tok-123"], ["abc tok"], "abc tok"], [[], ["pl", "ain"], "plain"]] as [string[], string[], string][]) expect(fed(secrets, reads)).toBe(want);
   });
 
+  // A longer secret that only shares letters or a start with what was read holds nothing back: a program that waits for an answer has shown what it asks.
+  test("aWholeSecretAtTheEndOfAReadIsReplacedAtOnce", () => {
+    for (const [secrets, read, shown, next, rest] of [[["abcd", "tok-0123456789-long"], "a key abcd", "a key ***", "", ""],
+      [["abcd", "tok-0123456789-long"], "a key abcd", "a key ***", "abcd.", "."],
+      // What may still become the longer one waits; when it doesn't, all but the shorter one shows.
+      [["abcdefgh", "cdef"], "xxabcdef", "xx", "xx", "ab***xx"], [["abcdefgh", "cdef"], "xxabcdef", "xx", "gh", "***"]] as const) {
+      const x = new StreamRedactor(secrets);
+      expect([x.feed(read), x.feed(next) + x.finish()], `${read} ${next}`).toEqual([shown, rest]);
+    }
+  });
+
   test("anySplitGivesTheWholeTextsResult", () => {
     const text = (g: Gen, of: string, min: number, max: number): string => Array.from({ length: min + g.below(max - min + 1) }, () => g.of([...of])).join("");
     const edges = [[["aaaa"], ["a", "a", "a", "a", "a", "a"]], [["ababab", "baba"], ["ab", "ab", "ab", "ab"]], [["abbb", "bbbb"], ["a", "b", "b", "b", "b", "a"]],

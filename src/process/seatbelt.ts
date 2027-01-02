@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import * as P from "../events/paths.ts";
 import * as RealPath from "../events/realpath.ts";
 import * as F from "../events/files.ts";
-import { hidden, replaceableLinks, type Hidden } from "./hiding.ts";
+import { foldersAbove, hidden, replaceableLinks, type Hidden } from "./hiding.ts";
 import { realOrAbsolute, resolvedToo, underReplaced, userHome } from "./hostpaths.ts";
 import { OperationException } from "./operationexception.ts";
 import { NO_GRANTS, ownFolder, type Grants, type Policy, type ProxyRoute } from "./policy.ts";
@@ -90,13 +90,12 @@ export function seatbeltProfile(p: Policy, g: Grants = NO_GRANTS, route: ProxyRo
   // file under its new path. The folders on the way can't be renamed, removed or chmod-ed; files inside them still can, and
   // access(W_OK) still says writable.
   if (hid.pins.length > 0) s += `(deny file-write-unlink file-write-mode${literals(resolvedToo(hid.pins))})\n`;
-  if (hid.paths.length > 0) {
-    // clonefile(2) of a folder copies everything below it under a new path, which no rule above names. No hidden path, and no
-    // folder above one (the pins, the workspace, a grant, the home, up to /), is cloned.
-    const above = new Set<string>();
-    for (const h of hid.paths) for (let d = P.parent(P.absolute(h)); d !== null; d = P.parent(d)) above.add(d);
-    s += `(deny file-clone${subpaths(named)}${literals(resolvedToo([...above]))})\n`;
-  }
+  // clonefile(2) of a folder copies everything below it under a new path, which no rule names. So nothing that this run can't read, and no folder above it (the pins,
+  // the workspace, a grant, the home, up to /), is cloned.
+  const callers = route && P.absolute(route.callersDir);
+  if (callers !== null) mkdirSync(callers, { recursive: true });
+  const unread = resolvedToo([...hid.paths, ...hideWorkspace ? [p.workspace] : [], ...callers === null ? [] : [callers], keychains()]);
+  s += `(deny file-clone${subpaths(unread)}${literals(resolvedToo([...foldersAbove(unread.map(P.absolute))]))})\n`;
   // Spec 177: a hidden path, or a deny-listed file read back, is never written, even inside a writable folder, as on Linux, where
   // it is a read-only bind.
   const unwritable = [...named, ...resolvedToo(hid.readOnly)];
@@ -104,15 +103,13 @@ export function seatbeltProfile(p: Policy, g: Grants = NO_GRANTS, route: ProxyRo
   s += `(allow file-ioctl (literal "/dev/null"))\n`;
   // The only network rule: the proxy's port on loopback (D-049). Everything else stays denied.
   if (g.network) s += `(allow network-outbound (remote ip "localhost:${route!.port}"))\n`;
-  if (route !== null) {
+  if (callers !== null) {
     // Each caller's proxy settings hold its own credentials: a run reads only its caller's folder. Seatbelt matches the resolved
     // path (/private/var/... for /var/...), so the rules name both it and the path as given. The deny comes after the broad allow
     // of reads, and this caller's allow after the deny.
-    const callers = P.absolute(route.callersDir);
-    mkdirSync(callers, { recursive: true });
     const real = realOrAbsolute(callers), both = real === callers ? [real] : [real, callers];
     s += `(deny file-read* file-write*${subpaths(both)})\n`;
-    if (g.network) s += `(allow file-read*${subpaths(both.map(c => P.resolve(c, P.fileName(route.callerDir)!)))})\n`;
+    if (g.network) s += `(allow file-read*${subpaths(both.map(c => P.resolve(c, P.fileName(route!.callerDir)!)))})\n`;
   }
   // Spec 093, D-126: the server may listen on its one port and accept connections there. Seatbelt can't tell a loopback address
   // from all addresses, so a server listening on all of them is reachable from the network too.

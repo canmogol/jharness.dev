@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { grants, ownFolder, sessionPolicy, type Grants, type Policy } from "../../src/process/policy.ts";
-import { cleanUp, dir, file } from "../support/help.ts";
+import { cleanUp, dir, file, MAC } from "../support/help.ts";
 import { box, runner, sandbox, script, type Box } from "../support/sandbox.ts";
 
 setDefaultTimeout(60_000);
@@ -49,6 +49,10 @@ describe("a run's own folder", () => {
       expect(await says(p, g, TRIES(other), mine)).toBe(NOTHING);
       expect(await says(p, g, `cat ../other/held ../../settings.json 2>/dev/null; ls .. 2>/dev/null | grep -v '^mine$'; echo x 2>/dev/null > ../../settings.json; echo x 2>/dev/null > ../new; exit 0`, mine)).toBe("");
       expect([readFileSync(b.home + "/.jharness/settings.json", "utf8"), existsSync(clones + "/new")]).toEqual(["{}\n", false]);
+      // macOS copies a whole folder by one call too, which reads none of its files.
+      const way = MAC ? "/bin/cp -cR" : "cp -R";
+      expect(await says(p, g, `for f in ../other ../../settings.json .. ../.. '${p.workspace}'; do ${way} $f taken 2>/dev/null; cat taken/held taken/other/held taken 2>/dev/null; rm -rf taken; done; ${way} held again && cat again && rm again; exit 0`, mine))
+        .toBe("SECRET\n");
       // And it is a folder like any: a program finds its way in it, and can't take it away.
       expect(await says(p, g, `cat held; pwd -P; mkdir -p a/b && echo made > a/b/c && mv a d && ln -s d/b/c link && cat link; mv ../mine ../gone 2>/dev/null; exit 0`, mine)).toBe(`SECRET\n${mine}\nmade\n`);
       expect([readFileSync(mine + "/d/b/c", "utf8"), existsSync(clones + "/gone")]).toEqual(["made\n", false]);
