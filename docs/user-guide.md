@@ -32,7 +32,7 @@ curl -fsSL https://github.com/canmogol/jharness.dev/releases/latest/download/ins
 
 It downloads the newest release for your system, checks it, and puts `jharness` and `jharness-engine` in `~/.local/bin`, with no sudo; keep them together: `jharness` alone can't run the agent's code, and says so at the start. `JHARNESS_VERSION=0.0.7` picks a version, and `JHARNESS_INSTALL_DIR` another folder. The license, the third-party notices and their license texts go to `~/.local/share/doc/jharness` (`share/doc/jharness` beside the install folder, or `JHARNESS_DOC_DIR`). If that folder can't be written, the install still finishes and warns; the files are in the release archive too, with a bill of materials, `sbom.cdx.json`.
 
-**This guide describes 0.0.9 and later.** The guide of 0.0.7 is [at its tag](https://github.com/canmogol/jharness.dev/blob/v0.0.7/docs/user-guide.md). 0.0.7 and earlier have a third program, `jharness-model-helper`, for the local reviewer. An update removes it when its checksum is that of one we released, and says so; any other file of that name stays, and nothing uses it.
+**This guide describes 0.0.10 and later.** Earlier guides are at their tags: [0.0.9](https://github.com/canmogol/jharness.dev/blob/v0.0.9/docs/user-guide.md), [0.0.7](https://github.com/canmogol/jharness.dev/blob/v0.0.7/docs/user-guide.md). 0.0.7 and earlier have a third program, `jharness-model-helper`, for the local reviewer. An update removes it when its checksum is that of one we released, and says so; any other file of that name stays, and nothing uses it.
 
 **From 0.0.6 or earlier,** which were Java programs, the same command updates in place. Your settings, tools and sessions in `~/.jharness` stay as they are; [what differs](../product/differences.md) is listed.
 
