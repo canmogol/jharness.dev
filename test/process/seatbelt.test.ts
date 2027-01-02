@@ -2,6 +2,9 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { OperationException } from "../../src/process/operationexception.ts";
 import { grants, NO_GRANTS, policy, ProxyRoute } from "../../src/process/policy.ts";
 import { keychains, MACH_ALLOWED, quote, seatbeltProfile } from "../../src/process/seatbelt.ts";
+import { realpathSync } from "node:fs";
+import * as SessionTemp from "../../src/agent/sessiontemp.ts";
+import { tempFolder } from "../../src/events/files.ts";
 import * as RealPath from "../../src/events/realpath.ts";
 import { cleanUp, dir, file, link } from "../support/help.ts";
 import { box, MAC, output, policyOf, PYTHON, sandbox } from "../support/sandbox.ts";
@@ -49,9 +52,10 @@ describe("MachServicesTest", () => {
 function judge(profile: string): (operation: string, path: string) => boolean {
   const rules = profile.split("\n").map(l => /^\((allow|deny) ((?:[a-z-]+\*?(?: |(?=\))))+)(.*)\)$/.exec(l)).filter(m => m !== null)
     .map(([, answer, operations, names]) => ({ answer: answer === "allow", operations: operations!.trim().split(" "),
-      names: Array.from(names!.matchAll(/\((subpath|literal) "((?:[^"\\]|\\.)*)"\)|\(.*?"\)/g), m => ({ kind: m[1], path: m[2]?.replace(/\\(.)/g, "$1") })) }));
+      names: Array.from(names!.matchAll(/\((subpath|literal) "((?:[^"\\]|\\.)*)"\)|\(regex #"(.*?)"\)|\(.*?"\)/g),
+        m => ({ kind: m[1], path: m[2]?.replace(/\\(.)/g, "$1"), like: m[3] === undefined ? null : new RegExp(m[3]) })) }));
   return (operation, path) => rules.findLast(r => r.operations.some(o => o.endsWith("*") ? operation.startsWith(o.slice(0, -1)) : o === operation)
-    && (r.names.length === 0 || r.names.some(n => n.path === path || n.kind === "subpath" && path.startsWith(n.path + "/"))))?.answer ?? operation === "file-clone";
+    && (r.names.length === 0 || r.names.some(n => n.like?.test(path) || n.path === path || n.kind === "subpath" && path.startsWith(n.path + "/"))))?.answer ?? operation === "file-clone";
 }
 const READ = "file-read-data", WRITE = "file-write-data", MOVE = "file-write-unlink", CLONE = "file-clone";
 
@@ -84,6 +88,48 @@ describe("what a run may do on macOS", () => {
       for (const f of [route.callersDir, route.callersDir + "/main/maven-settings.xml"]) expect([READ, WRITE, CLONE].map(op => may(op, f)), f).toEqual([false, false, false]);
       for (const d of [net, b.tmp]) expect(may(CLONE, d), d).toBe(false);
     }
+  });
+
+  test("of the sessions' folders in a temp folder it has its own temp folder and what it may write, and nothing else, whether or not it may write the rest there", () => {
+    const b = box(), t = dir(b.base, "T+x.y"), session = t + "/jharness-Ab1zZ9", tmp = dir(session, "tmp"), grant = dir(session, "grant"), net = dir(session, "net"), route = new ProxyRoute(4321, net + "/proxy.sock", "jharness", "x", "plugin-x");
+    for (const at of [t, realpathSync(tempFolder())]) for (const wide of [true, false]) for (const network of [true, false]) {
+      const g = grants({ userTemp: wide, network, writable: [grant] }), may = judge(seatbeltProfile(policy(b.ws, tmp, []), g, route, { userTemp: wide ? t : null, hostTemp: t }));
+      for (const f of [tmp + "/a", grant + "/a", b.ws + "/a"]) for (const op of [READ, WRITE, MOVE, CLONE]) expect(may(op, f), `${op} ${f}`).toBe(true);
+      for (const f of [session + "/new", net + "/callers/main/x", at + "/jharness-other1", at + "/jharness-other1/tmp/a"]) for (const op of [READ, WRITE, MOVE, CLONE]) expect(may(op, f), `${op} ${f}`).toBe(false);
+      for (const op of [WRITE, MOVE, CLONE]) for (const f of [session, net]) expect(may(op, f), `${op} ${f}`).toBe(false);
+      expect([may("file-read-metadata", session), may("file-read-metadata", net), may(READ, session), may(READ, net)], "it is there, and what is in it isn't told").toEqual([true, true, false, false]);
+      expect([may(READ, route.callerDir + "/maven-settings.xml"), may(WRITE, route.callerDir + "/maven-settings.xml")]).toEqual([network, false]);
+      // Anybody else's there, also what has such a name and is none of JHarness's.
+      for (const f of [t + "/SVM-1/a", t + "/jharness-notes", t + "/jharness-test-lock-Ab1zZ9/a", t + "/my-jharness-Ab1zZ9/a"]) expect([may(READ, f), may(WRITE, f), may(MOVE, f), may(CLONE, f)], f).toEqual([true, wide, wide, true]);
+      for (const f of [t, at, b.base]) expect([may(READ, f), may(MOVE, f), may(CLONE, f)], f).toEqual([true, false, false]);
+    }
+    // What is hidden in a folder that it may write stays hidden.
+    const key = file(grant + "/.npmrc"), may = judge(seatbeltProfile(policy(b.ws, tmp, [key]), grants({ writable: [grant] }), null, { hostTemp: t }));
+    for (const op of [READ, WRITE, CLONE]) expect([may(op, key), may(op, grant + "/x")], op).toEqual([false, true]);
+  });
+
+  test("a folder that holds the temp folder opens no session's, be it the workspace or a grant, and a workspace in a session's folder is as any", () => {
+    const b = box(), home = dir(b.base, "h"), t = dir(home, "tmp"), session = t + "/jharness-Ab1zZ9", tmp = dir(session, "tmp"), others = t + "/jharness-other1/net/x", inside = dir(tmp, "w/jharness-site");
+    for (const g of [grants(), grants({ writable: [home] }), grants({ userTemp: true })]) {
+      const may = judge(seatbeltProfile(policy(home, tmp, []), g, null, { hostTemp: t, userTemp: g.userTemp ? t : null }));
+      for (const op of [READ, WRITE, MOVE]) expect([may(op, others), may(op, session + "/net/x"), may(op, tmp + "/x"), may(op, home + "/x")], op).toEqual([false, false, true, true]);
+      for (const f of [others, home, t]) expect(may(CLONE, f), f).toBe(false);
+    }
+    const nested = (g = grants(), hideWorkspace = false): ReturnType<typeof judge> => judge(seatbeltProfile(policy(inside, b.childTmp, []), g, null, { hostTemp: t, hideWorkspace }));
+    expect([READ, WRITE].map(op => nested()(op, inside + "/a"))).toEqual([true, true]);
+    expect([READ, WRITE].map(op => nested(grants({ noWorkspace: true }))(op, inside + "/a")), "only read").toEqual([true, false]);
+    expect([READ, WRITE].map(op => nested(grants({ noWorkspace: true }), true)(op, inside + "/a"))).toEqual([false, false]);
+    // With no folder of its own there it still opens nothing.
+    const none = judge(seatbeltProfile(policy(b.ws, b.childTmp, []), grants(), null, { hostTemp: t }));
+    expect([none(READ, others), none(READ, t + "/a"), none(WRITE, t + "/a"), none(WRITE, b.home + "/a")]).toEqual([false, true, false, false]);
+  });
+
+  test("a session's folder is one that the profile knows", async () => {
+    const b = box(), made = SessionTemp.create();
+    try {
+      const may = judge(seatbeltProfile(policy(b.ws, b.childTmp, []))), d = realpathSync(made.dir);
+      for (const f of [d, d + "/net/x", d + "/tmp/x"]) expect([may(READ, f), may(WRITE, f), may(CLONE, f)], f).toEqual([false, false, false]);
+    } finally { await made.close(); }
   });
 
   test("a run without the workspace neither reads nor clones it", () => {
