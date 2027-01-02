@@ -12,6 +12,7 @@ export interface SessionTemp {
   /** Removes the folder; best effort. */
   close(): Promise<void>;
 }
+/** Its name is known to the macOS sandbox, which keeps processes out of every session's folder (process/seatbelt.ts). */
 export function create(): SessionTemp {
   const dir = mkdtempSync(join(tempFolder(), "jharness-"));
   return { dir, close: async () => { await inSlices(Folder.deletingTree(dir)); } };

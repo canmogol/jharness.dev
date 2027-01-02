@@ -102,6 +102,8 @@ interface Parts {
   readonly callers: ((caller: string) => string) | null;
   /** The user's own temp folder on macOS (spec 101, D-134). */
   readonly userTemp: string | null;
+  /** The same whether or not a run may write it: other sessions have their folders there. */
+  readonly hostTemp: string | null;
   /** Spec 247: whether bubblewrap mounts a new /proc, or children share the container's. "none" only while that is found out. */
   readonly proc: "new" | "shared" | "none";
 }
@@ -132,7 +134,7 @@ export class ChildSandbox {
   readonly #parts: Parts;
   /** @param reason why the sandbox is unavailable and how to fix it; null when available */
   private constructor(readonly policy: Policy, readonly mechanism: Mechanism, readonly reason: string | null, parts: Partial<Parts> = {}) {
-    this.#parts = { route: null, bridge: [], callers: null, userTemp: null, proc: "new", ...parts };
+    this.#parts = { route: null, bridge: [], callers: null, userTemp: null, hostTemp: null, proc: "new", ...parts };
   }
   get available(): boolean { return this.reason === null; }
   /** Which /proc children get on Linux: one of their own, or the container's with JHarness and what is above it covered (spec 247). */
@@ -164,7 +166,8 @@ export class ChildSandbox {
     } else if (!isExecutable(BWRAP)) return unavailable(NOT_INSTALLED);
     try { if (m === "bubblewrap" || await namesDiffer(p.workspace)) mkdirSync(project, { recursive: true }); }
     catch (e) { return unavailable(`cannot create ${project}: ${message(e)}`); }
-    let s = new ChildSandbox(p, m, null, { userTemp: m === "seatbelt" ? await hostUserTemp(p.workspace) : null });
+    const hostTemp = m === "seatbelt" ? await hostUserTemp() : null;
+    let s = new ChildSandbox(p, m, null, { hostTemp, userTemp: hostTemp && userTemp(hostTemp, userHome(), p.workspace) });
     // The probes read nothing, so they skip the walk for deny-listed files (spec 177): too many of them refuse a run, not the
     // sandbox.
     const probing = grants({ reads: DENIED_FILES });
@@ -310,7 +313,7 @@ export class ChildSandbox {
     if (this.mechanism === "none") throw new OperationException(this.reason!);
     if (this.mechanism === "seatbelt") {
       const real = { ...g, writable }, hidden = yield* hiding(p, real, hideWorkspace);
-      return done([SANDBOX_EXEC, "-p", seatbeltProfile(p, real, route, { userTemp: g.userTemp ? this.#parts.userTemp : null, hideWorkspace, hidden })], hidden);
+      return done([SANDBOX_EXEC, "-p", seatbeltProfile(p, real, route, { userTemp: g.userTemp ? this.#parts.userTemp : null, hostTemp: this.#parts.hostTemp, hideWorkspace, hidden })], hidden);
     }
     const throughBridge = bridged(g);
     if (throughBridge && bridge.length === 0) throw new OperationException("this run needs the network, or a check of its folder, but there is no proxy bridge");
@@ -464,7 +467,7 @@ export function volumeType(listing: string, path: string): string | null {
   return type;
 }
 /** The user's own temp folder on macOS, which the system names whatever TMPDIR says. */
-async function hostUserTemp(workspace: string): Promise<string | null> {
+async function hostUserTemp(): Promise<string | null> {
   const p = await probe(["/usr/bin/getconf", "DARWIN_USER_TEMP_DIR"], "/", PROBE_MS), t = p.output.trim();
-  return p.exitCode === 0 && t.startsWith("/") ? userTemp(t, userHome(), workspace) : null;
+  return p.exitCode === 0 && t.startsWith("/") ? t : null;
 }

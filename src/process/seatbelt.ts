@@ -45,17 +45,32 @@ export function quote(p: string): string {
 const subpaths = (paths: readonly string[]): string => paths.map(p => ` (subpath ${quote(p)})`).join("");
 const literals = (paths: readonly string[]): string => paths.map(p => ` (literal ${quote(p)})`).join("");
 
+/**
+ * The folders of JHarness's sessions in these temp folders, this one's too: `jharness-` and six letters or digits (agent/sessiontemp.ts).
+ * What could mean something else in a pattern stands for any part of a name, which only denies more.
+ */
+const sessions = (temps: readonly string[]): string => temps.map(t => P.resolve(t, "jharness-").replace(/[^A-Za-z0-9/_-]+/g, "[^/]+"))
+  .map(t => ` (regex #"^${t}${"[A-Za-z0-9]".repeat(6)}(/|$)")`).join("");
+
 export interface ProfileOptions {
   /** The user's own temp folder, when the run may write it. */
   readonly userTemp?: string | null;
   readonly hideWorkspace?: boolean;
   /** What `hidden` gives for this run. */
   readonly hidden?: Hidden;
+  /** The user's own temp folder, whether or not the run may write it: sessions have their folders there, and where TMPDIR says. */
+  readonly hostTemp?: string | null;
 }
 export function seatbeltProfile(p: Policy, g: Grants = NO_GRANTS, route: ProxyRoute | null = null, o: ProfileOptions = {}): string {
   const hideWorkspace = o.hideWorkspace ?? false, hid = o.hidden ?? hidden(p, g, hideWorkspace);
   const mine = g.noWorkspace ? [] : [p.workspace], userTemp = o.userTemp ? [o.userTemp] : [];
-  const named = resolvedToo(hid.paths), jharness = P.resolve(p.workspace, ".jharness");
+  const temps = [...new Set([F.tempFolder(), ...o.hostTemp ? [o.hostTemp] : []].map(realOrAbsolute))];
+  // Nothing at all may be denied again by one that holds a temp folder, so only what lies in one counts.
+  const inTemps = [p.tmp, ...g.writable, ...hideWorkspace ? [] : [p.workspace]].filter(x => temps.some(t => x !== t && P.startsWith(x, t)));
+  /** Denies this of every session's folder, but for what is this run's own in there. */
+  const notSessions = (operation: string, but = inTemps): string =>
+    `(deny ${operation}${sessions(temps)})\n${but.length > 0 ? `(allow ${operation}${subpaths(but)})\n` : ""}`;
+  const callers = route && P.absolute(route.callersDir), named = resolvedToo(hid.paths), jharness = P.resolve(p.workspace, ".jharness");
   let s = `(version 1)
 (deny default)
 (allow process-fork)
@@ -65,6 +80,11 @@ export function seatbeltProfile(p: Policy, g: Grants = NO_GRANTS, route: ProxyRo
 (allow ipc-posix-shm-read-data)
 (allow file-read*)
 `;
+  // A session's folder in the temp folder holds what its processes wrote, and its callers' files for the proxy. Of this one's a run has its
+  // temp folder and what it may write, and it may ask what the folders above those are; of the others it has nothing. Before the denies of
+  // what is hidden, which may lie in a folder that it may write.
+  s += notSessions("file-read*");
+  s += `(allow file-read-metadata${literals(resolvedToo([P.parent(p.tmp) ?? "/", ...callers === null ? [] : [P.parent(callers) ?? "/"]]))})\n`;
   s += machRule();
   // The keychain's services stay denied after the list, should it ever grow.
   s += `(deny mach-lookup${lookups(KEYCHAIN_SERVICES)})\n`;
@@ -73,6 +93,7 @@ export function seatbeltProfile(p: Policy, g: Grants = NO_GRANTS, route: ProxyRo
   if (hid.back.length > 0) s += `(allow file-read*${subpaths(resolvedToo(hid.back))})\n`;
   // Spec 153: a child without the workspace (the model helper) writes only its temp and its own folders.
   s += `(allow file-write*${subpaths([...mine, p.tmp, ...g.writable, ...userTemp])} (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/"))\n`;
+  s += notSessions("file-write*", g.noWorkspace ? inTemps.filter(x => x !== p.workspace) : inTemps);
   // Spec 212: as written and where a link leads (a dotfile manager's ~/.jharness when the workspace is the home).
   s += `(deny file-write*${subpaths(resolvedToo([jharness]))})\n`;
   // The folders the run may write can't be renamed themselves either, or a child could move the workspace (or a grant) to a new
@@ -92,10 +113,11 @@ export function seatbeltProfile(p: Policy, g: Grants = NO_GRANTS, route: ProxyRo
   if (hid.pins.length > 0) s += `(deny file-write-unlink file-write-mode${literals(resolvedToo(hid.pins))})\n`;
   // clonefile(2) of a folder copies everything below it under a new path, which no rule names. So nothing that this run can't read, and no folder above it (the pins,
   // the workspace, a grant, the home, up to /), is cloned.
-  const callers = route && P.absolute(route.callersDir);
   if (callers !== null) mkdirSync(callers, { recursive: true });
+  s += notSessions("file-clone");
   const unread = resolvedToo([...hid.paths, ...hideWorkspace ? [p.workspace] : [], ...callers === null ? [] : [callers], keychains()]);
-  s += `(deny file-clone${subpaths(unread)}${literals(resolvedToo([...foldersAbove(unread.map(P.absolute))]))})\n`;
+  const above = foldersAbove([...unread.map(P.absolute), ...temps.map(t => P.resolve(t, "jharness-"))]);
+  s += `(deny file-clone${subpaths(unread)}${literals(resolvedToo([...above]))})\n`;
   // Spec 177: a hidden path, or a deny-listed file read back, is never written, even inside a writable folder, as on Linux, where
   // it is a read-only bind.
   const unwritable = [...named, ...resolvedToo(hid.readOnly)];

@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { createServer } from "node:net";
+import * as P from "../../src/events/paths.ts";
 import type { ChildSandbox } from "../../src/process/childsandbox.ts";
 import { grants, NO_GRANTS, ProxyRoute, type Grants } from "../../src/process/policy.ts";
 import type { ProcessRunner } from "../../src/process/runner.ts";
 import { Caller } from "../../src/security/permissions.ts";
-import { cleanUp, dir, file, link } from "../support/help.ts";
+import { cleanUp, dir, file, goesAfterTheTest, link } from "../support/help.ts";
 import { box, MAC, policyOf, runner, sandbox, script, type Box } from "../support/sandbox.ts";
 
 afterEach(cleanUp);
@@ -166,5 +168,71 @@ true`);
     expect(o).toBe("inside\nREMOVED-INSIDE\nacross\nacross\nMADE-SUB\nREMOVED-SUB\nMOVED-OTHER\nSTILL-WRITABLE\n");
     expect(readFileSync(b.ws + "/back.txt", "utf8")).toBe("across\n");
     expect([statSync(b.ws + "/other2").isDirectory(), statSync(key).isFile()]).toEqual([true, true]);
+  });
+});
+
+/** The user's own temp folder, where the system keeps it whatever TMPDIR says. */
+const userTemp = (): string => MAC ? realpathSync(Bun.spawnSync(["/usr/bin/getconf", "DARWIN_USER_TEMP_DIR"]).stdout.toString().trim()) : "/tmp";
+
+// Spec 101 lets some builds on macOS write the user's temp folder, and every process may read there. JHarness's sessions keep their own folders in it, each with
+// the children's temp folder and the callers' files for the proxy.
+describe("SessionFoldersTest", () => {
+  let t: string, session: string, other: string, free: string, tmp: string;
+  const made = (name: string): string => { const d = realpathSync(mkdtempSync(`${t}/${name}-`)); goesAfterTheTest(d); return d; };
+  beforeEach(() => {
+    t = userTemp();
+    [session, other, free] = [made("jharness"), made("jharness"), made("SVM")];
+    tmp = dir(session, "tmp");
+    for (const d of [session, other]) { file(d + "/net/callers/main/maven-settings.xml", "SECRET-KEY\n"); file(d + "/tmp/main.txt", "SECRET-TMP\n"); }
+  });
+  /** Runs these lines as a plugin's process, in a session whose folder is `session`. */
+  async function plugin(lines: string, o: Partial<Grants> = {}, at = session): Promise<string> {
+    const of = new ProxyRoute(4321, at + "/net/proxy.sock", "jharness", "MAIN"), ws = dir(b.base, "ws"), box = (await sandbox(policyOf({ ...b, ws, childTmp: at + "/tmp" }))).withProxy(of, [process.execPath]).withCallers(c => "OF-" + c);
+    return (await Caller.as("plugin-x", () => runner(box).run(script(ws, "exec 2>&1; cd /\n" + lines), [], ws, 20_000, { grants: grants(o) }))).output;
+  }
+
+  test("noProcessReadsAnotherSessionsFolderNorWhatThisOneHasForOthers", async () => {
+    const server = createServer(c => { c.end("SECRET-SAID"); });
+    await new Promise<void>(done => server.listen(other + "/net/proxy.sock", done));
+    const o = await plugin([`cat ${other}/net/callers/main/maven-settings.xml ${other}/tmp/main.txt ${session}/net/callers/main/maven-settings.xml`, `ls ${other} ${other}/tmp ${session}/net`,
+      `cat ${other.toUpperCase()}/tmp/main.txt ${other.replace("/private/var", "/var")}/tmp/main.txt /System/Volumes/Data${other}/tmp/main.txt`,
+      `/usr/bin/python3 -I -c 'import socket; s = socket.socket(socket.AF_UNIX); s.connect("${other}/net/proxy.sock"); print(s.recv(99))'`, "echo END"].join("\n"));
+    server.close();
+    expect(o).toEndWith("END\n");
+    expect(o).not.toMatch(/SECRET|^(net|tmp|callers|main.*)$/m);
+  });
+
+  test("itsOwnTempFolderIsAsGoodAsAnyInTwoSessionsSideBySide", async () => {
+    const use = (at: string): Promise<string> => plugin(`cd ${at} && cat main.txt && echo a > a && mkdir d && mv a d/b && cp d/b c && cat c && rm -r d && ls && /bin/pwd -P
+/usr/bin/python3 -I -c 'import os, tempfile; print(os.path.realpath(os.environ["TMPDIR"])); f = tempfile.NamedTemporaryFile(); print(os.path.dirname(f.name))'`, {}, P.parent(at)!), both = [tmp, other + "/tmp"];
+    expect((await Promise.all(both.map(use))).map(o => o.split("\n").filter(l => l !== ""))).toEqual(both.map(at => ["SECRET-TMP", "a", "c", "main.txt", at, at, at]));
+  });
+
+  test.if(MAC)("aBuildThatMayWriteTheUsersTempFolderLeavesTheSessionsFoldersAsTheyAre", async () => {
+    const tool = `/usr/bin/python3 -I ${file(b.base + "/tools/move.py", `import ctypes, sys
+libc = ctypes.CDLL('/usr/lib/libSystem.B.dylib', use_errno=True)
+how, a, b = sys.argv[1:]
+r = {'swap': lambda: libc.renamex_np(a.encode(), b.encode(), 2), 'clone': lambda: libc.clonefile(a.encode(), b.encode(), 0), 'link': lambda: libc.link(a.encode(), b.encode())}[how]()
+if r == 0: print('DID ' + how + ' ' + a)
+`)}`, upper = (p: string): string => p.replace("/jharness-", "/JHARNESS-");
+    const tries = (at: string, own = false): string => `mv ${at} ${free}/moved && echo MOVED; mv ${at}/net ${at}/n2 && echo MOVED; mv ${at}/net/callers ${free}/c && echo MOVED
+${tool} swap ${at} ${free}/swap; ${tool} swap ${free}/swap ${at}; ${tool} clone ${at} ${free}/c1; ${tool} clone ${at}/net ${free}/c2; ${own ? "true" : `${tool} clone ${at}/tmp/main.txt ${free}/c3`}; ${tool} link ${at}/net/callers/main/maven-settings.xml ${free}/l1
+rm -rf ${at}/net ${at}; mkdir ${at}/made && echo MADE; echo x > ${at}/net/f && echo WROTE; ln -s ${free} ${at}/link && echo LINKED; chmod 777 ${at} && echo MODE`;
+    const before = [session, other].map(d => readdirSync(d, { recursive: true }).length), o = await plugin(`mkdir ${free}/swap
+${tries(other)}
+${tries(session.replace("/private/var", "/var"), true)}
+${tries(upper(other))}
+${tries("/System/Volumes/Data" + other)}
+${tool} clone ${t} ${b.base}/ws/all; mv ${t} ${t}2 && echo MOVED; ${tool} clone ${P.parent(t)} ${b.base}/ws/above
+mkdir ${t}/jharness-AbC123 && echo MADE; mv ${free}/swap ${t}/jharness-AbC123 && echo MOVED
+grep -rhsx SECRET-KEY ${free} ${b.base}/ws`, { network: true, userTemp: true });
+    expect(o.split("\n").filter(l => /SECRET|^(DID|MOVED|MADE|WROTE|LINKED|MODE)/.test(l))).toEqual([]);
+    expect([session, other].map(d => readdirSync(d, { recursive: true }).length), "nothing more and nothing less").toEqual(before);
+  });
+
+  test.if(MAC)("suchABuildWorksThereAsItDid", async () => {
+    const o = await plugin(`d=$(mktemp -d ${t}/SVM-XXXXXX) && echo 'int main(void) { return 7; }' > $d/a.c && /usr/bin/cc -o $d/a $d/a.c; $d/a; echo $?; mv $d/a ${t}/jharness-tool && mv ${t}/jharness-tool $d/b && cp -c $d/b $d/c && ls $d && rm -r $d && echo GONE
+echo x > ${tmp}/own && cp -c ${tmp}/own ${tmp}/own2 && cp -c ${tmp}/own ${b.base}/ws/own && cat ${b.base}/ws/own`, { network: true, userTemp: true });
+    expect(o).toEndWith("7\na.c\nb\nc\nGONE\nx\n");
   });
 });
