@@ -1,12 +1,13 @@
 # Changelog
 
-<!-- last-commit: 529454481d908b06d0bd92fe9d6dccf264512cd6 -->
+<!-- last-commit: 2d343ab197d7ef7caf64e4c003be6e511893dba6 -->
 
 ## 2027-01-02 · Calls of git hold to what was checked
 
 - A whole `fetch`, `pull` or `push` holds to the repository that was checked at its start, and looks at its folder and its settings once more right before git goes to the remote. A repository that lies inside yours is treated alike in every call. These are security fixes; what they close is said with the next release.
-- A clone is made in `~/.jharness/clones/`, where no other process of the workspace writes, and moved into the workspace when it is complete. So the new folder appears at the end, and one that was stopped before leaves nothing. Settings that your `~/.gitconfig` has for some folders only count as before, with git 2.36 or later; the guide names the rare cases in which such a clone is refused. This is a security fix, too.
+- A clone is made in `~/.jharness/clones/`, where no other process of the workspace writes, and moved into the workspace when it is complete. So the new folder appears at the end. A clone that was stopped before leaves nothing or, once its commits are there, a folder that lacks files, as the result says. Settings that your `~/.gitconfig` has for some folders only count as before, with git 2.36 or later; the guide names the rare cases in which such a clone is refused. This is a security fix, too.
 - On macOS a child process can't copy a whole folder that holds what it can't read, whatever that is. Before, this was so for hidden files. A security fix as well.
+- On macOS a program of the agent sees only its own session's temporary folder, not those of your other sessions in the same places. A session with a `TMPDIR` of its own is the exception that the guide names. A security fix, too.
 - **Hooks that your own `~/.gitconfig` names (`hook.NAME.command`) no longer run in the agent's git.** The guide always said so, but gits from 2.54 on ran them. 2.54 itself can't switch them off. So a scan for secrets before a commit, or the upload of `git lfs`, is yours to do; the guide says how.
 - When git works through many files in groups and stops on its way, the agent reads what was done already. A commit that made nothing, as something else was staged meanwhile, says why.
 - Fix: after a first `pull` into an empty repository, `/diff` no longer says that no files changed.
