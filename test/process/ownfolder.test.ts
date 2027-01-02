@@ -1,9 +1,9 @@
 // Spec 271: the folder in ~/.jharness that one run has to itself. Tried by programs in the real sandbox, on each system with what it has.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { grants, ownFolder, sessionPolicy, type Grants, type Policy } from "../../src/process/policy.ts";
 import { cleanUp, dir, file } from "../support/help.ts";
-import { box, runner, sandbox, script, type Box } from "../support/sandbox.ts";
+import { box, LINUX, runner, sandbox, script, type Box } from "../support/sandbox.ts";
 
 setDefaultTimeout(60_000);
 afterEach(cleanUp);
@@ -42,6 +42,17 @@ describe("a run's own folder", () => {
       expect(await says(p, g, TRIES(mine)), what).toBe(NOTHING);
       untouched();
     }
+  });
+  // Where a clone is made when only the session's temp folder is on the workspace's disk.
+  test("beside the session's temp folder no other child writes either", async () => {
+    const beside = dir(b.tmp, "clone-x");
+    file(beside + "/held", "SECRET\n");
+    // macOS lets a child read there.
+    const [reads, ...writes] = (await says(plain(), grants(), TRIES(beside))).split("\n");
+    expect(writes.join("\n")).toBe(NOTHING.slice(NOTHING.indexOf("\n") + 1));
+    if (LINUX) expect(reads).toBe("cat no");
+    expect([readdirSync(beside), readFileSync(beside + "/held", "utf8")]).toEqual([["held"], "SECRET\n"]);
+    expect(await says(plain(), grants({ writable: [beside], noWorkspace: true }), "echo mine > new; cat held new", beside)).toBe("SECRET\nmine\n");
   });
   test("is that run's, and nothing else of ~/.jharness is", async () => {
     for (const p of [plain(), sessionPolicy(b.home, b.childTmp, b.home)]) {

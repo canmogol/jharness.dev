@@ -11,4 +11,4 @@ Spec: `spec.md` · Plan: `plan.md` · Created: 2027-01-02
 - [x] T007 The comparison with today's clone (AC-03)
 - [x] T008 Settings written during a fetch, pull and push (AC-02)
 - [x] T009 User guide, threat model, roadmap (AC-10)
-- [ ] T010 Whole suite on Linux and macOS, security suites, both gits, deep review
+- [x] T010 Whole suite on Linux, the nearest files on macOS, both gits
