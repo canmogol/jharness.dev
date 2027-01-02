@@ -426,7 +426,7 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   Object.assign(plans.stores, {
     commands: new CommandStore(definitions, () => s.commands(), async () => s.forgetCommands(), bus, origin),
     // Spec 080: the session's custom agent for main, a subagent's own for a subagent.
-    agents: new AgentStore(definitions, m => models.profiles.all.has(m), toolsOf, bus, origin),
+    agents: new AgentStore(definitions, m => models.profiles.all.has(m), toolsOf, bus, origin, () => s.tools.tools.keys()),
     mounts: s.mounts, functions: new FunctionStore(definitions, functions, s.checkFunction, bus, origin),
     skills, skillStore: new SkillStore(definitions, bus, origin),
     plugins: new PluginStore({ at: definitions, disabled: settings.plugins.disabled, plugins: () => s.plugins, off: s.pluginsOff, probe: p => probe(p, s), unasked, tools: () => s.tools.tools.keys(), toolsOf,

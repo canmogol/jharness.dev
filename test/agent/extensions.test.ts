@@ -71,7 +71,7 @@ describe("FunctionsTest", () => {
     const next = new Asking();
     await using t = await asking(next, [save("two", "Two.", "function two() { return 2; }"), "done"]);
     await t.turn("go");
-    expect(next.ops, "ask mode asks").toMatchObject([{ kind: "write", summary: "save fn.two (.jharness/functions/two.js)", detail: { diff: expect.stringContaining("+function two()") } }]);
+    expect(next.ops, "ask mode asks").toMatchObject([{ kind: "write", summary: "save fn.two (.jharness/functions/two.js), +2 and -0 lines, whose code runs in each block that calls fn.two", detail: { diff: expect.stringContaining("+function two()") } }]);
   });
   test("refusedChanges", async () => {
     const ask = new Asking(), q = (name: string, description: string, code: string, more = ""): string => `api.saveFunction({name: '${name}', description: '${description}', code: ${code}${more}})`;
@@ -207,9 +207,9 @@ describe("SkillsTest", () => {
       { settings: AUTO, before: p => { put(p.root, "skills/notes/template.md", "kept\n"); } });
     await s.turn("go");
     expect(ask.ops, 'both saves ask, the second after "always"').toHaveLength(2);
-    expect(ask.ops[0]).toMatchObject({ kind: "config", summary: "save the skill notes (.jharness/skills/notes/)" });
+    expect(ask.ops[0]).toMatchObject({ kind: "config", summary: expect.stringMatching(/^save the skill notes \(\.jharness\/skills\/notes\/\), /) });
     all(ask.ops[0]!.detail!["text"] as string, ["SKILL.md:\n---\nname: notes\ndescription: write release notes\n---\n# Notes\nList the changes.", "helpers.js:\nfunction two() { return 2; }"]);
-    expect(ask.ops[1]).toMatchObject({ summary: "replace the skill notes (.jharness/skills/notes/)", detail: { text: expect.stringContaining("helpers.js: removed") } });
+    expect(ask.ops[1]).toMatchObject({ summary: expect.stringMatching(/^replace the skill notes \(\.jharness\/skills\/notes\/\), /), detail: { text: expect.stringContaining("helpers.js: removed") } });
     expect(s.asked(1)).toContain('"change":"saved"');
     expect(s.asked(2)).toContain('"change":"replaced"');
     const at = join(s.root, ".jharness/skills/notes");
@@ -221,7 +221,7 @@ describe("SkillsTest", () => {
     const no = new Asking("deny");
     await using t = await asking(no, [js("api.saveSkill({name: 'mine', description: 'd', body: 'b', scope: 'user'})"), "done"]);
     await t.turn("go");
-    expect(no.ops[0]!.summary).toBe("save the skill mine (~/.jharness/skills/mine/)");
+    expect(no.ops[0]!.summary).toStartWith("save the skill mine (~/.jharness/skills/mine/) for every project, ");
     expect(t.asked(1)).toContain("denied");
     expect(existsSync(join(t.home, ".jharness/skills/mine"))).toBeFalse();
   });

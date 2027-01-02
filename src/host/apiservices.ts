@@ -65,8 +65,12 @@ export type Status = "ok" | "error" | "denied" | "blocked";
 export interface Hooks {
   /** Before the gate: null to go on, or why a hook blocked the call. */
   preTool(agent: string, api: string, kind: Kind, summary: string, detail: Fields): Promise<string | null>;
-  /** After the call ran, failed or was denied; hooks observe, and may leave a message for the step's result (spec 164). */
-  postTool(agent: string, api: string, kind: Kind, summary: string, status: Status, result: string | null, error: string | null): Promise<void>;
+  /**
+   * After the call ran, failed or was denied; hooks observe, and may leave a message for the step's result (spec 164).
+   *
+   * @param said the summary for a project's hooks, where it says too much of the user's own (spec 270)
+   */
+  postTool(agent: string, api: string, kind: Kind, summary: string, status: Status, result: string | null, error: string | null, said?: string): Promise<void>;
 }
 
 /**

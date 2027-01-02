@@ -231,7 +231,7 @@
     "subagent.continued": {"required": ["message", "background"], "properties": {"background": {"type": "boolean"}, "message": {"type": "string"}}},
     "subagent.closed": {"required": ["by", "reason"], "properties": {"by": {"type": "string"}, "reason": {"type": "string"}}},
     "files.mount_changed": {"required": ["path", "scope", "change", "by"], "properties": {"by": {"type": "string"}, "change": {"type": "string"}, "path": {"type": "string"}, "scope": {"type": "string"}}},
-    "function.changed": {"required": ["name", "scope", "change"], "properties": {"change": {"type": "string"}, "name": {"type": "string"}, "scope": {"type": "string"}}},
+    "function.changed": {"required": ["name", "scope", "change"], "properties": {"change": {"type": "string"}, "deleted": {"type": "boolean"}, "diff": {"type": "string"}, "path": {"type": "string"}, "name": {"type": "string"}, "scope": {"type": "string"}}},
     "skill.loaded": {"required": ["name", "scope"], "properties": {"file": {"type": "string"}, "helpers": {"type": "boolean"}, "name": {"type": "string"}, "scope": {"type": "string"}}},
     "skill.changed": {"required": ["name", "scope", "change"], "properties": {"change": {"type": "string"}, "name": {"type": "string"}, "scope": {"type": "string"}}},
     "plan.proposed": {"required": ["plan"], "properties": {"plan": {"type": "string"}}},

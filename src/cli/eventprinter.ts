@@ -271,7 +271,8 @@ export class EventPrinter {
         this.#refused(b, "");
         break;
       case "folder.deleted": step(`▸ ${who}deleted folder ${text("path")}/ (${count(asInt(b["files"]), "file")})`); break;
-      case "file.changed": {
+      // Spec 270: a project's function is decided like a write, and shows like one; the user's own has no diff here, as its question showed it.
+      case "file.changed": case "function.changed": {
         const diff = text("diff");
         if (tui.diffs === "short") {
           const l = changeLine(b, who, tui.terminal.columns, tui.terminal.grouping);
