@@ -169,6 +169,9 @@ export class GitClosing {
   #done: string | null = null;
   #count = 0;
   #folder: { readonly path: string; readonly shown: string } | null = null;
+  /** Spec 271: whether the clone came to its place, or why it couldn't; and how far it had got, once that was asked. */
+  #placed: boolean | string = false;
+  #got: Clone | null = null;
   readonly #notes: string[] = [];
   #after: Promise<Head | null> | null = null;
 
@@ -222,8 +225,12 @@ export class GitClosing {
   get ms(): number { return this.#ms; }
   /** So many more files are done for certain. */
   did(files: number): void { this.#count += files; }
-  /** A clone into this folder, which isn't there yet. */
+  /** A clone for this folder, which isn't there yet. Until `placed` or `notPlaced` nothing of it is. */
   clones(path: string, as: string): void { this.#folder = { path, shown: clean(as, 300) }; }
+  /** The clone is in its place. @param got how far git had got with it, or null when nobody asked */
+  placed(got: Clone | null): void { [this.#placed, this.#got] = [true, got]; }
+  /** The clone was made, couldn't be put in its place for this reason, and is gone. */
+  notPlaced(why: string): void { this.#placed = why; }
   /** The new folder of a clone, or null. */
   get folder(): string | null { return this.#folder?.path ?? null; }
   /** A sentence to add, about what the call knows. */
@@ -238,6 +245,10 @@ export class GitClosing {
    * @param gone whether git has ended
    */
   async stopped(now: Repository, gone: boolean): Promise<Left> {
+    if (!gone && this.#op === "clone" && this.#begun) {
+      const said = "was told to stop but hasn't ended; nothing of it comes into the workspace.";
+      return { op: this.#op, stopped: true, running: true, files: false, user: said, agent: said };
+    }
     if (!gone && (this.#begun || this.#prepares)) return goesOn(this.#op, this.#op === "restore" ? this.#done === "restored" : this.#begun && this.#changesFiles);
     this.#repository = now;
     // What was asked before may have been stopped too.
@@ -259,7 +270,7 @@ export class GitClosing {
     switch (this.#op) {
       case "switch": return !this.#makes;
       case "pull": return this.#writes;
-      case "clone": return true;
+      case "clone": return this.#placed === true;
       case "restore": return this.#done === "restored" && (this.#restored.changed < 0 || this.#restored.unsaved > 0);
       default: return false;
     }
@@ -295,6 +306,7 @@ export class GitClosing {
     // It failed on its way, or was ended from outside, perhaps when its work was done.
     else if (this.#writes && killed(r) || this.inDoubt(r) || r.exitCode !== 0 && this.#fromElsewhere && onBranch(await this.head(), this.#branch!))
       said.push(await this.#state("agent"));
+    else if (typeof this.#placed === "string") said.push(await this.#state("agent"));
     const line = [...said, ...this.#notes].filter(s => s !== "").join(" "), lock = this.#writes && r.exitCode !== 0 ? await this.#repository.lock() : null;
     return (line === "" ? "" : line + "\n") + (lock === null ? "" : lockLine(lock, "agent", this.#hides(lock)) + "\n");
   }
@@ -326,8 +338,11 @@ export class GitClosing {
       case "push": return "The remote may have taken the push: fetch before you push again.";
       case "clone": {
         const { path, shown } = this.#folder!;
+        if (typeof this.#placed === "string")
+          return `The clone was made, but couldn't be put in its place: ${this.#placed}. So it was removed, and another one downloads everything again.`;
         if (!F.isThere(path)) return shown + " isn't there: nothing was cloned.";
-        return `${shown} ${(reader === "user" ? CLONED_FOR_USER : CLONED)[await this.#repository.clone(path)]}`;
+        if (!this.#placed) return shown + " is there, but not from this clone: nothing was cloned.";
+        return `${shown} ${(reader === "user" ? CLONED_FOR_USER : CLONED)[this.#got ?? await this.#repository.clone(path)]}`;
       }
       default: return "";
     }

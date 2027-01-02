@@ -73,10 +73,8 @@ export async function git(c: Call, request: string | null): Promise<Answer> {
   c.lookup = "git " + op;
   // The new folder must pass the file policy like any write (spec 017), as the agent wrote it too: the target has its links resolved, and a .jharness that is a
   // link is off limits by its name.
-  if (op === "clone") {
-    const target = git.cloneTarget(a);
-    for (const p of [asText(a["dir"], target), target]) files.write(p);
-  }
+  const mayPlace = (): void => { const target = git.cloneTarget(a); for (const p of [asText(a["dir"], target), target]) files.write(p); };
+  if (op === "clone") mayPlace();
   // Spec 114: staging and unstaging only record files as they are, so project configuration may be staged.
   const stages = op === "add" || op === "restore" && asBool(a["staged"]), brings = CHANGES_FILES.has(op) && !stages, turn = pacer();
   Git.checkCount(a["paths"]);
@@ -105,7 +103,7 @@ export async function git(c: Call, request: string | null): Promise<Answer> {
     if (kind === "git-write") await checkpoints?.touchedGit(c.turn, op === "switch" && asBool(a["update"]) ? "switch with update" : op);
     let r: ProcessResult;
     // The question comes along: git does what it said, or nothing.
-    try { r = await c.outside(() => git.run(a, hidden, undo, asked, l => { left = l; })); }
+    try { r = await c.outside(() => git.run(a, hidden, undo, asked, l => { left = l; }, mayPlace)); }
     catch (e) {
       // One that couldn't be ended may still bring files.
       if (brings) void endAfter(e)?.then(() => c.s.links?.changed());

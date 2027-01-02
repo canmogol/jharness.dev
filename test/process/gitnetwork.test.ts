@@ -341,7 +341,8 @@ describe("GitNetworkTest", () => {
 
   /** Runs the call with a git that does `instead` for this command, until it has made the file REACHED. */
   async function outOfTime(root: string, command: string, instead: string, req: Fields, waiting?: (at: Waiting) => Waiting): Promise<ProcessResult> {
-    const reached = root + "/.git/reached", at = outOfTimeAt(reached, a => holds(a, command));
+    // Where every program in the sandbox may write, a clone's git too.
+    const reached = srv.sandbox.policy.tmp + "/reached", at = outOfTimeAt(reached, a => holds(a, command));
     rmSync(reached, { force: true });
     const exe = stub(root, command, instead.replaceAll("REAL", `'${GIT.path}'`).replaceAll("REACHED", `: > '${reached}'`) + "; exec sleep 60");
     const r = await (await srv.ops(root, { exe, waiting: waiting?.(at) ?? at })).run(req, () => false);
@@ -369,8 +370,8 @@ describe("GitNetworkTest", () => {
     expect(sh(a, "rev-parse", "HEAD")).toBe(pushed);
 
     const c = await outOfTime(a, "clone --no-recurse-submodules", "mkdir c; REACHED", { op: "clone", url: srv.url(), dir: "c" });
-    expect(c.output).toContain("c is there and unfinished: ask the user to delete it");
-    expect(existsSync(a + "/c")).toBeTrue();
+    expect(c.output).toContain("c isn't there: nothing was cloned.");
+    expect(existsSync(a + "/c"), "what git didn't get far with stays away from the workspace").toBeFalse();
   });
 
   // Spec 232: git keeps a clone it is stopped in while it checks out the files, and a complete one is no rubbish.
@@ -395,7 +396,7 @@ describe("GitNetworkTest", () => {
     expect(whole.output).toContain("whole is there and complete");
     expect(whole.output).not.toMatch(/delete|unfinished/);
     expect(existsSync(b + "/ran")).toBeFalse();
-    expect((await outOfTime(b, CLONE, "REAL init -q none; REACHED", into("none"))).output).toContain("none is there without a commit");
+    expect((await outOfTime(b, CLONE, "REAL init -q none; REACHED", into("none"))).output).toContain("none isn't there: nothing was cloned.");
     const any = await outOfTime(b, CLONE, "REAL \"$@\"; REACHED", into("any"),
       at => async (ended, args, ms) => !args.includes("diff-index") && at(ended, args, ms));
     expect(any.output).toContain("any is there; it may be complete or unfinished");

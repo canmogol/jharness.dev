@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { chmodSync, mkdirSync, rmdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Clock } from "../../src/engine/engine.ts";
@@ -7,11 +7,12 @@ import { hostApi } from "../../src/host/hostapi.ts";
 import type { ApiServices } from "../../src/host/apiservices.ts";
 import { MAX_DELETE_FILES } from "../../src/host/api/files.ts";
 import { MAX_BYTES, message, type Checkpoints, type Restore } from "../../src/host/checkpoints.ts";
+import { OperationException } from "../../src/process/operationexception.ts";
 import { allowAll, type PermissionGate } from "../../src/security/permissions.ts";
 import { isLink, isThere, text } from "../support/files.ts";
 import { Asked, Fixture } from "../support/fixture.ts";
 import { sh, tryGit } from "../support/git.ts";
-import { cleanUp, mode } from "../support/help.ts";
+import { cleanUp, MAC, mode } from "../support/help.ts";
 
 // Each call of git's starts several processes, before the question and after it.
 setDefaultTimeout(60_000);
@@ -55,6 +56,25 @@ describe("GitFileSafetyTest", () => {
     expect(fx.of("api.call")).toHaveLength(1);
     return fx.of("api.call")[0]!;
   };
+  // Spec 271: the clone comes into the workspace long after the question, so git's side asks again right before that.
+  test("where a clone goes is asked of the file policy again, in any spelling", async () => {
+    const s = services(allowAll), says: string[] = [], again = async (dir: string, meanwhile: () => void): Promise<void> => {
+      const ran = spyOn(s.git!, "run").mockImplementation((...[, , , , , mayPlace]) => {
+        meanwhile();
+        try { mayPlace!(); says.push("yes"); } catch (e) { says.push((e as Error).message); }
+        throw new OperationException("no git here");
+      });
+      await fx.run(`api.git({op: "clone", url: "https://example.com/a.git", dir: ${JSON.stringify(dir)}})`, s);
+      ran.mockRestore();
+    };
+    await again("new", () => {});
+    await again("a/b/new", () => { fx.write("a/x", ""); symlinkSync(fx.path("vault"), fx.path("a/b")); fx.write("vault/x", ""); });
+    await again("c/new", () => { mkdirSync(fx.path(".jharness"), { recursive: true }); symlinkSync(fx.path(".jharness"), fx.path("c")); });
+    await again("late", () => { mkdirSync(fx.path(MAC ? "LATE" : "late")); });
+    expect(says).toEqual(["yes", "a/b/new is on the deny list (secrets, keys and .git internals are off limits)",
+      "c/new is JHarness project configuration, which the agent can't change", "\"late\" already exists; clone into a new folder"]);
+  });
+
   // Spec 234: a restore stopped while it saves is a stopped one, though dropping its copies fails too.
   test("aStopWhileSavingIsntHiddenByAnotherFailure", async () => {
     for (const f of ["a.md", "b.md"]) write(f, "base\n");

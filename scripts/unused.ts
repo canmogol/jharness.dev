@@ -10,7 +10,7 @@ const ELSEWHERE: readonly string[] = ["scripts/modules.ts default", "scripts/mut
 const FOR_TESTS: Readonly<Record<string, readonly string[]>> = {
   "puts a stand-in in the place of something of this system's, or takes it away": [
     "src/events/files.ts diskForTests", "src/events/memorylimit.ts memoryLimitForTests", "src/events/realpath.ts forTests", "src/events/safefs.ts watchOpens",
-    "src/llm/contextprobe.ts forgetReported", "src/process/childsandbox.ts bubblewrapForTests", "src/process/childsandbox.ts newProcForTests",
+    "src/llm/contextprobe.ts forgetReported", "src/process/clonefolder.ts otherDiskForTests", "src/process/childsandbox.ts bubblewrapForTests", "src/process/childsandbox.ts newProcForTests",
     "src/process/confined.ts confinedForTests", "src/process/hostpaths.ts userHomeForTests", "src/process/runner.ts listedForTests", "src/process/sharedproc.ts alsoAboveForTests"],
   "makes in one step what the program makes in several, or with more around it": [
     "src/config/modelprofiles.ts profileOf", "src/config/settings.ts defaults", "src/config/settings.ts parse", "src/process/hiding.ts deniedInWorkspace", "src/process/policy.ts policy",

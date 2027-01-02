@@ -1,6 +1,6 @@
 // Which of git's answers JHarness believes, and what it does with the others: cut, odd, late, failed without a word, or given while .git became another one.
 // git runs without the sandbox here (test/support/baregit.ts), and where a test needs an answer that no git gives on demand, it puts one in its place.
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync, utimesSync } from "node:fs";
 import type { Fields } from "../../src/events/json.ts";
 import { Interrupted } from "../../src/process/cancel.ts";
@@ -14,6 +14,8 @@ import { commitFile, holds, identity, ok, repository, sh, tryGit } from "../supp
 import { GitServer } from "../support/gitserver.ts";
 import { cleanUp, dir, file, temp } from "../support/help.ts";
 
+// Many of these start dozens of gits, each in the sandbox, which takes a slow machine long.
+setDefaultTimeout(30_000);
 afterEach(cleanUp);
 let tmp: string, ws: string;
 beforeEach(() => { tmp = temp(); ws = repository(tmp + "/ws"); commitFile(ws, "a.txt"); });
@@ -401,8 +403,8 @@ describe("time and the user's stop", () => {
 describe("what a call that ran out of time left", () => {
   const TIME = "Time ran out (60000 ms), so git was stopped. ";
   /** A call whose own git does `first`, and then has no time left. */
-  const late = async (req: Fields, first: () => void, more?: Instead): Promise<string> => {
-    const b = bareGit(ws, { far: tmp, instead: r => { if (!r.work) return more?.(r); first(); return { timedOut: true }; } }), r = await b.git.run(req, NONE);
+  const late = async (req: Fields, first: (cwd: string) => void, more?: Instead): Promise<string> => {
+    const b = bareGit(ws, { far: tmp, instead: r => { if (!r.work) return more?.(r); first(r.cwd); return { timedOut: true }; } }), r = await b.git.run(req, NONE);
     expect([r.exitCode, r.timedOut]).toEqual([-1, true]);
     expect(r.output).toStartWith(TIME);
     return r.output.slice(TIME.length).trimEnd();
@@ -423,18 +425,19 @@ describe("what a call that ran out of time left", () => {
     sh(tmp, "clone", "-q", "--bare", ws, tmp + "/x.git");
     let n = 0;
     const clone = async (first: (at: string) => void, more?: Instead): Promise<string> => {
-      const name = "c" + ++n, r = await late({ op: "clone", url: "https://git.test/x.git", dir: name }, () => { first(`${ws}/${name}`); }, more);
+      const name = "c" + ++n, r = await late({ op: "clone", url: "https://git.test/x.git", dir: name }, cwd => { first(`${cwd}/${name}`); }, more);
       expect(r).toStartWith(name + " is");
       return r.slice(name.length + 1);
     };
     const made = (at: string): void => { sh(tmp, "clone", "-q", tmp + "/x.git", at); };
-    const UNFINISHED = "is there and unfinished: ask the user to delete it before you clone again.", UNKNOWN = "is there; it may be complete or unfinished: ask the user to look before you clone again.";
+    const UNKNOWN = "is there; it may be complete or unfinished: ask the user to look before you clone again.";
     expect(await clone(() => {})).toBe("isn't there: nothing was cloned.");
-    expect(await clone(at => { mkdirSync(at); })).toBe(UNFINISHED);
-    // git made neither of these, and what a link leads to isn't the clone.
-    expect(await clone(at => { mkdirSync(at); symlinkSync(ws + "/.git", at + "/.git"); })).toBe(UNFINISHED);
-    expect(await clone(at => { symlinkSync(ws, at); })).toBe(UNFINISHED);
-    expect(await clone(at => { repository(at); })).toBe("is there without a commit, so it is unfinished, or the remote is empty: ask the user to look, and to delete it before you clone again.");
+    // What git wasn't done with stays away from the workspace, and so does what git never makes.
+    for (const unfinished of [(at: string): void => { mkdirSync(at); }, (at: string): void => { mkdirSync(at); symlinkSync(ws + "/.git", at + "/.git"); }, (at: string): void => { symlinkSync(ws, at); },
+      (at: string): void => { repository(at); }]) {
+      expect(await clone(unfinished)).toBe("isn't there: nothing was cloned.");
+      expect(existsSync(`${ws}/c${n}`)).toBeFalse();
+    }
     expect(await clone(made)).toBe("is there and complete, so the clone was made.");
     expect(await clone(at => { made(at); sh(at, "read-tree", "--empty"); })).toBe("is there with its commits, but not all its files are checked out: ask the user to run git reset --hard in it.");
     for (const words of ["--work-tree=. rev-parse --verify", "--work-tree=. diff-index"]) expect(await clone(made, says(words, { exitCode: 128, output: "fatal: bad\n" })), words).toBe(UNKNOWN);

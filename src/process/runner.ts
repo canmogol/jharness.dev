@@ -499,7 +499,7 @@ const MAX_ARG_BYTES = 131_072, MAX_TOTAL_BYTES = 1 << 20;
  * besides those a tool definition may set.
  */
 const ENV_NAMES: ReadonlySet<string> = new Set([
-  "PATH", "JAVA_HOME", "JAVA_TOOL_OPTIONS", "GIT_CONFIG_NOSYSTEM", "GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS", "GIT_WORK_TREE", "GIT_ASKPASS",
+  "PATH", "JAVA_HOME", "JAVA_TOOL_OPTIONS", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS", "GIT_WORK_TREE", "GIT_ASKPASS",
   "GIT_ALLOW_PROTOCOL", "GIT_CONFIG_COUNT", "GIT_NO_LAZY_FETCH", "GIT_REFLOG_ACTION", "npm_config_offline", "npm_config_proxy", "npm_config_https_proxy", "npm_config_update_notifier", "npm_config_fund",
   "npm_config_audit", "npm_config_color", "npm_config_progress", "YARN_HTTP_PROXY", "YARN_HTTPS_PROXY", "pnpm_config_proxy", "pnpm_config_https_proxy",
   "XDG_RUNTIME_DIR", "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "NO_PROXY", "no_proxy",

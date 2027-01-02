@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, closeSync, constants, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
+import { chmodSync, closeSync, constants, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Attributes, code, FLAGS, Folder, NotAFile, NotTheFileChecked, type OpenFile, place } from "../../src/events/safefs.ts";
 import { atOnce as finish, inSlices } from "../../src/events/slices.ts";
-import { atOnce, bits, codeOf, isThere, mkfifo, text, thrown, watching } from "../support/files.ts";
+import { atOnce, bits, codeOf, isLink, isThere, mkfifo, text, thrown, watching } from "../support/files.ts";
 import { cleanUp, dir, file, link, MAC, temp } from "../support/help.ts";
 import { swapper } from "../support/swapper.ts";
 import { until } from "../support/until.ts";
@@ -363,6 +364,232 @@ test.skipIf(MAC)("place opens a path without following a link, and a last one it
   closeSync(place(join(top, "d/f")));
   closeSync(place(join(top, "l")));
   expect(codeOf(() => place(join(top, "l/f")))).toBe("ENOTDIR");
+});
+
+describe("moveInto", () => {
+  test("moves between open folders and replaces nothing, not even an empty folder", () => {
+    const top = temp(), from = dir(top, "from"), to = dir(top, "to");
+    using a = Folder.open(from);
+    using b = Folder.open(to);
+    file(from + "/tree/x.txt", "x\n");
+    a.moveInto("tree", b, "new");
+    expect([isThere(from + "/tree"), readFileSync(to + "/new/x.txt", "utf8")]).toEqual([false, "x\n"]);
+    for (const [what, make] of [["a file", (p: string): void => { file(p, "theirs"); }], ["a folder", (p: string): void => { mkdirSync(p); }], ["a full folder", (p: string): void => { file(p + "/f"); }],
+      ["a link to a folder", (p: string): void => { symlinkSync(dir(top, "elsewhere"), p); }], ["a link to nothing", (p: string): void => { symlinkSync("nowhere", p); }]] as const) {
+      dir(from, "tree");
+      make(to + "/taken");
+      const before = lstatSync(to + "/taken").ino;
+      expect(codeOf(() => { a.moveInto("tree", b, "taken"); }), what).toBe("EEXIST");
+      expect([lstatSync(to + "/taken").ino, isThere(from + "/tree"), readdirSync(dir(top, "elsewhere"))], what).toEqual([before, true, []]);
+      rmSync(to + "/taken", { recursive: true });
+    }
+    expect(codeOf(() => { a.moveInto("gone", b, "x"); })).toBe("ENOENT");
+    for (const odd of ["", "..", "a/b"]) for (const [f, t] of [[odd, "x"], ["tree", odd]] as const) expect(codeOf(() => { a.moveInto(f, b, t); }), JSON.stringify([f, t])).toBe("EINVAL");
+  });
+  test("without such a rename it looks right before a plain one", () => {
+    const top = temp(), no = (c: string) => (): void => { throw Object.assign(new Error(c), { code: c }); };
+    using a = Folder.open(dir(top, "from"));
+    using b = Folder.open(dir(top, "to"));
+    for (const c of ["ENOSYS", "EINVAL", "ENOTSUP"]) {
+      dir(top, "from/tree");
+      for (const make of [(p: string): void => { mkdirSync(p); }, (p: string): void => { symlinkSync("nowhere", p); }]) {
+        make(top + "/to/new");
+        expect(codeOf(() => { a.moveInto("tree", b, "new", no(c)); }), c).toBe("EEXIST");
+        expect(isThere(top + "/from/tree")).toBeTrue();
+        rmSync(top + "/to/new", { recursive: true });
+      }
+      a.moveInto("tree", b, "new", no(c));
+      expect([isThere(top + "/from/tree"), isThere(top + "/to/new")]).toEqual([false, true]);
+      rmSync(top + "/to/new", { recursive: true });
+    }
+    dir(top, "from/tree");
+    for (const c of ["EXDEV", "EACCES", "ENOENT"]) expect(codeOf(() => { a.moveInto("tree", b, "new", no(c)); })).toBe(c);
+    expect(isThere(top + "/to/new"), "another error is the answer").toBeFalse();
+    b.close();
+    expect(codeOf(() => { a.moveInto("tree", b, "new", no("ENOSYS")); })).toBe("ECLOSED");
+  });
+  // Its parent's path leads elsewhere by then.
+  test("goes into the folder that is held open, wherever its path leads", () => {
+    const top = temp(), to = dir(top, "to"), out = dir(top, "out");
+    file(top + "/from/tree/x.txt");
+    using a = Folder.open(top + "/from");
+    using b = Folder.open(to);
+    renameSync(to, top + "/moved");
+    symlinkSync(out, to);
+    a.moveInto("tree", b, "new");
+    expect([readdirSync(out), isThere(top + "/moved/new/x.txt")]).toEqual([[], true]);
+  });
+});
+
+describe("copyingInto", () => {
+  /** Everything below a folder: its kind and permissions, and what a file or link holds. */
+  const all = (root: string, at = "."): string[] => readdirSync(join(root, at)).sort().flatMap(n => {
+    const p = join(at, n), s = lstatSync(join(root, p)), mode = (s.mode & 0o777).toString(8);
+    return s.isSymbolicLink() ? [`${p} -> ${readlinkSync(join(root, p))}`] : s.isDirectory() ? [`${p}/ ${mode}`, ...all(root, p)] : [`${p} ${mode} ${Bun.hash(readFileSync(join(root, p)))}`];
+  });
+  const tree = (root: string): void => {
+    file(root + "/a/b/c.txt", "c\n");
+    file(root + "/large", "0123456789".repeat(300_000));
+    file(root + "/empty", "");
+    file(root + "/run.sh", "#!/bin/sh\n");
+    chmodSync(root + "/run.sh", 0o755);
+    dir(root, "nothing");
+    symlinkSync("a/b/c.txt", root + "/link");
+    symlinkSync("/nowhere/at all", root + "/a/dangling");
+    file(root + "/caf\u00e9 \u{1f600}/x y", "y");
+    chmodSync(root + "/a/b/c.txt", 0o444);
+    chmodSync(root + "/a/b", 0o555);
+  };
+  test("gives the same tree, and a name that is no text too", async () => {
+    const top = temp(), from = top + "/from/tree";
+    tree(from);
+    using a = Folder.open(top + "/from");
+    using b = Folder.open(dir(top, "to"));
+    await inSlices(a.copyingInto("tree", b, "new"));
+    expect(all(top + "/to/new")).toEqual(all(from));
+    expect(all(from).length).toBeGreaterThan(10);
+    if (!MAC) { const odd = Buffer.concat([Buffer.from(from + "/"), Buffer.from("caf\xe9", "latin1")]); mkdirSync(odd); writeFileSync(Buffer.concat([odd, Buffer.from("/\xff", "latin1")]), "odd"); }
+    await inSlices(a.copyingInto("tree", b, "again"));
+    expect(Bun.spawnSync(["/usr/bin/diff", "-r", from, top + "/to/again"], { stderr: "ignore" }).stdout.toString()).toBe("");
+    for (const t of [from, top + "/to/new", top + "/to/again"]) chmodSync(t + "/a/b", 0o755);
+  });
+  test("writes over nothing, and leaves what it can't copy", () => {
+    const top = temp();
+    file(top + "/from/tree/x", "mine");
+    using a = Folder.open(top + "/from");
+    using b = Folder.open(dir(top, "to"));
+    for (const make of [(p: string): void => { file(p, "theirs"); }, (p: string): void => { mkdirSync(p); }, (p: string): void => { symlinkSync(dir(top, "elsewhere"), p); }]) {
+      make(top + "/to/new");
+      expect(codeOf(() => { finish(a.copyingInto("tree", b, "new")); })).toBe("EEXIST");
+      rmSync(top + "/to/new", { recursive: true });
+    }
+    expect(readdirSync(dir(top, "elsewhere"))).toEqual([]);
+    mkfifo(top + "/from/tree/pipe");
+    expect(thrown(() => { finish(a.copyingInto("tree", b, "new")); })).toBeInstanceOf(NotAFile);
+    expect(codeOf(() => { finish(a.copyingInto("gone", b, "other")); })).toBe("ENOENT");
+    expect(isThere(top + "/to/other")).toBeFalse();
+  });
+  // Another process puts something into the new folders while they are filled.
+  test("follows nothing that comes into the copy meanwhile", () => {
+    const top = temp(), out = dir(top, "out");
+    for (const n of ["d/x", "e/x", "f"]) file(`${top}/from/tree/${n}`, "mine");
+    file(out + "/x", "theirs");
+    using a = Folder.open(top + "/from");
+    using b = Folder.open(dir(top, "to"));
+    for (const name of ["d", "f"]) {
+      const work = a.copyingInto("tree", b, "new-" + name);
+      work.next();
+      symlinkSync(name === "d" ? out : out + "/x", `${top}/to/new-${name}/${name}`);
+      expect(codeOf(() => { finish(work); }), name).toBe("EEXIST");
+    }
+    expect([readdirSync(out), readFileSync(out + "/x", "utf8")]).toEqual([["x"], "theirs"]);
+  });
+  test("a folder that somebody fills or swaps right after it was made is not filled", () => {
+    const top = temp(), out = dir(top, "out"), fds = (): number => readdirSync(MAC ? "/dev/fd" : "/proc/self/fd").length;
+    file(top + "/from/tree/x", "mine");
+    using a = Folder.open(top + "/from");
+    using b = Folder.open(dir(top, "to"));
+    const before = fds();
+    for (const [name, meanwhile, says] of [["filled", (p: string): void => { file(p + "/theirs"); }, "ESTALE"], ["swapped", (p: string): void => { rmdirSync(p); symlinkSync(out, p); }, "ENOTDIR"]] as const)
+      watching(() => { const p = `${top}/to/${name}`; if (isThere(p) && !isLink(p) && readdirSync(p).length === 0) meanwhile(p); }, () => { expect(codeOf(() => { finish(a.copyingInto("tree", b, name)); }), name).toBe(says); });
+    expect([readdirSync(out), readdirSync(top + "/to/filled"), fds()]).toEqual([[], ["theirs"], before]);
+  });
+  // The clone's own folder may be the user's alone, but a program of theirs works in it.
+  test("nothing in the tree is opened through a link that came after the look", () => {
+    const top = temp(), from = dir(top, "from/tree"), swap = (name: string) => (): void => {
+      if (!isThere(from + "/" + name) || isThere(from + "/was")) return;
+      renameSync(from + "/" + name, from + "/was");
+      symlinkSync(from + "/was", from + "/" + name);
+    };
+    using a = Folder.open(top + "/from");
+    using b = Folder.open(dir(top, "to"));
+    for (const [name, path, says] of [["f", "f", "ELOOP"], ["d", "d/x", "ENOTDIR"]] as const) {
+      file(`${from}/${path}`, "x");
+      const work = a.copyingInto("tree", b, name);
+      work.next();
+      watching(swap(name), () => { expect(codeOf(() => { finish(work); })).toBe(says); });
+      rmSync(from, { recursive: true });
+    }
+  });
+  test("what is copied is closed to others until it is done", () => {
+    const top = temp(), from = top + "/from/tree", modes = new Set<string>();
+    file(from + "/d/large", "0123456789".repeat(300_000));
+    chmodSync(from + "/d/large", 0o666);
+    for (const d of [from, from + "/d"]) chmodSync(d, 0o777);
+    using a = Folder.open(top + "/from");
+    using b = Folder.open(dir(top, "to"));
+    for (const _ of a.copyingInto("tree", b, "new")) for (const p of ["", "/d", "/d/large"])
+      if (isThere(top + "/to/new" + p)) modes.add(`${p} ${(lstatSync(top + "/to/new" + p).mode & 0o777).toString(8)}`);
+    expect([...modes].filter(m => !m.endsWith("00")), "but for what is done").toEqual(["/d/large 666", "/d 777"]);
+    expect([...modes].filter(m => m.endsWith("00"))).toEqual([" 700", "/d 700", "/d/large 600"]);
+  });
+  test("a folder of many names is read with pauses, to be copied and to be deleted", async () => {
+    const top = temp(), N = 5000;
+    for (let i = 0; i < N; i++) writeFileSync(`${dir(top, "from/tree")}/${i}`, "");
+    using a = Folder.open(top + "/from");
+    using b = Folder.open(dir(top, "to"));
+    const work = a.copyingInto("tree", b, "new");
+    for (let i = 0; i < 4; i++) work.next();
+    expect(b.names().length && readdirSync(top + "/to/new").length, "it still reads").toBe(0);
+    await inSlices(work);
+    expect(readdirSync(top + "/to/new").length).toBe(N);
+    const gone = b.deletingIn("new");
+    for (let i = 0; i < 4; i++) gone.next();
+    expect(readdirSync(top + "/to/new").length).toBe(N);
+    expect(await inSlices(gone)).toBeTrue();
+  });
+  test.skipIf(MAC)("names that aren't text keep their bytes in a folder of any size", async () => {
+    const top = temp(), tree = Buffer.from(dir(top, "from/tree") + "/"), N = 3000;
+    for (let i = 0; i < N; i++) writeFileSync(Buffer.concat([tree, Buffer.from(`caf\xe9-${"n".repeat(30)}-${i}`, "latin1")]), String(i));
+    using a = Folder.open(top + "/from");
+    using b = Folder.open(dir(top, "to"));
+    await inSlices(a.copyingInto("tree", b, "new"));
+    const names = (d: string): string[] => readdirSync(d, { encoding: "buffer" }).map(n => n.toString("latin1")).sort();
+    expect(names(top + "/to/new")).toEqual(names(top + "/from/tree"));
+  });
+  test("can be given up in the middle, and leaves no descriptor open", async () => {
+    const top = temp(), fds = (): number => readdirSync(MAC ? "/dev/fd" : "/proc/self/fd").length;
+    tree(top + "/from/tree");
+    using a = Folder.open(top + "/from");
+    using b = Folder.open(dir(top, "to"));
+    const before = fds();
+    for (let i = 1; i < 12; i++) {
+      const work = a.copyingInto("tree", b, "new" + i);
+      for (let n = 0; n < i; n++) work.next();
+      work.return();
+      expect(await inSlices(b.deletingIn("new" + i))).toBeTrue();
+    }
+    expect([fds(), readdirSync(top + "/to")]).toEqual([before, []]);
+    chmodSync(top + "/from/tree/a/b", 0o755);
+  });
+});
+describe("deletingIn", () => {
+  test.skipIf(ROOT)("a folder that can't be read stays, with what is around it, and the answer says so", () => {
+    const top = temp(), shut = dir(top, "x/shut");
+    file(shut + "/in");
+    file(top + "/x/beside");
+    using a = Folder.open(top);
+    chmodSync(shut, 0o300);
+    expect([finish(a.deletingIn("x")), readdirSync(top + "/x")]).toEqual([false, ["shut"]]);
+    // One that lets itself be opened, and then not be read.
+    chmodSync(shut, 0o500);
+    const spy = spyOn(fs, "fchmodSync").mockImplementation(() => { throw Object.assign(new Error("EPERM"), { code: "EPERM" }); });
+    try { expect(finish(a.deletingIn("x"))).toBeFalse(); } finally { spy.mockRestore(); }
+    expect(isThere(shut + "/in")).toBeTrue();
+    chmodSync(shut, 0o700);
+  });
+  test("removes one name of an open folder, wherever its path leads, and the folder stays open", () => {
+    const top = temp(), to = dir(top, "to");
+    file(to + "/x/y/z");
+    file(top + "/out/x/keep");
+    using b = Folder.open(to);
+    renameSync(to, top + "/moved");
+    symlinkSync(top + "/out", to);
+    expect(finish(b.deletingIn("x"))).toBeTrue();
+    expect([readdirSync(top + "/moved"), isThere(top + "/out/x/keep"), b.names()]).toEqual([[], true, []]);
+    expect(finish(b.deletingIn("gone")), "it is gone").toBeTrue();
+    for (const odd of ["", "..", "a/b"]) expect(codeOf(() => { finish(b.deletingIn(odd)); })).toBe("EINVAL");
+  });
 });
 
 describe("a folder's names in parts", () => {

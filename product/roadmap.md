@@ -360,3 +360,4 @@ JHarness goes on in TypeScript on Bun (D-310). Rows above that are still open an
 - [x] `api.savePlugin`: the agent saves a plugin, or the fix of one, after a yes to the full change, and the plugin starts again (user, 2027-01-01; D-321, spec 268)
 - [x] The line that says that the main agent goes on with its subagents' replies names them and how each ended, in the terminal and the browser view, also when the replies come with the user's message (user, 2027-01-01; spec 269)
 - [x] The questions of `saveCommand`, `saveAgent`, `saveSkill` and `saveFunction` show all that they save and say what it may do, as that of `savePlugin` does (the review of spec 268; spec 270)
+- [x] A clone is made where no other process writes, and then moved into the workspace (spec 271)

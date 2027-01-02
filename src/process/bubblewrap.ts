@@ -8,7 +8,7 @@ import { foldersAbove, hidden, inWritable, jharnessFolder, makeableJharnessFolde
 import { entry, isGone, isSocket, realOrAbsolute, REPLACED, sorted, TMP, underAny, underReplaced, userHome } from "./hostpaths.ts";
 import { HostSockets } from "./hostsockets.ts";
 import { OperationException } from "./operationexception.ts";
-import { NO_GRANTS, type Grants, type Policy, type ProxyRoute } from "./policy.ts";
+import { NO_GRANTS, ownFolder, type Grants, type Policy, type ProxyRoute } from "./policy.ts";
 import type { ReadsDescriptors } from "./readsdescriptors.ts";
 import { RootAllowlist } from "./rootallowlist.ts";
 import { procArgs, type Proc } from "./sharedproc.ts";
@@ -223,6 +223,9 @@ export function bubblewrapArgs(p: Policy, cwd: string, g: Grants = NO_GRANTS, ro
   // /dev/null; only the session's proxy socket stays connectable. Last, so no bind above puts one back.
   const emptied = [...REPLACED, TMP, ...sockets.folders, ...hid.paths.filter(F.isDirectory), ...hideWorkspace ? [ws] : []];
   for (const c of sockets.covered(emptied, boundBack, route === null ? [] : [route.socket], root.folders)) a.push("--ro-bind", "/dev/null", c);
+  // Spec 271: over the cover of ~/.jharness, which shows nothing else of it.
+  const alone = ownFolder(p, g);
+  if (alone !== null) bind(alone);
   // Spec 212 (D-248): no child writes there, not even into its own empty copy, as with the workspace's .jharness when the workspace
   // is the home; the start-up probe's write there must fail.
   for (const f of own) a.push("--remount-ro", f);

@@ -28,7 +28,7 @@ const PRINTED = set(
   "diff.submodule=short", "log.date=default", "log.decorate=false", "log.abbrevCommit=false", "log.showRoot=true", "log.follow=false",
   "log.diffMerges=separate", "i18n.logOutputEncoding=UTF-8", "fetch.output=full");
 /** Every event for which git 2.56 may start a hook, from its githooks page. */
-const HOOK_EVENTS = (
+export const HOOK_EVENTS = (
   "applypatch-msg commit-msg fsmonitor-watchman p4-changelist p4-post-changelist p4-pre-submit p4-prepare-changelist post-applypatch post-checkout "
   + "post-commit post-index-change post-merge post-receive post-rewrite post-update pre-applypatch pre-auto-gc pre-commit pre-merge-commit pre-push "
   + "pre-rebase pre-receive prepare-commit-msg proc-receive push-to-checkout reference-transaction sendemail-validate update").split(" ");

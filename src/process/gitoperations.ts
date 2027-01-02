@@ -5,15 +5,20 @@ import { closeSync, constants, lstatSync, openSync, readSync } from "node:fs";
 import { best, keysFor, parseKey, targetOf, text as keyText, type Key, type Target } from "../config/gitcredentials.ts";
 import * as Uri from "../config/uri.ts";
 import { write, type Fields } from "../events/json.ts";
+import * as F from "../events/files.ts";
 import * as P from "../events/paths.ts";
+import type { Takes } from "../events/safefs.ts";
 import { inSlices, pacer } from "../events/slices.ts";
 import { fullName, target, type Forge, type ForgeRepo } from "../net/forge.ts";
 import { find, type Forges } from "../net/forges.ts";
 import { parse as parseRemote } from "../net/gitremote.ts";
 import * as Spelling from "../security/spelling.ts";
-import type { Workspace } from "../security/workspace.ts";
+import { PathError, type Workspace } from "../security/workspace.ts";
 import { callTimeout } from "./calltimeout.ts";
 import { Cancel, Interrupted } from "./cancel.ts";
+import * as CloneFolder from "./clonefolder.ts";
+import { turned } from "./clonesettings.ts";
+import { userHome } from "./hostpaths.ts";
 import type { Executable } from "./executables.ts";
 import { setup, shownRepo, suggestedSecret } from "./forge.ts";
 import { GitClosing, killed, type Ended, type Head, type Left, type Repository } from "./gitclosing.ts";
@@ -44,6 +49,8 @@ export interface GitOptions {
   readonly secretNames?: Readonly<Record<string, string>>;
   /** More GIT_CONFIG_* entries for network operations. Only tests pass any (a CA file for their local HTTPS server); sessions never do. */
   readonly extraConfig?: readonly (readonly [string, string])[];
+  /** The user's own settings files, when they aren't those in the home. Only tests pass any; one alone git gets as the only one. */
+  readonly settingsFiles?: readonly string[];
   /** Spec 172: the built-in git hosts and the user's git.hosts, for pull requests. */
   readonly forges: Forges;
   /** For tests on a disk that tells names apart: as on one that takes other names for one. */
@@ -138,6 +145,7 @@ interface Plan extends Question {
   readonly track: string | null;
   /** Whether the user's own settings say how certificates are checked. */
   readonly ownVerify: boolean;
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 /** Spec 216: ops whose output names changed files (`create mode ...`, `M\tpath`), with no file text. */
@@ -186,6 +194,14 @@ const onNewLine = (text: string, lines: string): string => text + (lines === "" 
 const suffixed = (r: ProcessResult, lines: string, exitCode = r.exitCode): ProcessResult =>
   ({ ...r, exitCode, output: onNewLine(r.output, lines), full: onNewLine(r.full, lines) });
 const firstWere = (n: number, done: string): string => `The first ${n === 1 ? "file was" : count(n, "file") + " were"} ${done}.\n`;
+/** What git sets in a new repository by what its file system does, where the clone's place does otherwise than where it was made. */
+function ofDisk(disks: CloneFolder.CloneFolder["disks"]): (readonly [string, string | null])[] {
+  if (disks === null) return [];
+  const { here, there } = disks;
+  const other = (k: keyof Takes, key: string, value: string | null): [string, string | null][] => here[k] === there[k] ? [] : [[key, value]];
+  return [...other("modes", "core.filemode", String(there.modes)), ...other("links", "core.symlinks", there.links ? null : "false"),
+    ...other("oneCase", "core.ignorecase", there.oneCase ? "true" : null), ...other("oneSpelling", "core.precomposeunicode", String(there.oneSpelling))];
+}
 const isHttps = (url: string): boolean => /^https:\/\//i.test(url);
 /** A URL fit to show: any user:password@ before the host is dropped. */
 export function withoutUserInfo(url: string): string {
@@ -224,8 +240,8 @@ export class GitOperations {
   }
 
   /** @param most the most time that a lookup may take */
-  #runs(op: string, most = Infinity): GitRuns {
-    return new GitRuns(this.#runner, this.#git, this.#workspace, op, Math.min(this.#o.timeoutMs, this.#max, most));
+  #runs(op: string, most = Infinity, at: Pick<Workspace, "root"> = this.#workspace, given?: Grants): GitRuns {
+    return new GitRuns(this.#runner, this.#git, at, op, Math.min(this.#o.timeoutMs, this.#max, most), given);
   }
   /** How what a call left is read. */
   #reading(g: GitRuns): Repository {
@@ -267,16 +283,18 @@ export class GitOperations {
    * Runs a request. Spec 216 (D-250): status, diff and show leave out every path `hidden` hides, and what the others print about such files is left
    * out too; null leaves the output as git wrote it. Spec 227: `undo` saves the files a restore changes. `agreed` is
    * the question the user said yes to, null when none was asked. Spec 234: `left` gets what the call left, once, however it ends: before `Interrupted` is
-   * thrown for one that the user stopped, by when git has ended.
+   * thrown for one that the user stopped, by when git has ended. Spec 271: `mayPlace` is asked once more, right before a clone comes into the workspace, and
+   * throws when it may not.
    */
   async run(
     req: Fields, hidden: HidesPath | null = null, undo: Undo | null = null, agreed: Question | null = null, left: (l: Left) => void = () => {},
+    mayPlace: () => void = () => {},
   ): Promise<ProcessResult> {
     const closing = new GitClosing(Request.op(req), this.timeout(req), this.#reading(this.#runs(Request.op(req))),
       p => hidden !== null && namesHidden(p, this.#workspace.root, hidden));
     let own: Ended | null = null;
     try {
-      const r = await this.#ran(req, hidden, undo, agreed, closing, x => { own = x; });
+      const r = await this.#ran(req, hidden, undo, agreed, closing, x => { own = x; }, mayPlace);
       left(closing.ended(own));
       return r;
     } catch (e) {
@@ -292,11 +310,11 @@ export class GitOperations {
   }
   /** @param git gets git's own result, with nothing replaced */
   async #ran(
-    req: Fields, hidden: HidesPath | null, undo: Undo | null, agreed: Question | null, closing: GitClosing, git: (r: Ended) => void,
+    req: Fields, hidden: HidesPath | null, undo: Undo | null, agreed: Question | null, closing: GitClosing, git: (r: Ended) => void, mayPlace: () => void,
   ): Promise<ProcessResult> {
     const t0 = performance.now(), op = Request.op(req), g = this.#runs(op), given = named(req);
     let r: ProcessResult;
-    try { r = await this.#telling(req, hidden, () => this.#run(req, hidden, undo, agreed, closing, given, g)); }
+    try { r = await this.#telling(req, hidden, () => this.#run(req, hidden, undo, agreed, closing, given, g, mayPlace)); }
     catch (e) { if (e instanceof OperationException && LACKS.test(e.message)) throw new OperationException(e.message + await this.#howToFill(op)); throw e; }
     const own = r;
     git(own);
@@ -324,7 +342,7 @@ export class GitOperations {
    * @param given gets what else git may repeat of the call: the remote's URL
    */
   async #run(
-    req: Fields, hidden: HidesPath | null, undo: Undo | null, agreed: Question | null, closing: GitClosing, given: string[], g: GitRuns,
+    req: Fields, hidden: HidesPath | null, undo: Undo | null, agreed: Question | null, closing: GitClosing, given: string[], g: GitRuns, mayPlace: () => void,
   ): Promise<ProcessResult> {
     const op = Request.op(req);
     if (op === "pr") no("git pr opens a pull request through GitHub, not git");
@@ -335,7 +353,7 @@ export class GitOperations {
     const agrees: Agrees = async (acts, ff = null) => { if (agreed) sameAsAsked(agreed, await this.#whole(g, req, args, acts, ff)); };
     if (agreed && plan) sameAsAsked(agreed, plan);
     if (op === "pull") return this.#pull(plan!, hidden, t, closing);
-    if (op === "clone") closing.clones(P.resolve(this.#workspace.root, args.at(-1)!), args.at(-1)!);
+    if (op === "clone") return this.#clone(plan!, req, t, closing, mayPlace);
     if (plan) return this.#network(plan, t, () => closing.begins(), req, hidden);
     if (WRITES.includes(op)) {
       const none = await g.checkFolder(hidden);
@@ -745,6 +763,62 @@ export class GitOperations {
     return r.exitCode === 0 && !r.timedOut ? this.#reads = known(r.full) : known("");
   }
 
+  /**
+   * Spec 271: git makes the clone in a folder of its own, and JHarness puts what came of it in its place, however git ended. One without a commit that didn't
+   * end well stays away from the workspace: git wasn't done with it.
+   */
+  async #clone(plan: Plan, req: Fields, t: number, closing: GitClosing, mayPlace: () => void): Promise<ProcessResult> {
+    const as = plan.args.at(-1)!, { root } = this.#workspace, place = P.resolve(root, as);
+    const own = await CloneFolder.make(this.#runner.sandbox.policy, place), made = P.resolve(own.path, as);
+    closing.clones(place, as);
+    const runs = (most?: number): GitRuns => this.#runs("clone", most, { root: own.path }, { ...LOCAL, noWorkspace: true, own: own.all });
+    /** Whether it could, when there was something to put there. */
+    const put = async (done: boolean, g: GitRuns, ms: number): Promise<boolean> => {
+      if (!F.isRealDirectory(made)) return true;
+      const got = done ? null : await g.cloneIn(made);
+      if (got === "unfinished" || got === "no commit") return true;
+      try {
+        // What may be written and where that leads was asked when the call began, which may be long ago.
+        mayPlace();
+        if (this.cloneTarget(req) !== as) no(as + " leads elsewhere by now");
+        for (const [k, v] of ofDisk(own.disks)) await g.sets(made, k, v);
+        await CloneFolder.put(made, root, as, ms);
+      } catch (e) {
+        if (!(e instanceof OperationException || e instanceof PathError)) throw e;
+        closing.notPlaced(e.message);
+        return false;
+      }
+      closing.placed(got);
+      return true;
+    };
+    let still = null as Promise<void> | null, named = (words: string): string => words;
+    try {
+      let r: ProcessResult;
+      const { settingsFiles = [".config/git/config", ".gitconfig"].map(f => P.resolve(userHome(), f)) } = this.#o;
+      const g = runs(), settings = await turned(g.apart("clone", g.checkTime, []), settingsFiles, own.path, root, place, own.settings);
+      if (settings !== null) named = settings.named;
+      const file = settings?.file ?? (this.#o.settingsFiles?.length === 1 ? this.#o.settingsFiles[0] : undefined);
+      const args = [...own.disks?.there.links === false ? ["-c", "core.symlinks=false"] : [], ...plan.args];
+      try { r = await this.#network({ ...plan, runs: g, args, ...file !== undefined && { env: { GIT_CONFIG_GLOBAL: file } } }, t, () => closing.begins()); }
+      catch (e) {
+        still = endAfter(e);
+        // For who stopped it, what there is counts, as after any other end.
+        if (still === null) await Cancel.aside(() => put(false, runs(AFTER_A_STOP), AFTER_A_STOP));
+        throw e;
+      }
+      const there = (x: string): string => named(x).replaceAll(own.path, root);
+      const collided = own.disks?.here.oneCase === true && !own.disks.there.oneCase && r.full.includes("the following paths have collided");
+      if (collided) closing.notPlaced("it has names that differ by case alone, and ~/.jharness is on a disk where they are one");
+      const could = !collided && await put(r.exitCode === 0, g, g.stepTime(t));
+      // What git said of a clone that is gone helps nobody, and its files aren't there any more to tell which words name a hidden one.
+      if (!could) return { ...r, output: "", full: "", truncated: false, fullTruncated: false, exitCode: r.exitCode || 1 };
+      return { ...r, output: there(r.output), full: there(r.full) };
+    } finally {
+      // What can't be removed now goes when a later session starts.
+      if (still === null) await own.close(); else void still.then(() => own.close()).catch(() => {});
+    }
+  }
+
   /** @param begins called right after git has gone to the remote */
   async #network(plan: Plan, t: number, begins: () => void, req: Fields = {}, hidden: HidesPath | null = null): Promise<ProcessResult> {
     const { op, url, remote, alias } = plan;
@@ -753,7 +827,7 @@ export class GitOperations {
     const filters = op === "clone" ? [] : await g.filtersOff(t),
       config = [...this.networkConfig(route, url, { remote: remote && alias, ownVerify: plan.ownVerify }), ...plan.settings], auth = this.#authorization(url);
     const env = {
-      ...op === "clone" ? ENV : g.env, GIT_ASKPASS: "", GIT_ALLOW_PROTOCOL: "https", ...remote === null || op === "push" ? {}
+      ...op === "clone" ? ENV : g.env, ...plan.env, GIT_ASKPASS: "", GIT_ALLOW_PROTOCOL: "https", ...remote === null || op === "push" ? {}
         : { GIT_REFLOG_ACTION: plan.args.filter(a => a !== "--no-prune-tags").join(" ").replace(alias, remote) },
       GIT_CONFIG_COUNT: String(config.length),
       ...Object.fromEntries(config.flatMap(([k, v], i) => [["GIT_CONFIG_KEY_" + i, k], ["GIT_CONFIG_VALUE_" + i, v]])),
@@ -762,8 +836,8 @@ export class GitOperations {
     // Seatbelt now and then refuses the first connect to the proxy port with EPERM (about 3% of runs on macOS 14). Nothing reached the proxy then, so
     // the run is safe to repeat.
     const refused = `Failed to connect to 127.0.0.1 port ${route.port} `;
-    // A clone makes a folder in the workspace; the others write in git's own alone.
-    const may = { ...remote === null ? LOCAL : await g.gitOnly(), network: true };
+    // A clone writes in its folder alone, the others in git's own.
+    const may = { ...remote === null ? g.given : await g.gitOnly(), network: true };
     const r = await this.#runner.retryingProxyRefusals(this.#git.name, t, r => r.full.includes(refused) || proxyRefused(r.full, route.port),
       left => g.reaches([...HARDENING, ...NETWORK, ...filters, ...plan.args], left, { env, grants: may, secrets, onStart: begins }));
     if (remote === null) return r;
