@@ -188,7 +188,7 @@ describe("GitOutputFilterTest", () => {
 
   test("onlyCheckedLinesOfALongMessageAreShown", async () => {
     let looks = 0;
-    const f = over(() => separate("/ws\n\n"), p => { looks++; return hidden(p); });
+    const f = over(() => separate("/ws\n"), p => { looks++; return hidden(p); });
     const r = await f.withoutHiddenNames(failed("remote: see .env\n" + Array.from({ length: 20_000 }, (_, i) => `remote: line w${i} of many\n`).join("")
       + "remote: at last .env\nremote: the end\n"));
     expect(looks).toBeLessThanOrEqual(11_000);
@@ -202,7 +202,7 @@ describe("GitOutputFilterTest", () => {
   });
 
   test("the last line stays whole, however little is kept", async () => {
-    const f = over(() => separate("/ws\n\n"), hidden, 20), all = "one\nfatal: .env\n";
+    const f = over(() => separate("/ws\n"), hidden, 20), all = "one\nfatal: .env\n";
     const r = await f.withoutHiddenNames({ ...failed(all), output: all.slice(-10), truncated: true });
     // It started inside the line.
     expect(r.output).toBe("(1 line not shown: too much text to check for names of hidden files)\n");
@@ -211,7 +211,7 @@ describe("GitOutputFilterTest", () => {
   // Esc: no more looks at the disk.
   test("anInterruptEndsTheCheck", async () => {
     let looks = 0;
-    const stop = new AbortController(), f = over(() => separate("/ws\n\n"), p => { if (++looks === 10) stop.abort(); return hidden(p); });
+    const stop = new AbortController(), f = over(() => separate("/ws\n"), p => { if (++looks === 10) stop.abort(); return hidden(p); });
     const r = await Cancel.by(stop.signal, () =>
       f.withoutHiddenNames(failed("remote: .env\n" + "remote: a b c d\n".repeat(5) + "remote: " + "e f g ".repeat(50))));
     expect(looks).toBe(10);

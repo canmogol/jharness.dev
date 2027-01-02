@@ -13,10 +13,11 @@ import { HostSockets } from "../../src/process/hostsockets.ts";
 import { grants, ProxyRoute } from "../../src/process/policy.ts";
 import { RootAllowlist } from "../../src/process/rootallowlist.ts";
 import { Receipt } from "../../src/process/receipt.ts";
-import { Child, TOO_SLOW, type ProcessRunner } from "../../src/process/runner.ts";
+import { Child, descendants, listed, listedForTests, stillRuns, TOO_SLOW, type ProcessRunner } from "../../src/process/runner.ts";
 import { above, alsoAboveForTests, CHURN, lostCover, procArgs, STARTS } from "../../src/process/sharedproc.ts";
 import { cleanUp, file } from "../support/help.ts";
 import { box, LINUX, output, policyOf, PYTHON, runner, sandbox, script, type Box } from "../support/sandbox.ts";
+import { until } from "../support/until.ts";
 
 afterEach(cleanUp);
 setDefaultTimeout(60_000);
@@ -245,6 +246,26 @@ describe.if(LINUX)("a receipt", () => {
     expect(await c.notStarted(r, yes, 100)).toBe(TOO_SLOW);
     expect(c.alive).toBeFalse();
     c.drop();
+  });
+  // bubblewrap may be about to start the sandbox's first process just then, and that would go on alone.
+  test("takes along what it starts only when its time is over", async () => {
+    using r = new Receipt();
+    const c = new Child(["/bin/bash", "-c", "sleep 60 & while :; do wait; done"], { cwd: "/", env: {}, merge: true, descriptors: [r.theirs] });
+    r.given();
+    await until("the sleep", () => descendants(c.pid).length === 1);
+    const [sleep] = descendants(c.pid);
+    let looks = 0;
+    // As if it came after the first look.
+    listedForTests(() => listed().filter(p => p.pid !== sleep!.pid || looks++ > 0));
+    try {
+      expect(await c.notStarted(r, yes, 0)).toBe(TOO_SLOW);
+      listedForTests(null);
+      await until("its end", () => !stillRuns(sleep!));
+    } finally {
+      listedForTests(null);
+      if (stillRuns(sleep!)) process.kill(sleep!.pid, "SIGKILL");
+      c.drop();
+    }
   });
   test("leaves no descriptor behind, in JHarness or in the program", async () => {
     newProcForTests(false);

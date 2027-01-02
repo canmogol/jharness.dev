@@ -98,12 +98,14 @@ export class GitOutputFilter {
       const said = P.strip(await this.#words.message(r.stderr, false, cutOff(r, r.stderr))), found = r.timedOut ? "git was still looking for the repository" : "git found no repository";
       return answer(r.exitCode === 0 ? 128 : r.exitCode, (said || found) + "\n", r.timedOut);
     }
-    const [top = "", prefix] = r.stdout.toString().split("\n", 2);
+    // "TOP\nPREFIX\n", and a folder's name may have a line break too: then the two are those that together are the workspace.
+    const said = r.stdout.toString().slice(0, -1), cuts = [...said.matchAll(/\n/g)].map(m => m.index);
     try {
-      if (prefix === undefined || top === "") throw new P.InvalidPath();
-      this.#words.top = this.#top = P.absolute(top);
+      const at = cuts.length === 1 ? cuts[0]! : cuts.find(i => P.resolve(said.slice(0, i), P.withoutSlashes(said.slice(i + 1))) === this.#root) ?? 0;
+      if (at === 0) throw new P.InvalidPath();
+      this.#words.top = this.#top = P.absolute(said.slice(0, at));
+      this.#prefix = said.slice(at + 1);
     } catch { return answer(128, "git rev-parse gave no repository folder\n", false); }
-    this.#prefix = prefix;
     return null;
   }
 

@@ -86,7 +86,8 @@ describe("DescriptorSpawnTest", () => {
   });
 
   test("waitForTimesOutAndDestroyStops", async () => {
-    const p = sh("sleep 30 & wait");
+    // The sleep is killed first. A shell that hears of it in time would end by itself after one `wait`, with 0, and say so on stderr.
+    const p = sh("exec 2> /dev/null; sleep 30 & while :; do wait; done");
     expect([p.alive, p.exitCode]).toEqual([true, -1]);
     await until("the sleep", () => descendants(p.pid).length === 1);
     const [sleep] = descendants(p.pid);

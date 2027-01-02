@@ -195,6 +195,20 @@ describe("the end of a git", () => {
     } finally { Kin.guardWith(() => ({ started: () => {}, ended: () => {} })); }
   });
 
+  // Its group is known by the same number, so what is in it then is that program's own.
+  test("leaves the processes of another program alone that has its number by now", async () => {
+    // Numbers that no system gives, as whatever counts as git's gets a signal.
+    const pid = 2 ** 31 - 2, one = (n: number, start: string): Listed => ({ pid: n, parent: 1, group: pid, state: "S", start });
+    for (const [others, gone] of [[[one(pid, "another's")], true], [[], false]] as const) {
+      const end = Promise.withResolvers<void>();
+      let alive = true;
+      const ask = (): void => { alive = false; end.resolve(); };
+      listedForTests(() => alive ? [one(pid, "git's")] : [...others, one(pid - 1, "x")]);
+      const c = { pid, get alive() { return alive; }, ended: end.promise, ask, kill: () => {}, killTree: async () => {} };
+      expect(await askThenKill(c, 0, { going: 50 }), gone ? "its own are gone" : "while nobody has the number, its group is still git's").toBe(gone);
+    }
+  });
+
   // As without a free descriptor. What can't be seen isn't said to be gone.
   const blind = (): never => { throw new Error("EMFILE"); };
   test("kills the process itself when the others can't be listed", async () => {

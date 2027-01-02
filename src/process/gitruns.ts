@@ -11,6 +11,7 @@ import { filterOverrides, LIST, settings, VALUES, type Setting } from "./gitconf
 import { type Clone, type GitClosing, type Head, type Made } from "./gitclosing.ts";
 import { asksWorktree, checkGitFolder, isStillOne, placeOf, SharedIndex, type GitFolders } from "./gitfolder.ts";
 import { HASH } from "./gitoutputfilter.ts";
+import { RAW } from "./gitworkfiles.ts";
 import { namesHidden, type Git, type HidesPath } from "./gitwords.ts";
 import { HARDENING, HARDENING_MAGIC } from "./gitrequest.ts";
 import { Tokens } from "./nestedrepositories.ts";
@@ -66,7 +67,7 @@ function* within(work: Generator<void, void>, deadline: number): Generator<void,
 
 /** The commits of other repositories that the index records, by their paths' bytes; the path is null for one that isn't UTF-8. */
 type Links = Map<string, string | null>;
-const LINK = Buffer.from("160000 ");
+const LINK_MODE = "160000", LINK = Buffer.from(LINK_MODE + " ");
 const taken = (links: Links, name: Uint8Array): void => { links.set(Buffer.from(name).toString("latin1"), utf8(name)); };
 
 /** One call's runs of git: lookups of JHarness's own, but for those that do the call's work or print what it returns. */
@@ -319,17 +320,23 @@ export class GitRuns {
   /**
    * The repositories inside this one that git may look into: recorded in the index or in `rev`, and with a .git on the disk. To say whether one changed, git
    * runs git status in it, with that repository's own filters, which nothing given here turns off; so what would look is not run, or told to leave these out.
-   * Paths from the repository's top, null for one that isn't UTF-8.
+   * Paths from the repository's top, null for one that isn't UTF-8. Only where there is a repository.
    */
   async nested(rev: string | null): Promise<(string | null)[]> {
-    if (!await this.inRepository()) return [];
     const found = (await this.index()).links;
-    // ":MODE MODE HASH HASH STATUS", the second mode being that of the commit, then the path.
-    let next = false;
+    // ":MODE MODE HASH HASH STATUS", then the path: the two come by turns. The commit's mode is the second, but for an entry that isn't merged.
+    let head: string | null = null;
+    const odd = (): OperationException => unchecked("git's list of changes can't be read");
     if (rev !== null) await this.eachName(b => {
-      if (next) taken(found, b);
-      next = !next && b[0] === 0x3a && b.subarray(8, 8 + LINK.length).equals(LINK);
+      if (head === null) {
+        head = b.toString("latin1");
+        if (!RAW.test(head)) throw odd();
+        return;
+      }
+      if (head.slice(1).split(" ", 2).includes(LINK_MODE)) taken(found, b);
+      head = null;
     }, "diff-index", "--cached", "-R", "--raw", "-z", "--no-renames", "--ignore-submodules=none", rev, "--", ":/");
+    if (head !== null) throw odd();
     return this.here(found);
   }
   /** Those of the links with a .git on the disk. */
@@ -345,14 +352,6 @@ export class GitRuns {
     return here;
   }
 
-  /** Whether there is a repository. One that a check has seen isn't looked for again; where there is none, the operation gives git's own message. */
-  async inRepository(): Promise<boolean> {
-    if (this.#checked) return true;
-    const r = await this.asked("rev-parse", "--git-dir");
-    if (noRepository(r)) return false;
-    answered(r);
-    return true;
-  }
   /** All that the index holds, which is what a commit would take: one text for it, and the commits of other repositories. */
   async index(): Promise<{ readonly digest: string; readonly links: Links }> {
     this.#index = this.#indexNow();
