@@ -3,11 +3,12 @@ import { forges } from "../../src/net/forges.ts";
 import type { ChildSandbox } from "../../src/process/childsandbox.ts";
 import { GitOperations, type GitOptions } from "../../src/process/gitoperations.ts";
 import { GitRuns } from "../../src/process/gitruns.ts";
-import { ProxyRoute } from "../../src/process/policy.ts";
+import { ProxyRoute, sessionPolicy } from "../../src/process/policy.ts";
 import { FULL_OUTPUT_CHARS, ProcessRunner, type ProcessResult, type RunOptions, type Separate } from "../../src/process/runner.ts";
 import { Workspace } from "../../src/security/workspace.ts";
 import type { Executable } from "../../src/process/executables.ts";
 import { GIT, HOST_ENV } from "./git.ts";
+import { temp } from "./help.ts";
 import { main } from "./sandbox.ts";
 
 /** What a git says in place of the real one. */
@@ -20,7 +21,7 @@ export interface Said {
   /** The output as it comes, piece by piece. */
   readonly pieces?: readonly Buffer[];
 }
-export interface Ran { readonly args: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly timeoutMs: number; /** Whether it does the call's own work. */ readonly work: boolean; readonly askFirst: boolean }
+export interface Ran { readonly args: readonly string[]; readonly cwd: string; readonly env: Readonly<Record<string, string>>; readonly timeoutMs: number; /** Whether it does the call's own work. */ readonly work: boolean; readonly askFirst: boolean; /** Says that it has started, for one that then throws. */ readonly starts: () => void }
 /** Looks at a git that is about to start: gives what it says, or nothing for the real one's answer. What it throws is how the run ends. */
 export type Instead = (r: Ran) => Said | undefined | void;
 
@@ -35,15 +36,15 @@ export const PORT = ROUTE.port;
  */
 class BareRunner extends ProcessRunner {
   readonly ran: Ran[] = [];
-  constructor(workspace: string, readonly instead: Instead, readonly far: string, readonly user: string) {
+  constructor(workspace: string, readonly instead: Instead, readonly far: string, readonly user: string, home: string, session: string) {
     const bus = new EventBus("s-bare"), events: Event[] = [];
     bus.subscribe(e => { events.push(e); });
-    super(bus, () => main, 30_000, { policy: { workspace }, mustRun: () => {}, route: () => ROUTE } as unknown as ChildSandbox);
+    super(bus, () => main, 30_000, { policy: sessionPolicy(workspace, session + "/tmp", home), mustRun: () => {}, route: () => ROUTE } as unknown as ChildSandbox);
     this.events = events;
   }
   readonly events: Event[];
   #git(args: readonly string[], cwd: string, timeoutMs: number, o: RunOptions): Answer {
-    const r: Ran = { args, env: o.env ?? {}, timeoutMs, work: o.lookup === undefined, askFirst: o.askFirst === true };
+    const r: Ran = { args, cwd, env: o.env ?? {}, timeoutMs, work: o.lookup === undefined, askFirst: o.askFirst === true, starts: () => o.onStart?.() };
     o.beforeStart?.();
     this.ran.push(r);
     const said = this.instead(r);
@@ -68,11 +69,13 @@ class BareRunner extends ProcessRunner {
     return { exitCode: code, stdout: out.subarray(0, FULL_OUTPUT_CHARS), stdoutCut: cut, stderr: err.toString(), timedOut, durationMs: 1 };
   }
 }
-export interface Bare { readonly git: GitOperations; /** One call's runs, for what no call of its own shows. */ readonly runs: () => GitRuns; readonly ran: Ran[]; readonly events: Event[] }
-interface Setup extends Partial<GitOptions> { readonly instead?: Instead; readonly far?: string; /** The file with the user's own settings. */ readonly user?: string }
+export interface Bare { readonly git: GitOperations; /** One call's runs, for what no call of its own shows. */ readonly runs: () => GitRuns; readonly ran: Ran[]; readonly events: Event[]; /** The home of its session, where ~/.jharness is. */ readonly home: string }
+interface Setup extends Partial<GitOptions> { readonly instead?: Instead; readonly far?: string; /** The file with the user's own settings. */ readonly user?: string;
+  /** Its home and its session's temp folder, for a test of where things are. */
+  readonly home?: string; readonly session?: string }
 /** Git operations in `ws` by such a runner. */
-export function bareGit(ws: string, { instead = () => {}, far = "/nonexistent", user = "/dev/null", ...o }: Setup = {}): Bare {
-  const r = new BareRunner(ws, instead, far, user);
+export function bareGit(ws: string, { instead = () => {}, far = "/nonexistent", user = "/dev/null", home = temp(), session = temp(), ...o }: Setup = {}): Bare {
+  const r = new BareRunner(ws, instead, far, user, home, session);
   const w = new Workspace(ws);
-  return { git: new GitOperations(r, GIT, w, { timeoutMs: 60_000, forges: forges(), ...o }), runs: () => new GitRuns(r, GIT, w, "status", 60_000), ran: r.ran, events: r.events };
+  return { git: new GitOperations(r, GIT, w, { timeoutMs: 60_000, forges: forges(), ...o }), runs: () => new GitRuns(r, GIT, w, "status", 60_000), ran: r.ran, events: r.events, home };
 }

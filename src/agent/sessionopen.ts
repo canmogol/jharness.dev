@@ -35,6 +35,7 @@ import { ChildSandbox, noEngine } from "../process/childsandbox.ts";
 import { confined } from "../process/confined.ts";
 import { resolve as resolveProgram, type Executable } from "../process/executables.ts";
 import { GitOperations } from "../process/gitoperations.ts";
+import { sweep } from "../process/clonefolder.ts";
 import { ProxyRoute, sessionPolicy } from "../process/policy.ts";
 import { ProcessRunner } from "../process/runner.ts";
 import { search as makeSearch } from "../process/search.ts";
@@ -217,6 +218,8 @@ async function build(o: SessionOptions, opening: Opening): Promise<Session> {
   for (const d of [childTmp, net]) mkdirSync(d, { mode: 0o700 });
   // Its checks are processes that are waited for: the tools are read meanwhile. Should that fail, nobody asks for the sandbox any more.
   const sandboxPolicy = { ...sessionPolicy(workspace, childTmp, home), deny: protection, readable: readablePaths(settings.processes, home) };
+  // Spec 271: what a JHarness that was killed left of its clones. Nothing waits for it, and what stays goes the next time.
+  if (sandboxPolicy.state !== null) void sweep(sandboxPolicy.state).catch(() => {});
   // Spec 254: beside the checks, as what the prompt says of the workspace waits for it.
   const links = new LinkWalk(sandboxPolicy, notice);
   opening.keep(() => links.close());

@@ -6,7 +6,7 @@ import * as F from "../events/files.ts";
 import { hidden, replaceableLinks, type Hidden } from "./hiding.ts";
 import { realOrAbsolute, resolvedToo, underReplaced, userHome } from "./hostpaths.ts";
 import { OperationException } from "./operationexception.ts";
-import { NO_GRANTS, type Grants, type Policy, type ProxyRoute } from "./policy.ts";
+import { NO_GRANTS, ownFolder, type Grants, type Policy, type ProxyRoute } from "./policy.ts";
 
 /**
  * Spec 194 (D-226): the Mach services a Seatbelt child may look up. Every other lookup is denied: a user service that acts for
@@ -125,6 +125,13 @@ export function seatbeltProfile(p: Policy, g: Grants = NO_GRANTS, route: ProxyRo
   // the Mach denies above a child can't reach a keychain item. trustd stays open, so TLS trust still works; the system keychain
   // goes with securityd.
   s += `(deny file-read* file-write*${subpaths(resolvedToo([keychains()]))})\n`;
+  // Spec 271: after the denies of ~/.jharness. A program asks what the folders above its own are, and hears that they are there, not what is in them.
+  const alone = ownFolder(p, g);
+  if (alone !== null) {
+    const above: string[] = [];
+    for (let d = P.parent(alone); d !== null && d !== "/"; d = P.parent(d)) above.push(d);
+    s += `(allow file-read-metadata${literals(above)})\n(allow file-read* file-write*${subpaths([alone])})\n(deny file-write-unlink${literals([alone])})\n`;
+  }
   return s;
 }
 

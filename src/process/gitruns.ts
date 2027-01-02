@@ -85,6 +85,8 @@ export class GitRuns {
    * say nothing.
    */
   readonly checkTime: number;
+  /** What a run gets that isn't told otherwise. */
+  readonly given: Grants;
   /** What `checkFolder` found, for the rest of this call. */
   #checked: { readonly folders: GitFolders; readonly paths: readonly string[]; readonly place: string } | null = null;
   /** The repository's settings files as they were before the last look at its filter drivers, and its index before the last look at that. */
@@ -95,12 +97,17 @@ export class GitRuns {
   #digest: string | null = null;
   readonly #shared = new SharedIndex();
 
-  /** @param op the call's operation, for its lookups' events */
-  constructor(runner: ProcessRunner, git: Executable, workspace: Workspace, op: string, checkTime: number) {
+  /**
+   * @param workspace where git runs: for a clone the folder that it is made in
+   * @param op the call's operation, for its lookups' events
+   * @param given what each run gets, when it isn't told otherwise
+   */
+  constructor(runner: ProcessRunner, git: Executable, workspace: Pick<Workspace, "root">, op: string, checkTime: number, given: Grants = LOCAL) {
     this.#runner = runner;
     this.#git = git;
     this.#cwd = workspace.root;
     this.#lookup = "git " + op;
+    this.given = given;
     this.checkTime = checkTime;
     this.env = F.isThere(P.resolve(workspace.root, ".git")) ? { ...ENV, GIT_WORK_TREE: workspace.root } : ENV;
   }
@@ -110,7 +117,7 @@ export class GitRuns {
     return this.#runner.run(this.#git, argv, this.#cwd, timeoutMs, { ...this.#own, ...o });
   }
   /** What every run gets. One that is stopped removes its locks first, or later git commands fail (spec 232). */
-  get #own(): RunOptions { return { env: this.env, grants: LOCAL, askFirst: true, lookup: this.#lookup }; }
+  get #own(): RunOptions { return { env: this.env, grants: this.given, askFirst: true, lookup: this.#lookup }; }
   /** Runs a read-only git query; the result is checked by the caller. */
   query(timeoutMs: number, ...args: readonly string[]): Promise<ProcessResult> { return this.run([...HARDENING, ...args], timeoutMs); }
   /** Where the repository keeps its things, as real paths; null where there is no repository. */

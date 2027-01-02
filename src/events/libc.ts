@@ -1,5 +1,6 @@
 // The host's calls into the C library that Bun has no function for.
 import { closeSync, readFileSync, readSync, writeSync } from "node:fs";
+import { hostname } from "node:os";
 import { dlopen, FFIType, ptr, read, toArrayBuffer, toBuffer, type Pointer } from "bun:ffi";
 
 let make: ((at: Int32Array) => number) | null = null;
@@ -145,8 +146,9 @@ export function unlock(fd: number): void { flock?.(fd, 8); } // LOCK_UN
 
 /** What a call that takes a folder's descriptor and one name in it failed with: the errors callers tell apart, by number (sys/errno.h). */
 const ERRNO: Record<number, string> = {
-  1: "EPERM", 2: "ENOENT", 5: "EIO", 6: "ENXIO", 13: "EACCES", 17: "EEXIST", 18: "EXDEV", 20: "ENOTDIR", 21: "EISDIR", 23: "ENFILE", 24: "EMFILE", 28: "ENOSPC",
-    30: "EROFS",
+  1: "EPERM", 2: "ENOENT", 5: "EIO", 6: "ENXIO", 13: "EACCES", 17: "EEXIST", 18: "EXDEV", 20: "ENOTDIR", 21: "EISDIR", 22: "EINVAL", 23: "ENFILE",
+  24: "EMFILE", 28: "ENOSPC",
+    30: "EROFS", 45: "ENOTSUP",
   62: "ELOOP", 63: "ENAMETOOLONG", 66: "ENOTEMPTY", 69: "EDQUOT", 92: "EILSEQ", 102: "EOPNOTSUPP",
 };
 const EINTR = 4, AT_SYMLINK_NOFOLLOW = 0x20, AT_REMOVEDIR = 0x80;
@@ -167,6 +169,9 @@ function openMac() {
     fstatat: { args: ["i32", "ptr", "ptr", "i32"], returns: "i32" },
     mkdirat: { args: ["i32", "ptr", "u16"], returns: "i32" },
     renameat: { args: ["i32", "ptr", "i32", "ptr"], returns: "i32" },
+    renameatx_np: { args: ["i32", "ptr", "i32", "ptr", "u32"], returns: "i32" },
+    readlinkat: { args: ["i32", "ptr", "ptr", "u64"], returns: "i64" },
+    symlinkat: { args: ["ptr", "i32", "ptr"], returns: "i32" },
     unlinkat: { args: ["i32", "ptr", "i32"], returns: "i32" },
     fdopendir: { args: ["i32"], returns: "ptr" },
     readdir: { args: ["ptr"], returns: "ptr" },
@@ -211,6 +216,25 @@ export const macAt = {
     const { c } = mac ??= openMac(), a = cName(from), b = cName(to);
     done("renameat", () => c.renameat(dir, ptr(a), dir, ptr(b)));
   },
+  /** The same between two folders. */
+  move(dir: number, from: string, other: number, to: string): void {
+    const { c } = mac ??= openMac(), a = cName(from), b = cName(to);
+    done("renameat", () => c.renameat(dir, ptr(a), other, ptr(b)));
+  },
+  /** And only when nothing has the new name (RENAME_EXCL). */
+  moveNew(dir: number, from: string, other: number, to: string): void {
+    const { c } = mac ??= openMac(), a = cName(from), b = cName(to);
+    done("renameatx_np", () => c.renameatx_np(dir, ptr(a), other, ptr(b), 4));
+  },
+  /** Where a link leads, as it is written. */
+  readlink(dir: number, name: string): string {
+    const { c } = mac ??= openMac(), n = cName(name), b = Buffer.alloc(4096);
+    return b.toString("utf8", 0, done("readlinkat", () => Number(c.readlinkat(dir, ptr(n), ptr(b), b.length))));
+  },
+  symlink(dir: number, name: string, leads: string): void {
+    const { c } = mac ??= openMac(), n = cName(name), to = cName(leads);
+    done("symlinkat", () => c.symlinkat(ptr(to), dir, ptr(n)));
+  },
   remove(dir: number, name: string, folder: boolean): void {
     const { c } = mac ??= openMac(), n = cName(name);
     done("unlinkat", () => c.unlinkat(dir, ptr(n), folder ? AT_REMOVEDIR : 0));
@@ -241,7 +265,10 @@ function openLinux() {
 /** getdents64 by its number, as glibc has a function for it only since 2.30. */
 const GETDENTS64 = process.arch === "x64" ? 217 : 61;
 /** Its errors that callers tell apart; these have the same numbers on every Linux we build for. */
-const LINUX_ERRNO: Record<number, string> = { 2: "ENOENT", 5: "EIO", 13: "EACCES", 20: "ENOTDIR" };
+const LINUX_ERRNO: Record<number, string> = {
+  1: "EPERM", 2: "ENOENT", 5: "EIO", 13: "EACCES", 17: "EEXIST", 18: "EXDEV", 20: "ENOTDIR", 22: "EINVAL", 28: "ENOSPC", 30: "EROFS", 38: "ENOSYS", 39: "ENOTEMPTY",
+  122: "EDQUOT",
+};
 /** `struct linux_dirent64`: the entry's length, and where the name starts, which ends with a zero. */
 const RECLEN = 16, LINUX_NAME = 19;
 /**
@@ -267,6 +294,21 @@ export function* linuxParts(own: number): Generator<string[]> {
       yield names;
     }
   } finally { closeSync(own); }
+}
+
+let renames: ((dir: number, from: Buffer, other: number, to: Buffer) => number) | null = null;
+/** renameat2, by its number for an older glibc. */
+const RENAMEAT2 = process.arch === "x64" ? 316 : 276;
+/** Linux: renames a name in one open folder to one in another, and only when nothing has that one (RENAME_NOREPLACE). Names without a zero, as bytes. */
+export function linuxMoveNew(dir: number, from: string | Buffer, other: number, to: string | Buffer): void {
+  const { errno } = linux ??= openLinux(), c = (name: string | Buffer): Buffer => Buffer.concat([Buffer.from(name as string), Buffer.alloc(1)]);
+  const a = c(from), b = c(to);
+  renames ??= (({ syscall }) => (d: number, x: Buffer, o: number, y: Buffer) => Number(syscall(RENAMEAT2, d, ptr(x), o, ptr(y), 1)))(
+    dlopen("libc.so.6", { syscall: { args: ["i64", "i64", "ptr", "i64", "ptr", "u32"], returns: "i64" } }).symbols);
+  while (renames(dir, a, other, b) < 0) {
+    const e = read.i32(errno, 0);
+    if (e !== EINTR) throw Object.assign(new Error(`renameat2 failed (errno ${e})`), { code: LINUX_ERRNO[e] ?? "E" + e, errno: e });
+  }
 }
 
 let usage: ReturnType<typeof openUsage> | null = null;
@@ -299,3 +341,18 @@ export const macProcess = {
     return { resident: Number(info[8]), cpu: Number(info[2]! + info[3]!) * nanos / 1e6 };
   },
 };
+
+let host: string | null = null;
+/** What tells this machine from others that may share a disk with it. A container counts as one. */
+export function hostId(): string {
+  if (host !== null) return host;
+  if (process.platform !== "darwin") {
+    let id = "";
+    try { id = readFileSync("/etc/machine-id", "utf8").trim(); } catch { /* a container may have none */ }
+    return host = `${hostname()} ${id}\n`;
+  }
+  // gethostuuid(uuid_t, const struct timespec *), as a Mac's name changes with the network it is in.
+  const { symbols } = dlopen("/usr/lib/libSystem.B.dylib", { gethostuuid: { args: ["ptr", "ptr"], returns: "i32" } });
+  const id = Buffer.alloc(16), wait = new BigInt64Array([1n, 0n]);
+  return host = (symbols.gethostuuid(ptr(id), ptr(wait)) === 0 ? id.toString("hex") : hostname()) + "\n";
+}

@@ -8,7 +8,7 @@
 //   macOS: openat and its relatives, through src/events/libc.ts, as there is no /proc.
 import * as fs from "node:fs";
 import { onDisk, reason } from "./files.ts";
-import { linuxParts, macAt } from "./libc.ts";
+import { linuxMoveNew, linuxParts, macAt } from "./libc.ts";
 
 const MAC = process.platform === "darwin";
 
@@ -65,10 +65,16 @@ const ofDescriptor = (fd: number): Attributes => attributesOf(fs.fstatSync(fd, {
 /** A name as a folder's listing has it: text, or its bytes where they aren't valid text (Linux only). */
 type Name = string | Buffer;
 interface Calls {
-  open(dir: number, name: string, flags: number, mode?: number): number;
+  open(dir: number, name: Name, flags: number, mode?: number): number;
   stat(dir: number, name: Name): Raw;
-  mkdir(dir: number, name: string, mode: number): void;
+  mkdir(dir: number, name: Name, mode: number): void;
   rename(dir: number, from: string, to: string): void;
+  /** From one folder into another. */
+  move(dir: number, from: string, other: number, to: string): void;
+  /** The same when nothing has the new name. ENOSYS, EINVAL and ENOTSUP say that the system or the file system can't tell. */
+  moveNew(dir: number, from: string, other: number, to: string): void;
+  readlink(dir: number, name: Name): Name;
+  symlink(dir: number, name: Name, leads: Name): void;
   remove(dir: number, name: Name, folder: boolean): void;
   list(dir: number): Name[];
 }
@@ -79,6 +85,10 @@ const LINUX: Calls = {
   mkdir: (dir, name, mode) => fs.mkdirSync(inside(dir, name), mode),
   // Where both are one entry, that gets the other spelling.
   rename: (dir, from, to) => { const a = inside(dir, from), b = inside(dir, to); fs.renameSync(a, a === b ? `/proc/self/fd/${dir}/${to}` : b); },
+  move: (dir, from, other, to) => { fs.renameSync(inside(dir, from), inside(other, to)); },
+  moveNew: linuxMoveNew,
+  readlink: (dir, name) => fs.readlinkSync(inside(dir, name), { encoding: "buffer" }),
+  symlink: (dir, name, leads) => { fs.symlinkSync(leads, inside(dir, name)); },
   remove: (dir, name, folder) => (folder ? fs.rmdirSync : fs.unlinkSync)(inside(dir, name)),
   list: dir => fs.readdirSync(`/proc/self/fd/${dir}`, { encoding: "buffer" }).map(b => { const s = b.toString(); return Buffer.from(s).equals(b) ? s : b; }),
 };
@@ -226,6 +236,70 @@ export class Folder implements Disposable {
     this.#one(to);
     tried(from, () => at.rename(this.fd, from, to));
   }
+  /** Moves `from` into another open folder of the same file system, under a name that nothing has there; follows neither. EEXIST when something has it. */
+  moveInto(from: string, other: Folder, to: string): void {
+    this.#one(from);
+    other.#one(to);
+    try { at.moveNew(this.fd, from, other.fd, to); }
+    catch (e) {
+      if (!["ENOSYS", "EINVAL", "ENOTSUP"].includes(code(e))) throw failed(to, e);
+      // Without such a rename one right after a look. It still replaces nothing but an empty folder by a folder.
+      if (tried(to, () => other.#has(to))) throw new FileError("EEXIST", to);
+      tried(to, () => at.move(this.fd, from, other.fd, to));
+    }
+  }
+  #has(name: Name): boolean {
+    try { at.stat(this.fd, name); return true; }
+    catch (e) { if (code(e) === "ENOENT") return false; throw e; }
+  }
+  /**
+   * Copies the folder `from` into another open folder, under a name that nothing has there: folders, plain files and links, each made anew with its
+   * permissions, and no link followed. Anything else in it, or a folder that isn't empty right after it was made, ends the copy with an error; what was copied
+   * stays. Pauses between names and pieces: run it with `inSlices`.
+   */
+  *copyingInto(from: string, other: Folder, to: string): Generator<void, void> {
+    this.#one(from);
+    other.#one(to);
+    const open: { source: Folder; copy: Folder; names: Name[] }[] = [], piece = Buffer.allocUnsafe(1 << 20);
+    const enter = (source: Folder, name: Name, into: Folder, as: Name): void => {
+      const own = new Folder(at.open(source.fd, name, O.DIRECTORY | O.NOFOLLOW | ALWAYS));
+      try {
+        at.mkdir(into.fd, as, 0o700);
+        const copy = new Folder(at.open(into.fd, as, O.DIRECTORY | O.NOFOLLOW | ALWAYS));
+        open.push({ source: own, copy, names: [] });
+        if (at.list(copy.fd).length > 0) throw new NotTheFileChecked(String(as));
+        open.at(-1)!.names = at.list(own.fd);
+      } catch (e) { if (open.at(-1)?.source !== own) own.close(); throw e; }
+    };
+    let now: Name = to;
+    try {
+      enter(this, from, other, to);
+      for (let here = open.at(-1); here !== undefined; here = open.at(-1)) {
+        yield;
+        const name = here.names.pop(), { source, copy } = here;
+        if (name === undefined) {
+          fs.fchmodSync(copy.fd, source.attributes().permissions);
+          open.pop();
+          source.close();
+          copy.close();
+          continue;
+        }
+        now = name;
+        const a = attributesOf(at.stat(source.fd, name));
+        if (a.isFolder) enter(source, name, copy, name);
+        else if (a.isLink) at.symlink(copy.fd, name, at.readlink(source.fd, name));
+        else if (a.isFile) {
+          using read = new OpenFile(at.open(source.fd, name, O.NOFOLLOW | ALWAYS));
+          using write = new OpenFile(at.open(copy.fd, name, O.WRONLY | O.CREAT | O.EXCL | O.NOFOLLOW | O.CLOEXEC, 0o600));
+          const next = (): number => fs.readSync(read.fd, piece, 0, piece.length, null);
+          for (let n = next(); n > 0; n = next()) { write.write(piece.subarray(0, n)); yield; }
+          fs.fchmodSync(write.fd, a.permissions);
+        } else throw new NotAFile(String(name), a.kind);
+      }
+    } catch (e) { throw e instanceof FileError ? e : failed(String(now), e); }
+    finally { for (const { source, copy } of open) { source.close(); copy.close(); } }
+  }
+
   /** Removes a name (not a folder's), a link itself. */
   deleteFile(name: string): void {
     this.#one(name);
@@ -301,10 +375,27 @@ export class Folder implements Disposable {
   static *deletingTree(root: string): Generator<void, boolean> {
     const cut = root.lastIndexOf("/"), top = root.slice(cut + 1);
     if (cut < 0 || top === "" || top === "." || top === "..") return false;
+    try { return yield* Folder.open(root.slice(0, cut) || "/").#deleting(top); }
+    catch (e) {
+      if (code(e) === "") throw e;
+      return fs.lstatSync(root, { throwIfNoEntry: false }) === undefined;
+    }
+  }
+  /** The same for one name in this open folder, which stays open. */
+  *deletingIn(name: string): Generator<void, boolean> {
+    this.#one(name);
+    try { return yield* new Folder(at.open(this.fd, ".", O.DIRECTORY | ALWAYS)).#deleting(name); }
+    catch (e) {
+      if (code(e) === "") throw e;
+      return !this.#has(name);
+    }
+  }
+  /** Closes this folder at its end. */
+  *#deleting(top: string): Generator<void, boolean> {
     /** The folders being emptied, each in the one before it: a tree may be deeper than calls can nest. */
     const open: { folder: Folder; name: string; names: Name[]; all: boolean }[] = [];
     try {
-      open.push({ folder: Folder.open(root.slice(0, cut) || "/"), name: "", names: [top], all: true });
+      open.push({ folder: this, name: "", names: [top], all: true });
       for (;;) {
         yield;
         const here = open.at(-1)!, name = here.names.pop();
@@ -325,9 +416,6 @@ export class Folder implements Disposable {
           else above.all = false;
         } catch (e) { if (!goneFor(e)) above.all = false; }
       }
-    } catch (e) {
-      if (code(e) === "") throw e;
-      return fs.lstatSync(root, { throwIfNoEntry: false }) === undefined;
     } finally { for (const { folder } of open) folder.close(); }
   }
 }

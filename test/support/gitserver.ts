@@ -3,11 +3,13 @@ import { createServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { EventBus, type Event } from "../../src/events/bus.ts";
+import { selfBridgeCommand } from "../../src/process/bridge.ts";
 import type { ChildSandbox } from "../../src/process/childsandbox.ts";
 import { basic, type GitOperations } from "../../src/process/gitoperations.ts";
+import type { Policy } from "../../src/process/policy.ts";
 import { boxOf, GIT, gitIn, HOST_ENV, repository, sh, type Setup } from "./git.ts";
 import { dir, file, temp } from "./help.ts";
-import { host } from "./sandbox.ts";
+import { host, LINUX, sandbox } from "./sandbox.ts";
 import { TestProxy } from "./testproxy.ts";
 
 export const HOST = "git.test", TOKEN = "ghp_test_token_0123456789";
@@ -75,6 +77,10 @@ export class GitServer {
   /** The requests whose path starts with the prefix, such as /a/x.git/. */
   requestsTo(prefix: string): string[] { return this.requests.filter(r => r.startsWith(prefix)); }
   log(): string { return sh(this.root + "/repo.git", "log", "--oneline", "main"); }
+  /** What makes git trust the certificate. */
+  get trusts(): readonly [string, string] { return ["http.sslCAInfo", this.#ca]; }
+  /** A sandbox for another policy that leads to the same proxy. */
+  async boxFor(p: Policy): Promise<ChildSandbox> { return (await sandbox(p)).withProxy(this.sandbox.route()!, LINUX ? selfBridgeCommand() : []); }
   /** Git operations through the proxy that trust the certificate, by default with the server's token. */
   ops(at = this.ws, o: Setup = {}): Promise<GitOperations> {
     return gitIn(at, { sandbox: this.sandbox, events: this.events, tokens: { [this.hostKey]: TOKEN }, extraConfig: [["http.sslCAInfo", this.#ca]], ...o });
