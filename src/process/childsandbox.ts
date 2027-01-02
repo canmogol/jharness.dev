@@ -193,7 +193,9 @@ export class ChildSandbox {
     };
     // Spec 101: under bubblewrap the session's folder is inside the child's private /tmp, where a write succeeds and vanishes; the
     // workspace's read-only .jharness folder is the write it must refuse there.
-    const outside = P.resolve(m === "bubblewrap" ? project : P.parent(p.tmp)!, "jharness-probe-" + crypto.randomUUID());
+    // On macOS the session's own folder has a rule of its own, which would say nothing of the rest: beside it then, but for one in the workspace.
+    const session = P.parent(p.tmp)!, temp = P.parent(session) ?? session;
+    const outside = P.resolve(m === "bubblewrap" ? project : P.startsWith(temp, p.workspace) ? session : temp, "jharness-probe-" + crypto.randomUUID());
     /** Counts only once a process has run in the same sandbox; until then its failure is of no interest. */
     const write = (): ReturnType<typeof attempt> => {
       const w = attempt([TOUCH, outside]);

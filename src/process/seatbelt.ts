@@ -64,9 +64,11 @@ export interface ProfileOptions {
 export function seatbeltProfile(p: Policy, g: Grants = NO_GRANTS, route: ProxyRoute | null = null, o: ProfileOptions = {}): string {
   const hideWorkspace = o.hideWorkspace ?? false, hid = o.hidden ?? hidden(p, g, hideWorkspace);
   const mine = g.noWorkspace ? [] : [p.workspace], userTemp = o.userTemp ? [o.userTemp] : [];
-  const temps = [...new Set([F.tempFolder(), ...o.hostTemp ? [o.hostTemp] : []].map(realOrAbsolute))];
-  // Nothing at all may be denied again by one that holds a temp folder, so only what lies in one counts.
-  const inTemps = [p.tmp, ...g.writable, ...hideWorkspace ? [] : [p.workspace]].filter(x => temps.some(t => x !== t && P.startsWith(x, t)));
+  // A session that was started without TMPDIR has its folder in /tmp.
+  const temps = [...new Set([F.tempFolder(), "/tmp", ...o.hostTemp ? [o.hostTemp] : []].map(realOrAbsolute))];
+  // Only what lies in a temp folder can lie in a session's. One that is or holds a temp folder would open the sessions' folders in there again.
+  const inTemps = [p.tmp, ...g.writable, ...hideWorkspace ? [] : [p.workspace]]
+    .filter(x => temps.some(t => P.startsWith(x, t)) && !temps.some(t => P.startsWith(t, x)));
   /** Denies this of every session's folder, but for what is this run's own in there. */
   const notSessions = (operation: string, but = inTemps): string =>
     `(deny ${operation}${sessions(temps)})\n${but.length > 0 ? `(allow ${operation}${subpaths(but)})\n` : ""}`;

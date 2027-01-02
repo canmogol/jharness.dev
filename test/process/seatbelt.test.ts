@@ -92,7 +92,7 @@ describe("what a run may do on macOS", () => {
 
   test("of the sessions' folders in a temp folder it has its own temp folder and what it may write, and nothing else, whether or not it may write the rest there", () => {
     const b = box(), t = dir(b.base, "T+x.y"), session = t + "/jharness-Ab1zZ9", tmp = dir(session, "tmp"), grant = dir(session, "grant"), net = dir(session, "net"), route = new ProxyRoute(4321, net + "/proxy.sock", "jharness", "x", "plugin-x");
-    for (const at of [t, realpathSync(tempFolder())]) for (const wide of [true, false]) for (const network of [true, false]) {
+    for (const at of [t, realpathSync(tempFolder()), realpathSync("/tmp")]) for (const wide of [true, false]) for (const network of [true, false]) {
       const g = grants({ userTemp: wide, network, writable: [grant] }), may = judge(seatbeltProfile(policy(b.ws, tmp, []), g, route, { userTemp: wide ? t : null, hostTemp: t }));
       for (const f of [tmp + "/a", grant + "/a", b.ws + "/a"]) for (const op of [READ, WRITE, MOVE, CLONE]) expect(may(op, f), `${op} ${f}`).toBe(true);
       for (const f of [session + "/new", net + "/callers/main/x", at + "/jharness-other1", at + "/jharness-other1/tmp/a"]) for (const op of [READ, WRITE, MOVE, CLONE]) expect(may(op, f), `${op} ${f}`).toBe(false);
@@ -114,6 +114,12 @@ describe("what a run may do on macOS", () => {
       const may = judge(seatbeltProfile(policy(home, tmp, []), g, null, { hostTemp: t, userTemp: g.userTemp ? t : null }));
       for (const op of [READ, WRITE, MOVE]) expect([may(op, others), may(op, session + "/net/x"), may(op, tmp + "/x"), may(op, home + "/x")], op).toEqual([false, false, true, true]);
       for (const f of [others, home, t]) expect(may(CLONE, f), f).toBe(false);
+    }
+    // One temp folder that lies in the other, and is the workspace or a grant itself.
+    const sub = dir(b.tmp, "sub"), within = dir(sub, "jharness-Cd2yY8/tmp");
+    for (const [ws, g] of [[sub, grants()], [b.ws, grants({ writable: [sub] })]] as const) {
+      const may = judge(seatbeltProfile(policy(ws, within, []), g, null, { hostTemp: sub }));
+      for (const op of [READ, WRITE, CLONE]) expect([sub + "/jharness-other1/net/x", sub + "/jharness-Cd2yY8/net/x", within + "/x", sub + "/x"].map(f => may(op, f)), op).toEqual([false, false, true, true]);
     }
     const nested = (g = grants(), hideWorkspace = false): ReturnType<typeof judge> => judge(seatbeltProfile(policy(inside, b.childTmp, []), g, null, { hostTemp: t, hideWorkspace }));
     expect([READ, WRITE].map(op => nested()(op, inside + "/a"))).toEqual([true, true]);

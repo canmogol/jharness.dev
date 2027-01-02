@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createServer } from "node:net";
 import * as P from "../../src/events/paths.ts";
-import type { ChildSandbox } from "../../src/process/childsandbox.ts";
-import { grants, NO_GRANTS, ProxyRoute, type Grants } from "../../src/process/policy.ts";
-import type { ProcessRunner } from "../../src/process/runner.ts";
+import { ChildSandbox } from "../../src/process/childsandbox.ts";
+import { grants, NO_GRANTS, ProxyRoute, type Grants, type Policy } from "../../src/process/policy.ts";
+import { probe, type ProcessRunner } from "../../src/process/runner.ts";
 import { Caller } from "../../src/security/permissions.ts";
 import { cleanUp, dir, file, goesAfterTheTest, link } from "../support/help.ts";
 import { box, MAC, policyOf, runner, sandbox, script, type Box } from "../support/sandbox.ts";
@@ -178,12 +178,13 @@ const userTemp = (): string => MAC ? realpathSync(Bun.spawnSync(["/usr/bin/getco
 // the children's temp folder and the callers' files for the proxy.
 describe("SessionFoldersTest", () => {
   let t: string, session: string, other: string, free: string, tmp: string;
-  const made = (name: string): string => { const d = realpathSync(mkdtempSync(`${t}/${name}-`)); goesAfterTheTest(d); return d; };
+  const made = (name: string, at = t): string => { const d = realpathSync(mkdtempSync(`${at}/${name}-`)); goesAfterTheTest(d); return d; };
+  const filled = (d: string): string => { file(d + "/net/callers/main/maven-settings.xml", "SECRET-KEY\n"); file(d + "/tmp/main.txt", "SECRET-TMP\n"); return d; };
   beforeEach(() => {
     t = userTemp();
     [session, other, free] = [made("jharness"), made("jharness"), made("SVM")];
     tmp = dir(session, "tmp");
-    for (const d of [session, other]) { file(d + "/net/callers/main/maven-settings.xml", "SECRET-KEY\n"); file(d + "/tmp/main.txt", "SECRET-TMP\n"); }
+    for (const d of [session, other]) filled(d);
   });
   /** Runs these lines as a plugin's process, in a session whose folder is `session`. */
   async function plugin(lines: string, o: Partial<Grants> = {}, at = session): Promise<string> {
@@ -200,6 +201,40 @@ describe("SessionFoldersTest", () => {
     server.close();
     expect(o).toEndWith("END\n");
     expect(o).not.toMatch(/SECRET|^(net|tmp|callers|main.*)$/m);
+  });
+
+  // One that was started without TMPDIR has its folder in /tmp, also on macOS.
+  test("norThatOfASessionThatWasStartedWithoutTmpdir", async () => {
+    const there = filled(made("jharness", "/tmp"));
+    const o = await plugin(`cat /tmp/${P.fileName(there)}/tmp/main.txt ${there}/net/callers/main/maven-settings.xml; ls ${there} ${there}/net; cp -cR ${there} copy; grep -rhs SECRET copy; echo END`);
+    expect(o).toEndWith("END\n");
+    expect(o).not.toMatch(/SECRET|^(net|tmp|callers)$/m);
+    expect(await plugin("cat $TMPDIR/main.txt && echo x > $TMPDIR/x && echo OWN", {}, there), "and it has its own").toBe("SECRET-TMP\nOWN\n");
+  });
+
+  test.if(MAC)("theCheckAtTheStartWritesWhereNothingOfASessionsIs", async () => {
+    const tried: string[] = [], p = policyOf({ ...b, ws: dir(b.base, "ws"), childTmp: tmp });
+    // One that keeps nobody from anything but the sessions' folders isn't a sandbox.
+    const loose = /\(deny file-write\* \(regex [^\n]*/.exec(await sandbox(p).then(s => s.wrap(["/usr/bin/true"], b.base).join(" ")))![0];
+    const s = await ChildSandbox.detect(p, undefined, async (argv, ...more) => {
+      if (argv.at(-2) === "/usr/bin/touch") tried.push(argv.at(-1)!);
+      return await probe(argv.with(2, `(version 1)(allow default)${loose}`), ...more);
+    });
+    const starts = async (more: Partial<Policy>): Promise<string | null> => (await ChildSandbox.detect({ ...p, ...more }, undefined, (argv, ...rest) => {
+      if (argv.at(-2) === "/usr/bin/touch") tried.push(argv.at(-1)!);
+      return probe(argv, ...rest);
+    })).reason;
+    expect(tried.map(f => [P.parent(f), /^jharness-probe-[0-9a-f-]{36}$/.test(P.fileName(f)!), existsSync(f)])).toEqual([[t, true, false]]);
+    expect(s.reason).toBe("seatbelt did not stop a write outside the workspace");
+    for (const at of [session, filled(made("jharness", "/tmp"))]) expect(await starts({ tmp: at + "/tmp" })).toBeNull();
+    // Where the workspace is the temp folder a write beside the session's would be one in the workspace.
+    const ws = made("SVM"), inside = filled(made("jharness", ws));
+    const was = process.env["TMPDIR"];
+    process.env["TMPDIR"] = ws;
+    try { expect(await starts({ workspace: ws, tmp: inside + "/tmp" })).toBeNull(); }
+    finally { if (was === undefined) delete process.env["TMPDIR"]; else process.env["TMPDIR"] = was; }
+    expect(tried.map(f => P.parent(f))).toEqual([t, t, "/private/tmp", inside]);
+    expect(tried.filter(f => existsSync(f)), "and nothing of it is left").toEqual([]);
   });
 
   test("itsOwnTempFolderIsAsGoodAsAnyInTwoSessionsSideBySide", async () => {
